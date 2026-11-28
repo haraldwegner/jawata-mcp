@@ -222,3 +222,6 @@ org.jawata.core.tests/test-resources/sample-projects/**/target/*
 !org.jawata.core.tests/test-resources/sample-projects/*/build/generated/**
 !org.jawata.core.tests/test-resources/sample-projects/maven-level-17/target/classes-src/
 !org.jawata.core.tests/test-resources/sample-projects/maven-level-17/target/classes-src/**
+
+# 28h: CI checks jawata-studio out here to generate the seat files; it is not part of this repository
+/_studio/
