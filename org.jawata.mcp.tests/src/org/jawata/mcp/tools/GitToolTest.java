@@ -61,6 +61,8 @@ class GitToolTest {
         run(repo, "init", "-q", "-b", "main");
         run(repo, "config", "user.name", "Person");
         run(repo, "config", "user.email", "person@example.invalid");
+        // the tests compare file text byte for byte, and Git for Windows would rewrite line endings on a restore
+        run(repo, "config", "core.autocrlf", "false");
         Files.writeString(repo.resolve("a.txt"), "one\n");
         run(repo, "add", "a.txt");
         run(repo, "commit", "-q", "-m", "start");

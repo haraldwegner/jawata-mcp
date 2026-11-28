@@ -48,11 +48,12 @@ public final class WrittenFiles {
         return writers;
     }
 
-    /** An absolute path names the one file it is; a relative one, which a tool gives from its project's folder, names a file it ends. */
+    /** A rooted path names the one file it is; a relative one, which a tool gives from its project's folder, names a file it ends. */
     private static boolean names(String written, Path file, String relative) {
-        Path path = Path.of(written);
-        if (path.isAbsolute()) {
-            return path.normalize().equals(file);
+        // both sides by their real place: git names a file through no link and no short folder name, and a writer may use either. Rooted
+        // rather than absolute, so a path from the root with no drive letter also names one file on Windows (28h z120).
+        if (Path.of(written).getRoot() != null) {
+            return OwnWrites.placeOf(written).equals(OwnWrites.placeOf(file.toString()));
         }
         return relative.equals(written) || relative.endsWith("/" + written);
     }
