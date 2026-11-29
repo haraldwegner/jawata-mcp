@@ -44,7 +44,8 @@ final class SeatFiles {
     static final String SETTINGS_FILE = ".settings.json";
 
     /** The frontmatter keys a stored setting may stand for, in the order they are laid in. */
-    private static final List<String> LAID_KEYS = List.of("brain", "model", "enabled", "replace_at", "parent", "role", "escalates_to");
+    private static final List<String> LAID_KEYS =
+        List.of("brain", "model", "accepts_uncontained_writes", "enabled", "replace_at", "parent", "role", "escalates_to");
 
     /**
      * {@code text} with the settings stored for {@code role} in {@code folder}'s settings file laid over its frontmatter: each stored setting
@@ -101,6 +102,10 @@ final class SeatFiles {
         }
         put(found, "brain", seat.path("brain"));
         put(found, "model", seat.path("model"));
+        // the person's word that a program only an instruction holds may write, which goes with choosing that program
+        if (seat.path("accepts_uncontained_writes").asBoolean(false)) {
+            found.put("accepts_uncontained_writes", "true");
+        }
         put(found, "replace_at", seat.path("replace_at"));
         put(found, "parent", seat.path("workflow").path("parent"));
         put(found, "role", seat.path("workflow").path("role"));

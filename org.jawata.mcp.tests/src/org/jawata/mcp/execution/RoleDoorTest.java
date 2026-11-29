@@ -68,7 +68,7 @@ class RoleDoorTest {
 
     /** Step 1.4: the person's settings live in the studio's settings file beside the role texts, and the engine lays them over the text. */
     private static final String SETTINGS = """
-        {"seats": {"chief-engineer": {"enabled": false, "brain": "cursor", "model": "fast", "replace_at": "256k",
+        {"seats": {"chief-engineer": {"enabled": false, "brain": "cursor", "model": "fast", "accepts_uncontained_writes": true, "replace_at": "256k",
                    "workflow": {"parent": "pm", "role": "lead", "escalates_to": "main"}}}}
         """;
 
@@ -82,6 +82,7 @@ class RoleDoorTest {
         assertEquals("256k", front.get("replace_at"));
         assertEquals("cursor", front.get("brain"));
         assertEquals("fast", front.get("model"));
+        assertEquals("true", front.get("accepts_uncontained_writes"), "the word that goes with a program only an instruction holds");
         assertEquals("pm", front.get("parent"));
         assertEquals("lead", front.get("role"));
         assertEquals("main", front.get("escalates_to"));
