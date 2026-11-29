@@ -30,6 +30,36 @@ final class SeatFiles {
     /** Where the sealed seats sit in the engine bundle; the build generates them there from jawata-studio at {@code build/seats.ref}. */
     static final String SEALED_FOLDER = "seats";
 
+    /**
+     * The folder beside the release's role texts that holds the person's own texts (Sprint 28h-bugfixes D1). The seats folder itself holds the
+     * release's text of every role, written by the studio at every start; a role whose own text lies in {@code own/<role>.md} runs on that one.
+     */
+    static final String OWN_FOLDER = "own";
+
+    /**
+     * The file a role's text is read from: the person's own text when there is one, otherwise the release's (Sprint 28h-bugfixes D1).
+     *
+     * @param folder the seats folder
+     * @param role   the role's file name without {@code .md}
+     * @return {@code folder/own/<role>.md} when it is a file, else {@code folder/<role>.md}, whether or not that exists
+     */
+    static Path fileOf(Path folder, String role) {
+        Path own = folder.resolve(OWN_FOLDER).resolve(role + ".md");
+        return Files.isRegularFile(own) ? own : folder.resolve(role + ".md");
+    }
+
+    /**
+     * The file of {@code role} in the seats folder that holds {@code roleFile}, read through {@link #fileOf}: a role file in {@code own/}
+     * belongs to the folder above it.
+     */
+    static Path beside(Path roleFile, String role) {
+        Path folder = roleFile.toAbsolutePath().getParent();
+        if (folder.getFileName() != null && folder.getFileName().toString().equals(OWN_FOLDER)) {
+            folder = folder.getParent();
+        }
+        return fileOf(folder, role);
+    }
+
     private SeatFiles() {
     }
 
@@ -69,7 +99,9 @@ final class SeatFiles {
         }
         List<SeatFile> seats = new ArrayList<>();
         List<String> unreadable = new ArrayList<>();
-        for (Path file : candidates) {
+        for (Path release : candidates) {
+            // Sprint 28h-bugfixes D1: a role the person gave an own text runs on that one; the release's text stays the fallback.
+            Path file = fileOf(folder, release.getFileName().toString().replaceFirst("\\.md$", ""));
             try {
                 seats.add(parsed(file, Files.readString(file)));
             } catch (IOException | RuntimeException e) {

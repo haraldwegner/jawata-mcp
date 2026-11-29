@@ -3415,6 +3415,45 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes D1: a role the person gave an own text is hired on that text; without one, on the release's")
+    void aHireReadsTheRolesOwnTextWhenThePersonHasOne() throws Exception {
+        Map<String, String> settings = settingsWithASeatsFolder();
+        Path folder = Path.of(settings.get(org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING));
+        ToolResponse onTheRelease = toolWithSettings(new StandsIn(host, aBrainThatAnswers()), settings).execute(sealedHireArgs("cataloguer"));
+        // The own text names a brain no registry knows, so a hire that read it is refused, and one that read the release's text is not.
+        Files.writeString(Files.createDirectories(folder.resolve("own")).resolve("cataloguer.md"),
+            CATALOGUER_SEAT.replace("brain: claude-code", "brain: no-such-brain"));
+
+        ToolResponse onTheOwnText = toolWithSettings(aHostThatMustNotSpawn(), settings).execute(sealedHireArgs("cataloguer"));
+
+        assertAll(
+            () -> assertTrue(onTheRelease.isSuccess(), "CONTROL: the release's text was not hired: " + onTheRelease.getError()),
+            () -> assertFalse(onTheOwnText.isSuccess(), "the hire did not read the person's own text"),
+            () -> assertTrue(String.valueOf(onTheOwnText.getError()).contains("no-such-brain"), String.valueOf(onTheOwnText.getError())));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes D1: a role file passed for a role the seats folder holds is refused, naming the file the engine reads; that file itself is taken")
+    void aRoleFilePassedForARoleInTheSeatsFolderIsRefused() throws Exception {
+        Map<String, String> settings = settingsWithASeatsFolder();
+        Path folder = Path.of(settings.get(org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING));
+        Path elsewhere = Files.writeString(Files.createDirectories(dir.resolve("a-copy")).resolve("cataloguer.md"), CATALOGUER_SEAT);
+        ObjectNode withACopy = sealedHireArgs("cataloguer");
+        withACopy.put("seatFile", elsewhere.toString());
+        ObjectNode withTheFoldersOwn = sealedHireArgs("cataloguer");
+        withTheFoldersOwn.put("seatFile", folder.resolve("cataloguer.md").toString());
+
+        ToolResponse refused = toolWithSettings(aHostThatMustNotSpawn(), settings).execute(withACopy);
+        ToolResponse taken = toolWithSettings(new StandsIn(host, aBrainThatAnswers()), settings).execute(withTheFoldersOwn);
+
+        assertAll(
+            () -> assertFalse(refused.isSuccess(), "a copy of a role's file elsewhere was hired in place of the seats folder's"),
+            () -> assertTrue(String.valueOf(refused.getError()).contains(folder.resolve("cataloguer.md").toString()),
+                "the refusal names the file the engine reads: " + refused.getError()),
+            () -> assertTrue(taken.isSuccess(), "CONTROL: the seats folder's own file was refused: " + taken.getError()));
+    }
+
+    @Test
     @DisplayName("28h z88: a hire that names no hirer is made by the caller's own seat; a caller the engine does not know must still name one")
     void theHirerIsTakenFromTheCallingSession() throws Exception {
         HireRegistry hires = HireRegistry.shared();

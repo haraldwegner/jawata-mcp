@@ -67,6 +67,28 @@ class SeatAllowlistAtTheChokeTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes D1: a refused tool names where the role's text came from, and whether the release's text lists the tool")
+    void aRefusalNamesWhereTheRolesTextCameFrom() {
+        PlanId onAnOwnText = hiredAs(List.of("lookup"), "compile_workspace");
+        plans.readFrom(onAnOwnText, RoleText.own("/seats/own/chief-engineer.md", "2026-11-19", java.util.Set.of("hire", "lookup")));
+        PlanId onAnOwnTextBothLack = hiredAs(List.of("lookup"), "compile_workspace");
+        plans.readFrom(onAnOwnTextBothLack, RoleText.own("/seats/own/chief-engineer.md", "2026-11-19", java.util.Set.of("lookup")));
+        PlanId onTheRelease = hiredAs(List.of("lookup"), "compile_workspace");
+        plans.readFrom(onTheRelease, RoleText.release("/seats/chief-engineer.md"));
+
+        String own = asksFor(onAnOwnText, "hire").getError().getMessage();
+        String bothLack = asksFor(onAnOwnTextBothLack, "hire").getError().getMessage();
+        String release = asksFor(onTheRelease, "hire").getError().getMessage();
+
+        assertAll(
+            () -> assertTrue(own.contains("your own text of 2026-11-19") && own.contains("/seats/own/chief-engineer.md"), own),
+            () -> assertTrue(own.contains("the release's text lists hire"), own),
+            () -> assertTrue(bothLack.contains("the release's text does not list it either"), bothLack),
+            () -> assertTrue(release.contains("the release's text") && release.contains("/seats/chief-engineer.md"), release),
+            () -> assertTrue(release.contains("does not list hire"), "CONTROL: the refusal keeps its first sentence: " + release));
+    }
+
+    @Test
     @DisplayName("a hired session's call to a tool its seat does not list is refused, and the refusal names the list; a listed tool goes through")
     void aCallOutsideTheSeatsListIsRefused() {
         PlanId plan = hiredAs(List.of("inspect", "search_symbols"), "compile_workspace");

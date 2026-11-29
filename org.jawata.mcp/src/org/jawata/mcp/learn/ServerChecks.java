@@ -120,7 +120,9 @@ public final class ServerChecks {
             return null;
         }
         return ToolResponse.error("TOOL_NOT_ALLOWED",
-            "the seat this session was hired as does not list " + name,
+            "the seat this session was hired as does not list " + name
+                // Sprint 28h-bugfixes D1: and where its role text came from, so a stale own text is named instead of guessed at.
+                + allowance.get().roleText().map(text -> "; " + text.explaining(name)).orElse(""),
             "the tools it may call: " + (allowance.get().tools().isEmpty() ? "none" : String.join(", ", new java.util.TreeSet<>(allowance.get().tools())))
                 + (allowance.get().gate().map(gate -> "; and " + gate + ", the gate of its current step").orElse("")));
     }

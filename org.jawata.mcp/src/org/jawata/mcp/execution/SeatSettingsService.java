@@ -1,5 +1,6 @@
 package org.jawata.mcp.execution;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -62,6 +63,57 @@ public final class SeatSettingsService implements SeatSettings {
         Set<String> codeChanging = SeatTree.codeChangingIn(tools.getToolDefinitions());
         Optional<String> folder = settings.get(ScheduledHires.SEATS_SETTING).filter(value -> !value.isBlank());
         return folder.map(path -> overFolder(Path.of(path), settings, codeChanging)).orElseGet(() -> sealed(settings, tools));
+    }
+
+    /**
+     * The file a role's text is read from in a seats folder: the person's own text when there is one, otherwise the release's (Sprint
+     * 28h-bugfixes D1). The one answer the hire and every reader of the folder share.
+     *
+     * @param folder the seats folder
+     * @param role   the role's file name without {@code .md}
+     * @return the file, whether or not it exists
+     */
+    public static Path roleFile(Path folder, String role) {
+        return SeatFiles.fileOf(folder, role);
+    }
+
+    /**
+     * The file of {@code role} in the seats folder that holds {@code roleFile}, through the same door as {@link #roleFile}: an own text's
+     * folder is the seats folder above it.
+     *
+     * @param roleFile one role's file
+     * @param role     the other role's file name without {@code .md}
+     * @return the file, whether or not it exists
+     */
+    public static Path roleBeside(Path roleFile, String role) {
+        return SeatFiles.beside(roleFile, role);
+    }
+
+    /**
+     * Where a role file's text came from, for a refusal to name (Sprint 28h-bugfixes D1): the person's own text, with its date and the tools
+     * the release's text of the same role lists, or the release's text.
+     *
+     * @param roleFile the file a hire read its role from
+     * @return the role text's origin
+     */
+    public static org.jawata.mcp.learn.RoleText roleTextOf(Path roleFile) {
+        Path folder = roleFile.toAbsolutePath().getParent();
+        if (folder == null || folder.getFileName() == null || !folder.getFileName().toString().equals(SeatFiles.OWN_FOLDER)) {
+            return org.jawata.mcp.learn.RoleText.release(roleFile.toString());
+        }
+        String since;
+        try {
+            since = java.time.LocalDate.ofInstant(Files.getLastModifiedTime(roleFile).toInstant(), java.time.ZoneOffset.UTC).toString();
+        } catch (java.io.IOException unreadable) {
+            since = "unknown date";
+        }
+        Set<String> releaseTools;
+        try {
+            releaseTools = Set.copyOf(SeatHire.read(Files.readString(folder.getParent().resolve(roleFile.getFileName()))).tools());
+        } catch (java.io.IOException | RuntimeException noReleaseText) {
+            releaseTools = Set.of();
+        }
+        return org.jawata.mcp.learn.RoleText.own(roleFile.toString(), since, releaseTools);
     }
 
     /**

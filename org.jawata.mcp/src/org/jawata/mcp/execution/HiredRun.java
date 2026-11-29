@@ -215,6 +215,10 @@ public final class HiredRun {
         if (acp.isPresent() || !seat.tools().isEmpty()) {
             plans.allowTools(plan, listForTheChoke(seat.tools()));
         }
+        // Sprint 28h-bugfixes D1: where the role text came from, so a refused tool names it.
+        if (roleText != null) {
+            plans.readFrom(plan, roleText);
+        }
         try {
             BrainDialect asThisHire = seat.dialect(self == null ? null : self.forSession(plan.value()), hiddenTools);
             // THE GROUND (S14, D16): only a seat that changes code is bound to the area's jobs. The map is the catalogue's own rows for the
@@ -230,6 +234,20 @@ public final class HiredRun {
 
     /** The plan id of the hired lead that issued this hire; none when the chat or a client issued it. */
     private Optional<String> issuingLead = Optional.empty();
+
+    /** Where the hired seat's role text came from; null for a sealed seat or a caller that did not say (Sprint 28h-bugfixes D1). */
+    private org.jawata.mcp.learn.RoleText roleText;
+
+    /**
+     * Records where the hired seat's role text came from, so the plan's refusals name it (Sprint 28h-bugfixes D1).
+     *
+     * @param text the origin, or null when none is known
+     * @return this run
+     */
+    public HiredRun readingRoleFrom(org.jawata.mcp.learn.RoleText text) {
+        this.roleText = text;
+        return this;
+    }
 
     private PlanId openPlan(SeatHire seat, List<GatedStep> planned) {
         PlanId plan = plans.open(planned);

@@ -536,10 +536,49 @@ public class HireTool extends NeutralTool {
         }
         String seat = given.path("seat").asText("");
         if (given.path("seatFile").asText("").isBlank() && !sealedSeats() && seat.matches("[a-z][a-z0-9-]*")) {
-            seatsFolder().map(folder -> folder.resolve(seat + ".md")).filter(Files::isRegularFile)
+            // Sprint 28h-bugfixes D1: the person's own text of the role when there is one, the release's otherwise.
+            seatsFolder().map(folder -> SeatSettingsService.roleFile(folder, seat)).filter(Files::isRegularFile)
                 .ifPresent(file -> complete.put("seatFile", file.toString()));
         }
         return complete;
+    }
+
+    /**
+     * Sprint 28h-bugfixes D1: a role file passed for a role the engine's seats folder holds is refused unless it is the file the engine reads
+     * for that role, so no caller can hire a role on a stale copy of its text kept somewhere else. Empty when the hire may go on.
+     */
+    private Optional<ToolResponse> roleFileBesideTheDoor(JsonNode arguments) {
+        String seat = arguments.path("seat").asText("");
+        String passed = arguments.path("seatFile").asText("");
+        if (passed.isBlank() || sealedSeats() || !seat.matches("[a-z][a-z0-9-]*")) {
+            return Optional.empty();
+        }
+        return seatsFolder().map(folder -> SeatSettingsService.roleFile(folder, seat)).filter(Files::isRegularFile)
+            .filter(door -> !samePlace(door, passed))
+            .map(door -> ToolResponse.error("INVALID_PARAMETER",
+                "seat '" + seat + "' is in the engine's seats folder, and its text is read from " + door + ", not from " + passed,
+                "leave seatFile out and the engine reads the role's text itself"));
+    }
+
+    /** Where the role file the call names came from (Sprint 28h-bugfixes D1); null for a call that names none, as a sealed engine's. */
+    private org.jawata.mcp.learn.RoleText roleTextOfTheCall(HireCall call) {
+        String file = getStringParam(call.getArguments(), "seatFile");
+        if (file == null || file.isBlank()) {
+            return null;
+        }
+        try {
+            return SeatSettingsService.roleTextOf(Path.of(file));
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    private static boolean samePlace(Path door, String passed) {
+        try {
+            return door.toAbsolutePath().normalize().equals(Path.of(passed).toAbsolutePath().normalize());
+        } catch (InvalidPathException e) {
+            return false;
+        }
     }
 
     private boolean sealedSeats() {
@@ -553,7 +592,7 @@ public class HireTool extends NeutralTool {
     ToolResponse runAndKeep(JsonNode given, HireCall asked) {
         JsonNode arguments = completed(given, asked.getServing());
         HireCall call = new HireCall(arguments, asked.getServing());
-        ToolResponse response = hire(call);
+        ToolResponse response = roleFileBesideTheDoor(arguments).orElseGet(() -> hire(call));
         java.util.Optional<HireRegistry.Ended> ended = HireRegistry.shared().takeEnded();
         // Every exit of the hire, a refusal included, is kept for the agent face, which cannot rely on a brain echoing the answer back.
         JsonNode outcome = response.isSuccess() ? JSON.valueToTree(response.getData())
@@ -895,6 +934,8 @@ public class HireTool extends NeutralTool {
             // The plan this hire opens belongs to the session that issued it, whoever it is: only that session's turn waits on its step (S10).
             .ownedBy(call.getServing().map(org.jawata.mcp.models.CallerIdentity::id))
             .labelled(hired, hirer, running.name())
+            // Sprint 28h-bugfixes D1: the role file's origin, so a refused tool names it; a sealed seat names no file.
+            .readingRoleFrom(roleTextOfTheCall(call))
             .leading(declaredTree.tree().isLead(hired))
             .changing(declaredTree.tree().mayEditCode(hired))
             // What this worker's test runs showed is read from the store the registry fills as it answers its calls (Stage 27 (z5)).
@@ -1428,7 +1469,8 @@ public class HireTool extends NeutralTool {
             return Optional.empty();
         }
         try {
-            Path observer = Path.of(workerSeatFile.trim()).toAbsolutePath().resolveSibling("observer.md");
+            // Sprint 28h-bugfixes D1: through the role door, so a worker on its own text still finds the seats folder's observer.
+            Path observer = SeatSettingsService.roleBeside(Path.of(workerSeatFile.trim()), "observer");
             if (!Files.isRegularFile(observer) || !SeatHire.read(readSeatFile(observer.toString())).enabled()) {
                 return Optional.empty();
             }

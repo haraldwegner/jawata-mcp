@@ -163,6 +163,9 @@ public final class PlanLedger {
         /** The tools the hired seat may call, or null when no list was given (S13): the choke refuses a call outside it. */
         private java.util.Set<String> allowed;
 
+        /** Where the hired seat's role text came from, or null when nobody recorded it (Sprint 28h-bugfixes D1): a refusal names it. */
+        private RoleText roleText;
+
         /** What a sprint plan marks beside its chain (its name, titles, checkpoints and the person's steps), or null for a plan opened without them. */
         private PlanMarks marks;
 
@@ -180,7 +183,7 @@ public final class PlanLedger {
      * @param gateArguments the arguments the step declared for that gate: the exemption covers the gate called as declared, not the gate's
      *                      tool with any arguments, so a seat that may not change code cannot reach a code-changing tool by way of a gate
      */
-    public record ToolAllowance(java.util.Set<String> tools, Optional<String> gate, JsonNode gateArguments) {
+    public record ToolAllowance(java.util.Set<String> tools, Optional<String> gate, JsonNode gateArguments, Optional<RoleText> roleText) {
 
         /** Whether the session may call {@code tool} with {@code arguments}. */
         public boolean permits(String tool, JsonNode arguments) {
@@ -513,6 +516,14 @@ public final class PlanLedger {
         }
     }
 
+    /** Records where the seat that opened the plan read its role text, so a refusal names it (Sprint 28h-bugfixes D1). */
+    public synchronized void readFrom(PlanId id, RoleText roleText) {
+        Entry entry = plans.get(id);
+        if (entry != null) {
+            entry.roleText = roleText;
+        }
+    }
+
     /**
      * What the session may call, or empty when it is no open plan's, the plan was given no list, or the plan has ended. {@code sessionId} is the
      * caller's session id; a hired brain's is its plan's value (S3, D30).
@@ -533,7 +544,7 @@ public final class PlanLedger {
             boolean gatesTheTree = next < entry.steps.size() && !entry.steps.get(next).tool().startsWith(ANSWER_GATE_PREFIX);
             return Optional.of(new ToolAllowance(entry.allowed,
                 gatesTheTree ? Optional.of(entry.steps.get(next).tool()) : Optional.empty(),
-                gatesTheTree ? entry.steps.get(next).gateArguments() : null));
+                gatesTheTree ? entry.steps.get(next).gateArguments() : null, Optional.ofNullable(entry.roleText)));
         }
         return Optional.empty();
     }
