@@ -280,7 +280,7 @@ public final class ChangeEngine {
                 try {
                     delta.accept(d -> {
                         IResource resource = d.getResource();
-                        if (resource instanceof IFile file) {
+                        if (resource instanceof IFile file && writesTheFile(d)) {
                             modifiedFilePaths.add(formatPath(file, paths));
                         }
                         return true;
@@ -376,6 +376,18 @@ public final class ChangeEngine {
             return formatPath(file, paths);
         }
         return paths.fileOf(modified).map(file -> formatPath(file, paths)).orElse(textChange.getName());
+    }
+
+    /**
+     * Whether a resource event says the file itself was written, created, removed, moved or replaced. The listener hears every event
+     * in the workspace while a change is applied, and a build that only puts problem markers on another file sends one too; listing
+     * that file made the gate take it for a file the change created and count its old errors as new ones, so a correct change was
+     * refused and undone (28h-bugfixes C1, the release gate's {@code OrganizeImportsSweepTest} under the suite's load).
+     */
+    private static boolean writesTheFile(IResourceDelta delta) {
+        return delta.getKind() != IResourceDelta.CHANGED
+            || (delta.getFlags() & (IResourceDelta.CONTENT | IResourceDelta.REPLACED | IResourceDelta.MOVED_FROM
+                | IResourceDelta.MOVED_TO | IResourceDelta.TYPE | IResourceDelta.ENCODING)) != 0;
     }
 
     private static String formatPath(IFile file, org.jawata.spi.lang.ChangePaths paths) {
