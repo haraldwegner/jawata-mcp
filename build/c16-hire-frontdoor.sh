@@ -212,6 +212,7 @@ hired = call("hire", {
     "hirer": "pm",
     "seat": "cataloguer",
     "seatFile": WS + "/cataloguer.md",
+    "task": "describing the execution package",
     "brief": "Describe every member of org.jawata.mcp.execution.",
     # REQUIRED, and pointed at the throwaway workspace. The default used to be the resident's own
     # directory, which is half of why a real brain ran in the developer's repository.
@@ -326,6 +327,7 @@ wrote = call("hire", {
     "hirer": "pm",
     "seat": "cataloguer",
     "seatFile": WS + "/cataloguer.md",
+    "task": "describing the execution package",
     "brief": "Describe every member of org.jawata.mcp.execution.",
     "workingDirectory": REPO,
     "steps": [{"tool": "compile_workspace", "arguments": {}}],
@@ -362,6 +364,7 @@ cursor = call("hire", {
     "hirer": "pm",
     "seat": "cataloguer",
     "seatFile": WS + "/cursor-seat.md",
+    "task": "describing the execution package",
     "brief": "Describe every member of org.jawata.mcp.execution.",
     "workingDirectory": WS,
     "steps": [{"tool": "compile_workspace", "arguments": {}}],
@@ -373,6 +376,7 @@ nowhere = call("hire", {
     "hirer": "pm",
     "seat": "cataloguer",
     "seatFile": WS + "/cataloguer.md",
+    "task": "describing the execution package",
     "brief": "Describe every member of org.jawata.mcp.execution.",
     "steps": [{"tool": "compile_workspace", "arguments": {}}],
 })

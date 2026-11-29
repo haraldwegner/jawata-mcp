@@ -39,6 +39,8 @@ final class HireWatch {
         final long startedMs;
         String seat = "";
         String task = "";
+        /** What the hire works on, in its hirer's few words (28h-bugfixes D4): from its call's task, else from the engine's registry; kept once read. */
+        String workingOn = "";
         String hirer = "";
         /** The folder the hire ran in, from its call's {@code workingDirectory}: where a rejected proposal's files are put back. */
         String workingDirectory = "";
@@ -280,6 +282,9 @@ final class HireWatch {
         if (input.hasNonNull("brief")) {
             hire.task = input.get("brief").asText();
         }
+        if (input.hasNonNull("task") && !input.get("task").asText().isBlank()) {
+            hire.workingOn = input.get("task").asText().strip();
+        }
         if (input.hasNonNull("hirer")) {
             hire.hirer = input.get("hirer").asText();
         }
@@ -515,6 +520,10 @@ final class HireWatch {
         if (hire.name.isEmpty()) {
             hire.name = HireRegistry.shared().nameOf(hire.seat, hire.task);
         }
+        // 28h-bugfixes D4: a hire a lead issued shows its task through the registry while it runs; once read it stays, for the ended card's "Did:"
+        if (hire.workingOn.isEmpty()) {
+            hire.workingOn = HireRegistry.shared().taskOf(hire.seat, hire.task).orElse("");
+        }
         // THE PARENT FROM WHO ISSUED THE HIRE (Stage 24, D55): the caller's id is the plan id of the lead's own hire, so the lead is the hire
         // whose plan id it names. This wins over the guess by seat name that readInput makes, which cannot tell two project managers apart.
         HireRegistry.shared().leadPlanOf(hire.seat, hire.task).ifPresent(leadPlan -> hires.values().stream()
@@ -526,7 +535,8 @@ final class HireWatch {
             : Optional.empty();
         return new HireEntry(hire.id, hire.seat, hire.brain, hire.model, state, end - hire.startedMs, hire.tokens, cost,
             hire.task, hire.parent, hire.brainSessionId, hire.verdict, levelOf(hire), steps, context, hire.seatCommand,
-            hire.enginePlan.isBlank() ? Optional.empty() : Optional.of(hire.enginePlan), hire.name, hire.changedCount, hire.toolUse, hire.refusal, step);
+            hire.enginePlan.isBlank() ? Optional.empty() : Optional.of(hire.enginePlan), hire.name, hire.changedCount, hire.toolUse, hire.refusal, step,
+            hire.workingOn);
     }
 
     /** How many hires the agent saw above this one, so a root is level 0, the chief engineer it hires 1, and the developer under that 2. */

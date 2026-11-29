@@ -2902,6 +2902,10 @@
      },
      "type": "array"
     },
+    "task": {
+     "description": "What this hire works on, in a few words of yours, e.g. implementing compaction size. Its card shows it. REQUIRED.",
+     "type": "string"
+    },
     "workingDirectory": {
      "description": "Where the brain runs, reads and may write. REQUIRED.",
      "type": "string"
@@ -2909,6 +2913,7 @@
    },
    "required": [
     "seat",
+    "task",
     "brief",
     "steps",
     "workingDirectory"

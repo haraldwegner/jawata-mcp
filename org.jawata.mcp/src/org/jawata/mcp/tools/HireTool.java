@@ -244,7 +244,7 @@ public class HireTool extends NeutralTool {
         return """
             One seat hires another to do a slice of work; the run is recorded.
 
-            USAGE: hire(seat="cataloguer", brief="...", steps=[...], workingDirectory="...")
+            USAGE: hire(seat="cataloguer", task="describing the execution package", brief="...", steps=[...], workingDirectory="...")
 
             Name the seat; its own file sets brain, model and tools. hirer is known from your session.
             steps are the gates, run after the brain answers; a gate that did not answer is reported so.
@@ -264,6 +264,8 @@ public class HireTool extends NeutralTool {
             "description", "Seat name, e.g. test-manager."));
         properties.put("seatFile", Map.of("type", "string",
             "description", "Only for a seat not in the engine's seats folder."));
+        properties.put("task", Map.of("type", "string",
+            "description", "What this hire works on, in a few words of yours, e.g. implementing compaction size. Its card shows it. REQUIRED."));
         properties.put("brief", Map.of("type", "string",
             "description", "Given to the hired brain verbatim."));
         properties.put("steps", Map.of("type", "array",
@@ -290,7 +292,7 @@ public class HireTool extends NeutralTool {
             "type", "object",
             "properties", properties,
             "required",
-            List.of("seat", "brief", "steps", "workingDirectory"));
+            List.of("seat", "task", "brief", "steps", "workingDirectory"));
     }
 
     /**
@@ -692,6 +694,11 @@ public class HireTool extends NeutralTool {
             return ToolResponse.error("INVALID_PARAMETER", "no seat named '" + seatName + "' is in the engine's seats folder, which holds " + held,
                 "name one of them, or pass seatFile for a seat that is not there");
         }
+        // 28h-bugfixes D4: the card says what the hire is working on, in the hirer's own words, so a hire without them is refused before it starts.
+        if (call.getArguments().path("task").asText("").isBlank()) {
+            return ToolResponse.error("INVALID_PARAMETER", "a hire names what it works on in a few words of yours (task), which its card shows",
+                "add task, for example task=\"implementing compaction size\"");
+        }
         for (String required : sealedSeats ? List.of("hirer", "seat", "brief", "workingDirectory") : List.of("hirer", "seat", "seatFile", "brief", "workingDirectory")) {
             ToolResponse missing = requireParam(call.getArguments(), required);
             if (missing != null) {
@@ -895,8 +902,10 @@ public class HireTool extends NeutralTool {
         // While the brain runs this hire can be stopped from the Agent Control panel (S9): the panel's stop interrupts this thread, which ends the
         // run the way any interruption does, and the answer says the person stopped it. The hire is registered before the run is built because
         // registering gives it its first name (Stage 24, D55), which the run writes into its journal row.
-        HireRegistry.Registration running = HireRegistry.shared().begin(hired, brief,
-            call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""));
+        // 28h-bugfixes D4: the task its card shows, and a hire that continues the seat's earlier session keeps that hire's name: one agent, a new task.
+        HireRegistry.Registration running = HireRegistry.shared().begin(hired, brief, getStringParam(call.getArguments(), "task"),
+            call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""),
+            principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().nameOf(principal, hired)));
         // 28h D58 (c): the context size at which this hire is told to finish and report, from its seat.
         running.replaceAt(seat.replaceAtTokens());
         // THE CLAIM (Stage 24, M13): the files this hire will change, taken before anything starts. An overlap with another running agent's
@@ -1127,7 +1136,8 @@ public class HireTool extends NeutralTool {
         // What the brain answered in is what the next hire of this seat in this principal session continues (D4), when the run ended cleanly.
         if (ran.hire.getProposal().outcome().clean()) {
             ran.principalSession.ifPresent(principal -> ran.hire.getProposal().outcome().brainSessionId()
-                .ifPresent(id -> org.jawata.mcp.execution.SeatBrainSessions.shared().remember(principal, ran.hire.getHired(), id)));
+                .ifPresent(id -> org.jawata.mcp.execution.SeatBrainSessions.shared().remember(principal, ran.hire.getHired(), id,
+                    ran.hire.getRunning().name())));
         }
         // WHY it was not clean: a `false` above told a reader nothing while the exit status and the
         // last of stderr sat in a record file the run's own scratch cleanup could remove. Measured
@@ -1554,7 +1564,7 @@ public class HireTool extends NeutralTool {
                 HiredRun.Proposal verdict = judging.issue(observerSeat, base, Observer.briefFor(flags, issued, window),
                     List.of(new GatedStep(0, "health_check", JSON.createObjectNode())), new ToolGateRunner(engineTools), hidden, acp);
                 issuer.ifPresent(key -> verdict.outcome().brainSessionId()
-                    .ifPresent(session -> SeatBrainSessions.shared().remember(key, OBSERVER_SESSION_SEAT, session)));
+                    .ifPresent(session -> SeatBrainSessions.shared().remember(key, OBSERVER_SESSION_SEAT, session, "")));
                 List<Observer.Point> points = Observer.pointsOf(verdict.outcome().text());
                 return points.isEmpty() ? Optional.empty() : Optional.of(points);
             } catch (IOException | RuntimeException e) {

@@ -37,6 +37,8 @@ public final class HireRegistry {
         final String brief;
         /** The first name this hire carries, given when it was registered (Stage 24, D55). */
         final String name;
+        /** What this hire works on, in the few words of the agent that hired it (28h-bugfixes D4); empty for a hire registered without one. */
+        volatile String task = "";
         /** The id of the caller that issued this hire: when that caller is a hired lead, the plan id of the lead's own hire (Stage 24, D55). */
         volatile String leadId;
         /** This hire's own plan id, known once its plan is open; empty before. */
@@ -224,10 +226,22 @@ public final class HireRegistry {
      * turns, so a stop cannot mark a thread whose hire has just closed.
      */
     public synchronized Registration begin(String seat, String brief, String conversationKey) {
+        return begin(seat, brief, "", conversationKey, Optional.empty());
+    }
+
+    /**
+     * Registers a hire as {@link #begin(String, String, String)} does, with the {@code task} its card shows (28h-bugfixes D4), and, for a hire
+     * that continues the same seat's earlier session, that hire's {@code name}, so the card is the same agent with a new task. A name another
+     * running hire carries is not taken again: two running agents of one name could not be told apart.
+     */
+    public synchronized Registration begin(String seat, String brief, String task, String conversationKey, Optional<String> continuing) {
         // The names are drawn for the whole chat the hire traces back to, not for the lead that issued it: two chief engineers under two project
         // managers of one chat were given the same name by a run with Cursor, and a row must tell them apart.
-        Running hire = new Running(seat, normal(brief), HireNames.shared().assign(rootOf(conversationKey)), conversationKey == null ? "" : conversationKey,
+        String name = continuing.filter(kept -> running.stream().noneMatch(other -> other.name.equals(kept)))
+            .orElseGet(() -> HireNames.shared().assign(rootOf(conversationKey)));
+        Running hire = new Running(seat, normal(brief), name, conversationKey == null ? "" : conversationKey,
             Thread.currentThread());
+        hire.task = task == null ? "" : task.strip();
         stopped.remove(hire.thread);
         endedOn.remove(hire.thread); // an end nobody read belongs to an earlier hire of this thread
         hire.background = backgroundNext.remove(hire.thread);
@@ -1065,6 +1079,19 @@ public final class HireRegistry {
         for (Running hire : running) {
             if (hire.seat.equals(seat) && hire.brief.equals(normal(brief))) {
                 return Optional.of(hire.name);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * What the running hire of this seat for this brief works on, in the words of the agent that hired it (28h-bugfixes D4); none when no such
+     * hire is running or it was registered without a task.
+     */
+    public Optional<String> taskOf(String seat, String brief) {
+        for (Running hire : running) {
+            if (hire.seat.equals(seat) && hire.brief.equals(normal(brief))) {
+                return hire.task.isEmpty() ? Optional.empty() : Optional.of(hire.task);
             }
         }
         return Optional.empty();

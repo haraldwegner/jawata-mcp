@@ -128,7 +128,7 @@ def started():
     return [l for l in open(WS + "/started.log").read().splitlines() if l.strip()]
 
 def hire_pm():
-    return call("hire", {"hirer": "main", "seat": "pm", "seatFile": WS + "/pm.md", "brief": "z53 stored choice probe " + str(time.time()),
+    return call("hire", {"hirer": "main", "seat": "pm", "seatFile": WS + "/pm.md", "task": "the stored choice probe", "brief": "z53 stored choice probe " + str(time.time()),
                          "boardFile": WS + "/sprint-z53-plan.md", "workingDirectory": WS, "steps": [{"tool": "health_check", "arguments": {}}]})
 
 def finished_report(answer):
@@ -203,7 +203,7 @@ elif PHASE == "acp":
         s = call("brains", {"action": "set", "seat": "pm", "brain": "claude-code", "model": model})
         if not s.get("success"): bad("could not store %s: %s" % (model, json.dumps(s)[:200])); return {}, ""
         h = call("hire", {"hirer": "main", "seat": "pm", "seatFile": WS + "/pm.md",
-                          "brief": "Answer in one short line with only the name of the model you are running as. No tools. (" + str(time.time()) + ")",
+                          "task": "naming its model", "brief": "Answer in one short line with only the name of the model you are running as. No tools. (" + str(time.time()) + ")",
                           "boardFile": WS + "/sprint-z53-plan.md", "workingDirectory": WS, "steps": [{"tool": "health_check", "arguments": {}}]})
         r = finished_report(h)
         return r, str(r.get("report") or "")  # the summary the brain wrote: the short report carries no whole answer (28h z52)

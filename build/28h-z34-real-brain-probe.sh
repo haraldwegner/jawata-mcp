@@ -126,7 +126,7 @@ def call(tool, args, session=None):
     return {"_raw": answer}
 
 def hire(brief, hirer="main", seat="pm", session=None):
-    return call("hire", {"hirer": hirer, "seat": seat, "seatFile": WS + "/" + seat + ".md", "brief": brief,
+    return call("hire", {"hirer": hirer, "seat": seat, "seatFile": WS + "/" + seat + ".md", "task": "the real brain probe", "brief": brief,
                          "boardFile": WS + "/sprint-z30-plan.md", "workingDirectory": WS,
                          "steps": [{"tool": "health_check", "arguments": {}}]}, session)
 

@@ -289,6 +289,7 @@ class HireToolTest {
             .put("seat", seatName)
             .put("seatFile", seat.toString())
             .put("brief", "Describe every member of org.jawata.mcp.execution.")
+            .put("task", "describing the execution package")
             .put("workingDirectory", dir.toString())
             .set("steps", JSON.createArrayNode().add(
                 JSON.createObjectNode().put("tool", "compile_workspace")
@@ -2726,6 +2727,65 @@ class HireToolTest {
         assertAll(
             () -> assertTrue(afterTheFirst.isPresent(), "no observer session was kept for the issuer after its worker's flagged step"),
             () -> assertEquals(afterTheFirst, afterTheSecond, "the second flagged step was judged in a new observer session, not the first's"));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes D4: a hire without a task is refused in one sentence, before any brain starts")
+    void aHireWithoutATaskIsRefusedInOneSentence() throws Exception {
+        ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        args.remove("task");
+        ObjectNode blank = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        blank.put("task", "  ");
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
+
+        ToolResponse missing = hire.execute(args);
+        ToolResponse empty = hire.execute(blank);
+
+        assertAll(
+            () -> assertFalse(missing.isSuccess(), "a hire without a task ran"),
+            () -> assertTrue(missing.getError().getMessage().contains("task"), missing.getError().getMessage()),
+            () -> assertEquals(1, missing.getError().getMessage().split("\\. ").length, "more than one sentence: " + missing.getError().getMessage()),
+            () -> assertFalse(empty.isSuccess(), "a hire with a blank task ran"),
+            () -> assertEquals("INVALID_PARAMETER", missing.getError().getCode(), "refused as a wrong argument, before any brain starts"));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes D4: the task a hire is given is what the registry keeps for its card while it runs")
+    void theTaskIsKeptForTheCardWhileTheHireRuns() throws Exception {
+        ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        args.put("task", "implementing compaction size");
+        List<java.util.Optional<String>> seen = new java.util.ArrayList<>();
+        Runnable unsubscribe = HireRegistry.shared().subscribe(event -> {
+            if ("started".equals(event.kind()) && "cataloguer".equals(event.seat())) {
+                seen.add(HireRegistry.shared().taskOf(event.seat(), event.brief()));
+            }
+        });
+        try {
+            toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate()).execute(args);
+        } finally {
+            unsubscribe.run();
+        }
+
+        assertEquals(List.of(java.util.Optional.of("implementing compaction size")), seen, "the running hire's task was not kept for its card");
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes D4: a hire that continues the same seat's earlier session keeps that hire's name, so its card is one agent with a new task")
+    void aContinuedHireKeepsTheEarlierHiresName() throws Exception {
+        Map<String, Object> program = theStandInAcpProgram();
+        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
+        Path seat = seatFile(CATALOGUER_SEAT);
+        org.jawata.mcp.models.CallerIdentity principal = org.jawata.mcp.models.CallerIdentity.supplied("principal-d4-name");
+
+        Map<String, Object> first = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIREREMEMBER:bluebird"))));
+        Map<String, Object> second = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
+        Map<String, Object> elsewhere = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied("principal-d4-name-other"),
+            () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
+
+        assertAll(
+            () -> assertEquals(first.get("brainSessionId"), second.get("brainSessionId"), "CONTROL: the second hire did not continue the first"),
+            () -> assertEquals(first.get("name"), second.get("name"), "the continued hire was given a new name, so its card shows a new agent"),
+            () -> assertFalse(first.get("name").equals(elsewhere.get("name")), "a hire that continues nothing took another hire's name"));
     }
 
     @Test

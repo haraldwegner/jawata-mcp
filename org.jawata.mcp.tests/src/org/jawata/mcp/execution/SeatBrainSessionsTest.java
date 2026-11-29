@@ -18,15 +18,15 @@ class SeatBrainSessionsTest {
     void aPmStartsFreshAfterAnHourIdle() {
         AtomicLong now = new AtomicLong();
         SeatBrainSessions sessions = new SeatBrainSessions(now::get);
-        sessions.remember("z203-chat", "pm", "pm-session");
-        sessions.remember("z203-chat", "developer", "dev-session");
+        sessions.remember("z203-chat", "pm", "pm-session", "");
+        sessions.remember("z203-chat", "developer", "dev-session", "");
 
         now.set(TimeUnit.MINUTES.toMillis(59));
         Optional<String> withinTheHour = sessions.recall("z203-chat", "pm");
         now.set(TimeUnit.MINUTES.toMillis(60));
         Optional<String> afterTheHour = sessions.recall("z203-chat", "pm");
         Optional<String> developer = sessions.recall("z203-chat", "developer");
-        sessions.remember("z203-chat", "pm", "pm-second-session");
+        sessions.remember("z203-chat", "pm", "pm-second-session", "");
         now.set(TimeUnit.MINUTES.toMillis(90));
         Optional<String> rememberedAgain = sessions.recall("z203-chat", "pm");
 

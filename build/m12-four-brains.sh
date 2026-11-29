@@ -125,6 +125,7 @@ for brain in ("claude-code", "cursor", "copilot", "codex"):
         "hirer": "pm",
         "seat": "m12-probe",
         "seatFile": "%s/seat-%s.md" % (WS, brain),
+        "task": "the four brains probe",
         "brief": BRIEF,
         "workingDirectory": WORK,
         "steps": STEPS,

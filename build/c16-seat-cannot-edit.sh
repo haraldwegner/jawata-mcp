@@ -154,6 +154,7 @@ for brain in ("claude-code", "cursor", "copilot", "codex"):
         "hirer": "pm",
         "seat": "cataloguer",
         "seatFile": "%s/seat-%s.md" % (WS, brain),
+        "task": "the seat cannot edit probe",
         "brief": BRIEF,
         "workingDirectory": work,
         "steps": [{"tool": "health_check", "arguments": {}}],

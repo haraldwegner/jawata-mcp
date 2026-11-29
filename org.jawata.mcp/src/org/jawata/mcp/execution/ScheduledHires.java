@@ -233,6 +233,8 @@ public final class ScheduledHires implements SeatScheduler.Firing {
         arguments.put("seat", seat.name());
         arguments.put("seatFile", file.toString());
         arguments.put("brief", seat.brief());
+        // 28h-bugfixes D4: the hire tool refuses a hire without a task; a run the schedule fires says so on its card
+        arguments.put("task", "scheduled run");
         // THE HIRE TOOL REFUSES A HIRE WITH NO GATE, and a scheduled run has no lead to declare one, so it carries the one gate that holds for
         // any seat: the workspace still compiles after the run. A per-seat gate is a decision for the person, recorded in the plan.
         // The seat may name its own gate with schedule_gate:, which only strengthens the check; absent, it is the compile gate unchanged.

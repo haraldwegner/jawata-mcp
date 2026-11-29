@@ -79,6 +79,31 @@ class HireEntriesTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes D4: the card carries what the hire works on, from the task of the hire call, or from the engine's registry for a call that does not show it")
+    void theCardCarriesWhatTheHireWorksOn() throws InterruptedException {
+        ObjectNode withTask = withInput(hireCall("tool_call", "w1", "pending"), "main", "pm", "Plan the sprint and hire the leads.");
+        ((ObjectNode) withTask.get("rawInput")).put("task", "planning the sprint");
+        HireEntry own = watch.observe(withTask).orElseThrow();
+
+        org.jawata.mcp.execution.HireRegistry.Registration lead = org.jawata.mcp.execution.HireRegistry.shared()
+            .begin("chief-engineer", "Remove the setting and the gateway.", "removing the one-server switch", "", java.util.Optional.empty());
+        try {
+            HireEntry fromRegistry = watch.observe(withInput(hireCall("tool_call", "w2", "pending"), "pm", "chief-engineer",
+                "Remove the setting and the gateway.")).orElseThrow();
+            HireEntry none = watch.observe(withInput(hireCall("tool_call", "w3", "pending"), "pm", "tester", "Run the tests.")).orElseThrow();
+
+            org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("planning the sprint", own.workingOn()),
+                () -> assertEquals("planning the sprint", own.toMeta().path("workingOn").asText(), "the wire does not carry it: " + own.toMeta()),
+                () -> assertEquals("removing the one-server switch", fromRegistry.workingOn(), "the registry's task did not reach the card"),
+                () -> assertEquals("", none.workingOn(), "a hire nobody named a task for was given one"),
+                () -> assertTrue(!none.toMeta().has("workingOn"), "an empty task is on the wire: " + none.toMeta()));
+        } finally {
+            lead.close();
+        }
+    }
+
+    @Test
     @DisplayName("28h z42: a hire call the engine refused before any plan opened ends as a refused card that says why, so it is no running card and is still counted as an attempt; a running hire's card stays")
     void aRefusedHireCallLeavesNoWorkingCard() {
         watch.observe(withInput(hireCall("tool_call", "r1", "pending"), "main", "pm", "plan it"));

@@ -24,7 +24,7 @@ public final class SeatBrainSessions {
     private static final long PM_IDLE_LIMIT_MS = java.util.concurrent.TimeUnit.HOURS.toMillis(1);
 
     /** A brain session and when its seat last answered in it. */
-    private record Answered(String brainSessionId, long atMs) {
+    private record Answered(String brainSessionId, long atMs, String name) {
     }
 
     private final Map<String, Answered> sessions = new ConcurrentHashMap<>();
@@ -43,9 +43,22 @@ public final class SeatBrainSessions {
         return SHARED;
     }
 
-    /** Keeps {@code brainSessionId} as the session {@code seat} last answered in for {@code principalSession}. */
-    public void remember(String principalSession, String seat, String brainSessionId) {
-        sessions.put(key(principalSession, seat), new Answered(brainSessionId, clock.getAsLong()));
+    /**
+     * Keeps {@code brainSessionId} as the session {@code seat} last answered in for {@code principalSession}.
+     *
+     * @param name the first name of the hire that answered in it, which a hire continuing the session keeps (28h-bugfixes D4); empty for none
+     */
+    public void remember(String principalSession, String seat, String brainSessionId, String name) {
+        sessions.put(key(principalSession, seat), new Answered(brainSessionId, clock.getAsLong(), name == null ? "" : name));
+    }
+
+    /**
+     * The first name of the hire whose session {@link #recall} gives for {@code seat} in {@code principalSession}, so a hire that continues
+     * it is the same agent on its card (28h-bugfixes D4); none when nothing is continued or no name was kept.
+     */
+    public Optional<String> nameOf(String principalSession, String seat) {
+        return recall(principalSession, seat).flatMap(session -> Optional.ofNullable(sessions.get(key(principalSession, seat))))
+            .map(Answered::name).filter(name -> !name.isEmpty());
     }
 
     /** The brain session {@code seat} last answered in for {@code principalSession}, or none; none too for a pm idle an hour or more. */
