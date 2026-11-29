@@ -52,6 +52,10 @@ step "the distribution ships the Lombok agent, and it works" build/lombok-agent-
 # promises P0 to P8. Stage 11's audit found it run by hand at the checkpoint and by nothing at the release, so a release carried
 # no recorded result for it.
 step "the engine end-to-end gate on the built dist (28k-e2e.sh)" build/28k-e2e.sh
+# THE ONE SERVER (28h-bugfixes D2): every client reaches every workspace through the studio's forwarder. jawata-studio owns the
+# check (a headless Claude session over three throwaway engines of THIS dist); a red check refuses an engine release too.
+step "the one server reaches every workspace (jawata-studio/build/one-server-gate.sh)" \
+    "${JAWATA_STUDIO:-$ROOT/../jawata-studio}/build/one-server-gate.sh"
 step "whole suite, embedder ON (with the hollow-wiring and end-to-end gates)" build/run-suite.sh 4 --full
 
 # The same suite with the embedder switched off, as the CI job runs it. The end-to-end gate ran
@@ -72,4 +76,4 @@ fi
 echo "--- passed: the embedder switch took"
 
 echo
-echo "RELEASE GATE PASSED: skip wording, clean install, suite with the embedder on, suite with it off"
+echo "RELEASE GATE PASSED: skip wording, clean install, the one server, suite with the embedder on, suite with it off"
