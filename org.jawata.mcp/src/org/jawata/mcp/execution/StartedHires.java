@@ -20,14 +20,17 @@ public final class StartedHires {
     }
 
     /**
-     * The plan id a finished {@code hire} call answered with, when the answer says the hire is running; none for any other update.
+     * The plan id a finished {@code hire} call answered with, when the answer says the hire is running; none for any other update. A
+     * {@code hire_wait} also answers {@code running} with a {@code hireId}, for a hire somebody else may have started, so only an answer naming
+     * the role {@code hired}, which the hire tool's carries, counts (28h-bugfixes: a manager waiting on its chief engineer's developers made
+     * them its own).
      *
      * @param update a {@code tool_call_update} as the brain streamed it
      * @return the hire's plan id, or none
      */
     public static Optional<String> planOf(JsonNode update) {
         JsonNode answer = answerOf(update);
-        if ("running".equals(answer.path("state").asText("")) && answer.hasNonNull("hireId")) {
+        if ("running".equals(answer.path("state").asText("")) && answer.hasNonNull("hireId") && answer.hasNonNull("hired")) {
             return Optional.of(answer.get("hireId").asText());
         }
         return Optional.empty();
