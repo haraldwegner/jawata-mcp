@@ -90,6 +90,21 @@ public final class SeatSettingsService implements SeatSettings {
     }
 
     /**
+     * One role file's text as a hire reads it: the text on disk with the settings the studio stores beside the role texts laid over it in memory
+     * (Sprint 28h-bugfixes D1), the same overlay every reader of the seats folder gets.
+     *
+     * @param roleFile the role's file, in the seats folder or in its {@code own/} folder
+     * @return the laid text
+     * @throws java.io.IOException when the file cannot be read
+     */
+    public static String roleTextLaid(Path roleFile) throws java.io.IOException {
+        Path absolute = roleFile.toAbsolutePath();
+        Path folder = SeatFiles.beside(absolute, "x").getParent();
+        String role = absolute.getFileName().toString().replaceFirst("\\.md$", "");
+        return SeatFiles.laid(folder, role, Files.readString(absolute));
+    }
+
+    /**
      * Where a role file's text came from, for a refusal to name (Sprint 28h-bugfixes D1): the person's own text, with its date and the tools
      * the release's text of the same role lists, or the release's text.
      *

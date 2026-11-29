@@ -37,6 +37,88 @@ final class SeatFiles {
     static final String OWN_FOLDER = "own";
 
     /**
+     * The studio's settings file beside the role texts: per role, on or off, program and model, the size at which a hire is replaced, and the
+     * place in the workflow (Sprint 28h-bugfixes D1). The engine lays these over a role's text when it reads it, so they are never written into
+     * the text and nothing has to guess whether a text was edited.
+     */
+    static final String SETTINGS_FILE = ".settings.json";
+
+    /** The frontmatter keys a stored setting may stand for, in the order they are laid in. */
+    private static final List<String> LAID_KEYS = List.of("brain", "model", "enabled", "replace_at", "parent", "role", "escalates_to");
+
+    /**
+     * {@code text} with the settings stored for {@code role} in {@code folder}'s settings file laid over its frontmatter: each stored setting
+     * replaces the line of that key, an unstored key keeps the text's own line. The text on disk is never changed. A settings file that cannot be
+     * read lays nothing.
+     */
+    static String laid(Path folder, String role, String text) {
+        Map<String, String> stored = storedFor(folder, role);
+        if (stored.isEmpty() || !text.startsWith("---")) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder(text.length() + 96);
+        int fences = 0;
+        boolean placed = false;
+        for (String line : text.split("(?<=\n)")) {
+            String trimmed = line.strip();
+            if (trimmed.equals("---")) {
+                fences++;
+                if (fences == 2 && !placed) {
+                    appendLines(out, stored);
+                    placed = true;
+                }
+            } else if (fences == 1 && stored.keySet().stream().anyMatch(key -> trimmed.startsWith(key + ":"))) {
+                continue;
+            }
+            out.append(line);
+            if (fences == 1 && !placed && trimmed.startsWith("name:")) {
+                appendLines(out, stored);
+                placed = true;
+            }
+        }
+        return out.toString();
+    }
+
+    private static void appendLines(StringBuilder out, Map<String, String> stored) {
+        stored.forEach((key, value) -> out.append(key).append(": ").append(value).append('\n'));
+    }
+
+    /** The settings stored for one role, as frontmatter key and value in {@link #LAID_KEYS} order; empty when none, or when the file cannot be read. */
+    private static Map<String, String> storedFor(Path folder, String role) {
+        Path file = folder.resolve(SETTINGS_FILE);
+        if (!Files.isRegularFile(file)) {
+            return Map.of();
+        }
+        com.fasterxml.jackson.databind.JsonNode seat;
+        try {
+            seat = new com.fasterxml.jackson.databind.ObjectMapper().readTree(Files.readString(file)).path("seats").path(role);
+        } catch (IOException | RuntimeException unreadable) {
+            return Map.of();
+        }
+        Map<String, String> found = new java.util.HashMap<>();
+        if (seat.path("enabled").isBoolean() && !seat.path("enabled").asBoolean()) {
+            found.put("enabled", "false");
+        }
+        put(found, "brain", seat.path("brain"));
+        put(found, "model", seat.path("model"));
+        put(found, "replace_at", seat.path("replace_at"));
+        put(found, "parent", seat.path("workflow").path("parent"));
+        put(found, "role", seat.path("workflow").path("role"));
+        if (seat.path("workflow").isObject()) {
+            found.put("escalates_to", seat.path("workflow").path("escalates_to").asText(""));
+        }
+        Map<String, String> ordered = new java.util.LinkedHashMap<>();
+        LAID_KEYS.stream().filter(found::containsKey).forEach(key -> ordered.put(key, found.get(key)));
+        return ordered;
+    }
+
+    private static void put(Map<String, String> found, String key, com.fasterxml.jackson.databind.JsonNode value) {
+        if (value.isTextual() && !value.asText().isBlank()) {
+            found.put(key, value.asText().strip());
+        }
+    }
+
+    /**
      * The file a role's text is read from: the person's own text when there is one, otherwise the release's (Sprint 28h-bugfixes D1).
      *
      * @param folder the seats folder
@@ -101,9 +183,11 @@ final class SeatFiles {
         List<String> unreadable = new ArrayList<>();
         for (Path release : candidates) {
             // Sprint 28h-bugfixes D1: a role the person gave an own text runs on that one; the release's text stays the fallback.
-            Path file = fileOf(folder, release.getFileName().toString().replaceFirst("\\.md$", ""));
+            String role = release.getFileName().toString().replaceFirst("\\.md$", "");
+            Path file = fileOf(folder, role);
             try {
-                seats.add(parsed(file, Files.readString(file)));
+                // and with the settings the studio stores beside the texts laid over it, in memory only
+                seats.add(parsed(file, laid(folder, role, Files.readString(file))));
             } catch (IOException | RuntimeException e) {
                 unreadable.add(file.getFileName() + ": " + e.getMessage());
             }

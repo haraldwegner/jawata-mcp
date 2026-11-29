@@ -3433,6 +3433,23 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes D1 step 1.4: a role switched off in the studio's settings file, its text carrying no such line, is refused a hire")
+    void aRoleSwitchedOffInTheStoredSettingsIsRefusedThoughItsTextSaysNothing() throws Exception {
+        Map<String, String> settings = settingsWithASeatsFolder();
+        Path folder = Path.of(settings.get(org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING));
+        assertFalse(CATALOGUER_SEAT.contains("enabled:"), "control: the role text says nothing of on or off");
+        ToolResponse whileOn = toolWithSettings(new StandsIn(host, aBrainThatAnswers()), settings).execute(sealedHireArgs("cataloguer"));
+        Files.writeString(folder.resolve(".settings.json"), "{\"seats\": {\"cataloguer\": {\"enabled\": false}}}");
+
+        ToolResponse whileOff = toolWithSettings(aHostThatMustNotSpawn(), settings).execute(sealedHireArgs("cataloguer"));
+
+        assertAll(
+            () -> assertTrue(whileOn.isSuccess(), "CONTROL: the role was refused while on: " + whileOn.getError()),
+            () -> assertFalse(whileOff.isSuccess(), "a role switched off in the stored settings was hired"),
+            () -> assertEquals(CATALOGUER_SEAT, Files.readString(folder.resolve("cataloguer.md")), "the role text on disk is untouched"));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes D1: a role file passed for a role the seats folder holds is refused, naming the file the engine reads; that file itself is taken")
     void aRoleFilePassedForARoleInTheSeatsFolderIsRefused() throws Exception {
         Map<String, String> settings = settingsWithASeatsFolder();

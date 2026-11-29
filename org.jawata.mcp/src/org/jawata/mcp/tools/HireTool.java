@@ -1643,7 +1643,8 @@ public class HireTool extends NeutralTool {
 
     /** Package-private so a test can hand over text without a file on disk. */
     String readSeatFile(String path) throws IOException {
-        return Files.readString(Path.of(path));
+        // Sprint 28h-bugfixes D1: with the settings the studio stores beside the role texts laid over it, never written into it.
+        return SeatSettingsService.roleTextLaid(Path.of(path));
     }
 
     /**

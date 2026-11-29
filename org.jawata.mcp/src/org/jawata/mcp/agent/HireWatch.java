@@ -312,7 +312,8 @@ final class HireWatch {
 
     private void readSeatFile(Live hire) {
         try {
-            SeatHire file = SeatHire.read(Files.readString(Path.of(hire.seatFile)));
+            // Sprint 28h-bugfixes D1: with the settings the studio stores beside the role texts laid over it, as a hire reads it.
+            SeatHire file = SeatHire.read(org.jawata.mcp.execution.SeatSettingsService.roleTextLaid(Path.of(hire.seatFile)));
             // A seat file that names no brain does not become Claude on the card.
             if (file.brain() == null) {
                 hire.brain = Optional.empty();
