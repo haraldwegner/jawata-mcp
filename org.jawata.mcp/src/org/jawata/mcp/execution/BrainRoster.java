@@ -273,6 +273,7 @@ public final class BrainRoster {
                 "--setting-sources", "project", "--system-prompt", PROBE_PROMPT, "--tools", "");
             case "codex" -> List.of("exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", PROBE_PROMPT);
             case "cursor" -> List.of("--print", "--output-format", "json", "--trust", "--mode", "plan");
+            case "antigravity" -> List.of("--output-format", "stream-json", "--mode", "plan");
             default -> List.of("-p", PROBE_PROMPT, "--output-format", "json", "--disable-builtin-mcps");
         });
         if (model != null) {
@@ -281,6 +282,10 @@ public final class BrainRoster {
         }
         if ("cursor".equals(brain)) {
             args.add(PROBE_PROMPT);
+        }
+        // Attached to its flag, as in AntigravityDialect: agy takes the next flag for the prompt otherwise.
+        if ("antigravity".equals(brain)) {
+            args.add("-p=" + PROBE_PROMPT);
         }
         return args;
     }
@@ -333,6 +338,20 @@ public final class BrainRoster {
                 } else {
                     answer = parsed(text.strip()).map(tree -> textOf(tree.get("result"))).or(() -> firstLine(text)).orElse(null);
                     ok = answer != null;
+                }
+            }
+            case "antigravity" -> {
+                String status = null;
+                for (String line : text.split("\n")) {
+                    Optional<JsonNode> event = parsed(line.strip());
+                    if (event.isPresent() && "result".equals(event.get().path("event").asText(""))) {
+                        status = event.get().path("result").path("status").asText("");
+                        answer = textOf(event.get().path("result").get("response"));
+                    }
+                }
+                ok = answer != null && "SUCCESS".equals(status);
+                if (!ok) {
+                    error = status == null ? firstLine(text).orElse("Antigravity returned no answer") : "Antigravity ended with status " + status;
                 }
             }
             default -> {

@@ -300,6 +300,26 @@ class BrainRosterTest {
     }
 
     @Test
+    void anAntigravityTestRunOnlyPlansAndThePromptIsAttachedToItsFlag() throws IOException {
+        assertEquals(List.of("--output-format", "stream-json", "--mode", "plan", "--model", "fast", "-p=" + PROMPT), argumentsOf("antigravity", "agy", "fast", "echo x"));
+    }
+
+    @Test
+    void antigravityAnswersInItsOwnFormat() throws IOException {
+        program("agy", "printf '%s\\n' '{\"event\":\"init\",\"init\":{\"tools\":[]}}' "
+            + "'{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"OK\\n\"}}'");
+        assertAnswered("antigravity", "OK");
+    }
+
+    @Test
+    void anAntigravityTestRunThatDidNotAnswerSaysWhy() throws IOException {
+        program("agy", "echo 'flags provided but not defined: -x'; exit 2");
+        assertFailed("antigravity", "flags provided but not defined: -x");
+        program("agy", "echo '{\"event\":\"result\",\"result\":{\"status\":\"ERROR\",\"response\":\"\"}}'");
+        assertFailed("antigravity", "Antigravity ended with status ERROR");
+    }
+
+    @Test
     void theTestRunsFolderIsGoneAfterwards() throws IOException {
         Path seen = bin.resolve("where.txt");
         program("codex", "pwd > '" + seen + "'; touch left-behind; echo '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"OK\"}}'");
