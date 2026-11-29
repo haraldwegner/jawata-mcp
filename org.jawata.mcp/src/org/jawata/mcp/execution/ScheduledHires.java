@@ -222,8 +222,9 @@ public final class ScheduledHires implements SeatScheduler.Firing {
         if (file == null) {
             throw new IllegalStateException("seat '" + seat.name() + "' is not one this scheduler read");
         }
-        // The file is the truth at the moment of firing: a seat the person has since switched off does not run.
-        Map<String, String> front = Frontmatter.frontmatter(Files.readString(file));
+        // The file is the truth at the moment of firing: a seat the person has since switched off does not run. Read through the role door, which
+        // lays the Seats page's settings over the text, since the studio writes the switch there and never into the role text (28h-bugfixes C1).
+        Map<String, String> front = Frontmatter.frontmatter(SeatSettingsService.roleTextLaid(file));
         if (!Frontmatter.readSwitch("enabled", front.get("enabled"), true)) {
             log.info(() -> "seat '" + seat.name() + "' is switched off, so its scheduled run is skipped");
             return;

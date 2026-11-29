@@ -178,6 +178,23 @@ class ScheduledHiresTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes C1: a seat switched off on the Seats page, which writes the settings file and never the role text, does not fire")
+    void aSeatSwitchedOffOnTheSeatsPageDoesNotFire() throws Exception {
+        Path file = seat("architect.md", "name: architect\nschedule: \"* * * * *\"");
+        RecordingDoor door = new RecordingDoor(ToolResponse.success(Map.of()));
+        ScheduledHires hires = new ScheduledHires(door, work, Map.of("architect", file), SeatTree.standard());
+        SeatScheduler.ScheduledSeat due = new SeatScheduler.ScheduledSeat("architect", "* * * * *", "b");
+
+        hires.fire(due);
+        assertEquals(1, door.hires.size(), "CONTROL: switched on, it is hired");
+
+        Files.writeString(file.getParent().resolve(".settings.json"), "{\"seats\": {\"architect\": {\"enabled\": false}}}");
+        hires.fire(due);
+
+        assertEquals(1, door.hires.size(), "the seat the Seats page switched off was hired again: its switch was read from the role text alone");
+    }
+
+    @Test
     @DisplayName("a hire the tool refuses is thrown by seat name, so the scheduler reports it and goes on")
     void aRefusedHireIsReportedByName() throws Exception {
         Path file = seat("architect.md", "name: architect\nschedule: \"* * * * *\"");
