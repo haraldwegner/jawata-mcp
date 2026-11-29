@@ -77,7 +77,7 @@ class LeadLoopTest {
         CountDownLatch started = new CountDownLatch(1);
         Thread child = new Thread(() -> {
             HireRegistry.shared().nextHireIsBackground();
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "m12 " + planId, leadId)) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "m12 " + planId, "", leadId, Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 started.countDown();
                 if (startsWorkWhen != null && !startsWorkWhen.await(60, TimeUnit.SECONDS)) {
@@ -166,7 +166,7 @@ class LeadLoopTest {
                 told.add(event);
             }
         });
-        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead whose brain dies", "c27-main");
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead whose brain dies", "", "c27-main", Optional.empty());
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
@@ -219,7 +219,7 @@ class LeadLoopTest {
                 told.add(event);
             }
         });
-        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead that reads no inbox", "c27-main-2");
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead that reads no inbox", "", "c27-main-2", Optional.empty());
         try {
             HireRegistry.shared().planOpened(lead);
             aHireIsOut(lead, child, "the code is written", 1_500, null);
@@ -248,7 +248,7 @@ class LeadLoopTest {
         String lead = "c27-lead-unshown";
         String taken = "c27-child-taken";
         String late = "c27-child-late";
-        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead whose run took a report it never showed", "c27-main-3");
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead whose run took a report it never showed", "", "c27-main-3", Optional.empty());
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox inbox = HireRegistry.shared().inboxFor(lead);
@@ -280,7 +280,7 @@ class LeadLoopTest {
     void aReportShownToABrainWhoseOutputEndedIsNotTakenAsRead() throws Exception {
         String lead = "c27-lead-output-ended";
         String child = "c27-child-output-ended";
-        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead whose brain's output ends", "c27-main-5");
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead whose brain's output ends", "", "c27-main-5", Optional.empty());
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
@@ -307,7 +307,7 @@ class LeadLoopTest {
     @DisplayName("the C27 audit: a lead whose brain dies while a hire of its runs long ends within seconds, not after its own wall-clock ceiling")
     void aLeadWhoseBrainDiesWithALongHireOutEndsWithinSeconds() throws Exception {
         String lead = "c27-lead-died-long";
-        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead whose brain dies with a long hire out", "c27-main-4");
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "c27 a lead whose brain dies with a long hire out", "", "c27-main-4", Optional.empty());
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
@@ -353,7 +353,7 @@ class LeadLoopTest {
         String lead = "c27-lead-window";
         try (HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead)) {
             HireRegistry.shared().nextHireIsBackground();
-            try (HireRegistry.Registration closing = HireRegistry.shared().begin("developer", "window c27-child-w", "c27-server-session-w")) {
+            try (HireRegistry.Registration closing = HireRegistry.shared().begin("developer", "window c27-child-w", "", "c27-server-session-w", Optional.empty())) {
                 HireRegistry.shared().planOpened("c27-child-w");
             }
 
@@ -384,7 +384,7 @@ class LeadLoopTest {
         });
         try (HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead)) {
             HireRegistry.shared().nextHireIsBackground();
-            hire[0] = HireRegistry.shared().begin("developer", "race c27-child-r", "c27-server-session-r");
+            hire[0] = HireRegistry.shared().begin("developer", "race c27-child-r", "", "c27-server-session-r", Optional.empty());
             HireRegistry.shared().planOpened("c27-child-r");
 
             HireRegistry.shared().startedBy("c27-child-r", lead);

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -74,7 +75,7 @@ class HireStalledDeliveryTest {
             if (inTheBackground) {
                 HireRegistry.shared().nextHireIsBackground();
             }
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin(seat, brief, session)) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin(seat, brief, "", session, Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 registered.countDown();
                 release.await();

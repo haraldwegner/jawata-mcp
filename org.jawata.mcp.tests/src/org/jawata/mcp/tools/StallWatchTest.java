@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.models.ToolResponse;
@@ -23,7 +24,7 @@ class StallWatchTest {
     @DisplayName("28h z28: the watchdog tick stops a hire quiet past the ceiling the host set and answers it as a stall with the seconds; with the ceiling off nothing is stopped")
     void aQuietHireIsStoppedByTheTickAndAnsweredAsAStall() throws Exception {
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration quiet = hires.begin("developer", "z28 watch quiet", "")) {
+        try (HireRegistry.Registration quiet = hires.begin("developer", "z28 watch quiet", "", "", Optional.empty())) {
             hires.planOpened("plan-z28-watch-quiet");
             Thread.sleep(1_300);
 
@@ -51,7 +52,7 @@ class StallWatchTest {
         HireRegistry hires = HireRegistry.shared();
         List<HireRegistry.Event> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
         Runnable unsubscribe = hires.subscribe(heard::add);
-        try (HireRegistry.Registration quiet = hires.begin("developer", "z28 watch tells", "")) {
+        try (HireRegistry.Registration quiet = hires.begin("developer", "z28 watch tells", "", "", Optional.empty())) {
             hires.planOpened("plan-z28-watch-tells");
             Thread.sleep(1_300);
 
@@ -78,7 +79,7 @@ class StallWatchTest {
         HireRegistry hires = HireRegistry.shared();
         ToolResponse[] answered = new ToolResponse[1];
         Thread hire = new Thread(() -> {
-            try (HireRegistry.Registration running = hires.begin("developer", "d58c cut answer", "")) {
+            try (HireRegistry.Registration running = hires.begin("developer", "d58c cut answer", "", "", Optional.empty())) {
                 hires.planOpened("plan-d58c-cut-answer");
                 running.replaceAt(1_000);
                 hires.noteText("STEP: wrote the first file\n");
@@ -105,7 +106,7 @@ class StallWatchTest {
     @DisplayName("28h z28: a hire stopped by the person is answered as the person's stop, not as a stall")
     void aPersonsStopIsStillThePersons() throws Exception {
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration stoppedByPerson = hires.begin("developer", "z28 watch person", "")) {
+        try (HireRegistry.Registration stoppedByPerson = hires.begin("developer", "z28 watch person", "", "", Optional.empty())) {
             hires.planOpened("plan-z28-watch-person");
             hires.stopTree("plan-z28-watch-person", null);
             Thread.interrupted();

@@ -64,7 +64,7 @@ class HireEntriesTest {
     private void issued(String seat, String brief, String callerId, String planId) throws InterruptedException {
         java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (org.jawata.mcp.execution.HireRegistry.Registration ignored = org.jawata.mcp.execution.HireRegistry.shared().begin(seat, brief, callerId)) {
+            try (org.jawata.mcp.execution.HireRegistry.Registration ignored = org.jawata.mcp.execution.HireRegistry.shared().begin(seat, brief, "", callerId, Optional.empty())) {
                 org.jawata.mcp.execution.HireRegistry.shared().planOpened(planId);
                 started.countDown();
                 release.await();
@@ -352,7 +352,7 @@ class HireEntriesTest {
         HireEntry idle = watch.entry("t1").orElseThrow();
 
         try (org.jawata.mcp.execution.HireRegistry.Registration running =
-                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "build the stage", "")) {
+                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "build the stage", "", "", Optional.empty())) {
             org.jawata.mcp.execution.HireRegistry.shared().noteToolCall("");
             org.jawata.mcp.execution.HireRegistry.shared().noteUsage(java.util.OptionalLong.of(4_000), java.util.OptionalDouble.of(0.25));
             HireEntry working = watch.entry("t1").orElseThrow();
@@ -382,7 +382,7 @@ class HireEntriesTest {
         java.util.List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         Runnable unsubscribe = org.jawata.mcp.execution.HireRegistry.shared().subscribe(event -> told.add(event.kind() + " " + event.planId()));
         try (org.jawata.mcp.execution.HireRegistry.Registration running =
-                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "z85 card", "")) {
+                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "z85 card", "", "", Optional.empty())) {
             org.jawata.mcp.execution.HireRegistry.shared().planOpened("plan-z85-card");
             org.jawata.mcp.execution.HireRegistry.shared().noteText("STEP: reading the class\nthen more\nSTEP: ren");
             org.jawata.mcp.execution.HireRegistry.shared().noteText("aming it\nand some words\n");
@@ -433,7 +433,7 @@ class HireEntriesTest {
     void aRunningHiresTranscriptShowsItsCallsSoFar() {
         watch.observe(withInput(hireCall("tool_call", "t1", "pending"), "main", "developer", "build the stage"));
         try (org.jawata.mcp.execution.HireRegistry.Registration running =
-                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "build the stage", "")) {
+                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "build the stage", "", "", Optional.empty())) {
             org.jawata.mcp.execution.HireRegistry.shared().noteToolCall("Read Foo.java");
             org.jawata.mcp.execution.HireRegistry.shared().noteToolCall("Edit Foo.java");
 
@@ -640,7 +640,7 @@ class HireEntriesTest {
         java.util.List<org.jawata.mcp.execution.HireRegistry.Event> events = new java.util.concurrent.CopyOnWriteArrayList<>();
         Runnable unsubscribe = org.jawata.mcp.execution.HireRegistry.shared().subscribe(events::add);
         try (org.jawata.mcp.execution.HireRegistry.Registration running =
-                 org.jawata.mcp.execution.HireRegistry.shared().begin("retry-seat", "retry brief for the audit", "audit-chat")) {
+                 org.jawata.mcp.execution.HireRegistry.shared().begin("retry-seat", "retry brief for the audit", "", "audit-chat", Optional.empty())) {
             org.jawata.mcp.execution.HireRegistry.shared().planOpened("audit-plan-retry");
             org.jawata.mcp.execution.HireRegistry.shared().record("retry-seat", "retry brief for the audit",
                 JSON.createObjectNode().put("plan", "audit-plan-retry").put("name", "Ida").put("cleanExit", true).put("answer", "ok"));

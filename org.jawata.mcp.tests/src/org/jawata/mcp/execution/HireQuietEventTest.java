@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,7 @@ class HireQuietEventTest {
     void aHireThatGoesQuietIsAnnouncedOncePerStretchOfQuiet() throws Exception {
         List<HireRegistry.Event> heard = new ArrayList<>();
         Runnable unsubscribe = HireRegistry.shared().subscribe(heard::add);
-        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("chief-engineer", "a quiet task z28 event", "lead-z28-event")) {
+        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("chief-engineer", "a quiet task z28 event", "", "lead-z28-event", Optional.empty())) {
             HireRegistry.shared().planOpened("plan-z28-quiet-event");
             HireRegistry.shared().noteQuiet(3_600);
             int beforeTheCeiling = stalledEventsOf("plan-z28-quiet-event", heard).size();

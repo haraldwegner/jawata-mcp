@@ -50,7 +50,7 @@ class HireClaimsTest {
         CountDownLatch registered = new CountDownLatch(1);
         Running[] holder = new Running[1];
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration registration = HireRegistry.shared().begin(seat, brief, issuedBy)) {
+            try (HireRegistry.Registration registration = HireRegistry.shared().begin(seat, brief, "", issuedBy, Optional.empty())) {
                 holder[0].claimed.set(registration.claim(List.of(packages)));
                 HireRegistry.shared().planOpened(planId);
                 registered.countDown();

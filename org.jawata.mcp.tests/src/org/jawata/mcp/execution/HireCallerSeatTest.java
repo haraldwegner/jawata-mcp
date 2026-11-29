@@ -25,7 +25,7 @@ class HireCallerSeatTest {
     @DisplayName("the seat of a caller is the seat of the running hire whose plan id it presents, main for a principal brain's key, and nothing for a caller nobody knows")
     void theRegistryKnowsTheSeatOfItsCallers() {
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration running = hires.begin("developer", "z25-brief", "")) {
+        try (HireRegistry.Registration running = hires.begin("developer", "z25-brief", "", "", Optional.empty())) {
             hires.planOpened("plan-z25-developer");
             hires.speaksFor("z25-principal-key", "z25-chat");
 

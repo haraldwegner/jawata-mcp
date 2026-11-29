@@ -224,15 +224,10 @@ public final class HireRegistry {
      * the id of the caller that issued it, so two hires of one seat in one conversation can be told apart. A stop mark left on this thread by an
      * earlier hire is dropped: it would otherwise end this hire the moment its brain's process started. Registering, stopping and closing take
      * turns, so a stop cannot mark a thread whose hire has just closed.
-     */
-    public synchronized Registration begin(String seat, String brief, String conversationKey) {
-        return begin(seat, brief, "", conversationKey, Optional.empty());
-    }
-
-    /**
-     * Registers a hire as {@link #begin(String, String, String)} does, with the {@code task} its card shows (28h-bugfixes D4), and, for a hire
-     * that continues the same seat's earlier session, that hire's {@code name}, so the card is the same agent with a new task. A name another
-     * running hire carries is not taken again: two running agents of one name could not be told apart.
+     *
+     * <p>The hire carries the {@code task} its card shows (28h-bugfixes D4), and, for a hire that continues the same seat's earlier session,
+     * that hire's {@code name}, so the card is the same agent with a new task. A name another running hire carries is not taken again: two
+     * running agents of one name could not be told apart.</p>
      */
     public synchronized Registration begin(String seat, String brief, String task, String conversationKey, Optional<String> continuing) {
         // The names are drawn for the whole chat the hire traces back to, not for the lead that issued it: two chief engineers under two project

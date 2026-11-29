@@ -3,6 +3,7 @@ package org.jawata.mcp.agent;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.jawata.mcp.execution.HireRegistry;
@@ -35,7 +36,7 @@ class HireStalledCardTest {
     @DisplayName("28h z28: running, then stalled once it has shown no sign of life for the ceiling, running again when it acts, and the hire's own state once it has answered")
     void theCardSaysStalledWhileTheHireIsQuiet() throws Exception {
         watch.observe(call("tool_call", "c1", "pending")).orElseThrow();
-        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("chief-engineer", "a quiet task", "")) {
+        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("chief-engineer", "a quiet task", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("plan-z28-card-quiet");
             HireEntry justStarted = watch.entry("c1").orElseThrow();
             Thread.sleep(1_300);

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -76,7 +77,7 @@ class StepsInFlightTest {
         CountDownLatch registered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         Thread hire = new Thread(() -> {
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "m11 steps in flight", "m11-caller")) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "m11 steps in flight", "", "m11-caller", Optional.empty())) {
                 HireRegistry.shared().planOpened(working.toString());
                 registered.countDown();
                 release.await();

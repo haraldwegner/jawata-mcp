@@ -366,7 +366,7 @@ class AcpBrainSessionTest {
     @DisplayName("S9: while a hire's brain works, the registry of running hires holds the tool calls it has made and the context size and cost its last usage report carried, and drops them when the hire ends")
     void aRunningHiresProgressFollowsItsBrainsStream() throws Exception {
         List<String> seen = new java.util.ArrayList<>();
-        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", "SPEND", "")) {
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", "SPEND", "", "", Optional.empty())) {
             AcpBrainSession.run(host, agent, HireSite.in(dir), "SPEND", null, List.of(), Optional.empty(),
                 HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, update -> {
                     HireRegistry.Progress now = HireRegistry.shared().progress("developer", "SPEND").orElseThrow();
@@ -459,7 +459,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h z120: a file a hired brain writes with its own editor is kept as written by that hire's plan, while it still runs")
     void aHiredBrainsOwnWriteIsKeptForItsPlan() throws Exception {
-        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "own write", "")) {
+        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "own write", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("plan-own-writes-1");
             hire("CLAUDEWRITE:/p/src/OwnWrite.java");
 
@@ -704,7 +704,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h z129 (c): a running hire's call line names the file, which Claude's adapter sends only after it has opened the call")
     void aRunningCallLineNamesTheFileSentLater() throws Exception {
-        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", "CLAUDEREAD:/w/src/A.java", "")) {
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", "CLAUDEREAD:/w/src/A.java", "", "", Optional.empty())) {
             hire("CLAUDEREAD:/w/src/A.java");
 
             assertEquals(List.of("Read File /w/src/A.java"),

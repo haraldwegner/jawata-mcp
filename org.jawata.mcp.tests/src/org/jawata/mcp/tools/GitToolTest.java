@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.execution.PersonsWords;
@@ -136,7 +137,7 @@ class GitToolTest {
     void aFileARunningHireAlsoWroteIsRefused() throws Exception {
         Files.writeString(repo.resolve("a.txt"), "two\n");
         String plan = hireThatChanged(true, "a.txt");
-        try (HireRegistry.Registration other = HireRegistry.shared().begin("developer", "z120 still running", "")) {
+        try (HireRegistry.Registration other = HireRegistry.shared().begin("developer", "z120 still running", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("plan-z120-running");
             org.jawata.mcp.execution.WrittenFiles.shared().record(plan, List.of(repo.resolve("a.txt").toString()));
             org.jawata.mcp.execution.WrittenFiles.shared().record("plan-z120-running", List.of(repo.resolve("a.txt").toString()));
@@ -475,7 +476,7 @@ class GitToolTest {
         ObjectNode arguments = JSON.createObjectNode().put("action", "commit").put("folder", repo.toString()).put("planId", plan).put("message", "Step 1");
 
         ToolResponse answer;
-        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", "s3 developer asks to commit", "")) {
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", "s3 developer asks to commit", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("s3-developer");
             answer = CallerIdentity.supplied("s3-developer").speaking(() -> git.execute(arguments));
         }
@@ -490,7 +491,7 @@ class GitToolTest {
     @DisplayName("28h Stage 28 (h): a hire of the chief-engineer seat is refused release with SEAT_NOT_ALLOWED, before anything is pushed")
     void aChiefEngineerHireMayNotRelease() throws Exception {
         ToolResponse answer;
-        try (HireRegistry.Registration running = HireRegistry.shared().begin("chief-engineer", "s3 chief asks to release", "")) {
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("chief-engineer", "s3 chief asks to release", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("s3-chief");
             answer = release("s3-chief", "v9.9.9");
         }
@@ -508,7 +509,7 @@ class GitToolTest {
         ObjectNode arguments = JSON.createObjectNode().put("action", "commit").put("folder", repo.toString()).put("planId", plan).put("message", "Step 1 by the pm");
 
         ToolResponse answer;
-        try (HireRegistry.Registration running = HireRegistry.shared().begin("pm", "s3 pm commits", "")) {
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("pm", "s3 pm commits", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("s3-pm");
             answer = CallerIdentity.supplied("s3-pm").speaking(() -> git.execute(arguments));
         }
@@ -539,7 +540,7 @@ class GitToolTest {
         HireRegistry.shared().startedBy(plan, "s3-chief-discard");
 
         ToolResponse answer;
-        try (HireRegistry.Registration running = HireRegistry.shared().begin("chief-engineer", "s3 chief discards", "")) {
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("chief-engineer", "s3 chief discards", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("s3-chief-discard");
             answer = discard("s3-chief-discard", plan, repo, "a.txt");
         }

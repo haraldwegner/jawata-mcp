@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -79,7 +80,7 @@ class AgentControlStopTest {
     private static Thread aRunningHire(CountDownLatch interrupted) throws InterruptedException {
         CountDownLatch registered = new CountDownLatch(1);
         Thread worker = new Thread(() -> {
-            try (HireRegistry.Registration registration = HireRegistry.shared().begin(SEAT, BRIEF, "")) {
+            try (HireRegistry.Registration registration = HireRegistry.shared().begin(SEAT, BRIEF, "", "", Optional.empty())) {
                 registered.countDown();
                 Thread.sleep(30_000);
             } catch (InterruptedException e) {
@@ -98,7 +99,7 @@ class AgentControlStopTest {
         CountDownLatch registered = new CountDownLatch(1);
         CountDownLatch ended = new CountDownLatch(1);
         Thread worker = new Thread(() -> {
-            try (HireRegistry.Registration registration = HireRegistry.shared().begin(SEAT, BRIEF, "")) {
+            try (HireRegistry.Registration registration = HireRegistry.shared().begin(SEAT, BRIEF, "", "", Optional.empty())) {
                 registered.countDown();
                 try {
                     Thread.sleep(30_000);

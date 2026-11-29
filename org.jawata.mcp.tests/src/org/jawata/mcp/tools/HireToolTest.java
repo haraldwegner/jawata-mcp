@@ -13,6 +13,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.jawata.core.host.HostCommand;
 import org.jawata.core.host.HostOS;
@@ -721,7 +722,7 @@ class HireToolTest {
     @DisplayName("28h z25: a hire made from a running developer's own session that names the chief engineer as its hirer is refused before any brain starts; the same call from a caller nobody registered is judged as before")
     void aHirerThatIsNotTheCallerIsRefused() throws Exception {
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration developer = hires.begin("developer", "z25-tool-brief", "")) {
+        try (HireRegistry.Registration developer = hires.begin("developer", "z25-tool-brief", "", "", Optional.empty())) {
             hires.planOpened("plan-z25-tool");
             StandsIn asTheDeveloper = new StandsIn(host, aBrainThatAnswers());
             ObjectNode claimed = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
@@ -758,7 +759,7 @@ class HireToolTest {
         String sprint = dir.resolve("z26-sprint-plan.md").toString();
         String otherSprint = dir.resolve("z26-other-sprint-plan.md").toString();
         String pmSeat = CATALOGUER_SEAT.replace("name: cataloguer", "name: pm");
-        try (HireRegistry.Registration firstPm = hires.begin("pm", "z26 the first pm", "")) {
+        try (HireRegistry.Registration firstPm = hires.begin("pm", "z26 the first pm", "", "", Optional.empty())) {
             hires.planOpened("plan-z26-first-pm");
             assertTrue(firstPm.claim(List.of(hires.sprintClaim(sprint))).isEmpty(), "the running pm could not take its own sprint");
 
@@ -2270,7 +2271,7 @@ class HireToolTest {
         args.put("observerSeatFile", seatFile(CATALOGUER_SEAT).toString());
 
         // The issuer is a chief engineer's own session, as in production (28h z25: a session that is no seat's may not hire as one).
-        try (HireRegistry.Registration chief = HireRegistry.shared().begin("chief-engineer", "f7 judge issuer", "")) {
+        try (HireRegistry.Registration chief = HireRegistry.shared().begin("chief-engineer", "f7 judge issuer", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("principal-f7-judge-issuer");
             org.jawata.mcp.models.CallerIdentity.supplied("principal-f7-judge-issuer").speaking(() -> hire.execute(args));
         }
@@ -2577,7 +2578,7 @@ class HireToolTest {
      * the caller's id is registered as the plan id of a running chief-engineer hire for as long as the call lasts.
      */
     private static <T> T asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity who, java.util.function.Supplier<T> call) {
-        try (HireRegistry.Registration chief = HireRegistry.shared().begin("chief-engineer", "d4 session " + who.id(), "")) {
+        try (HireRegistry.Registration chief = HireRegistry.shared().begin("chief-engineer", "d4 session " + who.id(), "", "", Optional.empty())) {
             HireRegistry.shared().planOpened(who.id());
             return who.speaking(call);
         }
@@ -2630,7 +2631,7 @@ class HireToolTest {
             com.fasterxml.jackson.databind.node.ObjectNode kept = JSON.createObjectNode().put("plan", plan).put("costUsd", 0.25);
             kept.putObject("tokens").put("spent", 700);
             kept.putObject("journalRow").putObject("detail").put("elapsedMs", 4000);
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", plan, leadPlan)) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", plan, "", leadPlan, Optional.empty())) {
                 HireRegistry.shared().planOpened(plan);
             }
             HireRegistry.shared().record("developer", plan, kept);
@@ -2845,7 +2846,7 @@ class HireToolTest {
         JsonNode arguments = hireArgs(seatFile(CATALOGUER_SEAT));
 
         // The issuer is a chief engineer's own session, as in production (28h z25: a session that is no seat's may not hire as one).
-        try (HireRegistry.Registration chief = HireRegistry.shared().begin("chief-engineer", "f7 issuer", "")) {
+        try (HireRegistry.Registration chief = HireRegistry.shared().begin("chief-engineer", "f7 issuer", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("principal-f7-issuer");
             dataOf(issuer.speaking(() -> hire.execute(arguments)));
         }
@@ -2885,7 +2886,7 @@ class HireToolTest {
         // The thread that runs the call has no caller of its own: whatever the hire knows of who asked it, it was given in the call.
         java.util.concurrent.ExecutorService engineThread = java.util.concurrent.Executors.newSingleThreadExecutor();
         // 28h z156: the captured caller is a chief engineer the engine knows, because the hirer it names is now checked against it here.
-        try (HireRegistry.Registration issuer = HireRegistry.shared().begin("chief-engineer", "m3-brief", "")) {
+        try (HireRegistry.Registration issuer = HireRegistry.shared().begin("chief-engineer", "m3-brief", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("principal-m3-captured");
             dataOf(engineThread.submit(() -> hire.hire(call)).get(60, java.util.concurrent.TimeUnit.SECONDS));
         } finally {
@@ -2967,7 +2968,7 @@ class HireToolTest {
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         Thread holder = new Thread(() -> {
             try (org.jawata.mcp.execution.HireRegistry.Registration registration =
-                     org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "m13 tool holder", "m13-tool-chat")) {
+                     org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "m13 tool holder", "", "m13-tool-chat", Optional.empty())) {
                 registration.claim(List.of(dir.toAbsolutePath().normalize().resolve("src/Held.java").toString().replace('\\', '/')));
                 org.jawata.mcp.execution.HireRegistry.shared().planOpened("m13-tool-holder-plan");
                 held.countDown();
@@ -3013,7 +3014,7 @@ class HireToolTest {
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         Thread running = new Thread(() -> {
             try (org.jawata.mcp.execution.HireRegistry.Registration registration =
-                     org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "m14 cap holder", "m14-cap-chat")) {
+                     org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "m14 cap holder", "", "m14-cap-chat", Optional.empty())) {
                 org.jawata.mcp.execution.HireRegistry.shared().planOpened("m14-cap-holder-plan");
                 out.countDown();
                 release.await();
@@ -3397,7 +3398,7 @@ class HireToolTest {
     @DisplayName("28h z156: a hire runs on the engine's own thread, and the hirer is still checked against the caller's own seat there")
     void theHirerIsCheckedOnTheEnginesOwnThread() throws Exception {
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration developer = hires.begin("developer", "z156-brief", "")) {
+        try (HireRegistry.Registration developer = hires.begin("developer", "z156-brief", "", "", Optional.empty())) {
             hires.planOpened("plan-z156-developer");
             ObjectNode claimed = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
             HireTool asTheEngineRunsIt = plainToolWithSettings(aHostThatMustNotSpawn(),
@@ -3425,7 +3426,7 @@ class HireToolTest {
         withAPackageRun.set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "run_tests").set("arguments", packageRun)));
         ToolResponse refused;
         ToolResponse refusedPackage;
-        try (HireRegistry.Registration lead = hires.begin("chief-engineer", "z27-gate-brief", "")) {
+        try (HireRegistry.Registration lead = hires.begin("chief-engineer", "z27-gate-brief", "", "", Optional.empty())) {
             hires.planOpened("plan-z27-gate-lead");
             refused = org.jawata.mcp.models.CallerIdentity.supplied("plan-z27-gate-lead").speaking(() -> tool.execute(withAFullRun));
             refusedPackage = org.jawata.mcp.models.CallerIdentity.supplied("plan-z27-gate-lead").speaking(() -> tool.execute(withAPackageRun));
@@ -3436,7 +3437,7 @@ class HireToolTest {
         ofTheTestManager.set("steps", withAFullRun.get("steps"));
         HireTool leads = hireOnABrainThatTakesTurns(host);
         ToolResponse checkpoint;
-        try (HireRegistry.Registration pm = hires.begin("pm", "z27-gate-pm-brief", "")) {
+        try (HireRegistry.Registration pm = hires.begin("pm", "z27-gate-pm-brief", "", "", Optional.empty())) {
             hires.planOpened("plan-z27-gate-pm");
             checkpoint = org.jawata.mcp.models.CallerIdentity.supplied("plan-z27-gate-pm").speaking(() -> leads.execute(ofTheTestManager));
         }
@@ -3534,7 +3535,7 @@ class HireToolTest {
     @DisplayName("28h z88: a hire that names no hirer is made by the caller's own seat; a caller the engine does not know must still name one")
     void theHirerIsTakenFromTheCallingSession() throws Exception {
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration lead = hires.begin("chief-engineer", "z88-brief", "")) {
+        try (HireRegistry.Registration lead = hires.begin("chief-engineer", "z88-brief", "", "", Optional.empty())) {
             hires.planOpened("plan-z88-lead");
             Map<String, String> settings = settingsWithASeatsFolder();
             ObjectNode noHirer = sealedHireArgs("cataloguer");

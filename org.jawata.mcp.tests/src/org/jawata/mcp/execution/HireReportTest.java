@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -176,7 +177,7 @@ class HireReportTest {
     /** One background hire of this lead, begun, given its plan and recorded as ended with this answer. */
     private static void endedUnder(HireRegistry hires, String lead, String plan, String answer) throws Exception {
         hires.nextHireIsBackground();
-        try (HireRegistry.Registration running = hires.begin("developer", plan, lead)) {
+        try (HireRegistry.Registration running = hires.begin("developer", plan, "", lead, Optional.empty())) {
             hires.planOpened(plan);
         }
         hires.record("developer", plan, JSON.readTree(answer));

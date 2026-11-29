@@ -168,7 +168,7 @@ class PrincipalBrainTest {
         PrincipalBrain brain = brain(Optional.of(fake));
         List<String> pieces = new ArrayList<>();
         try (org.jawata.mcp.execution.HireRegistry.Registration working =
-                org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "z114 hire", "z114-key")) {
+                org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "z114 hire", "", "z114-key", Optional.empty())) {
             brain.answer("OWNWRITE:" + foo, piece -> {
                 if (pieces.isEmpty()) {
                     try {

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,7 @@ class HireFullRunReasonTest {
     @DisplayName("28h z27: a reason is kept on the running hire whose plan the caller is, in the order given; a blank reason, a caller that is no hire and another hire's plan keep nothing")
     void aFullRunReasonIsKeptOnTheHireThatGaveIt() {
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration manager = hires.begin("test-manager", "z27 record reasons", "")) {
+        try (HireRegistry.Registration manager = hires.begin("test-manager", "z27 record reasons", "", "", Optional.empty())) {
             hires.planOpened("plan-z27-reasons");
             hires.noteFullRunReason("plan-z27-reasons", "the checkpoint C27 gate");
             hires.noteFullRunReason("plan-z27-reasons", "  ");

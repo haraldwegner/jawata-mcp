@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.jawata.mcp.learn.GatedStep;
@@ -79,7 +80,7 @@ class PlanBoardToolTest {
 
         // The open plan is one a hire is running now; an open plan nobody runs is drawn otherwise (28h z23).
         ToolResponse response;
-        try (org.jawata.mcp.execution.HireRegistry.Registration running = org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "z23 board", "")) {
+        try (org.jawata.mcp.execution.HireRegistry.Registration running = org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "z23 board", "", "", Optional.empty())) {
             org.jawata.mcp.execution.HireRegistry.shared().planOpened(open.toString());
             response = draw(file);
         }

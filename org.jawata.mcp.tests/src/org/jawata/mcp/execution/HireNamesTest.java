@@ -78,7 +78,7 @@ class HireNamesTest {
         for (int lead = 0; lead < 12; lead++) {
             String leadPlan = "names-lead-plan-" + lead;
             registry.speaksFor(leadPlan, "names-one-chat");
-            try (HireRegistry.Registration child = registry.begin("chief-engineer", "names brief " + lead, leadPlan)) {
+            try (HireRegistry.Registration child = registry.begin("chief-engineer", "names brief " + lead, "", leadPlan, Optional.empty())) {
                 given.add(child.name());
             }
         }

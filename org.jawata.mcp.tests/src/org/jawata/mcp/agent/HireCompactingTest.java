@@ -2,6 +2,7 @@ package org.jawata.mcp.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.jawata.mcp.execution.HireRegistry;
@@ -33,7 +34,7 @@ class HireCompactingTest {
     @DisplayName("running, then compacting while the brain compacts, then running again, then the hire's own state once it has answered")
     void theCardFollowsTheBrainsCompaction() {
         watch.observe(call("tool_call", "c1", "pending")).orElseThrow();
-        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("chief-engineer", "a long task", "")) {
+        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("chief-engineer", "a long task", "", "", Optional.empty())) {
             assertEquals(HireEntry.RUNNING, watch.entry("c1").orElseThrow().state());
 
             HireRegistry.shared().noteCompaction(true);

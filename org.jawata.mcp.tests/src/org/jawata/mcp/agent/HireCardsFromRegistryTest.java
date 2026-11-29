@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import org.jawata.mcp.execution.HireRegistry;
@@ -68,7 +69,7 @@ class HireCardsFromRegistryTest {
     private void running(String seat, String brief, String callerId, String planId) throws InterruptedException {
         java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin(seat, brief, callerId)) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin(seat, brief, "", callerId, Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 registered.countDown();
                 release.await();
@@ -131,7 +132,7 @@ class HireCardsFromRegistryTest {
         prompt();
 
         JsonNode afterEcho = toldAbout("m8-call").get(toldAbout("m8-call").size() - 1).path("_meta").path("jawata/hire");
-        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", "m8 write the test", session)) {
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", "m8 write the test", "", session, Optional.empty())) {
             HireRegistry.shared().planOpened("m8-plan-dev");
         }
         ObjectNode answer = JSON.createObjectNode().put("plan", "m8-plan-dev").put("name", "Joe").put("cleanExit", true).put("answer", "written");

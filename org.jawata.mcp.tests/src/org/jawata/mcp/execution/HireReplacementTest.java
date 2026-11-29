@@ -33,7 +33,7 @@ class HireReplacementTest {
         Seen seen = new Seen();
         Thread hire = new Thread(() -> {
             HireRegistry hires = HireRegistry.shared();
-            try (HireRegistry.Registration running = hires.begin("developer", "d58c " + plan, "")) {
+            try (HireRegistry.Registration running = hires.begin("developer", "d58c " + plan, "", "", Optional.empty())) {
                 hires.planOpened(plan);
                 running.replaceAt(limit);
                 hires.onStop(() -> seen.stopRan.set(true));
@@ -113,7 +113,7 @@ class HireReplacementTest {
             }
         };
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration running = hires.begin("developer", "d58c answer", "")) {
+        try (HireRegistry.Registration running = hires.begin("developer", "d58c answer", "", "", Optional.empty())) {
             hires.planOpened("plan-d58c-answer");
             running.replaceAt(1_000);
             String before = answered.apply("plan-d58c-answer");
@@ -135,7 +135,7 @@ class HireReplacementTest {
         java.util.concurrent.CountDownLatch childUp = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         Thread child = new Thread(() -> {
-            try (HireRegistry.Registration ignored = hires.begin("developer", "d58c child", "plan-d58c-lead")) {
+            try (HireRegistry.Registration ignored = hires.begin("developer", "d58c child", "", "plan-d58c-lead", Optional.empty())) {
                 hires.planOpened("plan-d58c-child");
                 childUp.countDown();
                 release.await();

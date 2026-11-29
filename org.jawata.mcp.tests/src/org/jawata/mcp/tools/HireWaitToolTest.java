@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -45,7 +46,7 @@ class HireWaitToolTest {
     private Thread holdRunning(String planId, CountDownLatch end) throws InterruptedException {
         CountDownLatch registered = new CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration hire = hires.begin("developer", "z30 " + planId, "")) {
+            try (HireRegistry.Registration hire = hires.begin("developer", "z30 " + planId, "", "", Optional.empty())) {
                 hires.planOpened(planId);
                 registered.countDown();
                 end.await();
@@ -65,7 +66,7 @@ class HireWaitToolTest {
         CountDownLatch end = new CountDownLatch(1);
         CountDownLatch used = new CountDownLatch(1);
         Thread spending = new Thread(() -> {
-            try (HireRegistry.Registration hire = hires.begin("chief-engineer", "z136 spending", "")) {
+            try (HireRegistry.Registration hire = hires.begin("chief-engineer", "z136 spending", "", "", Optional.empty())) {
                 hires.planOpened("plan-z136-spending");
                 hires.noteToolCall("files");
                 hires.noteToolCall("inspect");
@@ -81,7 +82,7 @@ class HireWaitToolTest {
         Thread silent = holdRunning("plan-z136-silent", end);
         try {
             assertTrue(used.await(5, TimeUnit.SECONDS), "the hire did not report its usage");
-            try (HireRegistry.Registration worker = hires.begin("developer", "z136 worker", "plan-z136-spending")) {
+            try (HireRegistry.Registration worker = hires.begin("developer", "z136 worker", "", "plan-z136-spending", Optional.empty())) {
                 hires.planOpened("plan-z136-worker");
             }
             hires.record("developer", "z136 worker", JSON.createObjectNode().put("plan", "plan-z136-worker").put("costUsd", 0.5));
@@ -134,7 +135,7 @@ class HireWaitToolTest {
         CountDownLatch registered = new CountDownLatch(1);
         CountDownLatch end = new CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration hire = hires.begin("pm", "z62 chat principal", brainKey)) {
+            try (HireRegistry.Registration hire = hires.begin("pm", "z62 chat principal", "", brainKey, Optional.empty())) {
                 hires.planOpened("plan-z62-chat");
                 registered.countDown();
                 end.await();
@@ -166,7 +167,7 @@ class HireWaitToolTest {
     @Test
     @DisplayName("28h z85: a running hire's answer carries the STEP lines it has written so far, a line split over chunks and one still being written included, and nothing else of its text")
     void aRunningHireSaysItsProgressLines() throws Exception {
-        try (HireRegistry.Registration working = hires.begin("developer", "z85 working", "")) {
+        try (HireRegistry.Registration working = hires.begin("developer", "z85 working", "", "", Optional.empty())) {
             hires.planOpened("plan-z85-lines");
             hires.noteText("let me look first\nSTEP: I will ren");
             hires.noteText("ame it\n- read the class\nSTEP: renaming");
@@ -182,7 +183,7 @@ class HireWaitToolTest {
     @DisplayName("28h z28: a running hire that has done nothing for longer than the stall ceiling is answered as stalled with the seconds it has been idle; one that has just acted is not")
     void aQuietHireIsAnsweredAsStalled() throws Exception {
         HireWaitTool strict = new HireWaitTool(hires, 1);
-        try (HireRegistry.Registration quiet = hires.begin("developer", "z28 quiet", "")) {
+        try (HireRegistry.Registration quiet = hires.begin("developer", "z28 quiet", "", "", Optional.empty())) {
             hires.planOpened("plan-z28-quiet");
             ObjectNode args = JSON.createObjectNode().put("hireId", "plan-z28-quiet");
 
@@ -208,7 +209,7 @@ class HireWaitToolTest {
         // A chat id of this test's own: the reports every other test leaves unread under the empty id are not this test's to count.
         String chat = "z30-chat-once";
         hires.nextHireIsBackground();
-        try (HireRegistry.Registration hire = hires.begin("developer", "z30 finished", chat)) {
+        try (HireRegistry.Registration hire = hires.begin("developer", "z30 finished", "", chat, Optional.empty())) {
             hires.planOpened(plan);
         }
         JsonNode answer = JSON.createObjectNode().put("plan", plan).put("name", "Zed").put("record", "/tmp/records/z/proposal.md")
@@ -233,7 +234,7 @@ class HireWaitToolTest {
         String plan = "plan-z30-chat-first";
         String chat = "z30-chat-first";
         hires.nextHireIsBackground();
-        try (HireRegistry.Registration hire = hires.begin("developer", "z30 chat first", chat)) {
+        try (HireRegistry.Registration hire = hires.begin("developer", "z30 chat first", "", chat, Optional.empty())) {
             hires.planOpened(plan);
         }
         JsonNode answer = JSON.createObjectNode().put("plan", plan).put("name", "Yan").put("result", "done");
@@ -257,7 +258,7 @@ class HireWaitToolTest {
             throws InterruptedException {
         CountDownLatch registered = new CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration hire = hires.begin("developer", "z136 " + planId, leadPlan)) {
+            try (HireRegistry.Registration hire = hires.begin("developer", "z136 " + planId, "", leadPlan, Optional.empty())) {
                 hires.planOpened(planId);
                 registered.countDown();
                 try {
@@ -311,7 +312,7 @@ class HireWaitToolTest {
             java.util.concurrent.atomic.AtomicReference<HireRegistry.Registration> registration) throws InterruptedException {
         CountDownLatch registered = new CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration hire = hires.begin(role, "z207 " + planId, leadPlan)) {
+            try (HireRegistry.Registration hire = hires.begin(role, "z207 " + planId, "", leadPlan, Optional.empty())) {
                 hires.planOpened(planId);
                 registration.set(hire);
                 registered.countDown();
@@ -394,7 +395,7 @@ class HireWaitToolTest {
         CountDownLatch registered = new CountDownLatch(1);
         Thread hire = new Thread(() -> {
             hires.nextHireIsBackground();
-            try (HireRegistry.Registration running = hires.begin("developer", "z211 finishes", "")) {
+            try (HireRegistry.Registration running = hires.begin("developer", "z211 finishes", "", "", Optional.empty())) {
                 hires.planOpened(plan);
                 registered.countDown();
                 release.await();
@@ -452,7 +453,7 @@ class HireWaitToolTest {
     void aWaitOf600OnAFinishedHireAnswersAtOnce() throws Exception {
         String plan = "plan-z211-boundary";
         hires.nextHireIsBackground();
-        try (HireRegistry.Registration hire = hires.begin("developer", "z211 boundary", "")) {
+        try (HireRegistry.Registration hire = hires.begin("developer", "z211 boundary", "", "", Optional.empty())) {
             hires.planOpened(plan);
         }
         hires.record("developer", "z211 boundary", JSON.createObjectNode().put("plan", plan).put("name", "Yan")

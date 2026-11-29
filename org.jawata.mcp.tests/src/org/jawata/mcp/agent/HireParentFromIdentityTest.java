@@ -42,7 +42,7 @@ class HireParentFromIdentityTest {
     private void running(String seat, String brief, String callerId, String planId) throws InterruptedException {
         CountDownLatch registered = new CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin(seat, brief, callerId)) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin(seat, brief, "", callerId, Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 registered.countDown();
                 release.await();

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.jawata.mcp.engine.ToolCalls;
 import org.jawata.mcp.knowledge.H2ExperienceStore;
@@ -367,7 +368,7 @@ class AgentHistoryTest {
         first.prompt("hire a pm");
         // the turn is over and the hire is out; the engine ends it later, as it does a hire that answered at once and went on in the background
         try (org.jawata.mcp.execution.HireRegistry.Registration running =
-                 org.jawata.mcp.execution.HireRegistry.shared().begin("pm", brief, first.session)) {
+                 org.jawata.mcp.execution.HireRegistry.shared().begin("pm", brief, "", first.session, Optional.empty())) {
             org.jawata.mcp.execution.HireRegistry.shared().planOpened("history-ended-plan");
             org.jawata.mcp.execution.HireRegistry.shared().record("pm", brief,
                 JSON.createObjectNode().put("plan", "history-ended-plan").put("name", "Ada").put("cleanExit", true).put("answer", "ok"));

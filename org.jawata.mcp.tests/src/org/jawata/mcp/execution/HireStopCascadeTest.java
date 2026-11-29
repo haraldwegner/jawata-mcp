@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -46,7 +47,7 @@ class HireStopCascadeTest {
         CountDownLatch registered = new CountDownLatch(1);
         Hire[] holder = new Hire[1];
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin(seat, brief, issuedBy)) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin(seat, brief, "", issuedBy, Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 registered.countDown();
                 holder[0].end.await(20, TimeUnit.SECONDS);

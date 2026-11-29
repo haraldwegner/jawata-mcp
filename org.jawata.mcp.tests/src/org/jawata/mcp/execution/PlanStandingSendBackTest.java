@@ -93,7 +93,7 @@ class PlanStandingSendBackTest {
     void aPmWithAHireOfItsOwnRunningIsNotSentBackUntilThatHireHasEnded() {
         entered("m3-hire-out", List.of(checked("Compile", "compile_workspace"), checked("Diagnose", "get_diagnostics")), "compile_workspace");
 
-        try (HireRegistry.Registration ignored = hires.begin("developer", "m3 the hire of m3-hire-out", "m3-hire-out")) {
+        try (HireRegistry.Registration ignored = hires.begin("developer", "m3 the hire of m3-hire-out", "", "m3-hire-out", Optional.empty())) {
             assertEquals(1, hires.runningNamesFor("m3-hire-out").size(), "the hire is not registered as the pm's own");
             assertEquals(Optional.empty(), PlanStandingSendBack.of(plans, hires, "m3-hire-out"));
         }
@@ -106,7 +106,7 @@ class PlanStandingSendBackTest {
         String lead = "m3-at-its-limit";
         entered(lead, List.of(checked("Compile", "compile_workspace"), checked("Diagnose", "get_diagnostics")), "compile_workspace");
 
-        try (HireRegistry.Registration itself = hires.begin("pm", "m3 the run of " + lead, "m3-the-principal")) {
+        try (HireRegistry.Registration itself = hires.begin("pm", "m3 the run of " + lead, "", "m3-the-principal", Optional.empty())) {
             hires.planOpened(lead);
             itself.replaceAt(1_000);
             assertTrue(PlanStandingSendBack.of(plans, hires, lead).isPresent(), "CONTROL: below its limit the pm is sent back");

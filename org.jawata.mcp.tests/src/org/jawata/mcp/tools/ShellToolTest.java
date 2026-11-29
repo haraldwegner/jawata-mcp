@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -66,7 +67,7 @@ class ShellToolTest {
     private void running(String seat, String planId) throws InterruptedException {
         CountDownLatch registered = new CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration hire = HireRegistry.shared().begin(seat, "z31 " + planId, "")) {
+            try (HireRegistry.Registration hire = HireRegistry.shared().begin(seat, "z31 " + planId, "", "", Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 registered.countDown();
                 end.await();

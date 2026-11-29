@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -42,7 +43,7 @@ class InboxWaitTest {
         CountDownLatch started = new CountDownLatch(1);
         Thread child = new Thread(() -> {
             HireRegistry.shared().nextHireIsBackground();
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "inbox-wait " + planId, leadId)) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "inbox-wait " + planId, "", leadId, Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 started.countDown();
                 release.await(sleepMillis, TimeUnit.MILLISECONDS);

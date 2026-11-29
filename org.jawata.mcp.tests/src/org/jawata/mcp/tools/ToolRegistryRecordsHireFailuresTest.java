@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -47,7 +48,7 @@ class ToolRegistryRecordsHireFailuresTest {
     private void aHireIsRunning(String planId) throws InterruptedException {
         CountDownLatch started = new CountDownLatch(1);
         hire = new Thread(() -> {
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "failures " + planId, "")) {
+            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "failures " + planId, "", "", Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 started.countDown();
                 release.await();

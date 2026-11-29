@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -59,7 +60,7 @@ class FullRunByCallerTest {
     private static Thread holdRunning(String seat, String planId, CountDownLatch end) throws InterruptedException {
         CountDownLatch registered = new CountDownLatch(1);
         Thread thread = new Thread(() -> {
-            try (HireRegistry.Registration hire = HireRegistry.shared().begin(seat, "z27 " + seat, "")) {
+            try (HireRegistry.Registration hire = HireRegistry.shared().begin(seat, "z27 " + seat, "", "", Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 registered.countDown();
                 end.await();

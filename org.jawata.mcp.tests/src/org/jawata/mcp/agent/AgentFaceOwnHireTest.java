@@ -18,7 +18,7 @@ class AgentFaceOwnHireTest {
     private static final PrincipalSession SESSION = new PrincipalSession("chat-session-1", "/w", false);
 
     private static HireRegistry.Registration hireUnder(String leadId) {
-        return HireRegistry.shared().begin("developer", "a brief of " + leadId, leadId);
+        return HireRegistry.shared().begin("developer", "a brief of " + leadId, "", leadId, Optional.empty());
     }
 
     @Test

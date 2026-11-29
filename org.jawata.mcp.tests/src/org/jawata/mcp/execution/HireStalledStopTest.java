@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -32,7 +33,7 @@ class HireStalledStopTest {
         Held(String plan, boolean actsAfterTheWait, String issuer) {
             thread = new Thread(() -> {
                 HireRegistry hires = HireRegistry.shared();
-                try (HireRegistry.Registration hire = hires.begin("developer", "z28 stop " + plan, issuer)) {
+                try (HireRegistry.Registration hire = hires.begin("developer", "z28 stop " + plan, "", issuer, Optional.empty())) {
                     hires.planOpened(plan);
                     registered.countDown();
                     try {

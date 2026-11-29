@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 import org.jawata.core.host.HostCommand;
 import org.jawata.core.host.HostOS;
@@ -238,7 +239,7 @@ class HiredBrainTest {
             echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"/p/src/FromCli.java"}}]}}'
             echo '{"type":"result","result":"done","total_cost_usd":0.01}'
             """);
-        try (HireRegistry.Registration hire = HireRegistry.shared().begin("developer", "z120 command line", "")) {
+        try (HireRegistry.Registration hire = HireRegistry.shared().begin("developer", "z120 command line", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("plan-z120-cli");
             HiredBrain.hire(host, new ClaudeCodeDialect(command.argv().get(0), 12, null, false), site(command), "brief", List.of(),
                 HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
@@ -257,7 +258,7 @@ class HiredBrainTest {
             echo '{"type":"result","result":"done","total_cost_usd":0.01}'
             """);
         HireRegistry hires = HireRegistry.shared();
-        try (HireRegistry.Registration hire = hires.begin("developer", "z102 command line", "")) {
+        try (HireRegistry.Registration hire = hires.begin("developer", "z102 command line", "", "", Optional.empty())) {
             hires.planOpened("plan-z102-cli");
             HiredBrain.hire(host, new ClaudeCodeDialect(command.argv().get(0), 12, null, false), site(command), "brief", List.of(),
                 HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
