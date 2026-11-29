@@ -242,6 +242,33 @@ class ToolGateRunnerTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes: a gate on any search tool counts that tool's own list, so a hire checked by a search can pass")
+    void eachSearchToolsListCountsAsItsMatches() {
+        ToolGateRunner runner = new ToolGateRunner(registryWith(
+            new FakeGate("search_symbols", () -> data("{\"results\": [{}, {}]}")),
+            new FakeGate("find_references", () -> data("{\"references\": [{}], \"totalReferences\": 1}")),
+            new FakeGate("find_pattern_usages", () -> data("{\"usages\": [], \"totalUsages\": 0}")),
+            new FakeGate("get_call_hierarchy", () -> data("{\"callers\": [{}], \"totalCallers\": 1}")),
+            new FakeGate("find_field_writes", () -> data("{\"writeLocations\": [{}]}"))));
+
+        assertAll(
+            () -> assertPassed(runner.run(step("search_symbols"))),
+            () -> assertPassed(runner.run(step("find_references"))),
+            () -> assertPassed(runner.run(step("get_call_hierarchy"))),
+            () -> assertPassed(runner.run(step("find_field_writes"))),
+            () -> {
+                GateOutcome none = runner.run(step("find_pattern_usages"));
+                assertTrue(none.succeeded(), "a search that found nothing answered: " + none.notAnsweredBecause());
+                assertEquals(1, none.errorCount(), "and it did not pass, because nothing was found");
+            });
+    }
+
+    private static void assertPassed(GateOutcome outcome) {
+        assertTrue(outcome.succeeded(), outcome.tool() + " did not answer: " + outcome.notAnsweredBecause());
+        assertEquals(0, outcome.errorCount(), outcome.tool());
+    }
+
+    @Test
     @DisplayName("a runner with no registry is refused, rather than failing every step honestly")
     void aRunnerWithNoRegistryIsRefused() {
         // It could answer "did not answer" for everything and be truthful, which is the trap: a

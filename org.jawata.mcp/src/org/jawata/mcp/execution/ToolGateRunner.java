@@ -128,7 +128,7 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         // passes on that count and no other (zero included, for "nothing of this is left"); a step that states nothing needs at least one, because
         // a search that found nothing proved nothing: both PM hires of 2026-11-18 ran search gates over a plan they never changed. A failed check
         // is an ANSWERED gate with an error, not an unanswered one: the search ran and told what it found.
-        OptionalLong found = matchCount(response);
+        OptionalLong found = matchCount(step.tool(), response);
         if (found.isPresent()) {
             JsonNode stated = step.expect() == null ? null : step.expect().path("matches");
             boolean met = stated != null && stated.isNumber() ? found.getAsLong() == stated.asLong() : found.getAsLong() >= 1;
@@ -162,14 +162,32 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         return new GateOutcome(step.tool(), step.gateArguments(), errors.getAsLong(), true);
     }
 
-    /** How many matches a search answer carries: its {@code matches} list, or its {@code totalMatches}; absent for an answer that is not a search. */
-    private static OptionalLong matchCount(ToolResponse response) {
+    /** The keys under which each search tool answers what it found, as (list, total) pairs; a total that is not published is null. */
+    private static final java.util.Map<String, java.util.List<String[]>> MATCH_KEYS = java.util.Map.of(
+        "search_symbols", java.util.List.<String[]>of(new String[] {"results", null}),
+        "find_references", java.util.List.<String[]>of(new String[] {"references", "totalReferences"},
+            new String[] {"implementations", "totalImplementations"}, new String[] {"methodReferences", "totalMethodReferences"}),
+        "find_pattern_usages", java.util.List.<String[]>of(new String[] {"usages", "totalUsages"}),
+        "find_field_writes", java.util.List.<String[]>of(new String[] {"writeLocations", "totalWriteLocations"}),
+        "get_call_hierarchy", java.util.List.<String[]>of(new String[] {"callers", "totalCallers"}, new String[] {"callees", "totalCallees"}));
+
+    /**
+     * How many matches a search answer carries. A tool answers a search under its own names ({@code results}, {@code references},
+     * {@code callers}, ...), so a gate reads the keys of its step's tool, and {@code matches}/{@code totalMatches} for any tool. A total wins over
+     * the list, which a tool may cut short. Absent for an answer that is not a search: without this a gate naming a search tool other than
+     * those answering {@code matches} read as unanswered and failed the hire that had done its work (28h-bugfixes, Stage 2a, Elena's hire).
+     */
+    private static OptionalLong matchCount(String tool, ToolResponse response) {
         if (response.getData() instanceof java.util.Map<?, ?> data) {
-            if (data.get("matches") instanceof java.util.List<?> listed) {
-                return OptionalLong.of(listed.size());
-            }
-            if (data.get("totalMatches") instanceof Number total) {
-                return OptionalLong.of(total.longValue());
+            java.util.List<String[]> keys = new java.util.ArrayList<>(MATCH_KEYS.getOrDefault(tool, java.util.List.of()));
+            keys.add(new String[] {"matches", "totalMatches"});
+            for (String[] pair : keys) {
+                if (pair[1] != null && data.get(pair[1]) instanceof Number total) {
+                    return OptionalLong.of(total.longValue());
+                }
+                if (data.get(pair[0]) instanceof java.util.List<?> listed) {
+                    return OptionalLong.of(listed.size());
+                }
             }
         }
         return OptionalLong.empty();
