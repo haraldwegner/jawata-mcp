@@ -97,6 +97,20 @@ class BrainsToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes D3: the status says per program whether a compaction size can take effect, so the Seats page can say where it cannot")
+    void statusSaysWhetherACompactionSizeTakesEffect() {
+        BrainsTool tool = over(List.of(
+            new org.jawata.mcp.engine.SeatSettings.Brain("claude-code", "Claude Code", true, "loggedIn", Optional.empty(), "claude", Optional.empty(), true, true, false),
+            new org.jawata.mcp.engine.SeatSettings.Brain("cursor", "Cursor-Grok", true, "loggedIn", Optional.empty(), "agent", Optional.empty(), true, true, true)),
+            (brain, model) -> null);
+
+        List<Map<String, Object>> rows = brains(tool.execute(JSON.createObjectNode().put("action", "status")));
+
+        assertEquals(true, rows.get(0).get("takesCompactionSize"), rows::toString);
+        assertEquals(false, rows.get(1).get("takesCompactionSize"), rows::toString);
+    }
+
+    @Test
     @DisplayName("28h C26: the studio's one-word test run is the engine's, given the model as a Brain list shows it")
     void aProbeIsTheEnginesTestRun() {
         List<String> asked = new java.util.ArrayList<>();

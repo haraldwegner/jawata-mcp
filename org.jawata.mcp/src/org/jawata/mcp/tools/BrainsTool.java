@@ -50,7 +50,7 @@ public final class BrainsTool implements Tool {
 
             models answers {brains: [{brain, label, models}]}, the brain's own default left out; with no brain named, a brain whose session could
             not be opened carries {error} instead. status answers {brains: [{id, label, installed, login, reason, loginCommand, models, hirable,
-            takesModel, writesHeldByInstruction}]}. probe answers {brain, ok, answer, modelsUsed, costUsd, seconds, error, loginCommand}; a model is
+            takesModel, takesCompactionSize, writesHeldByInstruction}]}. probe answers {brain, ok, answer, modelsUsed, costUsd, seconds, error, loginCommand}; a model is
             named as a Brain list shows it, and the engine gives the program's command line what it takes. A brain or model the engine does not know
             is refused by name, never answered with an empty list. choices answers {seats: [{seat, brain, model}]}. set checks the brain and
             model against the registry and answers {seat, brain, model, applies}; a wrong one is refused and not stored. replace writes the set in
@@ -134,6 +134,9 @@ public final class BrainsTool implements Tool {
             row.put("models", one.models().orElse(null));
             row.put("hirable", one.hirable());
             row.put("takesModel", one.takesModel());
+            // 28h-bugfixes D3: whether a compaction size chosen for main or btw can take effect on it, from the engine's description of it
+            row.put("takesCompactionSize", org.jawata.mcp.execution.SeatHire.Brain.named(one.id())
+                .map(org.jawata.mcp.execution.SeatHire.Brain::takesACompactionSize).orElse(false));
             row.put("writesHeldByInstruction", one.writesHeldByInstruction());
             rows.add(row);
         }

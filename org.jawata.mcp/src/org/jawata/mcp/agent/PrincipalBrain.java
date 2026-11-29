@@ -91,6 +91,10 @@ public final class PrincipalBrain implements AgentBrain {
      * chose on the row. A model the brain does not offer is left alone, and the session stays on the brain's own default.
      */
     private Optional<String> preferredModel = Optional.empty();
+    /** The agent program this conversation runs on, when it is one the engine describes; it says whether a compaction size can take effect. */
+    private volatile Optional<org.jawata.mcp.execution.SeatHire.Brain> kind = Optional.empty();
+    /** The compaction size chosen for this conversation's seat, in tokens, zero for none (28h-bugfixes D3); its brain is started with it. */
+    private volatile long compactAt;
     /** What a prompt is answered with while there is no brain to start. */
     private volatile String noBrain = AgentFace.NO_BRAIN;
     /** Pictures that go with the next prompt. */
@@ -152,6 +156,11 @@ public final class PrincipalBrain implements AgentBrain {
         PrincipalBrain principal = new PrincipalBrain(HostProcesses.system(), program, HireSite.in(workingDirectory), self, tools, hirer,
             HiredBrain.Ceilings.of(Duration.ofMinutes(30)), () -> seats.text("main"));
         principal.preferredModel = model;
+        // 28h-bugfixes D3: the program named the way the choice above named it, and the size the Seats page chose for main
+        principal.kind = stored.isPresent() ? org.jawata.mcp.execution.SeatHire.Brain.named(stored.get().brain())
+            : seatProgram.isPresent() ? seats.brainNamedBy("main").flatMap(org.jawata.mcp.execution.SeatHire.Brain::named)
+            : program.flatMap(start -> vendorOf(start.command())).flatMap(org.jawata.mcp.execution.SeatHire.Brain::named);
+        principal.compactAt = seats.compactionSizeOf("main");
         if (stored.isPresent() && program.isEmpty()) {
             principal.noBrain = stored.get().cannot();
         }
@@ -171,6 +180,12 @@ public final class PrincipalBrain implements AgentBrain {
             principal.ceilings);
         discussion.preferredModel = stored.map(Stored::model).filter(name -> !name.isBlank());
         discussion.noBrain = stored.isPresent() ? stored.get().cannot() : principal.noBrain;
+        // 28h-bugfixes D3: btw's own program and its own size, never main's
+        SeatPrompts seats = new SeatPrompts(() -> engine.settings().get(ScheduledHires.SEATS_SETTING).filter(folder -> !folder.isBlank()).map(Path::of));
+        Optional<org.jawata.mcp.execution.SeatHire.Brain> ownSeat = seats.brainNamedBy(SIDE_SEAT).flatMap(org.jawata.mcp.execution.SeatHire.Brain::named);
+        discussion.kind = stored.isPresent() ? org.jawata.mcp.execution.SeatHire.Brain.named(stored.get().brain())
+            : ownSeat.isPresent() && programOfSeat(engine, SIDE_SEAT).isPresent() ? ownSeat : principal.kind;
+        discussion.compactAt = seats.compactionSizeOf(SIDE_SEAT);
         return discussion;
     }
 
@@ -518,6 +533,7 @@ public final class PrincipalBrain implements AgentBrain {
         }
         synchronized (starting) {
             program = next;
+            kind = org.jawata.mcp.execution.SeatHire.Brain.named(name);
             brainChanged = true;
             pendingModel = Optional.empty(); // a pick made during a turn belonged to the brain that is being replaced
             // A model chosen for the brain that was running is not a model of the one that takes over; the registry may name one for it.
@@ -638,6 +654,8 @@ public final class PrincipalBrain implements AgentBrain {
         }
         Map<String, String> environment = new java.util.LinkedHashMap<>(site.environment());
         environment.put(AutonomyFile.VARIABLE, autonomyFile.path().toString());
+        // 28h-bugfixes D3: where this conversation compacts, set for its own process only, on a program that takes a size
+        kind.ifPresent(program -> environment.putAll(program.compactionAt(compactAt)));
         return new HireSite(site.workingDirectory(), environment, site.cleanEnvironment());
     }
 

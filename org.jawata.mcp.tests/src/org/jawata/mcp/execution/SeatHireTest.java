@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -637,5 +638,29 @@ class SeatHireTest {
             () -> assertThrows(IllegalArgumentException.class, () -> at.apply("replace_at: 128k\n"), "below the smallest size"),
             () -> assertEquals(256_000L, SeatHire.read(String.format(seat, "replace_at: 256k\n"))
                 .apply(SeatHire.Brain.CLAUDE_CODE, "m", "m").replaceAtTokens(), "the stored choice dropped the limit"));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes D3: a program's description says whether a compaction size can take effect, and gives the variable only to the one that takes it")
+    void theProgramsDescriptionSaysWhetherACompactionSizeTakesEffect() {
+        assertAll(
+            () -> assertTrue(SeatHire.Brain.CLAUDE_CODE.takesACompactionSize()),
+            () -> assertEquals(Map.of("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "256000"), SeatHire.Brain.CLAUDE_CODE.compactionAt(256_000L)),
+            () -> assertEquals(Map.of(), SeatHire.Brain.CLAUDE_CODE.compactionAt(0L), "none is no size"),
+            () -> assertEquals(java.util.List.of(), SeatHire.Brain.programs().stream().filter(brain -> brain != SeatHire.Brain.CLAUDE_CODE)
+                .filter(SeatHire.Brain::takesACompactionSize).toList(), "a program described as taking a size nobody measured"),
+            () -> assertEquals(Map.of(), SeatHire.Brain.CURSOR.compactionAt(256_000L), "a program that takes none was given one"));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes D3: a hire is started with no compaction size of its own, so it is replaced at its replacement size and never compacts below it")
+    void aHireIsStartedWithNoCompactionSize() throws java.io.IOException {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("jawata-hire-env-");
+        try {
+            AcpBrainSession.Program claude = new AcpBrainSession.Program(java.util.List.of("claude-agent-acp"), Map.of());
+            assertEquals(null, AcpBrainSession.Conversation.environmentOf(HireSite.in(dir), claude).get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"));
+        } finally {
+            java.nio.file.Files.delete(dir);
+        }
     }
 }

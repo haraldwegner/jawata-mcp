@@ -80,21 +80,23 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         CLAUDE_CODE(new ProgramFacts("Claude Code", "claude", "claude auth login", Set.of(Can.TAKE_A_MODEL, Can.CHANGE_CODE, Can.READ_FILES),
             List.of(new Start("claude-agent-acp", List.of(), "npm install -g @agentclientprotocol/claude-agent-acp"),
                 new Start("claude-code-acp", List.of(), "npm install -g @zed-industries/claude-code-acp")),
-            List.of()), "claude-code", "claude"),
+            // 28h-bugfixes D3: Claude Code compacts a conversation at this many tokens, for the one process it is set in
+            // (https://code.claude.com/docs/en/model-config.md#set-the-auto-compact-window); never its global settings file, which every agent reads
+            List.of(), "CLAUDE_CODE_AUTO_COMPACT_WINDOW"), "claude-code", "claude"),
         CODEX(new ProgramFacts("Codex", "codex", "codex login", Set.of(),
-            List.of(new Start("codex-acp", List.of(), "npm install -g @zed-industries/codex-acp")), List.of()), "codex"),
+            List.of(new Start("codex-acp", List.of(), "npm install -g @zed-industries/codex-acp")), List.of(), ""), "codex"),
         CURSOR(new ProgramFacts("Cursor-Grok", "cursor-agent", "cursor-agent login", Set.of(Can.TAKE_A_MODEL, Can.CHANGE_CODE, Can.WRITE_UNHELD),
-            List.of(), List.of("agent")), "cursor", "cursor-agent"),
+            List.of(), List.of("agent"), ""), "cursor", "cursor-agent"),
         COPILOT(new ProgramFacts("Copilot", "copilot", "copilot login", Set.of(),
-            List.of(new Start("copilot", List.of("--acp"), "npm install -g @github/copilot")), List.of()), "copilot"),
+            List.of(new Start("copilot", List.of("--acp"), "npm install -g @github/copilot")), List.of(), ""), "copilot"),
         /** Google's Antigravity command-line agent, started over ACP as {@code agy acp}, or in print mode through {@link AntigravityDialect} (28h z54). */
         ANTIGRAVITY(new ProgramFacts("Antigravity", "agy", "agy acp --login", Set.of(Can.TAKE_A_MODEL, Can.WRITE_UNHELD),
-            List.of(new Start("agy", List.of("acp"), "curl -fsSL https://antigravity.google/cli/install.sh | bash")), List.of()), "antigravity", "agy"),
+            List.of(new Start("agy", List.of("acp"), "curl -fsSL https://antigravity.google/cli/install.sh | bash")), List.of(), ""), "antigravity", "agy"),
         /**
          * Any executable, named by the seat's {@code script:} line — {@link ScriptDialect}, the
          * escape hatch for a CLI with no dialect of its own (S16-6). No program of its own, so no facts.
          */
-        SCRIPT(new ProgramFacts("Script", "", "", Set.of(), List.of(), List.of()), "script");
+        SCRIPT(new ProgramFacts("Script", "", "", Set.of(), List.of(), List.of(), ""), "script");
 
         /** What a seat may ask of a brain, or what is known to be true of it. */
         public enum Can {
@@ -121,8 +123,10 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
          * @param can        what may be asked of it
          * @param acp        the programs that speak ACP for it, in the order they are tried
          * @param otherNames the other binaries it installs as, beside its spellings and those programs
+         * @param compactionVariable the variable of its process environment that sets where a conversation compacts, in tokens; empty when
+         *     the program takes none, and then a compaction size chosen for it cannot take effect
          */
-        public record ProgramFacts(String title, String command, String login, Set<Can> can, List<Start> acp, List<String> otherNames) {
+        public record ProgramFacts(String title, String command, String login, Set<Can> can, List<Start> acp, List<String> otherNames, String compactionVariable) {
         }
 
         private final ProgramFacts program;
@@ -146,6 +150,19 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         /** Whether this may be asked of it, or is true of it. */
         public boolean can(Can what) {
             return program.can().contains(what);
+        }
+
+        /** Whether a compaction size chosen for a conversation on this program can take effect (28h-bugfixes D3). */
+        public boolean takesACompactionSize() {
+            return !program.compactionVariable().isEmpty();
+        }
+
+        /**
+         * What a conversation on this program is started with to compact at {@code tokens}: its variable set to that size, or nothing when
+         * the program takes no size or the size is none (zero).
+         */
+        public Map<String, String> compactionAt(long tokens) {
+            return takesACompactionSize() && tokens > 0 ? Map.of(program.compactionVariable(), String.valueOf(tokens)) : Map.of();
         }
 
         /** The name the host's registry settings know this brain by: the first spelling, which is also how its dialect names itself. */
@@ -316,7 +333,7 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
      * The context size at which a hire of this seat is told to finish and report (28h D58 (c)), from its {@code replace_at} line: 256k, 512k
      * (also when there is no line) or 768k, and none for no limit, which is zero. Any other value is refused.
      */
-    private static long replaceAtOf(String written) {
+    public static long replaceAtOf(String written) {
         String at = Frontmatter.emptyToNull(written);
         if (at == null) {
             return 512_000L;

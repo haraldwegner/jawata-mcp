@@ -819,6 +819,75 @@ class PrincipalBrainTest {
         brain.close();
     }
 
+    /** A seats folder whose settings file chooses a compaction size for main and for btw (28h-bugfixes D3), each as the Seats page stores it. */
+    private Path seatsWithSizes(String mainSize, String btwSize) throws IOException {
+        Path seats = Files.createDirectories(dir.resolve("seats"));
+        Files.writeString(seats.resolve("main.md"), "---\nname: main\n---\nYou are main.\n");
+        Files.writeString(seats.resolve("btw.md"), "---\nname: btw\n---\nA side discussion.\n");
+        StringBuilder chosen = new StringBuilder("{\"seats\": {");
+        if (mainSize != null) {
+            chosen.append("\"main\": {\"replace_at\": \"").append(mainSize).append("\"}");
+        }
+        if (btwSize != null) {
+            chosen.append(mainSize != null ? ", " : "").append("\"btw\": {\"replace_at\": \"").append(btwSize).append("\"}");
+        }
+        Files.writeString(seats.resolve(".settings.json"), chosen.append("}}").toString());
+        return seats;
+    }
+
+    private org.jawata.mcp.engine.EngineApi engineOn(Path seats, String stored) {
+        return engineWith(Map.of(Hirer.BRAINS_SETTING, "{\"claude-code\":" + fakeOffering("a=Alpha") + ",\"cursor\":" + fakeOffering("x=Xray") + "}",
+            org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING, seats.toString(), org.jawata.mcp.engine.SettingKeys.SEATS_BRAINS.name(), stored));
+    }
+
+    private static final String COMPACT_AT = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+
+    @Test
+    @DisplayName("28h-bugfixes D3: main and btw are started with the compaction size chosen for each, in their own agent's environment, on a program that takes one")
+    void mainAndBtwAreStartedWithTheCompactionSizeChosenForEach() throws Exception {
+        org.jawata.mcp.execution.SeatBrains.uninstall();
+        Path seats = seatsWithSizes("256k", "768k");
+        PrincipalBrain main = PrincipalBrain.over(engineOn(seats, "main=claude-code/Alpha"), dir);
+        PrincipalBrain side = PrincipalBrain.forSide(engineOn(seats, "btw=claude-code/Alpha"), dir);
+        PrincipalBrain onCursor = PrincipalBrain.over(engineOn(seats, "main=cursor/Xray"), dir);
+        try {
+            String mainHas = ask(main, "ENVOF:" + COMPACT_AT, new ArrayList<>());
+            String sideHas = ask(side, "ENVOF:" + COMPACT_AT, new ArrayList<>());
+            String cursorHas = ask(onCursor, "ENVOF:" + COMPACT_AT, new ArrayList<>());
+
+            assertAll(
+                () -> assertEquals("256000", mainHas, "main was not started with its size"),
+                () -> assertEquals("768000", sideHas, "btw was not started with its own size"),
+                () -> assertEquals("unset", cursorHas, "a program that takes no compaction size was given Claude's variable"));
+        } finally {
+            main.close();
+            side.close();
+            onCursor.close();
+        }
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes D3: with no size chosen, or 'none', main is started without one and compacts where its program does by itself")
+    void mainWithNoSizeChosenIsStartedWithoutOne() throws Exception {
+        org.jawata.mcp.execution.SeatBrains.uninstall();
+        PrincipalBrain unchosen = PrincipalBrain.over(engineOn(seatsWithSizes(null, null), "main=claude-code/Alpha"), dir);
+        String unchosenHas;
+        try {
+            unchosenHas = ask(unchosen, "ENVOF:" + COMPACT_AT, new ArrayList<>());
+        } finally {
+            unchosen.close();
+        }
+        PrincipalBrain none = PrincipalBrain.over(engineOn(seatsWithSizes("none", null), "main=claude-code/Alpha"), dir);
+        try {
+            String noneHas = ask(none, "ENVOF:" + COMPACT_AT, new ArrayList<>());
+            assertAll(
+                () -> assertEquals("unset", unchosenHas, "a size nobody chose was given"),
+                () -> assertEquals("unset", noneHas, "'none' was given as a size"));
+        } finally {
+            none.close();
+        }
+    }
+
     @Test
     @DisplayName("28h z78: a stored choice the registry does not offer is said, with where to set it, and no other agent is started in its place")
     void anUnavailableStoredChoiceIsSaidNotReplaced() {

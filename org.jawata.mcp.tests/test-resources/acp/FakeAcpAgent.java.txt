@@ -250,6 +250,10 @@ public class FakeAcpAgent {
             chunk(session, text.contains("Do not edit code, but hire") ? "told" : "not told");
         } else if (text.contains("WHICHPROCESS")) {
             chunk(session, String.valueOf(ProcessHandle.current().pid()));
+        } else if (text.contains("ENVOF:")) {
+            // the value one variable of this process's environment has, or "unset" (28h-bugfixes D3: the compaction size it was started with)
+            String name = text.substring(text.indexOf("ENVOF:") + "ENVOF:".length()).split("\\s", 2)[0];
+            chunk(session, System.getenv().getOrDefault(name, "unset"));
         } else if (text.contains("ASKSTANCE")) {
             chunk(session, text.contains("THE-MAIN-STANCE") ? "with stance" : "no stance");
         } else if (text.contains("COUNTIMAGES")) {

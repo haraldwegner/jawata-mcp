@@ -61,6 +61,14 @@ public final class SeatPrompts implements PromptSource {
         return namedBy(seatName, "model");
     }
 
+    /**
+     * The compaction size chosen for a conversation seat on the Seats page, in tokens (28h-bugfixes D3): its {@code replace_at} line as the
+     * settings file lays it over the seat's text; zero when none is chosen or it is none, and then the conversation is started without one.
+     */
+    public long compactionSizeOf(String seatName) {
+        return namedBy(seatName, "replace_at").map(SeatHire::replaceAtOf).orElse(0L);
+    }
+
     private Optional<String> namedBy(String seatName, String key) {
         return folder.get().flatMap(where -> SeatFiles.read(where).seats().stream().filter(seat -> seatName.equals(seat.name())).findFirst())
             .map(seat -> seat.front().get(key)).filter(value -> value != null && !value.isBlank()).map(String::strip);
