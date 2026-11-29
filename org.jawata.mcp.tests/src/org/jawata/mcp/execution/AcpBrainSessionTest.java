@@ -645,6 +645,19 @@ class AcpBrainSessionTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes: a brain the engine starts waits for a tool's answer longer than hire_wait may wait, so a lead's wait does not die at Claude Code's 60 s")
+    void aBrainTheEngineStartsWaitsForLongToolAnswers() {
+        AcpBrainSession.Program program = new AcpBrainSession.Program(List.of("brain"), Map.of());
+        Map<String, String> environment = AcpBrainSession.Conversation.environmentOf(HireSite.in(dir), program);
+        assertTrue(Long.parseLong(environment.getOrDefault("MCP_TOOL_TIMEOUT", "0")) > 600_000L,
+            "without it Claude Code gives up on a tool answer after 60 s, though hire_wait may wait 600 s: " + environment.get("MCP_TOOL_TIMEOUT"));
+
+        Map<String, String> stated = AcpBrainSession.Conversation.environmentOf(
+            new HireSite(dir, Map.of("MCP_TOOL_TIMEOUT", "1234"), false), program);
+        assertEquals("1234", stated.get("MCP_TOOL_TIMEOUT"), "a value the person's site states is theirs");
+    }
+
+    @Test
     @DisplayName("28h-C27-31 and second audit 2026-11-20 (finding 1): a brain the engine starts is told where its guard reads what the engine allows, a file of the projects' folders rewritten when they change and the windows' own lists, never a picture of its start; a host with no lists folder tells the projects' folders alone, and one with no access published tells nothing")
     void aBrainTheEngineStartsIsToldWhereToReadTheFoldersItMayWorkIn() throws IOException {
         AcpBrainSession.Program program = new AcpBrainSession.Program(List.of("brain"), Map.of());

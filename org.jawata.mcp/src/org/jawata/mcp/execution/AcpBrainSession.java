@@ -494,12 +494,29 @@ public final class AcpBrainSession {
         static final String MACHINE_SESSION = "JAWATA_MACHINE_SESSION";
 
         /**
+         * How long a brain waits for one tool's answer. Claude Code gives up after 60 s without it ("The operation timed out"), while
+         * {@code hire_wait} may wait 600 s (the person's ruling, 28h z211) and a test run or a shell command may take as long; measured
+         * 2026-11-29 with a server answering after 75 s: failed at 60 s without, answered with it. Other programs ignore the variable.
+         */
+        static final String TOOL_WAIT = "MCP_TOOL_TIMEOUT";
+
+        private static final String TOOL_WAIT_MILLIS = "900000";
+
+        /** Sets {@link #TOOL_WAIT} unless the site or, where its environment is inherited, the engine's own already states it. */
+        static void waitForToolAnswers(Map<String, String> environment, boolean clean) {
+            if (!environment.containsKey(TOOL_WAIT) && (clean || System.getenv(TOOL_WAIT) == null)) {
+                environment.put(TOOL_WAIT, TOOL_WAIT_MILLIS);
+            }
+        }
+
+        /**
          * The environment a brain is started with: the site's, then the program's, and the machine-session mark last so nothing overrides it. A
          * session the engine starts for a brain is machine-made, and History leaves it out (his ruling 2026-11-18).
          */
         static Map<String, String> environmentOf(HireSite base, Program program) {
             Map<String, String> environment = new LinkedHashMap<>(base.environment());
             environment.putAll(program.environment());
+            waitForToolAnswers(environment, base.cleanEnvironment());
             environment.put(MACHINE_SESSION, "1");
             // 28h-C27-31: where the guard in the brain's own client reads what the engine allows, on every call
             environment.putAll(org.jawata.mcp.access.BrainAccess.environment());

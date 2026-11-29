@@ -196,6 +196,7 @@ public final class HiredBrain {
         // 2026-11-20, finding 8): without it that guard refuses the loaded projects' repositories the engine allows.
         java.util.Map<String, String> environment = new java.util.LinkedHashMap<>(base.environment());
         environment.putAll(org.jawata.mcp.access.BrainAccess.environment());
+        AcpBrainSession.Conversation.waitForToolAnswers(environment, base.cleanEnvironment());
         HostCommand command = new HostCommand(
             dialect.command(prompt, tools == null ? List.of() : tools), base.workingDirectory(),
             environment, ceilings.wallClock(), false, base.cleanEnvironment());
