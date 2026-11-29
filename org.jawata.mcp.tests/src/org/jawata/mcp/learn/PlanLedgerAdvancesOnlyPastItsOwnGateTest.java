@@ -235,6 +235,9 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
                 // S13 (F2): allowTools(PlanId,Collection) records which tools the hired seat may call and moves no step; allowance(String) is a READ
                 // that hands back a copy. A plan's tool list is not its step, so the one-member rule for the step still holds.
                 "allowTools(PlanId,Collection)", "allowance(String)",
+                // 28h-bugfixes D1: readFrom(PlanId,RoleText) records where the hired seat read its role text, so a refusal can name it; it moves
+                // no step, so the one-member rule for the step still holds.
+                "readFrom(PlanId,RoleText)",
                 // 28h z128: offerOwnCall(...) moves a step only through advanceIfGatePassed, with the call checked against the step's declared
                 // gate first, so the one-member rule for the step still holds. passedOutcomes(PlanId) is a READ that hands back a copy.
                 "offerOwnCall(String,String,JsonNode,Function)", "passedOutcomes(PlanId)",
