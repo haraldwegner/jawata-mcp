@@ -115,6 +115,8 @@ public record HireEntry(String planId, String seat, Optional<String> brain, Opti
         meta.put("planId", planId);
         meta.put("seat", seat);
         brain.ifPresent(b -> meta.put("brain", b));
+        // 28h-bugfixes D4: the program as a person reads its name (Claude Code), from the engine's one description of the programs
+        brain.flatMap(org.jawata.mcp.execution.SeatHire.Brain::named).ifPresent(known -> meta.put("brainTitle", known.program().title()));
         model.ifPresent(m -> meta.put("model", m));
         meta.put("state", state);
         meta.put("elapsedMs", elapsedMs);

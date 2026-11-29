@@ -97,7 +97,10 @@ class HireEntriesTest {
                 () -> assertEquals("planning the sprint", own.toMeta().path("workingOn").asText(), "the wire does not carry it: " + own.toMeta()),
                 () -> assertEquals("removing the one-server switch", fromRegistry.workingOn(), "the registry's task did not reach the card"),
                 () -> assertEquals("", none.workingOn(), "a hire nobody named a task for was given one"),
-                () -> assertTrue(!none.toMeta().has("workingOn"), "an empty task is on the wire: " + none.toMeta()));
+                () -> assertTrue(!none.toMeta().has("workingOn"), "an empty task is on the wire: " + none.toMeta()),
+                () -> assertEquals("Claude Code", new HireEntry("p", "pm", java.util.Optional.of("claude-code"), java.util.Optional.empty(), "running", 0, 0,
+                    java.util.OptionalDouble.empty(), "brief", java.util.Optional.empty()).toMeta().path("brainTitle").asText(),
+                    "the card names its program as a person reads it, from the engine's description of the program"));
         } finally {
             lead.close();
         }
