@@ -79,6 +79,28 @@ class HireEntriesTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes: a running hire made by its role's name shows its program and model on the card, and keeps them when it is stopped")
+    void aRunningHiresCardNamesItsProgramAndModel() throws InterruptedException {
+        org.jawata.mcp.execution.HireRegistry.Registration running = org.jawata.mcp.execution.HireRegistry.shared()
+            .begin("senior-developer", "Measure the freeze with a long stored conversation.", "measuring the freeze", "",
+                java.util.Optional.empty());
+        HireEntry card;
+        try {
+            running.runsOn("cursor", "grok-4.7");
+            card = watch.observe(withInput(hireCall("tool_call", "p1", "pending"), "chief-engineer", "senior-developer",
+                "Measure the freeze with a long stored conversation.")).orElseThrow();
+        } finally {
+            running.close();
+        }
+        HireEntry after = watch.entry("p1").orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(java.util.Optional.of("cursor"), card.brain(), "a running card names no program: " + card.toMeta()),
+            () -> assertEquals(java.util.Optional.of("grok-4.7"), card.model(), "a running card names no model: " + card.toMeta()),
+            () -> assertEquals(java.util.Optional.of("cursor"), after.brain(), "the program is lost once the hire stops running"));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes D4: the card carries what the hire works on, from the task of the hire call, or from the engine's registry for a call that does not show it")
     void theCardCarriesWhatTheHireWorksOn() throws InterruptedException {
         ObjectNode withTask = withInput(hireCall("tool_call", "w1", "pending"), "main", "pm", "Plan the sprint and hire the leads.");

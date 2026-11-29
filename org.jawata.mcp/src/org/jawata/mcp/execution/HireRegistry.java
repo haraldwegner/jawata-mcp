@@ -39,6 +39,9 @@ public final class HireRegistry {
         final String name;
         /** What this hire works on, in the few words of the agent that hired it (28h-bugfixes D4); empty for a hire registered without one. */
         volatile String task = "";
+        /** The program this hire runs on, by the name a person reads, and the model asked of it; empty until the hire tool says. */
+        volatile String brain = "";
+        volatile String model = "";
         /** The id of the caller that issued this hire: when that caller is a hired lead, the plan id of the lead's own hire (Stage 24, D55). */
         volatile String leadId;
         /** This hire's own plan id, known once its plan is open; empty before. */
@@ -120,6 +123,12 @@ public final class HireRegistry {
         /** The progress lines this hire has written for its lead (28h z85). */
         public List<String> progressLines() {
             return hire.steps.all();
+        }
+
+        /** Records the program and model this hire runs on, which its card shows from the start (28h-bugfixes). */
+        public void runsOn(String brain, String model) {
+            hire.brain = brain == null ? "" : brain;
+            hire.model = model == null ? "" : model;
         }
 
         /** Whether the person stopped this hire; true once, then the mark is gone. */
@@ -1087,6 +1096,26 @@ public final class HireRegistry {
         for (Running hire : running) {
             if (hire.seat.equals(seat) && hire.brief.equals(normal(brief))) {
                 return hire.task.isEmpty() ? Optional.empty() : Optional.of(hire.task);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The program the running hire of this seat for this brief runs on (28h-bugfixes); none when no such hire is running or none was said. */
+    public Optional<String> brainOf(String seat, String brief) {
+        for (Running hire : running) {
+            if (hire.seat.equals(seat) && hire.brief.equals(normal(brief))) {
+                return hire.brain.isEmpty() ? Optional.empty() : Optional.of(hire.brain);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The model asked of the running hire of this seat for this brief (28h-bugfixes); none when no such hire is running or none was named. */
+    public Optional<String> modelOf(String seat, String brief) {
+        for (Running hire : running) {
+            if (hire.seat.equals(seat) && hire.brief.equals(normal(brief))) {
+                return hire.model.isEmpty() ? Optional.empty() : Optional.of(hire.model);
             }
         }
         return Optional.empty();

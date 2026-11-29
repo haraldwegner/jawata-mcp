@@ -520,6 +520,14 @@ final class HireWatch {
         if (hire.name.isEmpty()) {
             hire.name = HireRegistry.shared().nameOf(hire.seat, hire.task);
         }
+        // 28h-bugfixes: a hire made by its role's name carries no role file in its call, so its program and model come from the engine's registry
+        // while it runs; once read they stay, so a stopped or failed card still names them.
+        if (hire.brain.isEmpty()) {
+            hire.brain = HireRegistry.shared().brainOf(hire.seat, hire.task);
+        }
+        if (hire.model.isEmpty()) {
+            hire.model = HireRegistry.shared().modelOf(hire.seat, hire.task);
+        }
         // 28h-bugfixes D4: a hire a lead issued shows its task through the registry while it runs; once read it stays, for the ended card's "Did:"
         if (hire.workingOn.isEmpty()) {
             hire.workingOn = HireRegistry.shared().taskOf(hire.seat, hire.task).orElse("");

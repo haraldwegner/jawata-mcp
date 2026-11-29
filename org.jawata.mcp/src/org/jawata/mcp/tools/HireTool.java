@@ -908,6 +908,8 @@ public class HireTool extends NeutralTool {
             principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().nameOf(principal, hired)));
         // 28h D58 (c): the context size at which this hire is told to finish and report, from its seat.
         running.replaceAt(seat.replaceAtTokens());
+        // 28h-bugfixes: its card names the program and model from the start, not only once it has answered
+        running.runsOn(productName, seat.model());
         // THE CLAIM (Stage 24, M13): the files this hire will change, taken before anything starts. An overlap with another running agent's
         // claim is refused with who holds it, and nothing has been spent; the claim is released when the registration closes, however the hire ends.
         List<String> claimed = new ArrayList<>();
