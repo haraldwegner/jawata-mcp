@@ -43,19 +43,51 @@ public final class AccessPolicy {
         }
     }
 
+    /** A name on the environment list: letters, digits and underscores, with a {@code *} at the start or the end, or neither. */
+    private static final Pattern VARIABLE_NAME = Pattern.compile("\\*?[A-Za-z0-9_]+\\*?");
+
     private final List<Path> allow;
     private final List<Path> deny;
+    private final List<String> environment;
     private final String unusable;
 
-    private AccessPolicy(List<Path> allow, List<Path> deny, String unusable) {
+    private AccessPolicy(List<Path> allow, List<Path> deny, List<String> environment, String unusable) {
         this.allow = List.copyOf(allow);
         this.deny = List.copyOf(deny);
+        this.environment = List.copyOf(environment);
         this.unusable = unusable;
     }
 
-    /** A policy that refuses every place and says {@code reason} when it does. */
+    /** A policy that refuses every place and says {@code reason} when it does; it takes out the shipped environment list. */
     public static AccessPolicy unusable(String reason) {
-        return new AccessPolicy(List.of(), List.of(), reason);
+        return new AccessPolicy(List.of(), List.of(), shippedEnvironment(), reason);
+    }
+
+    /**
+     * The environment variables the engine's shell takes out before a command runs (28h-bugfixes 1a, M1p): the policy file's
+     * {@code "environment"} list, or the shipped one when the file has none, so a file written before the list existed still gets it.
+     * Every other variable stays.
+     */
+    public List<String> environment() {
+        return environment;
+    }
+
+    /** The environment list of the policy that ships with jawata; empty only if the build lacks it, which a test guards. */
+    static List<String> shippedEnvironment() {
+        try (java.io.InputStream shipped = AccessPolicy.class.getResourceAsStream("/access/access-policy.default.json")) {
+            if (shipped == null) {
+                return List.of();
+            }
+            List<String> names = new ArrayList<>();
+            JSON.readTree(shipped).path("environment").forEach(name -> {
+                if (name.isTextual() && VARIABLE_NAME.matcher(name.asText()).matches()) {
+                    names.add(name.asText());
+                }
+            });
+            return names;
+        } catch (IOException e) {
+            return List.of();
+        }
     }
 
     /**
@@ -106,7 +138,22 @@ public final class AccessPolicy {
                 }
             }
         }
-        return new AccessPolicy(allow, deny, null);
+        JsonNode names = root.get("environment");
+        List<String> environment = new ArrayList<>();
+        if (names == null) {
+            environment.addAll(shippedEnvironment());
+        } else if (!names.isArray()) {
+            return unusable("the access policy at " + file + " has an \"environment\" entry that is not a list, so no place may be named");
+        } else {
+            for (JsonNode name : names) {
+                if (!name.isTextual() || !VARIABLE_NAME.matcher(name.asText()).matches()) {
+                    return unusable("the access policy at " + file + " has an entry in \"environment\" that is not a variable name (letters, "
+                        + "digits, underscores, a * at the start or end), so no place may be named");
+                }
+                environment.add(name.asText());
+            }
+        }
+        return new AccessPolicy(allow, deny, environment, null);
     }
 
     /** Adds the places {@code entry} stands for to {@code into}; returns what is wrong with the entry, or null. */
@@ -166,6 +213,11 @@ public final class AccessPolicy {
             }
         }
         return Decision.deny("'" + place + "' is outside every place the access policy allows");
+    }
+
+    /** The places the policy allows, with its variables filled in; a refusal names them so the agent knows where it may go. */
+    public List<Path> allowed() {
+        return allow;
     }
 
     /** Whether {@code place} lies on the deny list, which no allowance from outside the file may override. */

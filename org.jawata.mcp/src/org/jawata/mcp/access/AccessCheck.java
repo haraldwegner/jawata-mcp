@@ -60,17 +60,21 @@ public final class AccessCheck {
     public Optional<String> refuse(String sessionId, JsonNode arguments) {
         List<Path> workspace = workspaceOf.apply(sessionId);
         ToolPaths.Named named = ToolPaths.of(arguments, workspace, home);
-        if (named.places().isEmpty() && named.unresolved().isEmpty()) {
+        if (named.places().isEmpty() && named.unresolved().isEmpty() && named.built().isEmpty()) {
             return Optional.empty();
         }
         AccessPolicy policy = policyFor(workspace);
         if (!named.unresolved().isEmpty()) {
-            return Optional.of(refusal("'" + named.unresolved().get(0) + "' is a relative path and the session has no workspace to say where it is"));
+            return Optional.of(refusal("'" + named.unresolved().get(0) + "' is a relative path and the session has no workspace to say where it is", policy));
+        }
+        if (!named.built().isEmpty()) {
+            return Optional.of(refusal("'" + named.built().get(0) + "' builds a place from a variable, which the path check cannot follow; write the "
+                + "place out", policy));
         }
         for (Path place : named.places()) {
             AccessPolicy.Decision decision = policy.check(place);
             if (!decision.allowed() && !(named.seatFiles().contains(place) && inSeatsFolder(place) && !policy.denies(place))) {
-                return Optional.of(refusal(decision.reason()));
+                return Optional.of(refusal(decision.reason(), policy));
             }
         }
         return Optional.empty();
@@ -99,6 +103,15 @@ public final class AccessCheck {
                 SERVING.set(before);
             }
         }
+    }
+
+    /**
+     * The environment variables the shell of the tool call served on this thread takes out (28h-bugfixes 1a, M1p): the policy's list, or
+     * the shipped one when no check guards the call, so a shell never runs with the list missing.
+     */
+    public static List<String> environmentToRemove() {
+        Supplier<AccessPolicy> serving = SERVING.get();
+        return serving == null ? AccessPolicy.shippedEnvironment() : serving.get().environment();
     }
 
     /** Whether the tool call served on this thread may open a file it found; every file when no check guards the call. */
@@ -148,8 +161,10 @@ public final class AccessCheck {
         }
     }
 
-    private String refusal(String reason) {
-        return "Access policy: " + reason + ". The agent may name only the places the policy file allows (" + policyFile
-            + "); if this one is genuinely needed, the person changes that file or approves the call.";
+    private String refusal(String reason, AccessPolicy policy) {
+        List<Path> allowed = policy.allowed();
+        return "Access policy: " + reason + ". The path check lets the agent name only the places the policy file allows (" + policyFile
+            + "); if this one is genuinely needed, the person changes that file or approves the call. Allowed places: "
+            + (allowed.isEmpty() ? "none" : String.join(", ", allowed.stream().map(Path::toString).toList()));
     }
 }

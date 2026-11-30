@@ -26,7 +26,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 /**
  * A hired worker's shell (28h z31, ruled 2026-11-27: a worker does not run a shell itself; it hands over the command and jawata runs it). So
  * jawata sees who runs what: main and the leads have no shell, and a command that runs more than a single test is the test staff's (z27).
- * It is no sandbox: a command can do what the person can.
+ *
+ * <p>The path check (28h-bugfixes 1a, M1p) refuses a command that names a place outside the allowed ones, and the shell takes out the
+ * environment variables the access policy's forbid list names, after the login profile has set them; every other variable stays. A
+ * program the command starts can still reach what the person can: a script written in the workspace is not read.</p>
  */
 public final class ShellTool implements Tool {
 
@@ -37,13 +40,20 @@ public final class ShellTool implements Tool {
     private static final long LEAST_FREE_MB = 1024;
 
     private final Supplier<OptionalLong> freeMemoryMb;
+    /** Variables added to the command's environment on top of the engine's own; empty but in a test that sets the engine's environment. */
+    private final Map<String, String> environment;
 
     public ShellTool() {
         this(MachineMemory::availableMb);
     }
 
     ShellTool(Supplier<OptionalLong> freeMemoryMb) {
+        this(freeMemoryMb, Map.of());
+    }
+
+    ShellTool(Supplier<OptionalLong> freeMemoryMb, Map<String, String> environment) {
         this.freeMemoryMb = freeMemoryMb;
+        this.environment = Map.copyOf(environment);
     }
 
     @Override
@@ -118,13 +128,16 @@ public final class ShellTool implements Tool {
         return run(command, Path.of(folder), Math.max(1, Math.min(MOST_SECONDS, arguments.path("timeoutSeconds").asInt(DEFAULT_SECONDS))));
     }
 
-    private static ToolResponse run(String command, Path folder, int seconds) {
+    private ToolResponse run(String command, Path folder, int seconds) {
         boolean windows = org.jawata.core.host.HostOS.current().isWindows();
-        // a login shell, so the build tools the person's shell finds are found (z21)
-        List<String> argv = windows ? List.of("cmd.exe", "/c", command) : List.of("bash", "-lc", command);
+        // a login shell, so the build tools the person's shell finds are found (z21); the forbidden variables go after the profile ran (M1p)
+        List<String> forbidden = org.jawata.mcp.access.AccessCheck.environmentToRemove();
+        List<String> argv = windows ? List.of("cmd.exe", "/c", windowsUnset(forbidden) + command)
+            : List.of("bash", "-lc", bashUnset(forbidden) + "\n" + command);
         long started = System.nanoTime();
         try {
-            HostProcessOutcome ran = HostProcesses.system().run(HostCommand.of(argv).in(folder).waitingAtMost(Duration.ofSeconds(seconds)));
+            HostProcessOutcome ran = HostProcesses.system().run(HostCommand.of(argv).in(folder).withEnvironment(environment)
+                .waitingAtMost(Duration.ofSeconds(seconds)));
             if (ran instanceof HostProcessOutcome.TimedOut) {
                 return ToolResponse.error("TIMEOUT", "the command was ended after " + seconds + " s: " + end(ran.output(), 2_000),
                     "give timeoutSeconds, at most " + MOST_SECONDS);
@@ -142,6 +155,29 @@ public final class ShellTool implements Tool {
             Thread.currentThread().interrupt();
             return ToolResponse.error("INTERRUPTED", "the command was interrupted", null);
         }
+    }
+
+    /** Bash that takes out every variable, exported or not, whose name a forbid-list entry matches; {@code *} is the shell's own glob. */
+    static String bashUnset(List<String> forbidden) {
+        List<String> safe = forbidden.stream().filter(name -> name.matches("\\*?[A-Za-z0-9_]+\\*?")).toList();
+        if (safe.isEmpty()) {
+            return "";
+        }
+        return "for __jawata_v in $(compgen -v); do case \"$__jawata_v\" in " + String.join("|", safe)
+            + ") unset \"$__jawata_v\" 2>/dev/null;; esac; done; unset __jawata_v";
+    }
+
+    /** cmd has no login profile: each variable of the engine's environment a forbid-list entry matches is emptied before the command. */
+    private static String windowsUnset(List<String> forbidden) {
+        StringBuilder sets = new StringBuilder();
+        for (String name : System.getenv().keySet()) {
+            boolean matches = forbidden.stream().anyMatch(entry -> name.toUpperCase(java.util.Locale.ROOT)
+                .matches(entry.toUpperCase(java.util.Locale.ROOT).replace("*", "[A-Z0-9_]*")));
+            if (matches && name.matches("[A-Za-z0-9_]+")) {
+                sets.append("set \"").append(name).append("=\" & ");
+            }
+        }
+        return sets.toString();
     }
 
     /** The end of an output, where a build or a test run says how it went. */
