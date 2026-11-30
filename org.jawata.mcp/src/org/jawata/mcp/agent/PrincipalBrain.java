@@ -47,6 +47,14 @@ public final class PrincipalBrain implements AgentBrain {
     /** The seat whose file names the brain of a side discussion; a file that names none leaves it on the principal's brain. */
     static final String SIDE_SEAT = "btw";
 
+    static final String CONSULTANT_SEAT = "consultant";
+
+    /** What a consultant of the side panel is told before its own instructions. */
+    private static final String CONSULT_OPENING = "You are the consultant the person asked for a second opinion, in a panel beside their "
+        + "conversation with jawata's agent. You may read the project's files and use the jawata analysis tools for what the question needs; "
+        + "you change nothing. The person may ask you further questions. When you are asked to summarize for main, give your findings and what "
+        + "the discussion with the person settled.";
+
     /**
      * One answered prompt, as the hire record says it.
      *
@@ -84,6 +92,8 @@ public final class PrincipalBrain implements AgentBrain {
     private volatile boolean turnRunning;
     /** Why the last turn's brain did not load, and why the open session is not on the model picked; empty when both are well (28h-bugfixes M6). */
     private volatile String sessionFailure = "";
+    /** Whether this is a consultant of the side panel, whose calls only read (28h-bugfixes 1a M7). */
+    private boolean consult;
     private volatile String modelFailure = "";
 
     /** A model the person picked while a turn ran, for the brain to move to before the next prompt; the row names it meanwhile. */
@@ -191,6 +201,51 @@ public final class PrincipalBrain implements AgentBrain {
             : ownSeat.isPresent() && programOfSeat(engine, SIDE_SEAT).isPresent() ? ownSeat : principal.kind;
         discussion.compactAt = seats.compactionSizeOf(SIDE_SEAT);
         return discussion;
+    }
+
+    /**
+     * The brain of a consult (28h-bugfixes 1a, M7): the program and model the Seats page names for the consultant, its own instructions, and
+     * tools that only read. It is a conversation of its own beside main's. The consultant's rule holds here as on a hire: it is not started on
+     * main's own company's agent, and the person is told why.
+     */
+    public static PrincipalBrain forConsult(EngineApi engine, Path workingDirectory) {
+        PrincipalBrain principal = over(engine, workingDirectory);
+        SeatPrompts seats = new SeatPrompts(() -> engine.settings().get(ScheduledHires.SEATS_SETTING).filter(folder -> !folder.isBlank()).map(Path::of));
+        Optional<Stored> stored = storedChoice(engine, CONSULTANT_SEAT);
+        Optional<AcpBrainSession.Program> program = stored.isPresent() ? programNamed(engine, stored.get().brain())
+            : programOfSeat(engine, CONSULTANT_SEAT);
+        PrincipalBrain consultant = new PrincipalBrain(principal.host, program, principal.site, principal.self,
+            principal.engineTools.stream().filter(org.jawata.mcp.execution.ConsultAccess::reads).toList(), principal.hirer, principal.ceilings,
+            () -> seats.text("consult"));
+        consultant.consult = true;
+        consultant.preferredModel = stored.isPresent() ? stored.map(Stored::model).filter(name -> !name.isBlank())
+            : seats.modelNamedBy(CONSULTANT_SEAT);
+        consultant.kind = stored.isPresent() ? org.jawata.mcp.execution.SeatHire.Brain.named(stored.get().brain())
+            : seats.brainNamedBy(CONSULTANT_SEAT).flatMap(org.jawata.mcp.execution.SeatHire.Brain::named);
+        consultant.compactAt = seats.compactionSizeOf(CONSULTANT_SEAT);
+        consultant.noBrain = stored.isPresent() ? stored.get().cannot()
+            : "The consultant has no agent of its own: choose one for it on the studio's Seats page.";
+        Optional<String> refusal = program.flatMap(start -> consultantRefusal(engine, consultant.kind
+            .map(org.jawata.mcp.execution.SeatHire.Brain::label).or(() -> vendorOf(start.command())).orElse("")));
+        if (refusal.isPresent()) {
+            consultant.program = Optional.empty();
+            consultant.noBrain = "The consultant was not started: " + refusal.get() + ". Set its agent on the studio's Seats page.";
+        }
+        return consultant;
+    }
+
+    /** The consultant's rule, asked as the hire tool asks it: main's company and the consultant's must be known and differ. */
+    private static Optional<String> consultantRefusal(EngineApi engine, String consultantBrain) {
+        Hirer rule = new Hirer(SeatTree.forSetting(engine.settings().get(ScheduledHires.SEATS_SETTING), Set.of()).tree(), Map.of(), Set.of());
+        Optional<Hirer.Brain> main = engine.settings().get(Hirer.MAIN_BRAIN_SETTING).flatMap(Hirer::brainOf);
+        Optional<Hirer.Brain> own = engine.settings().get(Hirer.BRAINS_SETTING).flatMap(registry -> Hirer.brainIn(registry, consultantBrain));
+        if (main.isPresent()) {
+            rule = rule.withBrain("main", main.get());
+        }
+        if (own.isPresent()) {
+            rule = rule.withBrain(CONSULTANT_SEAT, own.get());
+        }
+        return rule.refuseKnown("main", CONSULTANT_SEAT);
     }
 
     /** What is stored for one seat: the brain and model to start, and what the person is told when that brain cannot be started. */
@@ -354,8 +409,10 @@ public final class PrincipalBrain implements AgentBrain {
         // C27, his word that it must not be possible: what the brain wrote to the folder, by any means, is read from the folder itself, and code that
         // was clean before the turn is put back.
         // 28h-bugfixes 1a M2 (Decision F): that holds while autocontinue is on; switched off, main works itself and its edits are its work.
-        String correction = !autonomy ? "" : String.join("\n\n", java.util.stream.Stream.of(OwnWrites.correction(OwnWrites.flags(outcome.toolCalls())),
-            putBackCode(census, outcome.toolCalls())).filter(text -> !text.isEmpty()).toList());
+        // A consultant changes nothing either (28h-bugfixes 1a M7); a brain that keeps its own editor has its code put back the same way.
+        String correction = consult ? putBackCode(census, outcome.toolCalls())
+            : !autonomy ? "" : String.join("\n\n", java.util.stream.Stream.of(OwnWrites.correction(OwnWrites.flags(outcome.toolCalls())),
+                putBackCode(census, outcome.toolCalls())).filter(text -> !text.isEmpty()).toList());
         if (!correction.isEmpty()) {
             chunks.accept("\n\n" + correction);
             owedCorrection = correction;
@@ -445,10 +502,15 @@ public final class PrincipalBrain implements AgentBrain {
             toolsChanged = false;
             if (conversation == null || !conversation.alive()) {
                 boolean on = autonomy;
-                org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, on);
+                if (consult) {
+                    org.jawata.mcp.execution.ConsultAccess.mark(sessionKey);
+                } else {
+                    org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, on);
+                }
                 AcpBrainSession.Conversation started = AcpBrainSession.Conversation.start(host, program.get(), siteWithAutonomyFile(),
-                    self == null ? null : self.forSession(sessionKey), org.jawata.mcp.execution.PrincipalGrant.mainTools(on
-                        ? hirer.allowlist("main", engineTools) : engineTools, on), resume, ceilings, on ? AcpBrainSession.OwnTools.WITHHELD : AcpBrainSession.OwnTools.KEPT);
+                    self == null ? null : self.forSession(sessionKey), consult ? engineTools : org.jawata.mcp.execution.PrincipalGrant.mainTools(on
+                        ? hirer.allowlist("main", engineTools) : engineTools, on), resume, ceilings,
+                    consult || on ? AcpBrainSession.OwnTools.WITHHELD : AcpBrainSession.OwnTools.KEPT);
                 // 28h D57 (j), now with autocontinue on: the principal changes no code, so its brain's own editors and shell are withheld, for any
                 // brain. Off (28h-bugfixes 1a M2, Decision F), it keeps its editors and the engine's shell, and its own shell stays withheld.
                 // The model the person or the studio chose, applied through the brain's own model option once its session is open (D54 (a)).
@@ -470,8 +532,13 @@ public final class PrincipalBrain implements AgentBrain {
             return prompt;
         }
         StringBuilder opening = new StringBuilder();
-        stance.get().ifPresent(text -> opening.append("You are jawata, the principal agent the person is talking to in this conversation.\n\n").append(text).append("\n\n")
-            .append("Those rules are for work. A greeting or a plain question is answered at once, in a sentence or two, without calling a tool.\n\n"));
+        if (consult) {
+            opening.append(CONSULT_OPENING).append("\n\n");
+            stance.get().ifPresent(text -> opening.append(text).append("\n\n"));
+        } else {
+            stance.get().ifPresent(text -> opening.append("You are jawata, the principal agent the person is talking to in this conversation.\n\n").append(text).append("\n\n")
+                .append("Those rules are for work. A greeting or a plain question is answered at once, in a sentence or two, without calling a tool.\n\n"));
+        }
         synchronized (transcript) {
             if (transcript.length() > 0) {
                 opening.append("What has been said in this conversation so far:\n\n").append(transcript).append("\n");
@@ -668,6 +735,7 @@ public final class PrincipalBrain implements AgentBrain {
                 autonomyFile = null;
             }
             org.jawata.mcp.execution.PrincipalGrant.remove(sessionKey);
+            org.jawata.mcp.execution.ConsultAccess.unmark(sessionKey);
         }
     }
 

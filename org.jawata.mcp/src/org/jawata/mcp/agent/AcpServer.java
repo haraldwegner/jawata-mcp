@@ -136,6 +136,10 @@ public final class AcpServer {
         if ("session/new".equals(message.getMethod())) {
             return isSide(message.getParams());
         }
+        // it waits for main's turn, and Stop must reach that turn meanwhile
+        if ("_jawata/consult/brief".equals(message.getMethod())) {
+            return true;
+        }
         if ("session/prompt".equals(message.getMethod())) {
             PrincipalSession session = sessionOf(message.getParams());
             return session != null && session.side();
@@ -177,6 +181,7 @@ public final class AcpServer {
             case "_jawata/hire/brain" -> hireBrain(id, params);
             case "_jawata/hire/stop" -> hireStop(id, params);
             case "_jawata/hire/stopAll" -> hireStopAll(id, params);
+            case "_jawata/consult/brief" -> consultBrief(id, params);
             default -> JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + request.getMethod(), null);
         };
     }
@@ -421,7 +426,8 @@ public final class AcpServer {
 
     private ObjectNode newSession(JsonNode params) {
         String cwd = params != null && params.hasNonNull("cwd") ? params.get("cwd").asText() : "";
-        PrincipalSession session = new PrincipalSession(UUID.randomUUID().toString(), cwd, isSide(params));
+        PrincipalSession session = new PrincipalSession(UUID.randomUUID().toString(), cwd, isSide(params),
+            isSide(params) && params.path("_meta").path("jawata/consult").asBoolean(false));
         sessions.put(session.id(), session);
         ObjectNode result = JSON.createObjectNode();
         result.put("sessionId", session.id());
@@ -447,7 +453,7 @@ public final class AcpServer {
      */
     private JsonRpcMessage sidePrompt(Object id, JsonNode params, PrincipalSession session) {
         AgentBrain own = sideBrainOf.computeIfAbsent(session.id(), key -> {
-            AgentBrain made = sideBrains == null ? brain : sideBrains.get();
+            AgentBrain made = session.consult() ? consultBrains.get() : sideBrains == null ? brain : sideBrains.get();
             made.workIn(session.cwd());
             return made;
         });
@@ -459,6 +465,13 @@ public final class AcpServer {
             own.answer(textOf(params.get("prompt")), chunk -> update(session.id(), messageChunk("agent_message_chunk", chunk, messageId)));
             if (cancelled.contains(session.id())) {
                 stopReason = "cancelled";
+            }
+            if (session.consult()) {
+                // the panel shows the agent that answers (his words: "It should show the agent as well")
+                ObjectNode answering = JSON.createObjectNode().put("sessionUpdate", "jawata_consult_agent")
+                    .put("brain", own.currentBrain().map(org.jawata.mcp.execution.BrainRoster::labelOf).orElse(""))
+                    .put("model", own.currentModel().orElse(""));
+                update(session.id(), answering);
             }
         } finally {
             running.remove(session.id());
@@ -1104,6 +1117,45 @@ public final class AcpServer {
 
     /** Where the text of a seat's or a skill's word comes from; none offered leaves every prompt as it was typed. */
     private volatile java.util.function.Function<String, java.util.Optional<String>> commandTexts = name -> java.util.Optional.empty();
+
+    /** The brain a consult is answered by, one for each consult (application wiring). */
+    private volatile java.util.function.Supplier<AgentBrain> consultBrains =
+        () -> (prompt, chunks) -> chunks.accept("This agent has no consultant.");
+
+    void offerConsultBrains(java.util.function.Supplier<AgentBrain> consultBrains) {
+        this.consultBrains = consultBrains;
+    }
+
+    /** What main is asked, when the person typed {@code /consult}: the prompt is main's, the review is not (28h-bugfixes 1a M7). */
+    private static String briefRequest(String topic) {
+        return "The person typed /consult " + topic + "\n\nWrite the prompt for a consultant who gives a second opinion on it: another "
+            + "company's agent, with none of this conversation, that can read this project's files and use the jawata analysis tools and can "
+            + "change nothing. Say what is asked and what to look at. Leave out your own view and your reasoning. Answer with the prompt alone, "
+            + "and call no tool.";
+    }
+
+    /** Main writes the consultant's prompt, between two turns of its own; nothing of it shows in the conversation. */
+    private JsonRpcMessage consultBrief(Object id, JsonNode params) {
+        PrincipalSession session = sessionOf(params);
+        String topic = textField(params, "topic");
+        if (session == null || session.side() || topic == null || topic.isBlank()) {
+            return JsonRpcMessage.errorResponse(id, JsonRpcMessage.JsonRpcError.INVALID_PARAMS, "a consult needs the conversation and a topic", null);
+        }
+        java.util.concurrent.locks.ReentrantLock turn = turnLocks.computeIfAbsent(session.id(), key -> new java.util.concurrent.locks.ReentrantLock());
+        StringBuilder written = new StringBuilder();
+        turn.lock();
+        try {
+            brain.answer(briefRequest(topic.strip()), written::append);
+        } finally {
+            turn.unlock();
+        }
+        String failed = brain.loadFailure().orElse("");
+        if (!failed.isEmpty() || written.toString().isBlank()) {
+            return JsonRpcMessage.errorResponse(id, JsonRpcMessage.JsonRpcError.INTERNAL_ERROR,
+                "main could not write the consultant's prompt" + (failed.isEmpty() ? "" : ": " + failed), null);
+        }
+        return JsonRpcMessage.successResponse(id, JSON.createObjectNode().put("prompt", written.toString().strip()));
+    }
 
     /** Installs the source of the texts of the words a person types (application wiring). */
     void offerCommandTexts(java.util.function.Function<String, java.util.Optional<String>> texts) {

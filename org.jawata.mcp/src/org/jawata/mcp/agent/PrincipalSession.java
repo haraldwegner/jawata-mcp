@@ -18,6 +18,7 @@ public final class PrincipalSession {
     private final String id;
     private final String cwd;
     private final boolean side;
+    private final boolean consult;
     private volatile boolean autonomy;
 
     /**
@@ -27,6 +28,12 @@ public final class PrincipalSession {
      *             without touching the main conversation's steps, tries or recording
      */
     public PrincipalSession(String id, String cwd, boolean side) {
+        this(id, cwd, side, false);
+    }
+
+    /** As above, for a side thread that is a consult: answered by the consultant's brain (28h-bugfixes 1a M7). */
+    PrincipalSession(String id, String cwd, boolean side, boolean consult) {
+        this.consult = consult;
         this.id = Objects.requireNonNull(id, "a session with no id is not a session");
         this.cwd = Objects.requireNonNull(cwd, "a session with no working directory");
         this.side = side;
@@ -35,6 +42,11 @@ public final class PrincipalSession {
     /** Whether this is a side thread (the host's second window onto the agent) and not the main conversation. */
     public boolean side() {
         return side;
+    }
+
+    /** Whether this side thread is a consult. */
+    boolean consult() {
+        return consult;
     }
 
     /** The ACP session id. */

@@ -1047,4 +1047,86 @@ class PrincipalBrainTest {
             fine.close();
         }
     }
+
+    private EngineApi engineForAConsult(String mainVendor, String consultantVendor) throws IOException {
+        Path seats = Files.createDirectories(dir.resolve("consult-seats"));
+        Files.writeString(seats.resolve("main.md"), "---\nname: main\n---\nYou are main.\n");
+        Files.writeString(seats.resolve("consultant.md"), "---\nname: consultant\ncommand: consult\n---\nTHE-MAIN-STANCE of the consultant.\n");
+        String offered = fakeOffering("x=Xray,y=Yankee");
+        String main = fakeOffering("a=Alpha");
+        return engineWith(Map.of(
+            Hirer.BRAINS_SETTING, "{\"cursor\":" + offered.substring(0, offered.length() - 1) + ",\"vendor\":\"" + consultantVendor + "\"}}",
+            PrincipalBrain.SETTING, main.substring(0, main.length() - 1) + ",\"vendor\":\"" + mainVendor + "\"}",
+            org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING, seats.toString(),
+            org.jawata.mcp.engine.SettingKeys.SEATS_BRAINS.name(), "consultant=cursor/Yankee"));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M7: the consultant runs on its stored program and model, with its own instructions, and reads only: no editor, no write tool")
+    void theConsultantRunsOnItsStoredChoiceAndReadsOnly() throws Exception {
+        org.jawata.mcp.execution.SeatBrains.uninstall();
+        PrincipalBrain consultant = PrincipalBrain.forConsult(engineForAConsult("anthropic", "xai"), dir);
+        try {
+            String stance = ask(consultant, "ASKSTANCE", new ArrayList<>());
+            String model = ask(consultant, "WHICHMODEL", new ArrayList<>());
+            String withheld = ask(consultant, "WITHHELD", new ArrayList<>());
+            String analysis = ask(consultant, "CALL:mcp__jawata__inspect", new ArrayList<>());
+            String write = ask(consultant, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            assertAll(
+                () -> assertEquals("y", model, "not the stored model"),
+                () -> assertEquals("with stance", stance, "the consultant was not sent its instructions"),
+                () -> assertEquals(Optional.of("Yankee"), consultant.currentModel()),
+                () -> assertTrue(withheld.contains("Edit") && withheld.contains("Bash"), "own editors or shell kept: " + withheld),
+                () -> assertEquals("permission:allow_once", analysis, "an analysis tool was refused"),
+                () -> assertEquals("permission:reject_once", write, "a tool that changes code was allowed"));
+        } finally {
+            consultant.close();
+        }
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M7: the consultant on main's own company is not started, and the person is told why")
+    void theConsultantOnMainsOwnVendorIsRefused() throws Exception {
+        org.jawata.mcp.execution.SeatBrains.uninstall();
+        PrincipalBrain consultant = PrincipalBrain.forConsult(engineForAConsult("xai", "xai"), dir);
+        try {
+            String said = ask(consultant, "WHICHMODEL", new ArrayList<>());
+            assertTrue(said.contains("main's own vendor"), said);
+        } finally {
+            consultant.close();
+        }
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M7: a consult's calls reach only reading tools: no write, shell, hire or git, files only to read and search")
+    void aConsultsCallsReachOnlyReading() throws Exception {
+        org.jawata.mcp.execution.ConsultAccess.mark("m7-consult-key");
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+            java.util.function.BiFunction<String, String, Boolean> refused = (tool, arguments) -> {
+                try {
+                    return org.jawata.mcp.execution.ConsultAccess.refuse("m7-consult-key", tool, json.readTree(arguments)).isPresent();
+                } catch (IOException e) {
+                    throw new AssertionError(e);
+                }
+            };
+            assertAll(
+                () -> assertTrue(refused.apply("shell", "{}"), "shell"),
+                () -> assertTrue(refused.apply("hire", "{}"), "hire"),
+                () -> assertTrue(refused.apply("git", "{}"), "git"),
+                () -> assertTrue(refused.apply("rename_symbol", "{}"), "a refactoring"),
+                () -> assertTrue(refused.apply("files", "{\"action\":\"write\"}"), "files write"),
+                () -> assertTrue(refused.apply("experience", "{\"kind\":\"record\"}"), "store write"),
+                () -> assertFalse(refused.apply("files", "{\"action\":\"read\"}"), "files read"),
+                () -> assertFalse(refused.apply("files", "{\"action\":\"search\"}"), "files search"),
+                () -> assertFalse(refused.apply("find_references", "{}"), "analysis"),
+                () -> assertFalse(refused.apply("experience", "{\"kind\":\"recall\"}"), "recall"),
+                () -> assertTrue(org.jawata.mcp.execution.ConsultAccess.hidden("m7-consult-key", "shell"), "shell is listed"),
+                () -> assertFalse(org.jawata.mcp.execution.ConsultAccess.hidden("m7-consult-key", "files"), "files is not listed"),
+                () -> assertTrue(org.jawata.mcp.execution.ConsultAccess.refuse("another-key", "shell", json.readTree("{}")).isEmpty(),
+                    "CONTROL: another caller is decided here"));
+        } finally {
+            org.jawata.mcp.execution.ConsultAccess.unmark("m7-consult-key");
+        }
+    }
 }

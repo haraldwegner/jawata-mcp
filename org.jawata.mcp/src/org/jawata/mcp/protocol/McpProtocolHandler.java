@@ -329,7 +329,10 @@ public class McpProtocolHandler {
         // 28h-bugfixes 1a M2: main is not sent the tool its switch takes away, hire while off and the shell while on
         java.util.Set<String> hidden = caller == null ? java.util.Set.of() : org.jawata.mcp.execution.PrincipalGrant.hidden(caller.id());
         List<Map<String, Object>> definitions = tools.getToolDefinitions().stream()
-            .filter(definition -> !hidden.contains(String.valueOf(definition.get("name")))).toList();
+            .filter(definition -> !hidden.contains(String.valueOf(definition.get("name"))))
+            // 28h-bugfixes 1a M7: a consultant is sent the tools that read
+            .filter(definition -> caller == null
+                || !org.jawata.mcp.execution.ConsultAccess.hidden(caller.id(), String.valueOf(definition.get("name")))).toList();
         result.put("tools", ToolDefinitionFit.fitAll(definitions, ToolDefinitionFit.limitOf(params, ToolDefinitionFit.META_KEY),
             ToolDefinitionFit.limitOf(params, ToolDefinitionFit.META_TOTAL_KEY), ToolDefinitionFit.onlyOf(params)));
         return result;
@@ -409,7 +412,11 @@ public class McpProtocolHandler {
         log.debug("Calling tool: {} with arguments: {}", toolName, arguments);
 
         try {
-            Object toolResult = tools.callTool(toolName, arguments, caller);
+            java.util.Optional<String> readOnly = caller == null ? java.util.Optional.empty()
+                : org.jawata.mcp.execution.ConsultAccess.refuse(caller.id(), toolName, arguments);
+            Object toolResult = readOnly.isPresent()
+                ? org.jawata.mcp.models.ToolResponse.error("CONSULT_IS_READ_ONLY", readOnly.get(), "answer from what you can read; main makes the changes")
+                : tools.callTool(toolName, arguments, caller);
 
             // MCP expects content array format for tool results
             Map<String, Object> result = new LinkedHashMap<>();

@@ -126,6 +126,19 @@ public final class AgentFace implements RoutedFace {
         }
     }
 
+    /** The brain a consult is answered by (28h-bugfixes 1a M7): the consultant's own program and model, reading only. */
+    private AgentBrain consultBrain() {
+        EngineApi attached = engine;
+        if (attached == null) {
+            return (prompt, chunks) -> chunks.accept(NO_BRAIN);
+        }
+        try {
+            return PrincipalBrain.forConsult(attached, java.nio.file.Path.of(System.getProperty("user.dir")));
+        } catch (RuntimeException e) {
+            return (prompt, chunks) -> chunks.accept(NO_BRAIN);
+        }
+    }
+
     /** The agent's door on the listener: a connection per host program, each answered by a server over the brain {@code brains} supplies. */
     MessageRoute route(Supplier<AgentBrain> brains, long keepaliveSeconds) {
         return route(brains, brains, keepaliveSeconds);
@@ -211,6 +224,7 @@ public final class AgentFace implements RoutedFace {
             : org.jawata.mcp.execution.SeatSettingsService.sealed(attached.settings(), attached.tools()).conversationModels(offeredBrain));
         server.offerModelChoices(brainName -> modelsOfferedBy(attached, brainName));
         server.offerCommandTexts(name -> commandText(attached, name));
+        server.offerConsultBrains(this::consultBrain);
         return server;
     }
 
