@@ -468,10 +468,9 @@ public final class AcpServer {
             }
             if (session.consult()) {
                 // the panel shows the agent that answers (his words: "It should show the agent as well")
-                ObjectNode answering = JSON.createObjectNode().put("sessionUpdate", "jawata_consult_agent")
+                update(session.id(), ownNews("jawata/consultAgent", JSON.createObjectNode()
                     .put("brain", own.currentBrain().map(org.jawata.mcp.execution.BrainRoster::labelOf).orElse(""))
-                    .put("model", own.currentModel().orElse(""));
-                update(session.id(), answering);
+                    .put("model", own.currentModel().orElse(""))));
             }
         } finally {
             running.remove(session.id());
@@ -1399,6 +1398,16 @@ public final class AcpServer {
         return update;
     }
 
+    /**
+     * News of jawata's own for the host (28h-bugfixes 1a M6, M7): carried in {@code _meta} of a session info update, because the host's protocol
+     * library refuses a kind of update the protocol does not know.
+     */
+    private static ObjectNode ownNews(String name, ObjectNode news) {
+        ObjectNode update = JSON.createObjectNode().put("sessionUpdate", "session_info_update");
+        update.putObject("_meta").set(name, news);
+        return update;
+    }
+
     /** The agents of each session the host was last told could not be loaded, so it is told once when they load again. */
     private final java.util.Set<String> toldNotLoaded = ConcurrentHashMap.newKeySet();
 
@@ -1430,11 +1439,7 @@ public final class AcpServer {
         } else {
             toldNotLoaded.add(key);
         }
-        ObjectNode update = JSON.createObjectNode();
-        update.put("sessionUpdate", "jawata_load_error");
-        update.put("agent", agent);
-        update.put("why", why);
-        update(sessionId, update);
+        update(sessionId, ownNews("jawata/loadError", JSON.createObjectNode().put("agent", agent).put("why", why)));
     }
 
     /** Tells every open chat the choice that was stored, so a menu shows it without the person asking again. */

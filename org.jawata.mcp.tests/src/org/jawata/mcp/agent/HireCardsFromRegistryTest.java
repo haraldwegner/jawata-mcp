@@ -151,7 +151,8 @@ class HireCardsFromRegistryTest {
 
     /** The load failures the host was told of, in order. */
     private List<JsonNode> loadErrors() {
-        return said.stream().map(m -> m.path("params").path("update")).filter(u -> "jawata_load_error".equals(u.path("sessionUpdate").asText())).toList();
+        return said.stream().map(m -> m.path("params").path("update")).filter(u -> "session_info_update".equals(u.path("sessionUpdate").asText())
+            && u.path("_meta").has("jawata/loadError")).map(u -> u.path("_meta").path("jawata/loadError")).toList();
     }
 
     private void ended(String planId, String name, String stoppedBy) {
