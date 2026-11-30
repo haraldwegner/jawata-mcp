@@ -380,4 +380,37 @@ class AcpServerAutocontinueTest {
         assertTrue(description.contains("Esc") && description.contains("Stop"), "it does not name Esc and Stop: " + description);
         assertTrue(description.contains("no step is open"), "it does not name the end when no step is open: " + description);
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M4: the chat's stop-all request stops the hires under its session and names them")
+    void theStopAllRequestStopsTheSessionsHires() throws Exception {
+        Wire wire = new Wire();
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        hires.speaksFor("m4-wire-key-" + wire.session, wire.session);
+        CountDownLatch registered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread hire = new Thread(() -> {
+            try (org.jawata.mcp.execution.HireRegistry.Registration running =
+                    hires.begin("pm", "m4 wire", "", "m4-wire-key-" + wire.session, java.util.Optional.empty())) {
+                hires.planOpened("plan-m4-wire-" + wire.session);
+                registered.countDown();
+                release.await();
+            } catch (InterruptedException stopped) {
+                // stopped by the request
+            }
+        });
+        hire.setDaemon(true);
+        hire.start();
+        try {
+            assertTrue(registered.await(5, TimeUnit.SECONDS), "the hire did not register");
+
+            JsonNode answer = wire.send("_jawata/hire/stopAll", JSON.createObjectNode().put("sessionId", wire.session));
+
+            assertEquals(1, answer.path("result").path("stopped").asInt(), "answer: " + answer);
+            assertTrue(answer.path("result").path("stoppedNames").toString().contains("pm"), "answer: " + answer);
+        } finally {
+            release.countDown();
+            hire.join(5_000);
+        }
+    }
 }

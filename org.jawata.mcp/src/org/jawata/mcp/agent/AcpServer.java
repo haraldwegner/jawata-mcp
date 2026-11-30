@@ -176,6 +176,7 @@ public final class AcpServer {
             case "_jawata/hire/figures" -> JsonRpcMessage.successResponse(id, figuresResult());
             case "_jawata/hire/brain" -> hireBrain(id, params);
             case "_jawata/hire/stop" -> hireStop(id, params);
+            case "_jawata/hire/stopAll" -> hireStopAll(id, params);
             default -> JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + request.getMethod(), null);
         };
     }
@@ -364,6 +365,26 @@ public final class AcpServer {
         result.put("stopped", stopped);
         ArrayNode who = result.putArray("stoppedNames");
         names.forEach(who::add);
+        return JsonRpcMessage.successResponse(id, result);
+    }
+
+    /**
+     * Stop all (28h-bugfixes 1a, M4): every hire under this chat, their hires included, and every process they started, detached ones too.
+     * The answer names who was stopped.
+     */
+    private JsonRpcMessage hireStopAll(Object id, JsonNode params) {
+        PrincipalSession session = sessionOf(params);
+        if (session == null) {
+            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "no such session, so there is nothing to stop", null);
+        }
+        HireRegistry.StoppedAll stopped = HireRegistry.shared().stopAll(session.id());
+        int processes = org.jawata.mcp.execution.HireProcesses.endMarked(stopped.plans()).size();
+        ObjectNode result = JSON.createObjectNode();
+        result.put("ok", true);
+        result.put("stopped", stopped.names().size());
+        result.put("processes", processes);
+        ArrayNode who = result.putArray("stoppedNames");
+        stopped.names().forEach(who::add);
         return JsonRpcMessage.successResponse(id, result);
     }
 

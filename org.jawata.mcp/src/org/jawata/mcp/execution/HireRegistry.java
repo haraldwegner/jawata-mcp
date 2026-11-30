@@ -936,6 +936,37 @@ public final class HireRegistry {
         return stoppedNames;
     }
 
+    /** What stop-all stopped: each hire as first name and seat, and every plan under the session whose processes are to be ended. */
+    public record StoppedAll(List<String> names, java.util.Set<String> plans) {
+    }
+
+    /**
+     * Stops every running hire under this chat session, their hires included (28h-bugfixes 1a, M4), and answers them with every plan the
+     * session's hires have had, ended ones too, so their processes can be ended.
+     */
+    public synchronized StoppedAll stopAll(String sessionId) {
+        List<String> names = new java.util.ArrayList<>();
+        java.util.Set<String> plans = new java.util.LinkedHashSet<>();
+        for (String id : issuedBy.keySet()) {
+            if (!speakingKeys.contains(id) && rootOf(id).equals(sessionId)) {
+                plans.add(id);
+            }
+        }
+        for (Running hire : running) {
+            if (rootOf(hire.planId.isEmpty() ? hire.leadId : hire.planId).equals(sessionId)) {
+                hire.stoppedByHirer = null;
+                stopped.add(hire.thread);
+                hire.onStop.forEach(Runnable::run);
+                hire.thread.interrupt();
+                names.add(hire.name + " · " + hire.seat);
+                if (!hire.planId.isEmpty()) {
+                    plans.add(hire.planId);
+                }
+            }
+        }
+        return new StoppedAll(names, plans);
+    }
+
     /**
      * Whether this caller may stop the hire with this plan id (28h z136): it issued that hire, or issued a hire above it. A hired lead's caller
      * id is its own plan id, so a lead stops the hires under it and never another lead's.

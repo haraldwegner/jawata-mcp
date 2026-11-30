@@ -132,10 +132,15 @@ public final class ShellTool implements Tool {
                     + "many tests is not started under " + LEAST_FREE_MB + " MB", "wait for what runs to end");
             }
         }
-        return run(command, Path.of(folder), Math.max(1, Math.min(MOST_SECONDS, arguments.path("timeoutSeconds").asInt(DEFAULT_SECONDS))));
+        // 28h-bugfixes 1a M4: a hire's command carries its plan, so stop-all ends what it leaves running
+        Map<String, String> marked = new LinkedHashMap<>(environment);
+        if (seat.filter(name -> !SeatTree.TOP.equals(name)).isPresent()) {
+            marked.put(org.jawata.mcp.execution.HireProcesses.VARIABLE, CallerIdentity.serving().orElseThrow().id());
+        }
+        return run(command, Path.of(folder), Math.max(1, Math.min(MOST_SECONDS, arguments.path("timeoutSeconds").asInt(DEFAULT_SECONDS))), marked);
     }
 
-    private ToolResponse run(String command, Path folder, int seconds) {
+    private ToolResponse run(String command, Path folder, int seconds, Map<String, String> environment) {
         boolean windows = org.jawata.core.host.HostOS.current().isWindows();
         // a login shell, so the build tools the person's shell finds are found (z21); the forbidden variables go after the profile ran (M1p)
         List<String> forbidden = org.jawata.mcp.access.AccessCheck.environmentToRemove();

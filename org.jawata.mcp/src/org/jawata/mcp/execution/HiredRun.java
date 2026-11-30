@@ -524,6 +524,11 @@ public final class HiredRun {
             ? null
             : TreeAttribution.before(host, base.workingDirectory());
 
+        // 28h-bugfixes 1a M4: every process this brain starts carries the plan, so stop-all can end them, detached ones included
+        java.util.Map<String, String> marked = new java.util.LinkedHashMap<>(base.environment());
+        marked.put(HireProcesses.VARIABLE, plan.value());
+        base = new HireSite(base.workingDirectory(), marked, base.cleanEnvironment());
+
         // THE ONE START PATH (S12): a brain with a program that speaks ACP is run through the engine's ACP client, under this plan's own
         // session id, with the seat's tools as its allowlist (an empty list allows none); any other brain is started by its dialect.
         LiveGates live = acp.isPresent() ? new LiveGates(plan, declaredGates) : null;
