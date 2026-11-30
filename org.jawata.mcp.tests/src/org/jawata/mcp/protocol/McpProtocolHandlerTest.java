@@ -470,4 +470,37 @@ class McpProtocolHandlerTest {
             return ToolResponse.success(Map.of("executed", true));
         }
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M2: the tool list main is sent holds the shell and no hire while autocontinue is off, hire and no shell while on, and both for any other caller")
+    void theToolListFollowsMainsSwitch() throws Exception {
+        toolRegistry.register(new MockTool("hire", "hire"));
+        toolRegistry.register(new MockTool("shell", "shell"));
+        toolRegistry.register(new MockTool("inspect", "inspect"));
+        String key = "principal-m2-list";
+        String request = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}";
+        java.util.function.Supplier<java.util.Set<String>> listed = () -> {
+            try {
+                java.util.Set<String> names = new java.util.TreeSet<>();
+                objectMapper.readTree(handler.processMessage(request, org.jawata.mcp.models.CallerIdentity.supplied(key)))
+                    .path("result").path("tools").forEach(tool -> names.add(tool.path("name").asText()));
+                return names;
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        try {
+            java.util.Set<String> unknown = listed.get();
+            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            java.util.Set<String> off = listed.get();
+            org.jawata.mcp.execution.PrincipalGrant.set(key, true);
+            java.util.Set<String> on = listed.get();
+            assertAll(
+                () -> assertEquals(java.util.Set.of("hire", "inspect", "shell"), unknown, "CONTROL: another caller lost a tool"),
+                () -> assertEquals(java.util.Set.of("inspect", "shell"), off, "off"),
+                () -> assertEquals(java.util.Set.of("hire", "inspect"), on, "on"));
+        } finally {
+            org.jawata.mcp.execution.PrincipalGrant.remove(key);
+        }
+    }
 }

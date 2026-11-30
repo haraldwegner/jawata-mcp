@@ -126,7 +126,7 @@ public class McpProtocolHandler {
             Object result = switch (method) {
                 case "initialize" -> handleInitialize(params, caller);
                 case "initialized" -> handleInitialized();
-                case "tools/list" -> handleToolsList(params);
+                case "tools/list" -> handleToolsList(params, caller);
                 case "tools/call" -> handleToolsCall(params, caller);
                 case "prompts/list" -> handlePromptsList();
                 case "prompts/get" -> handlePromptsGet(params);
@@ -324,9 +324,13 @@ public class McpProtocolHandler {
      * @param params the request's parameters; a client that names a limit in their {@code _meta} is given definitions cut to it (28h z67,
      *               see {@link ToolDefinitionFit})
      */
-    private Object handleToolsList(JsonNode params) {
+    private Object handleToolsList(JsonNode params, CallerIdentity caller) {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("tools", ToolDefinitionFit.fitAll(tools.getToolDefinitions(), ToolDefinitionFit.limitOf(params, ToolDefinitionFit.META_KEY),
+        // 28h-bugfixes 1a M2: main is not sent the tool its switch takes away, hire while off and the shell while on
+        java.util.Set<String> hidden = caller == null ? java.util.Set.of() : org.jawata.mcp.execution.PrincipalGrant.hidden(caller.id());
+        List<Map<String, Object>> definitions = tools.getToolDefinitions().stream()
+            .filter(definition -> !hidden.contains(String.valueOf(definition.get("name")))).toList();
+        result.put("tools", ToolDefinitionFit.fitAll(definitions, ToolDefinitionFit.limitOf(params, ToolDefinitionFit.META_KEY),
             ToolDefinitionFit.limitOf(params, ToolDefinitionFit.META_TOTAL_KEY), ToolDefinitionFit.onlyOf(params)));
         return result;
     }

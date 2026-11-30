@@ -94,7 +94,14 @@ public final class ShellTool implements Tool {
             return ToolResponse.invalidParameter("folder", "an existing folder, as an absolute path, is needed: '" + folder + "'");
         }
         Optional<String> seat = CallerIdentity.serving().flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id()));
-        if (seat.filter(SeatTree.standard()::isLead).isPresent()) {
+        // 28h-bugfixes 1a M2: main's shell follows its switch, off has it, on does not; a lead the switch does not decide has none (z31)
+        Optional<Boolean> mainsSwitch = seat.filter(SeatTree.TOP::equals)
+            .flatMap(main -> CallerIdentity.serving().flatMap(caller -> org.jawata.mcp.execution.PrincipalGrant.of(caller.id())));
+        if (mainsSwitch.orElse(false)) {
+            return ToolResponse.error("SHELL_NOT_ALLOWED", org.jawata.mcp.execution.PrincipalGrant.refuseShell(CallerIdentity.serving().get().id())
+                .orElse("autocontinue is on"), "switch autocontinue off to work with the shell yourself");
+        }
+        if (mainsSwitch.isEmpty() && seat.filter(SeatTree.standard()::isLead).isPresent()) {
             return ToolResponse.error("SHELL_NOT_ALLOWED", seat.get() + " has no shell: it instructs and does not run",
                 "hire a worker for what has to be run");
         }

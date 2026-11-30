@@ -346,7 +346,8 @@ public final class PrincipalBrain implements AgentBrain {
         // brain is told it at its next turn. Nothing is put back, because a revert cannot tell the brain's edit from the person's own.
         // C27, his word that it must not be possible: what the brain wrote to the folder, by any means, is read from the folder itself, and code that
         // was clean before the turn is put back.
-        String correction = String.join("\n\n", java.util.stream.Stream.of(OwnWrites.correction(OwnWrites.flags(outcome.toolCalls())),
+        // 28h-bugfixes 1a M2 (Decision F): that holds while autocontinue is on; switched off, main works itself and its edits are its work.
+        String correction = !autonomy ? "" : String.join("\n\n", java.util.stream.Stream.of(OwnWrites.correction(OwnWrites.flags(outcome.toolCalls())),
             putBackCode(census, outcome.toolCalls())).filter(text -> !text.isEmpty()).toList());
         if (!correction.isEmpty()) {
             chunks.accept("\n\n" + correction);
@@ -409,10 +410,20 @@ public final class PrincipalBrain implements AgentBrain {
                 resume = Optional.empty();
                 brainChanged = false;
             }
+            // 28h-bugfixes 1a M2: a switch since this conversation opened reopens it on the same brain session, so the next turn has the new tools.
+            if (toolsChanged && conversation != null) {
+                conversation.close();
+                conversation = null;
+            }
+            toolsChanged = false;
             if (conversation == null || !conversation.alive()) {
+                boolean on = autonomy;
+                org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, on);
                 AcpBrainSession.Conversation started = AcpBrainSession.Conversation.start(host, program.get(), siteWithAutonomyFile(),
-                    self == null ? null : self.forSession(sessionKey), hirer.allowlist("main", engineTools), resume, ceilings, AcpBrainSession.OwnTools.WITHHELD);
-                // 28h D57 (j): the principal changes no code, so its brain's own editors and shell are withheld, for any brain.
+                    self == null ? null : self.forSession(sessionKey), org.jawata.mcp.execution.PrincipalGrant.mainTools(on
+                        ? hirer.allowlist("main", engineTools) : engineTools, on), resume, ceilings, on ? AcpBrainSession.OwnTools.WITHHELD : AcpBrainSession.OwnTools.KEPT);
+                // 28h D57 (j), now with autocontinue on: the principal changes no code, so its brain's own editors and shell are withheld, for any
+                // brain. Off (28h-bugfixes 1a M2, Decision F), it keeps its editors and the engine's shell, and its own shell stays withheld.
                 // The model the person or the studio chose, applied through the brain's own model option once its session is open (D54 (a)).
                 preferredModel.ifPresent(started::selectModel);
                 // Published only now: the model lookups read this field without the lock (28h z48), and must never see a session half set up.
@@ -627,11 +638,15 @@ public final class PrincipalBrain implements AgentBrain {
                 autonomyFile.close();
                 autonomyFile = null;
             }
+            org.jawata.mcp.execution.PrincipalGrant.remove(sessionKey);
         }
     }
 
     /** The chat's autocontinue state as last told (D57 (m)); written into {@link #autonomyFile} for the hook inside the brain's process. */
     private volatile boolean autonomy;
+
+    /** Whether the switch moved since the conversation opened, so the next turn reopens it with the other tools (28h-bugfixes 1a M2). */
+    private volatile boolean toolsChanged;
 
     /** The file the brain's process is named in {@link AutonomyFile#VARIABLE}, made when the process is first started. */
     private AutonomyFile autonomyFile;
@@ -639,7 +654,9 @@ public final class PrincipalBrain implements AgentBrain {
     @Override
     public void autonomyChanged(boolean on) {
         synchronized (starting) {
+            toolsChanged = toolsChanged || autonomy != on;
             autonomy = on;
+            org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, on);
             if (autonomyFile != null) {
                 autonomyFile.write(on);
             }

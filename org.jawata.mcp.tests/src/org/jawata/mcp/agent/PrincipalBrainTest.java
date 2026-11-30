@@ -78,9 +78,10 @@ class PrincipalBrainTest {
     }
 
     @Test
-    @DisplayName("28h Stage 27 (z2): an edit of the main seat's own editor on a file that is not a document is corrected in the chat, and an edit of a document is not")
+    @DisplayName("28h Stage 27 (z2), autocontinue on: an edit of the main seat's own editor on a file that is not a document is corrected in the chat, and an edit of a document is not")
     void anOwnEditOutsideTheDocumentsIsCorrectedInTheChat() throws Exception {
         PrincipalBrain brain = brain(Optional.of(fake));
+        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
         try {
             String code = ask(brain, "OWNEDIT:/p/Foo.java", new ArrayList<>());
             String document = ask(brain, "OWNEDIT:/p/notes.md", new ArrayList<>());
@@ -94,9 +95,10 @@ class PrincipalBrainTest {
     }
 
     @Test
-    @DisplayName("C27 audit (z2): the correction of an own code edit is also told to the brain at its next turn, once, and a document edit leaves nothing to tell")
+    @DisplayName("C27 audit (z2), autocontinue on: the correction of an own code edit is also told to the brain at its next turn, once, and a document edit leaves nothing to tell")
     void theOwedCorrectionIsToldToTheBrainAtItsNextTurn() throws Exception {
         PrincipalBrain brain = brain(Optional.of(fake));
+        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
         try {
             ask(brain, "OWNEDIT:/p/Foo.java", new ArrayList<>());
             String next = ask(brain, "ASKCORRECTION", new ArrayList<>());
@@ -122,7 +124,7 @@ class PrincipalBrainTest {
     }
 
     @Test
-    @DisplayName("C27, his word that it must not be possible: code the main seat wrote with its own editor is put back when the file was clean before the turn, and the person and the brain are told; a document or a data file is left")
+    @DisplayName("C27, autocontinue on: code the main seat wrote with its own editor is put back when the file was clean before the turn, and the person and the brain are told; a document or a data file is left")
     void codeTheMainSeatWroteIsPutBack() throws Exception {
         Path foo = Files.createDirectories(dir.resolve("src")).resolve("Foo.java");
         Files.writeString(foo, "class Foo {}\n");
@@ -136,6 +138,7 @@ class PrincipalBrainTest {
         git(dir, "add", "src/Foo.java", "notes.md", "table.csv");
         git(dir, "commit", "-q", "-m", "base");
         PrincipalBrain brain = brain(Optional.of(fake));
+        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
         try {
             String code = ask(brain, "OWNWRITE:" + foo, new ArrayList<>());
             String told = ask(brain, "ASKCORRECTION", new ArrayList<>());
@@ -155,7 +158,7 @@ class PrincipalBrainTest {
     }
 
     @Test
-    @DisplayName("z114: while a hire works, a code file the hire changes during the main seat's turn is left, and the main seat's own write is still put back")
+    @DisplayName("z114, autocontinue on: while a hire works, a code file the hire changes during the main seat's turn is left, and the main seat's own write is still put back")
     void aHiresWriteDuringTheTurnIsLeft() throws Exception {
         Path foo = Files.createDirectories(dir.resolve("src")).resolve("Foo.java");
         Path bar = dir.resolve("src").resolve("Bar.java");
@@ -166,6 +169,7 @@ class PrincipalBrainTest {
         git(dir, "add", "src/Foo.java", "src/Bar.java");
         git(dir, "commit", "-q", "-m", "base");
         PrincipalBrain brain = brain(Optional.of(fake));
+        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
         List<String> pieces = new ArrayList<>();
         try (org.jawata.mcp.execution.HireRegistry.Registration working =
                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "z114 hire", "", "z114-key", Optional.empty())) {
@@ -556,9 +560,10 @@ class PrincipalBrainTest {
     }
 
     @Test
-    @DisplayName("the principal is a lead: its brain is refused a code-changing tool and allowed a reading one")
+    @DisplayName("autocontinue on, the principal is a lead: its brain is refused a code-changing tool and allowed a reading one")
     void theLeadCannotChangeCode() {
         PrincipalBrain brain = brain(Optional.of(fake));
+        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: off, main works itself
 
         String changing = ask(brain, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
         String reading = ask(brain, "CALL:mcp__jawata__inspect", new ArrayList<>());
@@ -568,10 +573,14 @@ class PrincipalBrainTest {
     }
 
     @Test
-    @DisplayName("28h D57 (j): the principal changes no code with its brain's own tools either: they are asked to be left out, and its shell is refused")
+    @DisplayName("28h D57 (j), autocontinue on: the principal changes no code with its brain's own tools either: they are asked to be left out, and its shell is refused")
     void thePrincipalsOwnEditorsAndShellAreWithheld() {
-        String withheld = ask(brain(Optional.of(fake)), "WITHHELD", new ArrayList<>());
-        String shell = ask(brain(Optional.of(fake)), "SHELL:ls", new ArrayList<>());
+        PrincipalBrain asked = brain(Optional.of(fake));
+        asked.autonomyChanged(true);
+        PrincipalBrain shelled = brain(Optional.of(fake));
+        shelled.autonomyChanged(true);
+        String withheld = ask(asked, "WITHHELD", new ArrayList<>());
+        String shell = ask(shelled, "SHELL:ls", new ArrayList<>());
 
         assertTrue(withheld.contains("\"Edit\"") && withheld.contains("\"Write\"") && withheld.contains("\"Bash\""), withheld);
         assertEquals("permission:reject_once", shell);
@@ -980,5 +989,35 @@ class PrincipalBrainTest {
                 return Optional.empty();
             }
         };
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M2: with autocontinue off main edits code itself (Decision F): its write is kept, nothing is corrected, and its own shell stays withheld; switched on, the next turn withholds its editors too")
+    void withAutocontinueOffMainEditsCode() throws Exception {
+        Path foo = Files.createDirectories(dir.resolve("src")).resolve("Foo.java");
+        Files.writeString(foo, "class Foo {}\n");
+        git(dir, "init", "-q");
+        git(dir, "config", "core.autocrlf", "false");
+        git(dir, "add", "src/Foo.java");
+        git(dir, "commit", "-q", "-m", "base");
+        PrincipalBrain brain = brain(Optional.of(fake));
+        try {
+            brain.autonomyChanged(false);
+            String code = ask(brain, "OWNWRITE:" + foo, new ArrayList<>());
+            String withheldOff = ask(brain, "WITHHELD", new ArrayList<>());
+            String renameOff = ask(brain, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            String ownShellOff = ask(brain, "SHELL:ls", new ArrayList<>());
+            brain.autonomyChanged(true);
+            String withheldOn = ask(brain, "WITHHELD", new ArrayList<>());
+            assertAll(
+                () -> assertEquals("changed by the brain\n", Files.readString(foo), "main's code write was put back with autocontinue off"),
+                () -> assertFalse(code.contains("Put back") || code.contains("Do not edit code"), "main was corrected for editing with autocontinue off: " + code),
+                () -> assertTrue(withheldOff.contains("Bash") && !withheldOff.contains("\"Edit\""), "off: the own shell must be withheld, the editors not: " + withheldOff),
+                () -> assertEquals("permission:allow_once", renameOff, "off: main was refused a jawata refactoring"),
+                () -> assertEquals("permission:reject_once", ownShellOff, "off: main's brain ran its own shell"),
+                () -> assertTrue(withheldOn.contains("\"Edit\"") && withheldOn.contains("Bash"), "on: the editors and the shell must be withheld at the next turn: " + withheldOn));
+        } finally {
+            brain.close();
+        }
     }
 }

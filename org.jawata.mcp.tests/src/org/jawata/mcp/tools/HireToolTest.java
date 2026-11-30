@@ -3930,4 +3930,30 @@ class HireToolTest {
             () -> assertFalse(started.get(0).equals(program.get("command")), "the ACP program was started with no setting naming it: " + started));
     }
 
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M2: main's hire is refused by name while autocontinue is off, and is not refused for the switch while it is on")
+    void theSwitchDecidesMainsHire() throws Exception {
+        String key = "principal-m2-hire";
+        HireRegistry.shared().speaksFor(key, "m2-hire-chat");
+        ObjectNode asMain = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT.replace("name: cataloguer", "name: pm")), "pm");
+        asMain.put("hirer", "main").put("boardFile", dir.resolve("m2-sprint-plan.md").toString());
+        try {
+            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            HireTool off = hireOnABrainThatTakesTurns(host);
+            ToolResponse refused = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> off.execute(asMain));
+            org.jawata.mcp.execution.PrincipalGrant.set(key, true);
+            HireTool on = hireOnABrainThatTakesTurns(host);
+            ToolResponse allowed = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> on.execute(asMain));
+            assertAll(
+                () -> assertFalse(refused.isSuccess(), "main hired with autocontinue off"),
+                () -> assertEquals("HIRE_NOT_ALLOWED", refused.isSuccess() ? "" : refused.getError().getCode()),
+                () -> assertTrue(refused.isSuccess() || refused.getError().getMessage().contains("autocontinue is off"), "the refusal does not name the switch"),
+                () -> assertTrue(allowed.isSuccess() || !"HIRE_NOT_ALLOWED".equals(allowed.getError().getCode()),
+                    "main was refused hire with autocontinue on: " + (allowed.isSuccess() ? "" : allowed.getError().getMessage())));
+        } finally {
+            org.jawata.mcp.execution.PrincipalGrant.remove(key);
+            untilThatHireHasLeft();
+        }
+    }
 }

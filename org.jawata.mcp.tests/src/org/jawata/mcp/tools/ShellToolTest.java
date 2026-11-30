@@ -238,4 +238,28 @@ class ShellToolTest {
             () -> assertEquals("success", code(writerSingle)),
             () -> assertEquals("success", code(tester)));
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M2: main runs the shell while autocontinue is off and is refused it by name while on; with no switch known, and for the pm, the shell stays refused")
+    void theSwitchDecidesMainsShell() throws InterruptedException {
+        String key = "principal-m2-shell";
+        HireRegistry.shared().speaksFor(key, "m2-shell-chat");
+        running("pm", "plan-m2-shell-pm");
+        try {
+            ToolResponse unknown = asCaller(key, command("echo hi"));
+            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            ToolResponse off = asCaller(key, command("echo hi"));
+            org.jawata.mcp.execution.PrincipalGrant.set(key, true);
+            ToolResponse on = asCaller(key, command("echo hi"));
+            ToolResponse pm = asCaller("plan-m2-shell-pm", command("echo hi"));
+            assertAll(
+                () -> assertEquals("SHELL_NOT_ALLOWED", code(unknown), "main with no switch known ran the shell"),
+                () -> assertEquals("success", code(off), "main with autocontinue off was refused the shell"),
+                () -> assertEquals("SHELL_NOT_ALLOWED", code(on), "main with autocontinue on ran the shell"),
+                () -> assertTrue(code(on).equals("success") || on.getError().getMessage().contains("autocontinue is on"), "the refusal does not name the switch"),
+                () -> assertEquals("SHELL_NOT_ALLOWED", code(pm), "CONTROL: the pm ran the shell"));
+        } finally {
+            org.jawata.mcp.execution.PrincipalGrant.remove(key);
+        }
+    }
 }
