@@ -41,7 +41,7 @@ class ShellEnvironmentTest {
     @Test
     @DisplayName("a forbidden variable set in the engine's environment is gone in the command, and one not on the list is still there")
     void aForbiddenVariableFromTheEngineIsTakenOut() throws Exception {
-        assumeFalse(WINDOWS, "bash");
+        assumeFalse(WINDOWS, "the fixture is a POSIX shell; the Windows path has no equivalent one-liner");
         String out = run(Map.of("GITHUB_TOKEN", "ghp-secret", "MY_SERVICE_API_KEY", "k-secret", "KEEP_ME", "kept"),
             "echo \"[$GITHUB_TOKEN][$MY_SERVICE_API_KEY][$KEEP_ME]\"");
         assertEquals("[][][kept]", out);
@@ -50,7 +50,7 @@ class ShellEnvironmentTest {
     @Test
     @DisplayName("a forbidden variable the login profile sets is gone in the command too")
     void aForbiddenVariableFromTheLoginProfileIsTakenOut() throws Exception {
-        assumeFalse(WINDOWS, "bash");
+        assumeFalse(WINDOWS, "the fixture is a POSIX shell; the Windows path has no equivalent one-liner");
         Path home = Files.createDirectories(dir.resolve("home"));
         Files.writeString(home.resolve(".bash_profile"), "export DEPLOY_TOKEN=from-profile\nexport PROFILE_KEEP=here\nPLAIN_PASSWORD=p\n");
         String out = run(Map.of("HOME", home.toString()), "echo \"[$DEPLOY_TOKEN][$PLAIN_PASSWORD][$PROFILE_KEEP]\"");
@@ -60,7 +60,7 @@ class ShellEnvironmentTest {
     @Test
     @DisplayName("a build tool on the path is still found")
     void theBuildToolsAreStillFound() throws Exception {
-        assumeFalse(WINDOWS, "bash");
+        assumeFalse(WINDOWS, "the fixture is a POSIX shell; the Windows path has no equivalent one-liner");
         assertTrue(run(Map.of(), "command -v bash").endsWith("bash"));
     }
 }

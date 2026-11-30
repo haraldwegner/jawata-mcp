@@ -65,3 +65,8 @@ Mach-O/lldb unimplemented
 #
 # DELETE THIS ENTRY when #18 is fixed. A green run then means something.
 [mcp#18] NOT RUN
+
+# 28h-bugfixes 1a M4: stop-all finds the programs a hire left running by a mark in their environment, and that mark is read on
+# Linux only (StopAllTest, the detached-script case). The cost, stated: here a program that detached itself survives stop-all,
+# which the 4.6.20 release notes say under known limits. Linux runs it.
+the marks are read on Linux
