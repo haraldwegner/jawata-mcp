@@ -141,24 +141,78 @@ public final class AccessCheck {
         return policy;
     }
 
+    /** The lists of the policy file a release may add defaults to. */
+    private static final String[] LISTS = {"allow", "deny", "environment"};
+    private static final com.fasterxml.jackson.databind.ObjectMapper POLICY_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
     /**
-     * Writes the policy that ships with jawata to {@code file} when there is none, and does nothing when there is one (ACL1, ACL8): the
-     * file is the person's, so it is created once and never overwritten, and a restart cannot undo a change they made.
+     * Writes the policy that ships with jawata to {@code file} when there is none (ACL1, ACL8), and brings a file the person already has
+     * up to this release's defaults without undoing a change of theirs (28h-bugfixes 1a, M1a): each shipped entry the file lacks is added
+     * once, and the file's {@code "offered"} list records it, so an entry the person later takes out is never put back. A file that is not
+     * a JSON object is left as it is; it refuses every place, and says why, until the person mends it.
      *
      * @return whether the file was written
      */
     public static boolean installDefault(Path file) throws IOException {
-        if (Files.exists(file)) {
-            return false;
-        }
-        try (InputStream shipped = AccessCheck.class.getResourceAsStream("/access/access-policy.default.json")) {
-            if (shipped == null) {
+        com.fasterxml.jackson.databind.node.ObjectNode shipped;
+        try (InputStream in = AccessCheck.class.getResourceAsStream("/access/access-policy.default.json")) {
+            if (in == null) {
                 throw new IOException("the default access policy is not among the resources of this build");
             }
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            Files.copy(shipped, file);
-            return true;
+            shipped = (com.fasterxml.jackson.databind.node.ObjectNode) POLICY_JSON.readTree(in);
         }
+        com.fasterxml.jackson.databind.node.ObjectNode policy;
+        if (Files.exists(file)) {
+            JsonNode mine;
+            try {
+                mine = POLICY_JSON.readTree(Files.readString(file));
+            } catch (IOException e) {
+                return false;
+            }
+            if (mine == null || !mine.isObject()) {
+                return false;
+            }
+            policy = (com.fasterxml.jackson.databind.node.ObjectNode) mine;
+        } else {
+            policy = shipped.deepCopy();
+            policy.remove("environment");
+            for (String list : LISTS) {
+                policy.putArray(list);
+            }
+            Files.createDirectories(file.toAbsolutePath().getParent());
+        }
+        boolean changed = !Files.exists(file);
+        com.fasterxml.jackson.databind.node.ArrayNode offered = policy.has("offered") && policy.get("offered").isArray()
+            ? (com.fasterxml.jackson.databind.node.ArrayNode) policy.get("offered") : POLICY_JSON.createArrayNode();
+        java.util.Set<String> before = new java.util.HashSet<>();
+        offered.forEach(entry -> before.add(entry.asText()));
+        for (String list : LISTS) {
+            JsonNode present = policy.get(list);
+            if (present != null && !present.isArray()) {
+                continue;
+            }
+            com.fasterxml.jackson.databind.node.ArrayNode entries = present == null ? policy.putArray(list)
+                : (com.fasterxml.jackson.databind.node.ArrayNode) present;
+            java.util.Set<String> have = new java.util.HashSet<>();
+            entries.forEach(entry -> have.add(entry.asText()));
+            for (JsonNode entry : shipped.path(list)) {
+                String key = list + ":" + entry.asText();
+                if (!before.contains(key)) {
+                    if (!have.contains(entry.asText())) {
+                        entries.add(entry.asText());
+                    }
+                    offered.add(key);
+                    changed = true;
+                }
+            }
+        }
+        if (!changed) {
+            return false;
+        }
+        policy.put("about", shipped.path("about").asText());
+        policy.set("offered", offered);
+        Files.writeString(file, POLICY_JSON.writerWithDefaultPrettyPrinter().writeValueAsString(policy) + "\n");
+        return true;
     }
 
     private String refusal(String reason, AccessPolicy policy) {
