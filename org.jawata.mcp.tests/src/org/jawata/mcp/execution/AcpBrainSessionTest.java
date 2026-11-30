@@ -751,4 +751,23 @@ class AcpBrainSessionTest {
         assertEquals("haiku", AcpBrainSession.commandLineModelIn(registry, "claude-code", "Haiku 5.5"));
         assertEquals("not-in-the-catalogue", AcpBrainSession.commandLineModelIn(registry, "claude-code", "not-in-the-catalogue"));
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M6: a hired agent refused for a login, or whose program is missing, says it could not be loaded and why")
+    void aHiredAgentThatCannotBeLoadedSaysWhy() throws Exception {
+        AcpBrainSession.Program fine = agent;
+        agent = new AcpBrainSession.Program(fine.command(), Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_LOGIN", "never"));
+        HiredBrain.Outcome refused = hire("RECALL");
+        agent = new AcpBrainSession.Program(List.of(dir.resolve("no-such-program").toString()), Map.of());
+        IOException missing = org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> hire("RECALL"));
+        agent = fine;
+        HiredBrain.Outcome loaded = hire("RECALL");
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(refused.stoppedBy().orElse("").contains(AcpBrainSession.NOT_LOADED), "login: " + refused.stoppedBy()),
+            () -> assertTrue(AcpBrainSession.asksForLogin(refused.stoppedBy().orElse("")), "login words: " + refused.stoppedBy()),
+            () -> assertTrue(missing.getMessage().contains(AcpBrainSession.NOT_LOADED) && missing.getMessage().contains("no-such-program"),
+                "program: " + missing.getMessage()),
+            () -> assertEquals(Optional.empty(), loaded.stoppedBy(), "CONTROL: a brain that loaded was reported as not loaded"));
+    }
 }

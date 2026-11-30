@@ -117,6 +117,10 @@ public interface AgentBrain {
      * The chat's one autocontinue state changed, by the button or by a typed /autocontinue or /autocontinue-off (D57 (m)): an answerer that runs a
      * brain process passes it on, so the jawata hook inside that brain obeys the same switch the person set.
      */
+    default java.util.Optional<String> loadFailure() {
+        return java.util.Optional.empty();
+    }
+
     default void autonomyChanged(boolean on) {
     }
 }

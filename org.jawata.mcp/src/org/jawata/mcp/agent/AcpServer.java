@@ -752,6 +752,9 @@ public final class AcpServer {
                 recorder.record(AgentRecorder.Level.HIRED, session, "ended_" + ended.planId(), "", "", List.of(ended.cardLine()));
             }
         });
+        if ("finished".equals(event.kind())) {
+            tellHireLoad(session.id(), event);
+        }
         // A hire the session's own brain started in the background reports back to that brain as a new turn. A hire of a lead that is still running
         // is that lead's to receive; a hire of a lead that has ended has nobody above it to read its report but the chat, so it comes to the
         // principal, with a line saying whose hire it was (Stage 24, M14).
@@ -1059,6 +1062,7 @@ public final class AcpServer {
             brain.attachImages(imagesOf(params.get("prompt")));
             stopReason = answerUntilTheTurnEnds(session, text, chunks, toolCalls, stopReason);
             tellOptionsIfChanged(session);
+            tellLoadFailure(session.id(), "main", brain.loadFailure().orElse(""));
         } finally {
             running.remove(session.id());
             Thread.interrupted(); // a cancel that arrived after the brain finished must not poison the connection's worker
@@ -1341,6 +1345,44 @@ public final class AcpServer {
         update.putObject("content").put("type", "text").put("text", text);
         update.put("messageId", messageId);
         return update;
+    }
+
+    /** The agents of each session the host was last told could not be loaded, so it is told once when they load again. */
+    private final java.util.Set<String> toldNotLoaded = ConcurrentHashMap.newKeySet();
+
+    /** A hired agent that could not be loaded is told to the host with its name; one of its seat that ran clean takes that away (28h-bugfixes M6). */
+    private void tellHireLoad(String sessionId, HireRegistry.Event event) {
+        JsonNode answer = event.answer();
+        if (answer == null) {
+            return;
+        }
+        String why = answer.path("stoppedBy").asText("");
+        if (!why.contains(org.jawata.mcp.execution.AcpBrainSession.NOT_LOADED)) {
+            why = answer.path("error").asText("");
+        }
+        if (why.contains(org.jawata.mcp.execution.AcpBrainSession.NOT_LOADED)) {
+            String hint = org.jawata.mcp.execution.AcpBrainSession.asksForLogin(why) ? "." + PrincipalBrain.CONNECT_HINT : "";
+            tellLoadFailure(sessionId, event.seat(), answer.path("name").asText(event.name()) + " · " + event.seat() + ": " + why + hint);
+        } else if (answer.path("cleanExit").asBoolean(false)) {
+            tellLoadFailure(sessionId, event.seat(), "");
+        }
+    }
+
+    /** Tells the host why this agent could not be loaded; an empty reason says it loads again, and is sent only after a reason was. */
+    private void tellLoadFailure(String sessionId, String agent, String why) {
+        String key = sessionId + "/" + agent;
+        if (why.isEmpty()) {
+            if (!toldNotLoaded.remove(key)) {
+                return;
+            }
+        } else {
+            toldNotLoaded.add(key);
+        }
+        ObjectNode update = JSON.createObjectNode();
+        update.put("sessionUpdate", "jawata_load_error");
+        update.put("agent", agent);
+        update.put("why", why);
+        update(sessionId, update);
     }
 
     /** Tells every open chat the choice that was stored, so a menu shows it without the person asking again. */

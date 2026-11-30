@@ -59,6 +59,9 @@ public final class AcpBrainSession {
         "authenticat|unauthorized|\\blog(ged|ging)?[ -]?(in|into|out)\\b|\\bsign(ed|ing)?[ -]?(in|into)\\b|credential|api[ _-]?key|token (has )?expired",
         java.util.regex.Pattern.CASE_INSENSITIVE);
 
+    /** Stands in every account of a brain that could not be loaded, so the chat can tell it from a run that failed (28h-bugfixes 1a M6). */
+    public static final String NOT_LOADED = "could not be loaded: ";
+
     /** Whether what a brain said when it refused means its user must log in first. */
     public static boolean asksForLogin(String refusal) {
         return LOGIN_WORDS.matcher(refusal).find();
@@ -290,7 +293,12 @@ public final class AcpBrainSession {
      */
     public static HiredBrain.Outcome run(HostProcesses host, Program program, HireSite base, String prompt, SelfEndpoint mcp,
             List<String> allowedTools, Optional<String> resume, HiredBrain.Ceilings ceilings, Consumer<String> onText, Consumer<JsonNode> onToolUpdate, Consumer<JsonNode> onThinking, String model, String effort) throws IOException, InterruptedException {
-        Conversation conversation = Conversation.open(host, program, base, mcp, allowedTools, resume, ceilings, OwnTools.KEPT);
+        Conversation conversation;
+        try {
+            conversation = Conversation.open(host, program, base, mcp, allowedTools, resume, ceilings, OwnTools.KEPT);
+        } catch (IOException e) {
+            throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
+        }
         try {
             conversation.onModel(model);
             conversation.onEffort(effort);
@@ -321,7 +329,11 @@ public final class AcpBrainSession {
         // Opened inside the try, so a brain that cannot be started still closes the inbox (the C27 audit).
         Conversation conversation = null;
         try {
-            conversation = Conversation.open(host, program, base, mcp, allowedTools, resume, ceilings, OwnTools.WITHHELD);
+            try {
+                conversation = Conversation.open(host, program, base, mcp, allowedTools, resume, ceilings, OwnTools.WITHHELD);
+            } catch (IOException e) {
+                throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
+            }
             Conversation brain = conversation;
             conversation.onModel(model);
             conversation.onEffort(effort);
@@ -1026,8 +1038,13 @@ public final class AcpBrainSession {
             if (answered && (endedByUs || child.isAlive()) && !reaped && stoppedBy == null) {
                 exit = OptionalInt.of(0);
             }
+            // 28h-bugfixes 1a M6: a brain that opened no session did no work, and without this its hire ended with no reason anywhere.
+            String why = stoppedBy;
+            if (why == null && sessionId == null && !reaped) {
+                why = "The brain " + NOT_LOADED + "it did not open a session" + (refusal().isBlank() ? "" : ": " + refusal());
+            }
             return new HiredBrain.Outcome(said.toString(), cost, toolNames.size(), wire.unreadable, cost.isPresent(), reaped, exit,
-                stderrTail.toString(), Optional.ofNullable(stoppedBy), List.copyOf(toolNames), Optional.empty(), tokens,
+                stderrTail.toString(), Optional.ofNullable(why), List.copyOf(toolNames), Optional.empty(), tokens,
                 List.copyOf(toolCalls), Optional.ofNullable(sessionId), wire.toolMillis);
         }
 
@@ -1053,7 +1070,7 @@ public final class AcpBrainSession {
                 return;
             }
             if (!selectModel(model)) {
-                throw new IOException("The brain could not be moved to the model " + model + "; its session offers "
+                throw new IOException("The brain " + NOT_LOADED + "it could not be moved to the model " + model + "; its session offers "
                     + models().stream().map(Model::name).toList() + ".");
             }
         }

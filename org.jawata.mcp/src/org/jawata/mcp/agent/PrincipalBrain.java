@@ -82,6 +82,10 @@ public final class PrincipalBrain implements AgentBrain {
     private final Object starting = new Object();
     /** Whether the brain is answering a prompt right now; a brain answers a change of its options only when its turn is over. */
     private volatile boolean turnRunning;
+    /** Why the last turn's brain did not load, and why the open session is not on the model picked; empty when both are well (28h-bugfixes M6). */
+    private volatile String sessionFailure = "";
+    private volatile String modelFailure = "";
+
     /** A model the person picked while a turn ran, for the brain to move to before the next prompt; the row names it meanwhile. */
     private volatile Optional<String> pendingModel = Optional.empty();
     /** Set when the person has chosen another brain: the process goes at the next prompt, so the prompt running now is not cut off. */
@@ -298,6 +302,7 @@ public final class PrincipalBrain implements AgentBrain {
             chunks.accept(noBrain);
             return;
         }
+        sessionFailure = "";
         long started = System.nanoTime();
         boolean[] streamed = {false};
         HiredBrain.Outcome outcome;
@@ -310,7 +315,7 @@ public final class PrincipalBrain implements AgentBrain {
             // A model picked while the last turn ran moves the session now, between two turns, when the brain answers at once.
             pendingModel.ifPresent(model -> {
                 pendingModel = Optional.empty();
-                brain.selectModel(model);
+                choose(brain, model);
             });
             census = censusBeforeTurn();
             atTurnStart = org.jawata.mcp.execution.HireRegistry.shared().workMark();
@@ -328,6 +333,7 @@ public final class PrincipalBrain implements AgentBrain {
             }
             refusal = brain.refusal();
         } catch (IOException e) {
+            sessionFailure = brainLabel() + ": jawata's agent could not reach its brain: " + e.getMessage();
             chunks.accept("jawata's agent could not reach its brain: " + e.getMessage());
             return;
         }
@@ -338,7 +344,8 @@ public final class PrincipalBrain implements AgentBrain {
         if (outcome.brainSessionId().isEmpty()) {
             // Most often a brain that wants its user signed in: the panel says so instead of staying silent (D53 (b)).
             // 28h z55, his word: a brain that is not connected is said, with the way to connect it, and never met with silence.
-            chunks.accept(noSession(vendorOf(program.get().command()).map(BrainRoster::labelOf), refusal));
+            sessionFailure = noSession(vendorOf(program.get().command()).map(BrainRoster::labelOf), refusal);
+            chunks.accept(sessionFailure);
         }
         remember(prompt, outcome.text());
         // 28h Stage 27 (z2): the main seat edits no code. Its brain keeps an editor of its own (Cursor's agent runs in its normal mode, which keeps
@@ -368,8 +375,28 @@ public final class PrincipalBrain implements AgentBrain {
         if (!refusal.isBlank() && !AcpBrainSession.asksForLogin(refusal)) {
             return said;
         }
-        return said + " If it is not connected: run its own login in a terminal, or, if you use jawata studio, press Connect beside it in jawata studio, Seats"
-            + " (its own login opens your browser).";
+        return said + CONNECT_HINT;
+    }
+
+    /** How a person connects a brain that asks for a login; the editor that hears this may have no jawata studio, so the terminal comes first. */
+    static final String CONNECT_HINT = " If it is not connected: run its own login in a terminal, or, if you use jawata studio, press Connect beside it in"
+        + " jawata studio, Seats (its own login opens your browser).";
+
+    /** The name the person knows the brain by. */
+    private String brainLabel() {
+        return program.flatMap(known -> vendorOf(known.command())).map(BrainRoster::labelOf).orElse("The brain");
+    }
+
+    /** Moves the session to the picked model, and keeps why when it offers models and not that one. */
+    private void choose(AcpBrainSession.Conversation brain, String model) {
+        AcpBrainSession.ModelChoice choice = brain.chooseModel(model);
+        // A session that names no models (one loaded again) cannot say that it lacks this one.
+        modelFailure = choice.moved() || choice.offered().isEmpty() ? "" : brainLabel() + ": " + choice.said();
+    }
+
+    @Override
+    public Optional<String> loadFailure() {
+        return Optional.of(sessionFailure.isEmpty() ? modelFailure : sessionFailure).filter(why -> !why.isEmpty());
     }
 
     /** The state of the working folder before a turn, to read afterwards what the brain wrote there by any means; null when there is no folder. */
@@ -425,7 +452,8 @@ public final class PrincipalBrain implements AgentBrain {
                 // 28h D57 (j), now with autocontinue on: the principal changes no code, so its brain's own editors and shell are withheld, for any
                 // brain. Off (28h-bugfixes 1a M2, Decision F), it keeps its editors and the engine's shell, and its own shell stays withheld.
                 // The model the person or the studio chose, applied through the brain's own model option once its session is open (D54 (a)).
-                preferredModel.ifPresent(started::selectModel);
+                modelFailure = "";
+                preferredModel.ifPresent(model -> choose(started, model));
                 // Published only now: the model lookups read this field without the lock (28h z48), and must never see a session half set up.
                 conversation = started;
             }
@@ -520,6 +548,7 @@ public final class PrincipalBrain implements AgentBrain {
             pendingModel = Optional.empty();
             boolean moved = open.isPresent() && open.get().selectModel(model);
             if (moved || open.isEmpty()) {
+                modelFailure = "";
                 preferredModel = Optional.ofNullable(model).filter(name -> !name.isBlank());
             }
             return moved || open.isEmpty();

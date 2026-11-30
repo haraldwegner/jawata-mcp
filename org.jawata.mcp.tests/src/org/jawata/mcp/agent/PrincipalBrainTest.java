@@ -1020,4 +1020,31 @@ class PrincipalBrainTest {
             brain.close();
         }
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M6: a brain that cannot be loaded says which one and why: a refused login, a missing program, a missing model")
+    void aBrainThatCannotBeLoadedSaysWhichAndWhy() {
+        PrincipalBrain login = brain(Optional.of(new AcpBrainSession.Program(fake.command(),
+            Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_LOGIN", "never"))));
+        PrincipalBrain missing = brain(Optional.of(new AcpBrainSession.Program(List.of(dir.resolve("no-such-program").toString()), Map.of())));
+        PrincipalBrain noModel = brain(Optional.of(fakeWithModels()));
+        PrincipalBrain fine = brain(Optional.of(fake));
+        try {
+            ask(login, "hello", new ArrayList<>());
+            ask(missing, "hello", new ArrayList<>());
+            noModel.useModel("Zulu-does-not-exist");
+            ask(noModel, "hello", new ArrayList<>());
+            ask(fine, "hello", new ArrayList<>());
+            assertAll(
+                () -> assertTrue(login.loadFailure().orElse("").contains("press Connect"), "login: " + login.loadFailure()),
+                () -> assertTrue(missing.loadFailure().orElse("").contains("no-such-program"), "program: " + missing.loadFailure()),
+                () -> assertTrue(noModel.loadFailure().orElse("").contains("Zulu-does-not-exist"), "model: " + noModel.loadFailure()),
+                () -> assertEquals(Optional.empty(), fine.loadFailure(), "CONTROL: a brain that loaded reports a failure"));
+        } finally {
+            login.close();
+            missing.close();
+            noModel.close();
+            fine.close();
+        }
+    }
 }

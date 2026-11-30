@@ -148,4 +148,71 @@ class HireCardsFromRegistryTest {
             () -> assertTrue(last.path("title").asText().endsWith("done"), "the call's title still says what it said when the hire began: " + last),
             () -> assertTrue(toldAbout("m8-plan-dev").isEmpty(), "a second card was made for a hire the brain's own call already shows"));
     }
+
+    /** The load failures the host was told of, in order. */
+    private List<JsonNode> loadErrors() {
+        return said.stream().map(m -> m.path("params").path("update")).filter(u -> "jawata_load_error".equals(u.path("sessionUpdate").asText())).toList();
+    }
+
+    private void ended(String planId, String name, String stoppedBy) {
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("developer", planId, "", session, Optional.empty())) {
+            HireRegistry.shared().planOpened(planId);
+        }
+        ObjectNode answer = JSON.createObjectNode().put("plan", planId).put("name", name).put("cleanExit", stoppedBy == null).put("answer", "");
+        if (stoppedBy != null) {
+            answer.put("stoppedBy", stoppedBy);
+        }
+        HireRegistry.shared().record("developer", planId, answer);
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M6: the host is told which hired agent could not be loaded and why, with the way to log in, and told when one loads again")
+    void aHireThatCannotBeLoadedIsToldToTheHost() {
+        connect(calls -> { });
+
+        ended("m6-plan-refused", "Joe", "The brain " + org.jawata.mcp.execution.AcpBrainSession.NOT_LOADED + "it did not open a session: Authentication required");
+        ended("m6-plan-fine", "Ann", null);
+
+        List<JsonNode> told = loadErrors();
+        assertEquals(2, told.size(), "one report and one clearing: " + told);
+        assertAll(
+            () -> assertEquals("developer", told.get(0).path("agent").asText()),
+            () -> assertTrue(told.get(0).path("why").asText().contains("Joe"), "which: " + told.get(0)),
+            () -> assertTrue(told.get(0).path("why").asText().contains("Authentication required"), "why: " + told.get(0)),
+            () -> assertTrue(told.get(0).path("why").asText().contains("press Connect"), "login hint: " + told.get(0)),
+            () -> assertEquals("", told.get(1).path("why").asText(), "the next developer that loaded did not clear it"));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M6: the host is told why main's brain could not be loaded, and told when it loads again")
+    void mainsLoadFailureIsToldToTheHost() {
+        java.util.concurrent.atomic.AtomicReference<Optional<String>> failure =
+            new java.util.concurrent.atomic.AtomicReference<>(Optional.of("claude-code did not open a session"));
+        AgentBrain brain = new AgentBrain() {
+            @Override
+            public void answer(String prompt, Consumer<String> chunks) {
+                chunks.accept("ok");
+            }
+
+            @Override
+            public Optional<String> loadFailure() {
+                return failure.get();
+            }
+        };
+        server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), TurnBoundary.open(), AgentRecorder.off(), null);
+        server.receive(JsonRpcMessage.request(1, "session/new", JSON.createObjectNode().put("cwd", "/w")));
+        session = said.stream().filter(m -> m.path("result").has("sessionId")).findFirst().orElseThrow().path("result").path("sessionId").asText();
+
+        prompt();
+        failure.set(Optional.empty());
+        prompt();
+        prompt();
+
+        List<JsonNode> told = loadErrors();
+        assertEquals(2, told.size(), "one report and one clearing: " + told);
+        assertAll(
+            () -> assertEquals("main", told.get(0).path("agent").asText()),
+            () -> assertEquals("claude-code did not open a session", told.get(0).path("why").asText()),
+            () -> assertEquals("", told.get(1).path("why").asText()));
+    }
 }
