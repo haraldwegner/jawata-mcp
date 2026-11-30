@@ -48,6 +48,24 @@ public final class WrittenFiles {
         return writers;
     }
 
+    /**
+     * The files the hire of this plan wrote that the census of {@code top} cannot see (28h-bugfixes 1a, M4a): rooted paths outside it, and
+     * relative ones that name no file of it. A write a shell made is recorded by nobody and is not among them.
+     */
+    public java.util.List<String> outside(String planId, Path top, Collection<String> inTree) {
+        Path root = OwnWrites.placeOf(top.toString());
+        java.util.List<String> outside = new java.util.ArrayList<>();
+        for (String written : byPlan.getOrDefault(planId, Set.of())) {
+            boolean elsewhere = Path.of(written).getRoot() != null ? !OwnWrites.placeOf(written).startsWith(root)
+                : !java.nio.file.Files.exists(top.resolve(written)) && inTree.stream().noneMatch(changed -> names(written, top.resolve(changed), changed));
+            if (elsewhere) {
+                outside.add(written);
+            }
+        }
+        java.util.Collections.sort(outside);
+        return outside;
+    }
+
     /** A rooted path names the one file it is; a relative one, which a tool gives from its project's folder, names a file it ends. */
     private static boolean names(String written, Path file, String relative) {
         // both sides by their real place: git names a file through no link and no short folder name, and a writer may use either. Rooted

@@ -1120,6 +1120,20 @@ public class HireTool extends NeutralTool {
             data.put("changedFileCount", files.size());
         });
         data.put("changedFilesBasis", ran.hire.getProposal().changed().basis());
+        // 28h-bugfixes 1a M4a: what the hire wrote in other folders is counted too; changedFiles stays the census, which a commit reads
+        String workingDirectory = getStringParam(ran.call.getArguments(), "workingDirectory");
+        if (workingDirectory != null && !workingDirectory.isBlank()) {
+            java.nio.file.Path top = org.jawata.mcp.execution.TreeAttribution.repositoryRoot(org.jawata.core.host.HostProcesses.system(),
+                java.nio.file.Path.of(workingDirectory));
+            java.util.List<String> outside = org.jawata.mcp.execution.WrittenFiles.shared().outside(ran.hire.getProposal().plan().value(), top,
+                ran.hire.getProposal().changed().changed().orElse(java.util.List.of()));
+            if (!outside.isEmpty()) {
+                data.put("changedOutside", outside);
+                data.put("changedFileCount", ran.hire.getProposal().changed().changed().map(java.util.List::size).orElse(0) + outside.size());
+                data.put("changedFilesBasis", data.get("changedFilesBasis") + " Files its calls and its own editor wrote outside that folder are in "
+                    + "changedOutside and counted; a write a shell made outside it is not seen.");
+            }
+        }
         // The change file by file as old and new text, so the person asked to accept the proposal can read it (R7); a file too large to show
         // is named in changesOmitted, and the whole key is left out when there is nothing to show.
         ran.hire.getProposal().changed().changes().ifPresent(changes -> {

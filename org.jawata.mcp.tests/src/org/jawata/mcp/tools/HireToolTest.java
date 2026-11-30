@@ -3956,4 +3956,29 @@ class HireToolTest {
             untilThatHireHasLeft();
         }
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 1a M4a: a hire working in one folder that writes a file in another shows that file on its card and counts it")
+    @SuppressWarnings("unchecked")
+    void aFileWrittenOutsideTheWorkingFolderIsCounted() throws Exception {
+        Path work = Files.createDirectories(dir.resolve("work"));
+        assertEquals(0, new ProcessBuilder("git", "init", "-q").directory(work.toFile()).start().waitFor(), "git init");
+        Path other = Files.createDirectories(dir.resolve("other")).resolve("notes.txt");
+        Path file = Files.createTempFile(dir, "brain-", ".sh");
+        Files.writeString(file, "#!/bin/sh\n"
+            + "echo hello > '" + other + "'\n"
+            + "echo '{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"name\":\"Write\","
+            + "\"input\":{\"file_path\":\"" + other + "\",\"content\":\"hello\"}}]}}'\n"
+            + "echo '{\"type\":\"result\",\"result\":\"done\",\"total_cost_usd\":0.01}'\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
+        HireTool hire = toolWith(new StandsIn(host, HostCommand.of(file.toString()).withSeparateStderr()), events, aRegistryWithACleanGate());
+        ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        args.put("workingDirectory", work.toString());
+
+        Map<String, Object> answer = dataOf(hire.execute(args));
+
+        assertAll(
+            () -> assertEquals(1, answer.get("changedFileCount"), "count: " + answer),
+            () -> assertTrue(String.valueOf(answer.get("changedOutside")).contains("notes.txt"), "outside: " + answer));
+    }
 }
