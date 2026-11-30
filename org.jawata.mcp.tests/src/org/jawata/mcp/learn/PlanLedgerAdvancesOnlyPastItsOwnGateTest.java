@@ -245,7 +245,9 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
                 // plan marks beside its chain. Neither moves a step, so the one-member rule for the step still holds.
                 "openSprint(String,List)", "marks(PlanId)",
                 // 28h Stage 28 (i) slice 2: standingOf(String) is a READ of where the sprint plan an owner entered stands, returned as a copy; it moves no step.
-                "standingOf(String)")),
+                "standingOf(String)",
+                // 28h-bugfixes 1a M3: standingWhere is the same READ for a caller's own plans and its project manager's; it moves no step.
+                "standingWhere(Predicate)")),
             published,
             "a member ARRIVING here is how an external write gets in, so the set is pinned"
                 + " rather than merely counted — and pinned by SIGNATURE, so an overload"
