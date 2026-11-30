@@ -2257,8 +2257,8 @@ class HireToolTest {
                 return Map.of("type", "object", "properties", Map.of());
             }
             @Override public ToolResponse execute(JsonNode arguments) {
-                issuerSees.add(plans.pendingFor("principal-f7-judge-issuer").size());
-                otherSees.add(plans.pendingFor("principal-f7-someone-else").size());
+                issuerSees.add(plans.pendingWhere("principal-f7-judge-issuer"::equals).size());
+                otherSees.add(plans.pendingWhere("principal-f7-someone-else"::equals).size());
                 return ToolResponse.success(Map.of("errorCount", 0));
             }
         });
@@ -2836,8 +2836,8 @@ class HireToolTest {
                 return Map.of("type", "object", "properties", Map.of());
             }
             @Override public ToolResponse execute(JsonNode arguments) {
-                issuerSees.add(plans.pendingFor("principal-f7-issuer").size());
-                otherSees.add(plans.pendingFor("principal-f7-someone-else").size());
+                issuerSees.add(plans.pendingWhere("principal-f7-issuer"::equals).size());
+                otherSees.add(plans.pendingWhere("principal-f7-someone-else"::equals).size());
                 return ToolResponse.success(Map.of("errorCount", 0));
             }
         });
@@ -2874,8 +2874,8 @@ class HireToolTest {
                 return Map.of("type", "object", "properties", Map.of());
             }
             @Override public ToolResponse execute(JsonNode arguments) {
-                issuerSees.add(plans.pendingFor("principal-m3-captured").size());
-                otherSees.add(plans.pendingFor("principal-m3-someone-else").size());
+                issuerSees.add(plans.pendingWhere("principal-m3-captured"::equals).size());
+                otherSees.add(plans.pendingWhere("principal-m3-someone-else"::equals).size());
                 return ToolResponse.success(Map.of("errorCount", 0));
             }
         });

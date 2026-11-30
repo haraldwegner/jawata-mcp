@@ -80,13 +80,13 @@ class PlanLedgerSurvivesRestartTest {
         PlanLedger first = new PlanLedger(file);
         PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
         first.ownedBy(id, "session-1");
-        assertEquals(List.of(), first.pendingFor("another session"));
+        assertEquals(List.of(), first.pendingWhere("another session"::equals));
 
         PlanLedger second = new PlanLedger(file);
 
         assertEquals("", second.ownerOf(id));
-        assertEquals(1, second.pendingFor("any session").size());
-        assertEquals(id, second.pendingFor("any session").get(0).id());
+        assertEquals(1, second.pendingWhere("any session"::equals).size());
+        assertEquals(id, second.pendingWhere("any session"::equals).get(0).id());
     }
 
     @Test

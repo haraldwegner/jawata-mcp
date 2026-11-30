@@ -550,18 +550,18 @@ public final class PlanLedger {
     }
 
     /**
-     * The pending plans {@code owner} answers for: those it opened and those no session was recorded for. A plan another session opened is not
-     * listed, so a hire running for someone else does not hold this session's turn at its end (S10).
+     * The pending plans a caller answers for: those whose recorded owner passes {@code mine} and those no session was recorded for. A plan
+     * another session opened is not listed, so a hire running for someone else does not hold this session's turn at its end (S10).
      */
-    public synchronized List<Pending> pendingFor(String owner) {
-        List<Pending> mine = new ArrayList<>();
+    public synchronized List<Pending> pendingWhere(java.util.function.Predicate<String> mine) {
+        List<Pending> listed = new ArrayList<>();
         for (Pending open : pending()) {
             String opened = plans.get(open.id()).owner;
-            if (opened.isEmpty() || opened.equals(owner)) {
-                mine.add(open);
+            if (opened.isEmpty() || mine.test(opened)) {
+                listed.add(open);
             }
         }
-        return mine;
+        return listed;
     }
 
     /** Refused because an open plan already holds the name: it says which one. */

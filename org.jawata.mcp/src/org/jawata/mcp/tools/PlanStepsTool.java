@@ -102,10 +102,7 @@ public final class PlanStepsTool implements Tool {
         // is told of every session's.
         boolean everyones = arguments != null && arguments.path("all").asBoolean(false);
         List<PlanLedger.Pending> mine = everyones ? plans.pending() : org.jawata.mcp.models.CallerIdentity.serving()
-            .map(caller -> {
-                java.util.function.Predicate<String> own = ownedBy(caller.id());
-                return plans.pending().stream().filter(open -> plans.ownerOf(open.id()).isEmpty() || own.test(plans.ownerOf(open.id()))).toList();
-            })
+            .map(caller -> plans.pendingWhere(ownedBy(caller.id())))
             .orElseGet(plans::pending);
         for (PlanLedger.Pending open : mine) {
             Map<String, Object> step = new LinkedHashMap<>();
