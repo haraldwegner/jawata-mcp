@@ -29,6 +29,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 class StopAllTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final int STARTS = 30;
+    private static final int REPLACEMENTS = 300;
 
     @TempDir
     Path dir;
@@ -85,22 +87,29 @@ class StopAllTest {
         assumeTrue(System.getProperty("os.name", "").toLowerCase().startsWith("linux"), "the marks are read on Linux");
         HireRegistry.shared().speaksFor("m4-key-2", "m4-chat-2");
         running("developer", "plan-m4-detach", "m4-key-2");
-        ToolResponse ran = CallerIdentity.supplied("plan-m4-detach").speaking(() -> new ShellTool().execute(JSON.createObjectNode()
-            .put("command", "setsid nohup sleep 60 >/dev/null 2>&1 & echo $!").put("folder", dir.toString())));
-        assertTrue(ran.isSuccess(), String.valueOf(ran.getError()));
-        String output = String.valueOf(((Map<?, ?>) ran.getData()).get("output")).strip();
-        long pid = Long.parseLong(output.substring(output.lastIndexOf('\n') + 1));
-        assertTrue(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false), "CONTROL: the detached sleep is not running");
-        try {
-            List<Long> ended = HireProcesses.endMarked(Set.of("plan-m4-detach"));
-            for (int i = 0; i < 100 && ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false); i++) {
-                Thread.sleep(20);
+        // Stop-all looks right after the start, when the program may still be replacing itself, and a program caught in a replacement
+        // shows an empty environment for a moment. Each "env" is one more replacement, so the look falls into that time; it is
+        // repeated because one look meets such a moment only now and then.
+        List<Integer> missed = new ArrayList<>();
+        for (int start = 0; start < STARTS; start++) {
+            ToolResponse ran = CallerIdentity.supplied("plan-m4-detach").speaking(() -> new ShellTool().execute(JSON.createObjectNode()
+                .put("command", "setsid nohup " + "env ".repeat(REPLACEMENTS) + "sleep 60 >/dev/null 2>&1 & echo $!").put("folder", dir.toString())));
+            assertTrue(ran.isSuccess(), String.valueOf(ran.getError()));
+            String output = String.valueOf(((Map<?, ?>) ran.getData()).get("output")).strip();
+            long pid = Long.parseLong(output.substring(output.lastIndexOf('\n') + 1));
+            assertTrue(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false), "CONTROL: the detached sleep is not running");
+            try {
+                List<Long> ended = HireProcesses.endMarked(Set.of("plan-m4-detach"));
+                for (int i = 0; i < 100 && ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false); i++) {
+                    Thread.sleep(20);
+                }
+                if (!ended.contains(pid) || ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)) {
+                    missed.add(start);
+                }
+            } finally {
+                ProcessHandle.of(pid).ifPresent(ProcessHandle::destroyForcibly);
             }
-            assertAll(
-                () -> assertTrue(ended.contains(pid), "not named among the ended: " + ended),
-                () -> assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false), "the detached sleep still runs"));
-        } finally {
-            ProcessHandle.of(pid).ifPresent(ProcessHandle::destroyForcibly);
         }
+        assertEquals(List.of(), missed, "starts whose detached sleep stop-all did not end, of " + STARTS);
     }
 }
