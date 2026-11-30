@@ -196,7 +196,8 @@ public final class AgentFace implements RoutedFace {
             throw new IllegalStateException("the agent face is not attached to an engine");
         }
         TurnBoundary boundary = new TurnBoundary(new ToolStepLedger(attached.tools(), brain.toolSessionKey()), new AttemptLedger(),
-            session -> ownHireRuns(brain.toolSessionKey(), session));
+            session -> ownHireRuns(brain.toolSessionKey(), session),
+            session -> org.jawata.mcp.execution.HireRegistry.shared().failedManager(session.id()));
         String recording = attached.settings() == null ? null : attached.settings().get(AgentRecorder.SETTING).orElse(null);
         AgentRecorder recorder = new AgentRecorder(attached.tools(), AgentRecorder.Depth.of(recording));
         Supplier<List<AdvertisedCommand>> advertised = commands != null ? commands : () -> servedSeats(attached);

@@ -51,10 +51,29 @@ public final class ToolStepLedger implements StepLedger {
         return java.util.Optional.of(JSON.valueToTree(response.getData()));
     }
 
-    /** No plan is known only when {@code plan_steps} answered and said the ledger holds none; every other case is yes, as the interface says. */
+    /**
+     * No plan is known when {@code plan_steps} answered and the caller has no plan of its own and no entered one it can be sent on with
+     * (28h-bugfixes 1a, M3); an answer it cannot read is yes, as the interface says.
+     */
     @Override
     public boolean planKnown(PrincipalSession session) {
-        return ask(session).map(data -> data.path("planCount")).filter(JsonNode::isNumber).map(count -> count.asInt() != 0).orElse(true);
+        java.util.Optional<JsonNode> data = ask(session);
+        return data.isEmpty() || data.get().path("planStanding").isObject();
+    }
+
+    /** A plan counts when it was entered (it has a name) and somebody was recorded for it. */
+    @Override
+    public boolean entered(PrincipalSession session, Pending step) {
+        java.util.Optional<JsonNode> data = ask(session);
+        if (data.isEmpty()) {
+            return false;
+        }
+        for (JsonNode row : data.get().path("pending")) {
+            if (step.planId().equals(row.path("planId").asText())) {
+                return row.hasNonNull("name") && !row.path("owner").asText("").isEmpty();
+            }
+        }
+        return false;
     }
 
     /** The caller's own plan only when {@code plan_steps} answered an object planStanding and a boolean goOn; every other case is empty. */

@@ -1121,6 +1121,20 @@ public final class HireRegistry {
         return Optional.empty();
     }
 
+    /**
+     * Why the newest finished project manager under this chat session failed or was stopped (28h-bugfixes 1a, M3); empty when it ended well or
+     * the session has had none.
+     */
+    public synchronized Optional<String> failedManager(String sessionId) {
+        com.fasterxml.jackson.databind.JsonNode newest = null;
+        for (java.util.Map.Entry<String, com.fasterxml.jackson.databind.JsonNode> kept : finished.entrySet()) {
+            if (kept.getKey().startsWith("pm\u0000") && rootOf(kept.getValue().path("plan").asText("")).equals(sessionId)) {
+                newest = kept.getValue();
+            }
+        }
+        return Optional.ofNullable(newest).map(HireReport::endedBecause).filter(why -> !why.isEmpty()).map(why -> String.join("; ", why));
+    }
+
     /** How many finished answers are kept. */
     static final int KEPT = 200;
 

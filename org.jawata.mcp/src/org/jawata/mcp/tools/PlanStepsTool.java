@@ -102,7 +102,10 @@ public final class PlanStepsTool implements Tool {
         // is told of every session's.
         boolean everyones = arguments != null && arguments.path("all").asBoolean(false);
         List<PlanLedger.Pending> mine = everyones ? plans.pending() : org.jawata.mcp.models.CallerIdentity.serving()
-            .map(caller -> plans.pendingFor(caller.id()))
+            .map(caller -> {
+                java.util.function.Predicate<String> own = ownedBy(caller.id());
+                return plans.pending().stream().filter(open -> plans.ownerOf(open.id()).isEmpty() || own.test(plans.ownerOf(open.id()))).toList();
+            })
             .orElseGet(plans::pending);
         for (PlanLedger.Pending open : mine) {
             Map<String, Object> step = new LinkedHashMap<>();
@@ -140,12 +143,22 @@ public final class PlanStepsTool implements Tool {
         // Where the caller's own newest sprint plan stands and whether it may go on, so a lead's turn loop reads the one standing (28h Stage 28 (i), M1, M2).
         // A call with no caller, or one that asked for every session's plans, has no plan of its own to answer for.
         if (!everyones) {
-            org.jawata.mcp.models.CallerIdentity.serving().flatMap(caller -> plans.standingOf(caller.id())).ifPresent(standing -> {
+            org.jawata.mcp.models.CallerIdentity.serving().flatMap(caller -> plans.standingWhere(ownedBy(caller.id()))).ifPresent(standing -> {
                 data.put("planStanding", standing.asMap());
                 data.put("goOn", standing.canGoOn());
             });
         }
         return ToolResponse.success(data);
+    }
+
+    /**
+     * Which recorded owners are the caller's: itself and, for a principal brain's key, every hire under its chat, so main's project manager's
+     * plan is main's too (28h-bugfixes 1a, M3).
+     */
+    private static java.util.function.Predicate<String> ownedBy(String caller) {
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        boolean principal = hires.isRoot(caller);
+        return owner -> owner.equals(caller) || principal && !owner.isEmpty() && hires.rootOf(owner).equals(hires.rootOf(caller));
     }
 
     /** Records a pm's sprint plan in the ledger: the checked steps become the chain its gates walk, the person's steps are kept beside it. */

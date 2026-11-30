@@ -147,10 +147,7 @@ public final class AcpServer {
         String target = textField(message.getParams(), "sessionId");
         if (target != null) {
             cancelled.add(target);
-            PrincipalSession stopped = sessions.get(target);
-            if (stopped != null && stopped.autonomy()) {
-                switchAutonomyOff(stopped, "Autonomy ended: you pressed Stop.\n\n", "msg_" + UUID.randomUUID());
-            }
+            // 28h-bugfixes 1a M3: Stop and Esc end the turn only; the switch stays as the person set it.
             Thread working = running.get(target);
             if (working != null) {
                 // The brain's answer is read from its process, which an interrupt cannot end: the brain itself is told, and its turn ends with its reply.
@@ -536,9 +533,9 @@ public final class AcpServer {
         ObjectNode autonomy = options.addObject();
         autonomy.put("id", AUTONOMY);
         autonomy.put("name", "Autonomy");
-        autonomy.put("description", "on: the agent takes the next open step of the plan by itself, and goes on after each turn while a step "
-            + "still waits for its gate, within the limit on tries per step. It ends only when you switch it off (here or by typing "
-            + "/autocontinue-off), when you press Esc or the chat's Stop, or when no step is open. Messages you type do not end it.");
+        autonomy.put("description", "on: main takes the next open step of its plan, or of its project manager's, by itself once the project manager "
+            + "is done; it stops at a step of yours or when the project manager fails. It ends only when you switch it off (this option or "
+            + "/autocontinue-off) or when no step is open. Esc and the chat's Stop end the turn only. Messages you type do not end it.");
         autonomy.put("type", "select");
         autonomy.put("currentValue", session.autonomy() ? "on" : "off");
         ArrayNode values = autonomy.putArray("options");
@@ -860,6 +857,11 @@ public final class AcpServer {
                     String who = hire.flatMap(HireEntry::name).orElseGet(() -> hire.map(HireEntry::seat).orElse(step.planId()));
                     update(session.id(), messageChunk("agent_message_chunk",
                         "Autonomy on: waiting for " + who + " to finish step " + step.index() + " of plan " + step.planId() + ".\n\n", messageId));
+                    return;
+                }
+                if (opening.standing() == TurnBoundary.Standing.YOURS) {
+                    update(session.id(), messageChunk("agent_message_chunk", "Autonomy on: the next step is yours: "
+                        + boundary.personStep(session).orElse("a step of yours") + ".\n\n", messageId));
                     return;
                 }
                 if (opening.standing() == TurnBoundary.Standing.NO_PLAN) {

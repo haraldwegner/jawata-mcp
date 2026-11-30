@@ -178,17 +178,22 @@ class AcpServerBackstopTest {
     }
 
     @Test
-    @DisplayName("28h Stage 28 (i) M2: when the plan's checkpoint step has passed and the brain ends its turn, the brain is not prompted again and the chat tells where the plan stands")
-    void aReachedCheckpointEndsTheTurnAndTellsWhereThePlanStands() {
+    @DisplayName("28h-bugfixes 1a M3: a passed checkpoint does not stop main: it is sent on with the next step, until that passes")
+    void aReachedCheckpointDoesNotStopMain() {
         Wire wire = new Wire();
         PlanId id = wire.enter(true, "compile_workspace", "run_tests");
         wire.pass(id, "compile_workspace");
+        wire.brain.afterAnswer = () -> {
+            if (wire.brain.prompts.size() == 2) {
+                wire.pass(id, "run_tests");
+            }
+        };
 
         wire.autonomyOn();
 
-        assertTrue(wire.waitFor(() -> wire.agentSaid().contains("Plan standing:"), 5_000), "the chat was not told where the plan stands: [" + wire.agentSaid() + "]");
+        assertTrue(wire.waitFor(() -> wire.brain.prompts.size() >= 2, 5_000), "the brain was not sent on past the checkpoint: " + wire.brain.prompts);
         pause(500);
-        assertEquals(1, wire.brain.prompts.size(), "the brain was sent back after the checkpoint: " + wire.brain.prompts);
+        assertEquals(2, wire.brain.prompts.size(), "the brain was prompted after the last step passed: " + wire.brain.prompts);
         assertTrue(wire.agentSaid().contains("Checkpoint reached:"), wire.agentSaid());
         assertEquals(0, wire.otherAgentsStarted.get(), "an agent other than the brain was started");
     }

@@ -39,6 +39,7 @@ public final class TurnBoundary {
     private final AttemptLedger attempts;
 
     private final java.util.function.Predicate<PrincipalSession> ownHireRuns;
+    private final java.util.function.Function<PrincipalSession, java.util.Optional<String>> managerFailed;
 
     /** A boundary that knows of no hire running: the two-argument form means that nothing of the session's own is out. */
     public TurnBoundary(StepLedger steps, AttemptLedger attempts) {
@@ -50,9 +51,19 @@ public final class TurnBoundary {
      *                    lead, the turn is forwarded and nobody is sent back
      */
     public TurnBoundary(StepLedger steps, AttemptLedger attempts, java.util.function.Predicate<PrincipalSession> ownHireRuns) {
+        this(steps, attempts, ownHireRuns, session -> java.util.Optional.empty());
+    }
+
+    /**
+     * @param managerFailed why the last project manager under the session failed or was stopped, when it did; such a failure stops the lead
+     *                      (28h-bugfixes 1a, M3)
+     */
+    public TurnBoundary(StepLedger steps, AttemptLedger attempts, java.util.function.Predicate<PrincipalSession> ownHireRuns,
+            java.util.function.Function<PrincipalSession, java.util.Optional<String>> managerFailed) {
         this.steps = steps;
         this.attempts = attempts;
         this.ownHireRuns = ownHireRuns;
+        this.managerFailed = managerFailed;
     }
 
     /** A boundary that never finds a step pending, for a face with no step state behind it. */
@@ -77,7 +88,9 @@ public final class TurnBoundary {
         /** No plan is known at all. */
         NO_PLAN,
         /** A step is open and a hire is working on it: {@link Opening#step()} is that step. */
-        WORKING
+        WORKING,
+        /** The next step is the person's own: {@link Opening#step()} is the step after it. */
+        YOURS
     }
 
     /**
@@ -93,20 +106,33 @@ public final class TurnBoundary {
      * open), but spending no try and asking nothing of the grant: it is what a turn started by switching autonomy on is told to take.
      */
     public Opening openingOf(PrincipalSession session) {
-        List<StepLedger.Pending> pending = steps.pending(session);
-        if (pending.isEmpty() && !steps.planKnown(session)) {
-            return new Opening(Standing.NO_PLAN, null);
+        List<StepLedger.Pending> pending = steps.pending(session).stream().filter(step -> steps.entered(session, step)).toList();
+        if (pending.isEmpty()) {
+            return new Opening(steps.planKnown(session) ? Standing.NONE_OPEN : Standing.NO_PLAN, null);
         }
-        return pending.stream().filter(step -> !step.inFlight()).findFirst()
-            .map(step -> new Opening(Standing.STEP, step))
-            .orElseGet(() -> pending.isEmpty() ? new Opening(Standing.NONE_OPEN, null) : new Opening(Standing.WORKING, pending.get(0)));
+        if (personStep(session).isPresent()) {
+            return new Opening(Standing.YOURS, pending.get(0));
+        }
+        java.util.Optional<StepLedger.Pending> open = ownHireRuns.test(session) ? java.util.Optional.empty()
+            : pending.stream().filter(step -> !step.inFlight()).findFirst();
+        return open.map(step -> new Opening(Standing.STEP, step)).orElseGet(() -> new Opening(Standing.WORKING, pending.get(0)));
     }
 
-    /** Decides what to do with the end of the turn a brain just made in {@code session}. */
+    /** The step of the person that stands before the plan's next step, when one does. */
+    public java.util.Optional<String> personStep(PrincipalSession session) {
+        return steps.ownPlan(session).map(own -> own.planStanding().path("personStep")).filter(JsonNode::isTextual).map(JsonNode::asText);
+    }
+
+    /**
+     * Decides what to do with the end of the turn a brain just made in {@code session}. With the grant on, the lead is sent on only when a
+     * step of a plan it or its project manager entered is open, no hire of its own runs, that step is not the person's and the last project
+     * manager did not fail (28h-bugfixes 1a, M3). A reached checkpoint alone does not stop it.
+     */
     public Verdict atTurnEnd(PrincipalSession session) {
         // A step whose hire is running is waiting because someone is working on it, which is the normal state of a lead with hires out (Stage 24,
-        // M11): the turn ends and no try is spent. Only a step nobody is working on is a step left behind.
-        List<StepLedger.Pending> waiting = steps.pending(session).stream().filter(step -> !step.inFlight()).toList();
+        // M11): the turn ends and no try is spent. A plan nobody in the session entered holds nothing.
+        List<StepLedger.Pending> waiting = steps.pending(session).stream().filter(step -> !step.inFlight())
+            .filter(step -> steps.entered(session, step)).toList();
         if (waiting.isEmpty()) {
             return Verdict.FORWARD;
         }
@@ -116,21 +142,25 @@ public final class TurnBoundary {
             return new Verdict(Kind.REPORT, "The turn ended with " + named + " still waiting. Nobody resumes it while you are at the"
                 + " keyboard: say so to continue it, or run " + step.gateTool() + " yourself.");
         }
-        // The plan main entered answers for itself (28h Stage 28 (i), M1, M2): a checkpoint reached or a step of the person next shows the person
-        // where the plan stands and spends no try; while one of main's own hires runs nobody is sent back. A ledger that knows no own plan goes on as before.
         java.util.Optional<StepLedger.OwnPlan> own = steps.ownPlan(session);
-        if (own.isPresent() && !own.get().goOn()) {
-            JsonNode standing = own.get().planStanding();
-            String holds = standing.path("reachedCheckpoint").isTextual()
-                ? "Checkpoint reached: " + standing.path("reachedCheckpoint").asText() + "."
-                : "Your step: " + standing.path("personStep").asText() + ".";
-            return new Verdict(Kind.REPORT, org.jawata.mcp.execution.HireReport.standingLine(standing) + " " + holds);
+        java.util.Optional<String> yours = personStep(session);
+        if (yours.isPresent()) {
+            return new Verdict(Kind.REPORT, org.jawata.mcp.execution.HireReport.standingLine(own.orElseThrow().planStanding())
+                + " Your step: " + yours.get() + ".");
         }
-        if (own.isPresent() && ownHireRuns.test(session)) {
+        if (ownHireRuns.test(session)) {
             return Verdict.FORWARD;
         }
+        java.util.Optional<String> failed = managerFailed.apply(session);
+        if (failed.isPresent()) {
+            return new Verdict(Kind.REPORT, "Your project manager did not finish (" + failed.get() + "). Autocontinue does not send main on"
+                + " past that: " + named + " waits for you.");
+        }
+        String checkpoint = own.map(plan -> plan.planStanding().path("reachedCheckpoint")).filter(JsonNode::isTextual)
+            .map(title -> " Checkpoint reached: " + title.asText() + ".").orElse("");
         int used = attempts.admit(session.id(), step.planId() + "#" + step.index());
-        return new Verdict(Kind.RESUME, "[jawata] " + named + " has not passed. Carry on until it does, and run " + step.gateTool()
-            + " to show that it has. This is resumption " + used + " of this step.");
+        return new Verdict(Kind.RESUME, "[jawata] " + named + " has not passed." + checkpoint + " Your project manager is done: give it the next"
+            + " task, hiring one if none is left, until " + step.gateTool() + " shows the step passed. This is resumption " + used
+            + " of this step.");
     }
 }

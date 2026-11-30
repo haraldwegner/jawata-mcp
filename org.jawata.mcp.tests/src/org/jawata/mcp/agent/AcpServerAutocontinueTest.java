@@ -249,9 +249,14 @@ class AcpServerAutocontinueTest {
     }
 
     @Test
-    @DisplayName("z99 (c): Stop ends autonomy, and so does the option set to off, and so does a typed /autocontinue-off; each leaves the option off and tells the brain")
-    void autonomyEndsOnStopOnOffAndOnTheTypedOff() {
-        assertEnds("Stop", wire -> wire.stop());
+    @DisplayName("z99 (c), 28h-bugfixes 1a M3: the option set to off and a typed /autocontinue-off end autonomy; Stop and Esc end the turn only and leave the switch on")
+    void autonomyEndsOnOffAndOnTheTypedOffAndStaysOnStop() {
+        Wire stopped = new Wire();
+        stopped.switchOnAndLetTheFirstTurnEnd();
+        stopped.stop();
+        pause(300);
+        assertEquals("on", stopped.autonomyNow(), "Stop switched autonomy off");
+        assertEquals(0, stopped.brain.toldOff(), "Stop told the brain autonomy ended: " + stopped.brain.autonomyTold);
         assertEnds("the option set to off", wire -> wire.setAutonomy("off"));
         assertEnds("a typed /autocontinue-off", wire -> wire.type("/autocontinue-off"));
     }

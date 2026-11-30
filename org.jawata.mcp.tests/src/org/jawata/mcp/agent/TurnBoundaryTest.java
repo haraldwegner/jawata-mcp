@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.jawata.mcp.engine.ToolCalls;
-import org.jawata.mcp.learn.GatedStep;
 import org.jawata.mcp.learn.PlanLedger;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
@@ -32,11 +31,20 @@ class TurnBoundaryTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** Whose key the agent's ledger asks with; the plan the tests enter is recorded for it. */
+    private static final String OWNER = "turn-boundary-owner";
+
     private static PlanLedger ledgerWithTwoSteps() {
         PlanLedger ledger = new PlanLedger();
-        ledger.open(List.of(new GatedStep(0, "compile_workspace", JSON.createObjectNode()),
-            new GatedStep(1, "run_tests", JSON.createObjectNode())));
+        var id = ledger.openSprint("turn boundary", List.of(
+            new org.jawata.mcp.learn.PlannedStep("First", "compile_workspace", JSON.createObjectNode(), null, false, false),
+            new org.jawata.mcp.learn.PlannedStep("Second", "run_tests", JSON.createObjectNode(), null, false, false)));
+        ledger.ownedBy(id, OWNER);
         return ledger;
+    }
+
+    private static StepLedger agentsLedger(PlanLedger ledger) {
+        return new ToolStepLedger(toolsOver(ledger), java.util.Optional.of(OWNER));
     }
 
     /** The engine's tool surface as the agent sees it, with only the tool that reads the plan ledger. */
@@ -44,7 +52,7 @@ class TurnBoundaryTest {
         PlanStepsTool steps = new PlanStepsTool(ledger);
         return new ToolCalls() {
             @Override public ToolResponse callTool(String name, JsonNode arguments, CallerIdentity caller) {
-                return "plan_steps".equals(name) ? steps.execute(arguments) : ToolResponse.error("NO_SUCH_TOOL", name, "none");
+                return "plan_steps".equals(name) ? caller.speaking(() -> steps.execute(arguments)) : ToolResponse.error("NO_SUCH_TOOL", name, "none");
             }
             @Override public List<Map<String, Object>> getToolDefinitions() {
                 return List.of();
@@ -53,7 +61,7 @@ class TurnBoundaryTest {
     }
 
     private static TurnBoundary boundaryOver(PlanLedger ledger) {
-        return new TurnBoundary(new ToolStepLedger(toolsOver(ledger)), new AttemptLedger());
+        return new TurnBoundary(agentsLedger(ledger), new AttemptLedger());
     }
 
     private static PrincipalSession session(boolean autonomy) {
@@ -221,10 +229,7 @@ class TurnBoundaryTest {
         }
 
         TurnBoundary over(PlanLedger ledger) {
-            StepLedger real = new ToolStepLedger(toolsOver(ledger));
-            return new TurnBoundary(session -> real.pending(session).stream()
-                .map(step -> new StepLedger.Pending(step.planId(), step.index(), step.gateTool(), step.inFlight() || on.get())).toList(),
-                new AttemptLedger());
+            return new TurnBoundary(agentsLedger(ledger), new AttemptLedger(), session -> on.get());
         }
     }
 

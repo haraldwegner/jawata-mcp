@@ -23,6 +23,14 @@ public interface StepLedger {
         }
     }
 
+    /**
+     * Whether {@code step} belongs to a sprint plan somebody entered: a plan nobody in the session entered never sends the lead on
+     * (28h-bugfixes 1a, M3). A ledger that cannot say answers yes.
+     */
+    default boolean entered(PrincipalSession session, Pending step) {
+        return true;
+    }
+
     /** The steps still waiting, oldest plan first; empty when none is, and when the ledger cannot be asked. */
     List<Pending> pending(PrincipalSession session);
 

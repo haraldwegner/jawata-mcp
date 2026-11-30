@@ -167,31 +167,25 @@ class TurnBoundaryBackstopTest {
     }
 
     @Test
-    @DisplayName("28h Stage 28 (i) M1: a ledger with no own plan is resumed as before, and a running own hire does not change that")
-    void aLedgerWithNoOwnPlanBehavesAsBefore() {
+    @DisplayName("28h-bugfixes 1a M3: while a hire of the session's runs nobody is sent on, with or without an own plan")
+    void aRunningHireSendsNobodyOnWithoutAnOwnPlanEither() {
         TurnBoundary boundary = new TurnBoundary(new Waiting(), new AttemptLedger(), s -> true);
 
         TurnBoundary.Verdict verdict = boundary.atTurnEnd(session(true));
 
-        assertEquals(TurnBoundary.Kind.RESUME, verdict.kind());
-        assertTrue(verdict.text().contains("resumption 1 of this step"), verdict.text());
+        assertEquals(TurnBoundary.Kind.FORWARD, verdict.kind(), verdict.text());
     }
 
     @Test
-    @DisplayName("28h Stage 28 (i) M2: with autonomy on and a checkpoint reached the turn is reported with the plan's standing and the checkpoint's name, and no try is counted")
-    void aReachedCheckpointIsReportedAndCountsNoTry() {
-        Waiting ledger = waitingWith(false, "Checkpoint A", null);
-        TurnBoundary boundary = new TurnBoundary(ledger, new AttemptLedger(), s -> false);
+    @DisplayName("28h-bugfixes 1a M3: a reached checkpoint alone does not stop the lead; it is sent on and told the checkpoint")
+    void aReachedCheckpointDoesNotStopTheLead() {
+        TurnBoundary boundary = new TurnBoundary(waitingWith(false, "Checkpoint A", null), new AttemptLedger(), s -> false);
 
         TurnBoundary.Verdict verdict = boundary.atTurnEnd(session(true));
-        ledger.own = Optional.empty();
-        TurnBoundary.Verdict afterwards = boundary.atTurnEnd(session(true));
 
         assertAll(
-            () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind()),
-            () -> assertTrue(verdict.text().contains("Plan standing:"), verdict.text()),
-            () -> assertTrue(verdict.text().contains("Checkpoint reached: Checkpoint A."), verdict.text()),
-            () -> assertTrue(afterwards.text().contains("resumption 1 of this step"), "a try was spent by the report: " + afterwards.text()));
+            () -> assertEquals(TurnBoundary.Kind.RESUME, verdict.kind(), verdict.text()),
+            () -> assertTrue(verdict.text().contains("Checkpoint reached: Checkpoint A."), verdict.text()));
     }
 
     @Test

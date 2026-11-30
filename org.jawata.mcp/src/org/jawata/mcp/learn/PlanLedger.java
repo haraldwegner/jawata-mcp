@@ -757,9 +757,18 @@ public final class PlanLedger {
         if (ownerPlanId == null || ownerPlanId.isBlank()) {
             return Optional.empty();
         }
+        return standingWhere(ownerPlanId::equals);
+    }
+
+    /**
+     * Where the newest sprint plan whose recorded owner passes {@code mine} stands, so a principal's own plans and its project manager's
+     * answer as one (28h-bugfixes 1a, M3).
+     */
+    public synchronized Optional<Standing> standingWhere(java.util.function.Predicate<String> mine) {
         Entry newest = null;
         for (Entry candidate : plans.values()) {
-            if (candidate.marks != null && candidate.owner.equals(ownerPlanId) && (newest == null || candidate.sequence > newest.sequence)) {
+            if (candidate.marks != null && !candidate.owner.isEmpty() && mine.test(candidate.owner)
+                    && (newest == null || candidate.sequence > newest.sequence)) {
                 newest = candidate;
             }
         }
