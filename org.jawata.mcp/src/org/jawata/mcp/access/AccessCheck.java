@@ -141,6 +141,14 @@ public final class AccessCheck {
         return policy;
     }
 
+    /** The policy file this engine installed, which health_check names so the studio's Permissions section edits that one file. */
+    private static volatile Path installed;
+
+    /** The policy file this engine installed, or nothing before it installed one. */
+    public static Optional<Path> installedFile() {
+        return Optional.ofNullable(installed);
+    }
+
     /** The lists of the policy file a release may add defaults to. */
     private static final String[] LISTS = {"allow", "deny", "environment"};
     private static final com.fasterxml.jackson.databind.ObjectMapper POLICY_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -154,6 +162,7 @@ public final class AccessCheck {
      * @return whether the file was written
      */
     public static boolean installDefault(Path file) throws IOException {
+        installed = file.toAbsolutePath();
         com.fasterxml.jackson.databind.node.ObjectNode shipped;
         try (InputStream in = AccessCheck.class.getResourceAsStream("/access/access-policy.default.json")) {
             if (in == null) {

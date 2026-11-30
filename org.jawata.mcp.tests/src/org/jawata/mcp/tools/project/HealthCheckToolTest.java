@@ -71,6 +71,14 @@ class HealthCheckToolTest {
         assertEquals(56, data.get("toolCount"));
     }
 
+    @Test @DisplayName("28h-bugfixes 1a M1a: names the access policy file the engine installed, the one file the studio's Permissions section edits")
+    void namesTheAccessPolicyFile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path policy = dir.resolve("access-policy.json");
+        org.jawata.mcp.access.AccessCheck.installDefault(policy);
+        Map<String, Object> data = getData(toolWithProject.execute(objectMapper.createObjectNode()));
+        assertEquals(policy.toAbsolutePath().toString(), data.get("accessPolicy"), "health_check does not name the policy file: " + data);
+    }
+
     @Test @DisplayName("returns waiting status when no project loaded")
     void returnsWaitingStatusWithoutProject() {
         ToolResponse r = toolWithoutProject.execute(objectMapper.createObjectNode());

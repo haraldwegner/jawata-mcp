@@ -112,6 +112,8 @@ public class HealthCheckTool implements Tool {
         // handshake uses), not a hardcoded literal.
         status.put("version", org.jawata.mcp.protocol.McpProtocolHandler.serverVersion());
         status.put("startedAt", startTime.toString());
+        // 28h-bugfixes 1a M1a: the one permission set; the studio's Permissions section reads and writes this file and keeps no copy
+        org.jawata.mcp.access.AccessCheck.installedFile().ifPresent(file -> status.put("accessPolicy", file.toString()));
         status.put("uptime", getUptimeString());
 
         // Project status with detailed loading state
