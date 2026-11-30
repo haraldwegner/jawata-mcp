@@ -165,9 +165,7 @@ public final class CodexDialect implements BrainDialect {
         if ("turn.completed".equals(event.path("type").asText(""))) {
             return new BrainLine(OptionalDouble.empty(), java.util.Optional.empty(), 0, true,
                 java.util.List.of(), java.util.Optional.empty(), false,
-                TokenUsage.read(event.path("usage"), "input_tokens", true, new String[] {"cached_input_tokens"},
-                    "output_tokens", "reasoning_output_tokens",
-                    "codex: input_tokens already includes the cached part"));
+                TokenUsage.read(event.path("usage"), "input_tokens", true, "cached_input_tokens", new String[0], "output_tokens", "reasoning_output_tokens", "codex: input_tokens already includes the cached part"));
         }
         // thread.started, turn.started and item.started carry nothing a driver acts on.
         return BrainLine.nothing();

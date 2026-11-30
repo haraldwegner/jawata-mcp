@@ -411,9 +411,7 @@ public final class ClaudeCodeDialect implements BrainDialect {
      * {@code cache_creation_input_tokens}), so those are added to make {@code input} mean all input.
      */
     private static Optional<TokenUsage> tokensOf(JsonNode resultEvent) {
-        return TokenUsage.read(resultEvent.path("usage"), "input_tokens", false,
-            new String[] {"cache_read_input_tokens", "cache_creation_input_tokens"}, "output_tokens", null,
-            "claude: input_tokens excludes the cached part, which is added");
+        return TokenUsage.read(resultEvent.path("usage"), "input_tokens", false, "cache_read_input_tokens", new String[] {"cache_creation_input_tokens"}, "output_tokens", null, "claude: input_tokens excludes the cached part, which is added");
     }
 
     private static OptionalDouble costOf(JsonNode resultEvent) {

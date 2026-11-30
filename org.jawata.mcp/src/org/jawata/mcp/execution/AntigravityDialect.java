@@ -98,9 +98,7 @@ public final class AntigravityDialect implements BrainDialect {
                 JsonNode result = event.path("result");
                 yield new BrainLine(OptionalDouble.empty(), StreamJsonEvents.textOf(result.path("response")), 0, true, List.of(),
                     Optional.empty(), true,
-                    TokenUsage.read(result.path("usage"), "input_tokens", false, new String[] {"cache_read_tokens"}, "output_tokens",
-                        "thinking_tokens", "agy: input_tokens counted without the cached part, which is added; whether agy's own figure includes"
-                            + " it is not established"));
+                    TokenUsage.read(result.path("usage"), "input_tokens", false, "cache_read_tokens", new String[0], "output_tokens", "thinking_tokens", "agy: input_tokens counted without the cached part, which is added; whether agy's own figure includes" + " it is not established"));
             }
             case "init" -> {
                 List<String> offered = new ArrayList<>();

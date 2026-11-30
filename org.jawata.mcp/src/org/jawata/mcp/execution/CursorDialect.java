@@ -201,10 +201,7 @@ public final class CursorDialect implements BrainDialect {
                 // cursor's usage block names its counts inputTokens/outputTokens/cacheReadTokens/
                 // cacheWriteTokens; whether inputTokens already includes the cached part is not
                 // established, so the cached part is added and the basis line says so.
-                TokenUsage.read(event.path("usage"), "inputTokens", false,
-                    new String[] {"cacheReadTokens", "cacheWriteTokens"}, "outputTokens", null,
-                    "cursor: inputTokens counted without the cached part, which is added; whether cursor's own figure"
-                        + " includes it is not established"));
+                TokenUsage.read(event.path("usage"), "inputTokens", false, "cacheReadTokens", new String[] {"cacheWriteTokens"}, "outputTokens", null, "cursor: inputTokens counted without the cached part, which is added; whether cursor's own figure" + " includes it is not established"));
             case "assistant" -> new BrainLine(OptionalDouble.empty(),
                 StreamJsonEvents.assistantText(event), StreamJsonEvents.toolUseBlocks(event), true,
                 StreamJsonEvents.toolUseNames(event), Optional.empty(), false, Optional.empty(),

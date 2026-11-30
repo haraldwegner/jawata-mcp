@@ -452,7 +452,12 @@ class LeadLoopTest {
 
         HiredBrain.Outcome two = runAsLead("hello", HiredBrain.Ceilings.of(Duration.ofSeconds(60)), lead, inbox);
 
-        assertEquals(java.util.Optional.of("84/8"), two.tokens().map(t -> t.input() + "/" + t.output()), "two turns of 42 in and 4 out: " + two);
+        TokenUsage tokens = two.tokens().orElseThrow();
+        assertAll(
+            () -> assertEquals(84, tokens.input(), "two turns, not three: " + tokens),
+            () -> assertEquals(8, tokens.output(), "two turns, not three: " + tokens),
+            () -> assertEquals(20, tokens.cached(), "re-reads only, twice one turn's 10: " + tokens),
+            () -> assertEquals(72, tokens.spent(), "twice one turn's 36, not three times: " + tokens));
     }
 
     @Test

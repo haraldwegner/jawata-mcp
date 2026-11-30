@@ -892,9 +892,7 @@ public final class AcpBrainSession {
         private void read(JsonNode stop) {
             // 28h z142: the prompt answer carries the turn's own usage; cached input is outside inputTokens, as the recorded Claude sessions show.
             // A brain that died or was stopped answered no prompt, so it reported nothing.
-            tokens = TokenUsage.read(stop == null ? null : stop.path("usage"), "inputTokens", false, new String[] {"cachedReadTokens", "cachedWriteTokens"},
-                "outputTokens", null, "acp: inputTokens counted without the cached parts, which are added; read from Claude's adapter, other "
-                    + "adapters' figures not checked");
+            tokens = TokenUsage.read(stop == null ? null : stop.path("usage"), "inputTokens", false, "cachedReadTokens", new String[] {"cachedWriteTokens"}, "outputTokens", null, "acp: inputTokens counted without the cached parts, which are added; read from Claude's adapter, other " + "adapters' figures not checked");
             Map<String, Integer> callAt = new HashMap<>();
             java.util.Set<Integer> edits = new java.util.HashSet<>();
             for (JsonNode update : wire.events) {

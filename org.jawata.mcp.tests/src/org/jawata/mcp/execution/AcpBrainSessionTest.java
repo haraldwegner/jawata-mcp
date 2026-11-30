@@ -334,8 +334,21 @@ class AcpBrainSessionTest {
         org.junit.jupiter.api.Assertions.assertAll(
             () -> assertTrue(silent.tokens().isEmpty(), "CONTROL: a brain that reported no tokens has some: " + silent.tokens()),
             () -> assertEquals(Optional.of(42L), reported.tokens().map(TokenUsage::input), "the input: " + reported.tokens()),
-            () -> assertEquals(Optional.of(40L), reported.tokens().map(TokenUsage::cached), "the cached part: " + reported.tokens()),
-            () -> assertEquals(Optional.of(4L), reported.tokens().map(TokenUsage::output), "the output: " + reported.tokens()));
+            () -> assertEquals(Optional.of(10L), reported.tokens().map(TokenUsage::cached), "the cached part: " + reported.tokens()),
+            () -> assertEquals(Optional.of(4L), reported.tokens().map(TokenUsage::output), "the output: " + reported.tokens()),
+            () -> assertEquals(Optional.of(36L), reported.tokens().map(TokenUsage::spent), "the spent: " + reported.tokens()));
+    }
+
+    @Test
+    @DisplayName("an ACP usage with no cachedReadTokens key does not claim re-reads were reported apart, and spent is input plus writes plus output")
+    void anAcpUsageWithNoRereadKeyDoesNotClaimTheyWereApart() throws Exception {
+        Files.writeString(dir.resolve("usage"),
+            "{\"inputTokens\":2,\"outputTokens\":4,\"cachedWriteTokens\":30}");
+        TokenUsage tokens = hire("RECALL").tokens().orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(Boolean.FALSE, tokens.asMap().get("reReadsApart"), "no re-read key was present"),
+            () -> assertEquals(2L + 30L + 4L, tokens.spent(), "inputTokens + cachedWriteTokens + outputTokens"));
     }
 
     @Test

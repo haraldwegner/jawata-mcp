@@ -53,9 +53,21 @@ class TokensAndInstructionsTest {
         TokenUsage tokens = line.tokens().orElseThrow();
         assertAll(
             () -> assertEquals(1060, tokens.input(), "claude's input_tokens EXCLUDES the cached part, so it is added"),
-            () -> assertEquals(1050, tokens.cached()),
+            () -> assertEquals(1000, tokens.cached(), "cached is only what was re-read, not what was written"),
             () -> assertEquals(200, tokens.output()),
-            () -> assertEquals(1260, tokens.spent()));
+            () -> assertEquals(260, tokens.spent(), "new input plus output, cache re-reads left out"),
+            () -> assertEquals(Boolean.TRUE, tokens.asMap().get("reReadsApart"), "a numeric re-read key was present"));
+    }
+
+    @Test
+    @DisplayName("claude: a usage block with no cache key spends input plus output, and does not claim re-reads were reported apart")
+    void claudeTokensWithoutACacheKey() {
+        BrainLine line = new ClaudeCodeDialect().read(
+            "{\"type\":\"result\",\"result\":\"done\",\"usage\":{\"input_tokens\":10,\"output_tokens\":200}}");
+        TokenUsage tokens = line.tokens().orElseThrow();
+        assertAll(
+            () -> assertEquals(210, tokens.spent()),
+            () -> assertEquals(Boolean.FALSE, tokens.asMap().get("reReadsApart"), "no re-read key was present"));
     }
 
     @Test
@@ -79,7 +91,24 @@ class TokensAndInstructionsTest {
             () -> assertEquals(4000, tokens.cached()),
             () -> assertEquals(300, tokens.output()),
             () -> assertEquals(120, tokens.reasoning()),
-            () -> assertEquals(5300, tokens.spent()));
+            () -> assertEquals(1300, tokens.spent(), "new input plus output, the cached re-read left out"),
+            () -> assertEquals(Boolean.TRUE, tokens.asMap().get("reReadsApart"), "cached_input_tokens is a re-read key"));
+    }
+
+    @Test
+    @DisplayName("plus: re-reads count as reported apart only when both reports carried a re-read key")
+    void plusKeepsReReadsApartOnlyWhenBothReportsDo() {
+        TokenUsage withKeys = new ClaudeCodeDialect().read(
+            "{\"type\":\"result\",\"result\":\"done\",\"usage\":{\"input_tokens\":10,\"cache_read_input_tokens\":1000,\"cache_creation_input_tokens\":50,\"output_tokens\":200}}").tokens().orElseThrow();
+        TokenUsage withoutKeys = new ClaudeCodeDialect().read(
+            "{\"type\":\"result\",\"result\":\"done\",\"usage\":{\"input_tokens\":10,\"output_tokens\":200}}")
+            .tokens().orElseThrow();
+        TokenUsage mixed = withKeys.plus(withoutKeys);
+        TokenUsage both = withKeys.plus(withKeys);
+        assertAll(
+            () -> assertEquals(470, mixed.spent(), "260 plus 210"),
+            () -> assertEquals(Boolean.FALSE, mixed.asMap().get("reReadsApart"), "one side did not report re-reads apart"),
+            () -> assertEquals(Boolean.TRUE, both.asMap().get("reReadsApart"), "both sides reported re-reads apart"));
     }
 
     @Test
@@ -91,9 +120,39 @@ class TokensAndInstructionsTest {
         TokenUsage tokens = line.tokens().orElseThrow();
         assertAll(
             () -> assertEquals(1000, tokens.input()),
+            () -> assertEquals(900, tokens.cached(), "cached is the re-read, not the write"),
             () -> assertEquals(40, tokens.output()),
-            () -> assertEquals(1040, tokens.spent()),
+            () -> assertEquals(140, tokens.spent(), "new input plus output, the cache re-read left out"),
             () -> assertTrue(tokens.basis().contains("not established"), tokens.basis()));
+    }
+
+    @Test
+    @DisplayName("read keeps cache writes in the input, leaves only re-reads out of spent, and says whether a re-read key was reported")
+    void readKeepsCacheWritesInAndReReadsOut() throws Exception {
+        JsonNode withReRead = MAPPER.readTree("{\"in\":10,\"r\":1000,\"w\":50,\"out\":200}");
+        TokenUsage a = TokenUsage.read(withReRead, "in", false, "r", new String[] {"w"}, "out", null, "basis").orElseThrow();
+        assertAll(
+            () -> assertEquals(1060, a.input(), "the cache write stays in the input"),
+            () -> assertEquals(1000, a.cached(), "cached is the re-read only"),
+            () -> assertEquals(200, a.output()),
+            () -> assertEquals(260, a.spent(), "input minus the re-read plus output"),
+            () -> assertEquals(Boolean.TRUE, a.asMap().get("reReadsApart"), "a numeric re-read key was present"));
+
+        JsonNode withoutReRead = MAPPER.readTree("{\"in\":10,\"w\":50,\"out\":200}");
+        TokenUsage b = TokenUsage.read(withoutReRead, "in", false, "r", new String[] {"w"}, "out", null, "basis").orElseThrow();
+        assertAll(
+            () -> assertEquals(60, b.input()),
+            () -> assertEquals(0, b.cached(), "no re-read key, so nothing is re-read"),
+            () -> assertEquals(260, b.spent()),
+            () -> assertEquals(Boolean.FALSE, b.asMap().get("reReadsApart"), "no re-read key was present"));
+
+        JsonNode includesCached = MAPPER.readTree("{\"in\":5000,\"r\":4000,\"out\":300}");
+        TokenUsage c = TokenUsage.read(includesCached, "in", true, "r", new String[] {}, "out", null, "basis").orElseThrow();
+        assertAll(
+            () -> assertEquals(5000, c.input(), "the vendor input already includes the re-read"),
+            () -> assertEquals(4000, c.cached()),
+            () -> assertEquals(1300, c.spent(), "the re-read is left out"),
+            () -> assertEquals(Boolean.TRUE, c.asMap().get("reReadsApart")));
     }
 
     @Test
