@@ -240,26 +240,47 @@ class ShellToolTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 1a M2: main runs the shell while autocontinue is off and is refused it by name while on; with no switch known, and for the pm, the shell stays refused")
-    void theSwitchDecidesMainsShell() throws InterruptedException {
+    @DisplayName("28h-bugfixes 2a step 0b: with autocontinue off main's shell has none of a hired worker's rules (it writes and searches Java, commits, pushes, starts a wider test run); on, with no switch known, and for the pm, it is refused")
+    void theSwitchDecidesMainsShell() throws Exception {
         String key = "principal-m2-shell";
         HireRegistry.shared().speaksFor(key, "m2-shell-chat");
         running("pm", "plan-m2-shell-pm");
+        java.nio.file.Files.createDirectory(dir.resolve("work"));
+        Path work = dir.resolve("work");
+        for (String setUp : List.of("git init -q --bare ../remote.git", "git init -q", "git config user.name test",
+            "git config user.email test@example.test", "git config commit.gpgsign false", "git remote add origin ../remote.git")) {
+            assertEquals(Integer.valueOf(0), field(new ShellTool().execute(in(work, setUp)), "exitCode"), setUp);
+        }
         try {
             ToolResponse unknown = asCaller(key, command("echo hi"));
             org.jawata.mcp.execution.PrincipalGrant.set(key, false);
-            ToolResponse off = asCaller(key, command("echo hi"));
+            ToolResponse write = asCaller(key, in(work, "echo class Foo > Foo.java"));
+            ToolResponse search = asCaller(key, in(work, (WINDOWS ? "findstr" : "grep") + " class Foo.java"));
+            ToolResponse commit = asCaller(key, in(work, "git add Foo.java && git commit -q -m main-commits"));
+            ToolResponse push = asCaller(key, in(work, "git push -q origin HEAD:refs/heads/pushed"));
+            ToolResponse wider = asCaller(key, in(work, "bash build/run-suite.sh"));
+            ToolResponse remoteLog = new ShellTool().execute(command("git --git-dir=remote.git log --oneline pushed"));
             org.jawata.mcp.execution.PrincipalGrant.set(key, true);
             ToolResponse on = asCaller(key, command("echo hi"));
             ToolResponse pm = asCaller("plan-m2-shell-pm", command("echo hi"));
             assertAll(
                 () -> assertEquals("SHELL_NOT_ALLOWED", code(unknown), "main with no switch known ran the shell"),
-                () -> assertEquals("success", code(off), "main with autocontinue off was refused the shell"),
+                () -> assertEquals("success", code(write), "main with autocontinue off was refused a Java write"),
+                () -> assertEquals("success", code(search), "main with autocontinue off was refused a Java search"),
+                () -> assertEquals("success", code(commit), "main with autocontinue off was refused a commit"),
+                () -> assertEquals("success", code(push), "main with autocontinue off was refused a push"),
+                () -> assertEquals("success", code(wider), "main with autocontinue off was refused a wider test run"),
+                () -> assertTrue(String.valueOf(field(remoteLog, "output")).contains("main-commits"),
+                    "main's commit did not reach the remote: " + field(remoteLog, "output")),
                 () -> assertEquals("SHELL_NOT_ALLOWED", code(on), "main with autocontinue on ran the shell"),
                 () -> assertTrue(code(on).equals("success") || on.getError().getMessage().contains("autocontinue is on"), "the refusal does not name the switch"),
                 () -> assertEquals("SHELL_NOT_ALLOWED", code(pm), "CONTROL: the pm ran the shell"));
         } finally {
             org.jawata.mcp.execution.PrincipalGrant.remove(key);
         }
+    }
+
+    private static ObjectNode in(Path folder, String line) {
+        return JSON.createObjectNode().put("command", line).put("folder", folder.toString());
     }
 }

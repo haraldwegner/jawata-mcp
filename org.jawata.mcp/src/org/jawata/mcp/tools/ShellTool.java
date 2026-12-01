@@ -24,8 +24,10 @@ import org.jawata.mcp.models.ToolResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * A hired worker's shell (28h z31, ruled 2026-11-27: a worker does not run a shell itself; it hands over the command and jawata runs it). So
- * jawata sees who runs what: main and the leads have no shell, and a command that runs more than a single test is the test staff's (z27).
+ * jawata's shell (28h z31, ruled 2026-11-27: a worker does not run a shell itself; it hands over the command and jawata runs it). So jawata
+ * sees who runs what: the leads have no shell, a hired worker's command passes the hired workers' rules (a command that runs more than a single
+ * test is the test staff's, z27), and main with autocontinue off has the shell with none of those rules (28h-bugfixes 2a step 0b); with
+ * autocontinue on it has no shell.
  *
  * <p>The path check (28h-bugfixes 1a, M1p) refuses a command that names a place outside the allowed ones, and the shell takes out the
  * environment variables the access policy's forbid list names, after the login profile has set them; every other variable stays. A
@@ -94,27 +96,51 @@ public final class ShellTool implements Tool {
             return ToolResponse.invalidParameter("folder", "an existing folder, as an absolute path, is needed: '" + folder + "'");
         }
         Optional<String> seat = CallerIdentity.serving().flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id()));
-        // 28h-bugfixes 1a M2: main's shell follows its switch, off has it, on does not; a lead the switch does not decide has none (z31)
+        // 28h-bugfixes 2a step 0b: who is calling is asked once, here; only a hired worker's command passes the hired workers' rules
+        return switch (callerOf(seat)) {
+            case MAIN_AUTOCONTINUE_OFF, NO_ROLE -> run(command, Path.of(folder), secondsOf(arguments), environment);
+            case HIRED -> underHiredRules(arguments, command, folder, seat);
+            case MAIN_AUTOCONTINUE_ON -> ToolResponse.error("SHELL_NOT_ALLOWED",
+                org.jawata.mcp.execution.PrincipalGrant.refuseShell(CallerIdentity.serving().orElseThrow().id()).orElse("autocontinue is on"),
+                "switch autocontinue off to work with the shell yourself");
+            case LEAD -> ToolResponse.error("SHELL_NOT_ALLOWED", seat.orElseThrow() + " has no shell: it instructs and does not run",
+                "hire a worker for what has to be run");
+        };
+    }
+
+    /** Who a command comes from, as far as the shell cares. */
+    private enum Caller {
+        MAIN_AUTOCONTINUE_OFF, MAIN_AUTOCONTINUE_ON, LEAD, HIRED, NO_ROLE
+    }
+
+    /** Main is decided by its autocontinue switch; with no switch known it counts as the lead it is. */
+    private static Caller callerOf(Optional<String> seat) {
+        if (seat.isEmpty()) {
+            return Caller.NO_ROLE;
+        }
         Optional<Boolean> mainsSwitch = seat.filter(SeatTree.TOP::equals)
             .flatMap(main -> CallerIdentity.serving().flatMap(caller -> org.jawata.mcp.execution.PrincipalGrant.of(caller.id())));
-        if (mainsSwitch.orElse(false)) {
-            return ToolResponse.error("SHELL_NOT_ALLOWED", org.jawata.mcp.execution.PrincipalGrant.refuseShell(CallerIdentity.serving().get().id())
-                .orElse("autocontinue is on"), "switch autocontinue off to work with the shell yourself");
+        if (mainsSwitch.isPresent()) {
+            return mainsSwitch.get() ? Caller.MAIN_AUTOCONTINUE_ON : Caller.MAIN_AUTOCONTINUE_OFF;
         }
-        if (mainsSwitch.isEmpty() && seat.filter(SeatTree.standard()::isLead).isPresent()) {
-            return ToolResponse.error("SHELL_NOT_ALLOWED", seat.get() + " has no shell: it instructs and does not run",
-                "hire a worker for what has to be run");
-        }
+        return SeatTree.standard().isLead(seat.get()) ? Caller.LEAD : Caller.HIRED;
+    }
+
+    private static int secondsOf(JsonNode arguments) {
+        return Math.max(1, Math.min(MOST_SECONDS, arguments.path("timeoutSeconds").asInt(DEFAULT_SECONDS)));
+    }
+
+    private ToolResponse underHiredRules(JsonNode arguments, String command, String folder, Optional<String> seat) {
         // a hired worker reads Java through jawata's tools, in this shell as in its own (the same rule the engine puts to its brain's shell)
-        Optional<String> search = seat.isPresent() ? org.jawata.mcp.access.LookupDriver.refusal(arguments) : Optional.empty();
+        Optional<String> search = org.jawata.mcp.access.LookupDriver.refusal(arguments);
         if (search.isPresent()) {
             return ToolResponse.error("JAVA_BY_JAWATA", search.get(), "search_symbols, find_references, analyze, inspect");
         }
-        Optional<String> write = seat.isPresent() ? org.jawata.mcp.access.JavaWrites.refusal(command) : Optional.empty();
+        Optional<String> write = org.jawata.mcp.access.JavaWrites.refusal(command);
         if (write.isPresent()) {
             return ToolResponse.error("JAVA_BY_JAWATA", write.get(), "rename_symbol, extract, move, refactoring");
         }
-        Optional<String> record = seat.isPresent() ? org.jawata.mcp.access.GitCommands.refusal(command) : Optional.empty();
+        Optional<String> record = org.jawata.mcp.access.GitCommands.refusal(command);
         if (record.isPresent()) {
             return ToolResponse.error("GIT_BY_JAWATA", record.get(), "report what you changed; the lead commits with the git tool");
         }
@@ -126,21 +152,22 @@ public final class ShellTool implements Tool {
             if (refused.isPresent()) {
                 return ToolResponse.error("PACKAGE_RUN_NOT_ALLOWED", refused.get(), "run the one test your change reaches, or ask the test-manager");
             }
+        }
+        // 28h-bugfixes 1a M4: a hire's command carries its plan, so stop-all ends what it leaves running
+        Map<String, String> marked = new LinkedHashMap<>(environment);
+        marked.put(org.jawata.mcp.execution.HireProcesses.VARIABLE, CallerIdentity.serving().orElseThrow().id());
+        return run(command, Path.of(folder), secondsOf(arguments), marked);
+    }
+
+    /** The shell itself, the same for every caller: no run of many tests on a machine short of memory, and no forbidden variable. */
+    private ToolResponse run(String command, Path folder, int seconds, Map<String, String> environment) {
+        if (TestCommands.runsMoreThanOneTest(command)) {
             OptionalLong free = freeMemoryMb.get();
             if (free.isPresent() && free.getAsLong() < LEAST_FREE_MB) {
                 return ToolResponse.error("TOO_LITTLE_MEMORY", "this machine has " + free.getAsLong() + " MB of memory available and a run of "
                     + "many tests is not started under " + LEAST_FREE_MB + " MB", "wait for what runs to end");
             }
         }
-        // 28h-bugfixes 1a M4: a hire's command carries its plan, so stop-all ends what it leaves running
-        Map<String, String> marked = new LinkedHashMap<>(environment);
-        if (seat.filter(name -> !SeatTree.TOP.equals(name)).isPresent()) {
-            marked.put(org.jawata.mcp.execution.HireProcesses.VARIABLE, CallerIdentity.serving().orElseThrow().id());
-        }
-        return run(command, Path.of(folder), Math.max(1, Math.min(MOST_SECONDS, arguments.path("timeoutSeconds").asInt(DEFAULT_SECONDS))), marked);
-    }
-
-    private ToolResponse run(String command, Path folder, int seconds, Map<String, String> environment) {
         boolean windows = org.jawata.core.host.HostOS.current().isWindows();
         // a login shell, so the build tools the person's shell finds are found (z21); the forbidden variables go after the profile ran (M1p)
         List<String> forbidden = org.jawata.mcp.access.AccessCheck.environmentToRemove();
