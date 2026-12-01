@@ -167,21 +167,25 @@ your MCP client, and it deploys the config. Done.
 ### Manager-free — wire JAWATA into an MCP client yourself
 
 Prefer to run the engine directly? Download the `jawata-<platform>` archive from the
-[releases](https://github.com/haraldwegner/jawata-mcp/releases/latest), unpack it, and launch:
+[releases](https://github.com/haraldwegner/jawata-mcp/releases/latest), unpack it, and run the jar
+from the unpacked `jawata-v<version>/` folder (the archive has no launcher script; JDK 21+ required):
 
 ```bash
-./jawata/jawata -data /path/to/workspace-dir
+java -jar jawata.jar -data /path/to/workspace-dir -port 8800 -token-file /path/to/workspace-dir/token
 ```
 
-JAWATA speaks MCP over HTTP/SSE. On startup it prints a ready line with the endpoint and a
-session token:
+JAWATA speaks MCP over HTTP/SSE. On startup it prints a ready line with the server address and
+how the token is held:
 
 ```
-READY url=http://127.0.0.1:8800/mcp token=ab12cd34…
+READY url=http://127.0.0.1:8800 token-file=/path/to/workspace-dir/token
 ```
 
-Point your MCP client at that URL (token in the `Authorization: Bearer` header). For a client
-config block:
+The MCP endpoint is the `url` plus `/mcp` (the root answers 404). Point your MCP client at it, with
+the token in the `Authorization: Bearer` header. Without `-port` the engine picks a random port,
+and without `-token` or `-token-file` it generates a new token on every start and prints it on the
+ready line, so a hand-written client config breaks after each restart. Pass `-port` and
+`-token <value>` or `-token-file <path>` (created if missing) to keep it valid. For a client config block:
 
 ```jsonc
 {
@@ -193,6 +197,17 @@ config block:
   }
 }
 ```
+
+**Lombok projects.** Start the jar with the agent that ships next to it, or Lombok-generated
+members (getters, setters, `log`) are reported as compile errors:
+
+```bash
+java -javaagent:lombok.jar -jar jawata.jar -data /path/to/workspace-dir
+```
+
+**Knowledge store.** The engine keeps a per-user knowledge store (with scheduled backups) in
+`$XDG_DATA_HOME/jawata`, or `~/.local/share/jawata`. To keep a trial inside one folder, add
+`-Djawata.experience.store=workspace` before `-jar`, or `-Djawata.experience.store=memory` to keep nothing.
 
 Define the workspace's projects by writing `<data-dir>/workspace.json` (see
 [How workspaces work](#how-workspaces-work)). jawata-studio automates all of this — the manual path
@@ -399,13 +414,14 @@ interference fails and says so — but coordination across processes is not prov
 
 ## Configuration
 
-| Variable | Purpose |
+| Flag | Purpose |
 |---|---|
-| `JAWATA_HTTP_PORT` | bind port for the MCP endpoint (default: auto in 8800–8999) |
-| `JAWATA_HTTP_TOKEN` | session token clients must present (default: generated, printed in `READY`) |
-| `JAWATA_DATA_DIR` | workspace data directory (location of `workspace.json`) |
+| `-port <n>` | bind port for the MCP endpoint (default: random) |
+| `-token <value>` / `-token-file <path>` | session token clients must present (default: generated per start) |
+| `-bind <address>` | bind address (default: `127.0.0.1`) |
+| `-data <dir>` | workspace data directory (location of `workspace.json`) |
 
-jawata-studio sets these per workspace automatically and allocates a stable `(port, token)` per
+jawata-studio passes these per workspace automatically and allocates a stable `(port, token)` per
 workspace, so multiple agents share one engine instead of spawning a JVM each.
 
 ---
