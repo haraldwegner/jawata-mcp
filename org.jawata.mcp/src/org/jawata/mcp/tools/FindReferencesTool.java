@@ -208,6 +208,8 @@ public class FindReferencesTool extends AbstractTool {
                 data.put("containingType", field.getDeclaringType().getElementName());
             }
 
+            data.put("lineBase", 0);
+
             // THE TRUE TOTAL, in both fields. Measured before this change: a
             // 28-reference symbol asked with maxResults=2 answered
             // `totalReferences: 2` AND `meta.totalCount: 2` — the page size
@@ -217,7 +219,6 @@ public class FindReferencesTool extends AbstractTool {
             //
             // `returnedCount` stays the page. `find_quality_issue` is the model:
             // count is the population, returnedCount is what came back.
-            data.put("lineBase", 0);
             data.put("totalReferences", totalMatched);
             data.put("returnedReferences", references.size());
             // mcp#46 — the DENOMINATOR, so a zero is trustworthy. The degradation stamp's

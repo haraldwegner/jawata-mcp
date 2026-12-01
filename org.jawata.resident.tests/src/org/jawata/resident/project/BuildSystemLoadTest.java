@@ -749,6 +749,30 @@ class BuildSystemLoadTest {
     }
 
     @Test
+    @DisplayName("mcp#99: a pom whose only declaration is the java.version property gives that level")
+    void javaVersionPropertyIsTheDeclaredLevel() throws Exception {
+        assertEquals(Optional.of("17"),
+            ProjectImporter.readComplianceLevel(helper.getFixturePath("maven-java-version-property")),
+            "java.version was not read as the declared level");
+    }
+
+    @Test
+    @DisplayName("mcp#99: an explicit maven.compiler.release still wins over java.version")
+    void explicitCompilerReleaseWinsOverJavaVersion() throws Exception {
+        assertEquals(Optional.of("21"),
+            ProjectImporter.readComplianceLevel(helper.getFixturePath("maven-java-version-and-release")),
+            "java.version overrode the explicit maven.compiler.release");
+    }
+
+    @Test
+    @DisplayName("mcp#99: a pom declaring no level at all still declares none")
+    void pomWithoutAnyLevelDeclaresNone() throws Exception {
+        assertEquals(Optional.empty(),
+            ProjectImporter.readComplianceLevel(helper.getFixturePath("maven-no-level")),
+            "a level was invented for a pom that declares none");
+    }
+
+    @Test
     @DisplayName("a level the build tool would resolve is REFUSED rather than pushed to JDT")
     void unresolvedPropertyLevelIsRefused() throws Exception {
         // <maven.compiler.source>${java.version}</maven.compiler.source> reads
