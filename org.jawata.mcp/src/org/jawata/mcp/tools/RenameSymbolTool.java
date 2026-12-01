@@ -248,14 +248,37 @@ public class RenameSymbolTool extends AbstractApplyingRefactoringTool {
 
         Change change = checked.change();
 
+        org.jawata.mcp.tools.shared.MapperXmlRename.Outcome mapperXml = element instanceof IMethod renamedMethod
+            ? org.jawata.mcp.tools.shared.MapperXmlRename.of(service, renamedMethod, newName)
+            : org.jawata.mcp.tools.shared.MapperXmlRename.Outcome.none();
+        if (!mapperXml.changes().isEmpty()) {
+            CompositeChange combined = new CompositeChange("rename " + oldName + " -> " + newName);
+            combined.add(change);
+            mapperXml.changes().forEach(combined::add);
+            change = combined;
+        }
+
         Map<String, Object> extras = new LinkedHashMap<>();
         extras.put("oldName", oldName);
         extras.put("newName", newName);
         extras.put("symbolKind", symbolKind);
         extras.put("filesAffected", ChangeEngine.affectedFilePaths(change, org.jawata.mcp.java.JavaChange.contextFor(service)).size());
         extras.put("totalEdits", countTextEdits(change));
-        if (checked.hasWarnings()) {
+        if (!mapperXml.warnings().isEmpty()) {
+            List<String> warnings = new java.util.ArrayList<>();
+            if (checked.hasWarnings()) {
+                warnings.add(checked.messages());
+            }
+            warnings.addAll(mapperXml.warnings());
+            extras.put("warnings", warnings);
+        } else if (checked.hasWarnings()) {
             extras.put("warnings", checked.messages());
+        }
+        if (!mapperXml.files().isEmpty()) {
+            extras.put("mapperXmlUpdated", mapperXml.files());
+        }
+        if (!mapperXml.warnings().isEmpty()) {
+            extras.put("mapperXmlVerified", false);
         }
 
         // Report the file rename JDT performs for a primary type. The change
