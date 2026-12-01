@@ -84,6 +84,9 @@ public final class ChangeEngine {
                 log.debug("Preview failed for '{}': {}", change.getName(), e.getMessage());
             }
         }
+        if (change instanceof ExternalTextChange external) {
+            sink.add(new DiffRenderer.FileDiff(paths.display(external.file()), external.expected(), external.replacement()));
+        }
         // 28h z155: a file the change creates is shown as a diff from nothing; a preview without it hid what would be written.
         if (change instanceof CreatesFile creates) {
             sink.add(new DiffRenderer.FileDiff(formatPath(creates.createdFile(), paths), "", creates.createdContent()));
@@ -215,7 +218,26 @@ public final class ChangeEngine {
         for (IFile file : targetFiles(change, context.paths())) {
             affected.add(formatPath(file, context.paths()));
         }
+        for (java.nio.file.Path external : externalFiles(change)) {
+            affected.add(context.paths().display(external));
+        }
         return new ArrayList<>(affected);
+    }
+
+    private static List<java.nio.file.Path> externalFiles(Change change) {
+        List<java.nio.file.Path> sink = new ArrayList<>();
+        collectExternal(change, sink);
+        return sink;
+    }
+
+    private static void collectExternal(Change change, List<java.nio.file.Path> sink) {
+        if (change instanceof ExternalTextChange external) {
+            sink.add(external.file());
+        } else if (change instanceof CompositeChange composite) {
+            for (Change child : composite.getChildren()) {
+                collectExternal(child, sink);
+            }
+        }
     }
 
     /** The files a change tree acts on, read from the tree before anything is written. */
@@ -268,6 +290,7 @@ public final class ChangeEngine {
             log.info("The host refused to write '{}': {}", change.getName(), refused.get());
             return new ApplyOutcome(null, List.of(), refused.get());
         }
+        List<java.nio.file.Path> externalTargets = externalFiles(change);
         try {
             change.initializeValidationData(new NullProgressMonitor());
 
@@ -319,6 +342,9 @@ public final class ChangeEngine {
             // (generated files, moves) — never as the sole source of truth.
             Set<String> modified = new LinkedHashSet<>(filesTargetedBy(change, paths));
             modified.addAll(modifiedFilePaths);
+            for (java.nio.file.Path external : externalTargets) {
+                modified.add(paths.display(external));
+            }
 
             Change undoChange = applied.undo();
             return new ApplyOutcome(undoChange, new ArrayList<>(modified), null, applied);

@@ -88,8 +88,12 @@ class MapperXmlRenameTest {
         List<?> updated = (List<?>) data.get("mapperXmlUpdated");
         assertEquals(1, updated.size());
         assertTrue(updated.get(0).toString().endsWith("ProductDao.xml"));
-        assertNull(data.get("mapperXmlVerified"));
+        assertEquals(Boolean.TRUE, data.get("mapperXmlVerified"));
         assertNull(data.get("warnings"));
+        assertEquals(3, data.get("filesAffected"));
+        assertEquals(3, data.get("totalEdits"));
+        assertTrue(((List<?>) data.get("filesModified")).stream().anyMatch(f -> f.toString().endsWith("ProductDao.xml")),
+            String.valueOf(data.get("filesModified")));
 
         ToolResponse undone = undo.execute(mapper.createObjectNode().put("undoChangeId", (String) data.get("undoChangeId")));
         assertTrue(undone.isSuccess(), () -> String.valueOf(undone.getError()));
@@ -137,5 +141,72 @@ class MapperXmlRenameTest {
         assertEquals(Boolean.FALSE, data.get("mapperXmlVerified"));
         assertTrue(data.get("warnings").toString().contains("OtherDao.xml"));
         assertTrue(Files.readString(productXml).contains("<select id=\"countEverything\""));
+    }
+
+    private Path writeExtraMapper(String namespace, String statements) throws Exception {
+        Path extra = productXml.resolveSibling("ProductDaoExtra.xml");
+        Files.writeString(extra, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mapper namespace=\"" + namespace + "\">\n"
+            + statements + "</mapper>\n");
+        return extra;
+    }
+
+    @Test
+    void everyMapperSharingTheNamespaceIsRenamedAndOtherNamespacesAreNot() throws Exception {
+        Path extra = writeExtraMapper("com.example.dao.ProductDao",
+            "    <select id=\"getUpdateInfo\" resultType=\"string\">select 1</select>\n");
+        String otherBefore = Files.readString(otherXml);
+
+        ToolResponse response = tool.execute(rename("getUpdateInfo", 0, "getProductUpdateInfo"));
+
+        assertTrue(response.isSuccess(), () -> String.valueOf(response.getError()));
+        assertTrue(Files.readString(productXml).contains("<select id=\"getProductUpdateInfo\""));
+        assertTrue(Files.readString(extra).contains("<select id=\"getProductUpdateInfo\""));
+        assertFalse(Files.readString(extra).contains("id=\"getUpdateInfo\""));
+        assertEquals(otherBefore, Files.readString(otherXml));
+        Map<String, Object> data = data(response);
+        assertEquals(2, ((List<?>) data.get("mapperXmlUpdated")).size());
+        assertEquals(4, data.get("filesAffected"));
+        assertEquals(Boolean.TRUE, data.get("mapperXmlVerified"));
+    }
+
+    @Test
+    void statementDeclaredOnlyInTheSecondMapperIsRenamed() throws Exception {
+        Files.writeString(productXml, Files.readString(productXml).replaceAll("(?s)\\s*<select id=\"countAll\".*?</select>", ""));
+        String productBefore = Files.readString(productXml);
+        Path extra = writeExtraMapper("com.example.dao.ProductDao",
+            "    <select id=\"countAll\" resultType=\"int\">select 1</select>\n");
+
+        ToolResponse response = tool.execute(rename("countAll", 0, "countEverything"));
+
+        assertTrue(response.isSuccess(), () -> String.valueOf(response.getError()));
+        assertEquals(productBefore, Files.readString(productXml));
+        assertTrue(Files.readString(extra).contains("<select id=\"countEverything\""));
+        assertEquals(1, ((List<?>) data(response).get("mapperXmlUpdated")).size());
+    }
+
+    @Test
+    void undoRestoresTheJavaAndEveryMapperByteForByte() throws Exception {
+        Path extra = writeExtraMapper("com.example.dao.ProductDao",
+            "    <select id=\"getUpdateInfo\" resultType=\"string\">select 1</select>\n");
+        Path service = dao.resolveSibling("ProductService.java");
+        byte[] daoBefore = Files.readAllBytes(dao);
+        byte[] serviceBefore = Files.readAllBytes(service);
+        byte[] productBefore = Files.readAllBytes(productXml);
+        byte[] extraBefore = Files.readAllBytes(extra);
+        byte[] otherBefore = Files.readAllBytes(otherXml);
+
+        ToolResponse response = tool.execute(rename("getUpdateInfo", 0, "getProductUpdateInfo"));
+        assertTrue(response.isSuccess(), () -> String.valueOf(response.getError()));
+        assertFalse(java.util.Arrays.equals(daoBefore, Files.readAllBytes(dao)));
+        assertFalse(java.util.Arrays.equals(extraBefore, Files.readAllBytes(extra)));
+
+        ToolResponse undone = undo.execute(mapper.createObjectNode().put("undoChangeId", (String) data(response).get("undoChangeId")));
+
+        assertTrue(undone.isSuccess(), () -> String.valueOf(undone.getError()));
+        assertArrayEquals(daoBefore, Files.readAllBytes(dao));
+        assertArrayEquals(serviceBefore, Files.readAllBytes(service));
+        assertArrayEquals(productBefore, Files.readAllBytes(productXml));
+        assertArrayEquals(extraBefore, Files.readAllBytes(extra));
+        assertArrayEquals(otherBefore, Files.readAllBytes(otherXml));
     }
 }

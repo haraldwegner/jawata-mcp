@@ -39,9 +39,9 @@ public final class MapperXmlRename {
     private static final Pattern STATEMENT =
         Pattern.compile("<(?:select|insert|update|delete)\\b[^>]*?\\sid\\s*=\\s*([\"'])(.*?)\\1", Pattern.DOTALL);
 
-    public record Outcome(List<Change> changes, List<String> files, List<String> warnings) {
+    public record Outcome(boolean checked, List<Change> changes, List<String> files, List<String> warnings) {
         public static Outcome none() {
-            return new Outcome(List.of(), List.of(), List.of());
+            return new Outcome(false, List.of(), List.of(), List.of());
         }
     }
 
@@ -57,7 +57,7 @@ public final class MapperXmlRename {
             return scan(service, method, declaring, newName);
         } catch (JavaModelException | IOException e) {
             log.warn("mapper XML scan failed for {}: {}", method.getElementName(), e.getMessage());
-            return new Outcome(List.of(), List.of(), List.of(
+            return new Outcome(true, List.of(), List.of(), List.of(
                 "Could not check MyBatis mapper XML for '" + method.getElementName() + "': " + e.getMessage()
                     + ". Statement ids bound to this method by name were not verified."));
         }
@@ -107,7 +107,7 @@ public final class MapperXmlRename {
                     + "' by qualified statement id; update that reference to '" + newName + "' by hand.");
             }
         }
-        return new Outcome(changes, files, warnings);
+        return new Outcome(true, changes, files, warnings);
     }
 
     private static void applyToMapper(Path file, String where, String text, String masked, String oldName, String newName,
@@ -143,7 +143,7 @@ public final class MapperXmlRename {
             int lead = current.length() - current.stripLeading().length();
             updated.replace(range[0] + lead, range[0] + lead + oldName.length(), newName);
         }
-        changes.add(new ExternalTextChange(file, text, updated.toString(), "update MyBatis statement id in " + file.getFileName()));
+        changes.add(new ExternalTextChange(file, text, updated.toString(), "update MyBatis statement id in " + file.getFileName(), ids.size()));
         files.add(where);
     }
 

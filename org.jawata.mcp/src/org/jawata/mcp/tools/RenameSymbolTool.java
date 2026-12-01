@@ -1,6 +1,7 @@
 package org.jawata.mcp.tools;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,7 @@ import org.eclipse.text.edits.TextEdit;
 import org.jawata.core.IJdtService;
 import org.jawata.mcp.change.ChangeEngine;
 import org.jawata.mcp.change.CheckedChange;
+import org.jawata.mcp.change.ExternalTextChange;
 import org.jawata.mcp.change.RefactoringChangeCache;
 import org.jawata.mcp.change.RefactoringEngine;
 import org.jawata.mcp.knowledge.ExperienceStore;
@@ -265,7 +267,7 @@ public class RenameSymbolTool extends AbstractApplyingRefactoringTool {
         extras.put("filesAffected", ChangeEngine.affectedFilePaths(change, org.jawata.mcp.java.JavaChange.contextFor(service)).size());
         extras.put("totalEdits", countTextEdits(change));
         if (!mapperXml.warnings().isEmpty()) {
-            List<String> warnings = new java.util.ArrayList<>();
+            List<String> warnings = new ArrayList<>();
             if (checked.hasWarnings()) {
                 warnings.add(checked.messages());
             }
@@ -277,8 +279,8 @@ public class RenameSymbolTool extends AbstractApplyingRefactoringTool {
         if (!mapperXml.files().isEmpty()) {
             extras.put("mapperXmlUpdated", mapperXml.files());
         }
-        if (!mapperXml.warnings().isEmpty()) {
-            extras.put("mapperXmlVerified", false);
+        if (mapperXml.checked()) {
+            extras.put("mapperXmlVerified", mapperXml.warnings().isEmpty());
         }
 
         // Report the file rename JDT performs for a primary type. The change
@@ -448,6 +450,9 @@ public class RenameSymbolTool extends AbstractApplyingRefactoringTool {
         if (change instanceof TextChange textChange) {
             TextEdit root = textChange.getEdit();
             return root == null ? 0 : countLeafEdits(root);
+        }
+        if (change instanceof ExternalTextChange external) {
+            return external.edits();
         }
         return 0;
     }
