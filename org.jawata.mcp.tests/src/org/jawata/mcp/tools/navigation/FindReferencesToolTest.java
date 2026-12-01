@@ -48,6 +48,19 @@ class FindReferencesToolTest {
         return (List<Map<String, Object>>) data.get("references");
     }
 
+    @Test
+    @DisplayName("mcp#99: the response declares its line base so a zero-based row is never read as an editor line")
+    void responseDeclaresZeroLineBase() {
+        ObjectNode args = objectMapper.createObjectNode();
+        args.put("filePath", calculatorPath);
+        args.put("line", 5);
+        args.put("column", 13);
+
+        Map<String, Object> data = getData(tool.execute(args));
+
+        assertEquals(0, data.get("lineBase"));
+    }
+
     // ========== Comprehensive Functionality Tests ==========
 
     @Test

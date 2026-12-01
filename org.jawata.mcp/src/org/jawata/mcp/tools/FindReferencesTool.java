@@ -63,7 +63,9 @@ public class FindReferencesTool extends AbstractTool {
                 project; "project" requires `projectKey` and scopes the FQN
                 lookup to that one project.
 
-            OUTPUT: List of reference locations with context.
+            OUTPUT: List of reference locations with context. Row `line` and
+            `column` are ZERO-BASED, declared by the top-level `lineBase: 0`
+            (add 1 for an editor line).
 
             Requires load_project to be called first.
             """;
@@ -215,6 +217,7 @@ public class FindReferencesTool extends AbstractTool {
             //
             // `returnedCount` stays the page. `find_quality_issue` is the model:
             // count is the population, returnedCount is what came back.
+            data.put("lineBase", 0);
             data.put("totalReferences", totalMatched);
             data.put("returnedReferences", references.size());
             // mcp#46 — the DENOMINATOR, so a zero is trustworthy. The degradation stamp's
