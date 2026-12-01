@@ -396,6 +396,10 @@ public class ProjectImporter {
             if (source.find()) {
                 return Optional.of(source.group(1));
             }
+            Matcher javaVersion = Pattern.compile("<java\\.version>\\s*([^<\\s]+)\\s*</java\\.version>").matcher(pom);
+            if (javaVersion.find()) {
+                return Optional.of(javaVersion.group(1));
+            }
         } catch (IOException e) {
             log.debug("Could not read {} for its declared Java level: {}", pomXml, e.getMessage());
         }
