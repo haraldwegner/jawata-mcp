@@ -63,7 +63,9 @@ public class FindReferencesTool extends AbstractTool {
                 project; "project" requires `projectKey` and scopes the FQN
                 lookup to that one project.
 
-            OUTPUT: List of reference locations with context.
+            OUTPUT: List of reference locations with context. Row `line` and
+            `column` are ZERO-BASED, declared by the top-level `lineBase: 0`
+            (add 1 for an editor line).
 
             Requires load_project to be called first.
             """;
@@ -205,6 +207,8 @@ public class FindReferencesTool extends AbstractTool {
             } else if (element instanceof IField field && field.getDeclaringType() != null) {
                 data.put("containingType", field.getDeclaringType().getElementName());
             }
+
+            data.put("lineBase", 0);
 
             // THE TRUE TOTAL, in both fields. Measured before this change: a
             // 28-reference symbol asked with maxResults=2 answered
