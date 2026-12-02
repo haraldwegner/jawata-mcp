@@ -2,12 +2,23 @@ package org.jawata.mcp.tools.refactoring;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.eclipse.core.filebuffers.FileBuffers;
+import org.eclipse.core.filebuffers.ITextFileBufferManager;
+import org.eclipse.core.filebuffers.LocationKind;
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.jface.text.IDocument;
+import org.jawata.mcp.change.ChangeContext;
 import org.jawata.mcp.change.RefactoringChangeCache;
 import org.jawata.mcp.fixtures.JavaLifecycle;
 import org.jawata.mcp.fixtures.TestProjectHelper;
+import org.jawata.mcp.java.JavaChange;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.tools.RenameSymbolTool;
 import org.jawata.mcp.tools.UndoRefactoringTool;
+import org.jawata.resident.workspace.BufferGuardedWrites;
 import org.jawata.resident.workspace.JdtServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +39,7 @@ class MapperXmlRenameTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private RenameSymbolTool tool;
     private UndoRefactoringTool undo;
+    private JdtServiceImpl loaded;
     private Path dao;
     private Path productXml;
     private Path otherXml;
@@ -35,6 +47,7 @@ class MapperXmlRenameTest {
     @BeforeEach
     void setUp() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("mybatis-mapper");
+        loaded = service;
         RefactoringChangeCache cache = new RefactoringChangeCache();
         tool = new RenameSymbolTool(() -> service, cache, () -> null);
         undo = new UndoRefactoringTool(() -> service, cache, JavaLifecycle.changes(service));
@@ -141,6 +154,65 @@ class MapperXmlRenameTest {
             assertArrayEquals(productBefore, Files.readAllBytes(productXml));
         } finally {
             productXml.toFile().setWritable(true);
+        }
+    }
+
+    private IFile mapperInSourceFolder(Path mapperXml) throws Exception {
+        Files.move(productXml, mapperXml);
+        IFile xml = ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(mapperXml.toUri())[0];
+        xml.refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
+        return xml;
+    }
+
+    @Test
+    void mapperXmlInASourceFolderIsRenamedThroughTheWorkspaceAndUndone() throws Exception {
+        Path mapperXml = dao.resolveSibling("ProductDao.xml");
+        mapperInSourceFolder(mapperXml);
+        byte[] xmlBefore = Files.readAllBytes(mapperXml);
+
+        ToolResponse response = tool.execute(rename("getUpdateInfo", 0, "getProductUpdateInfo"));
+
+        assertTrue(response.isSuccess(), () -> String.valueOf(response.getError()));
+        assertTrue(Files.readString(mapperXml).contains("<select id=\"getProductUpdateInfo\""));
+        Map<String, Object> data = data(response);
+        assertEquals(1, ((List<?>) data.get("mapperXmlUpdated")).size());
+        assertEquals(3, data.get("filesAffected"));
+        assertEquals(3, data.get("totalEdits"));
+
+        ToolResponse undone = undo.execute(mapper.createObjectNode().put("undoChangeId", (String) data.get("undoChangeId")));
+        assertTrue(undone.isSuccess(), () -> String.valueOf(undone.getError()));
+        assertArrayEquals(xmlBefore, Files.readAllBytes(mapperXml));
+    }
+
+    @Test
+    void unsavedEditorTextInTheMapperXmlIsRefusedAndNothingIsWritten() throws Exception {
+        Path service = dao.resolveSibling("ProductService.java");
+        Path mapperXml = dao.resolveSibling("ProductDao.xml");
+        IFile xml = mapperInSourceFolder(mapperXml);
+        byte[] daoBefore = Files.readAllBytes(dao);
+        byte[] serviceBefore = Files.readAllBytes(service);
+        byte[] xmlBefore = Files.readAllBytes(mapperXml);
+        ITextFileBufferManager buffers = FileBuffers.getTextFileBufferManager();
+        ChangeContext host = JavaChange.contextFor(loaded);
+        buffers.connect(xml.getFullPath(), LocationKind.IFILE, new NullProgressMonitor());
+        JavaChange.hostedBy(host.reconciler(), new BufferGuardedWrites(() -> loaded, host.writes()));
+        try {
+            IDocument document = buffers.getTextFileBuffer(xml.getFullPath(), LocationKind.IFILE).getDocument();
+            String unsaved = document.get() + "<!-- typed, not saved -->\n";
+            document.set(unsaved);
+
+            ToolResponse response = tool.execute(rename("getUpdateInfo", 0, "getProductUpdateInfo"));
+
+            assertFalse(response.isSuccess(), () -> String.valueOf(data(response)));
+            assertTrue(String.valueOf(response.getError()).contains(BufferGuardedWrites.UNSAVED_IN_EDITOR),
+                () -> String.valueOf(response.getError()));
+            assertArrayEquals(daoBefore, Files.readAllBytes(dao));
+            assertArrayEquals(serviceBefore, Files.readAllBytes(service));
+            assertArrayEquals(xmlBefore, Files.readAllBytes(mapperXml));
+            assertEquals(unsaved, document.get());
+        } finally {
+            JavaChange.hostedBy(host.reconciler(), host.writes());
+            buffers.disconnect(xml.getFullPath(), LocationKind.IFILE, new NullProgressMonitor());
         }
     }
 

@@ -15,8 +15,12 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
@@ -24,6 +28,9 @@ import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.ltk.core.refactoring.Change;
+import org.eclipse.ltk.core.refactoring.TextFileChange;
+import org.eclipse.text.edits.MultiTextEdit;
+import org.eclipse.text.edits.ReplaceEdit;
 import org.jawata.core.IJdtService;
 import org.jawata.core.LoadedProject;
 import org.jawata.mcp.change.ExternalTextChange;
@@ -123,17 +130,7 @@ public final class MapperXmlRename {
 
     private static void applyToMapper(Path file, String where, String text, String masked, String oldName, String newName,
             boolean overloaded, List<Change> changes, List<String> files, List<String> warnings) {
-        List<int[]> ids = new ArrayList<>();
-        boolean collision = false;
-        Matcher statement = STATEMENT.matcher(masked);
-        while (statement.find()) {
-            String id = statement.group(2).trim();
-            if (id.equals(oldName)) {
-                ids.add(new int[] {statement.start(2), statement.end(2)});
-            } else if (id.equals(newName)) {
-                collision = true;
-            }
-        }
+        List<Integer> ids = statementIds(masked, oldName);
         if (ids.isEmpty()) {
             return;
         }
@@ -142,20 +139,69 @@ public final class MapperXmlRename {
                 + "MyBatis cannot tell the overloads apart, so the XML id was left unchanged.");
             return;
         }
-        if (collision) {
+        if (!statementIds(masked, newName).isEmpty()) {
             warnings.add(where + " already has a statement '" + newName + "'; the XML id '" + oldName
                 + "' was left unchanged.");
             return;
         }
-        StringBuilder updated = new StringBuilder(text);
-        for (int i = ids.size() - 1; i >= 0; i--) {
-            int[] range = ids.get(i);
-            String current = masked.substring(range[0], range[1]);
-            int lead = current.length() - current.stripLeading().length();
-            updated.replace(range[0] + lead, range[0] + lead + oldName.length(), newName);
+        String label = "update MyBatis statement id in " + file.getFileName();
+        IFile resource = workspaceFile(file);
+        if (resource == null) {
+            StringBuilder updated = new StringBuilder(text);
+            for (int i = ids.size() - 1; i >= 0; i--) {
+                updated.replace(ids.get(i), ids.get(i) + oldName.length(), newName);
+            }
+            changes.add(new ExternalTextChange(file, text, updated.toString(), label, ids.size()));
+            files.add(where);
+            return;
         }
-        changes.add(new ExternalTextChange(file, text, updated.toString(), "update MyBatis statement id in " + file.getFileName(), ids.size()));
+        TextFileChange change = new TextFileChange(label, resource);
+        List<Integer> current;
+        try {
+            current = statementIds(mask(change.getCurrentContent(new NullProgressMonitor())), oldName);
+        } catch (CoreException e) {
+            warnings.add("Could not read " + where + " to rename its MyBatis statement '" + oldName + "': " + e.getMessage());
+            return;
+        }
+        if (current.isEmpty()) {
+            return;
+        }
+        MultiTextEdit edit = new MultiTextEdit();
+        for (int offset : current) {
+            edit.addChild(new ReplaceEdit(offset, oldName.length(), newName));
+        }
+        change.setEdit(edit);
+        changes.add(change);
         files.add(where);
+    }
+
+    private static List<Integer> statementIds(String masked, String name) {
+        List<Integer> offsets = new ArrayList<>();
+        Matcher statement = STATEMENT.matcher(masked);
+        while (statement.find()) {
+            String raw = statement.group(2);
+            if (raw.trim().equals(name)) {
+                offsets.add(statement.start(2) + raw.length() - raw.stripLeading().length());
+            }
+        }
+        return offsets;
+    }
+
+    private static IFile workspaceFile(Path file) {
+        for (IFile resource : ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(file.toAbsolutePath().toUri())) {
+            try {
+                if (!resource.isSynchronized(IResource.DEPTH_ZERO)) {
+                    resource.refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
+                }
+            } catch (CoreException e) {
+                log.debug("could not refresh {}: {}", resource.getFullPath(), e.getMessage());
+                continue;
+            }
+            if (resource.exists()) {
+                return resource;
+            }
+        }
+        return null;
     }
 
     private static Set<Path> roots(IJdtService service) throws JavaModelException {
