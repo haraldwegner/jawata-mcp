@@ -279,12 +279,14 @@ class AcpServerAutocontinueTest {
         wire.plan.open = List.of();
 
         wire.setAutonomy("on");
-        pause(500);
+        // The turn runs on the server's own thread: wait until it has said so, switched autonomy off and told the brain (the option update comes last),
+        // however long that takes on this machine; the assertions below then name whichever did not happen.
+        wire.waitFor(() -> wire.agentSaid().toLowerCase().contains("no step is open") && "off".equals(wire.autonomyNow()) && wire.brain.toldOff() == 1, 3_000);
 
         assertTrue(wire.agentSaid().toLowerCase().contains("no step is open"), "the chat was not told that no step is open: [" + wire.agentSaid() + "]");
         assertEquals("off", wire.autonomyNow(), "autonomy stayed on with no step open");
         assertEquals(1, wire.brain.toldOff(), "the brain was not told autonomy ended: " + wire.brain.autonomyTold);
-        assertEquals(List.of(), wire.brain.prompts, "a turn started with no step open");
+        assertFalse(wire.waitFor(() -> !wire.brain.prompts.isEmpty(), 300), "a turn started with no step open: " + wire.brain.prompts);
     }
 
     @Test
@@ -321,8 +323,9 @@ class AcpServerAutocontinueTest {
 
         wire.setAutonomy("on");
 
-        assertFalse(wire.waitFor(() -> !wire.brain.prompts.isEmpty(), 600), "a turn started with no plan entered: " + wire.brain.prompts);
-        assertTrue(wire.agentSaid().contains(NO_PLAN_SAID), "the chat was not told that no plan is entered: [" + wire.agentSaid() + "]");
+        // The chat is told on the server's own thread: wait for that first, then check that no turn followed it.
+        assertTrue(wire.waitFor(() -> wire.agentSaid().contains(NO_PLAN_SAID), 3_000), "the chat was not told that no plan is entered: [" + wire.agentSaid() + "]");
+        assertFalse(wire.waitFor(() -> !wire.brain.prompts.isEmpty(), 300), "a turn started with no plan entered: " + wire.brain.prompts);
         assertEquals("on", wire.autonomyNow(), "autonomy was switched off with no plan entered");
         assertEquals(0, wire.brain.toldOff(), "the brain was told autonomy ended: " + wire.brain.autonomyTold);
     }
@@ -343,8 +346,9 @@ class AcpServerAutocontinueTest {
 
         wire.setAutonomy("on");
 
-        assertFalse(wire.waitFor(() -> !wire.brain.prompts.isEmpty(), 600), "a turn started over an empty plan ledger: " + wire.brain.prompts);
-        assertTrue(wire.agentSaid().contains(NO_PLAN_SAID), "the chat was not told that no plan is entered: [" + wire.agentSaid() + "]");
+        // The chat is told on the server's own thread: wait for that first, then check that no turn followed it.
+        assertTrue(wire.waitFor(() -> wire.agentSaid().contains(NO_PLAN_SAID), 3_000), "the chat was not told that no plan is entered: [" + wire.agentSaid() + "]");
+        assertFalse(wire.waitFor(() -> !wire.brain.prompts.isEmpty(), 300), "a turn started over an empty plan ledger: " + wire.brain.prompts);
         assertEquals("on", wire.autonomyNow(), "autonomy was switched off by an empty ledger: " + wire.agentSaid());
         assertEquals(0, wire.brain.toldOff(), "the brain was told autonomy ended: " + wire.brain.autonomyTold);
     }
