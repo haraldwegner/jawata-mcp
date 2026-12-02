@@ -126,6 +126,7 @@ public class ApplyRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
         data.put("summary", entry.get().summary());
         List<String> introduced = gated.introduced();
         data.put("compileVerified", introduced.isEmpty());
+        entry.get().applyEcho().forEach(data::putIfAbsent);
         if (!introduced.isEmpty()) {
             // REPORT mode: the change stands, and the follow-up work it created is named in
             // the response, as the direct path does.

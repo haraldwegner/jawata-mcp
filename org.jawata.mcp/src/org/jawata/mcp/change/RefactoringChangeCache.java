@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -49,7 +50,8 @@ public final class RefactoringChangeCache {
         String summary,
         String diff,
         List<String> filePaths,
-        long insertedAtMillis, GatedApply.Mode gateMode
+        long insertedAtMillis, GatedApply.Mode gateMode,
+        Map<String, Object> applyEcho
     ) {}
 
     /** Access-ordered for LRU semantics: get() refreshes recency. */
@@ -85,12 +87,19 @@ public final class RefactoringChangeCache {
     public synchronized String put(Kind kind, Change change, String summary,
                                    String diff, List<String> filePaths,
                                    GatedApply.Mode gateMode) {
+        return put(kind, change, summary, diff, filePaths, gateMode, Map.of());
+    }
+
+    public synchronized String put(Kind kind, Change change, String summary,
+                                   String diff, List<String> filePaths,
+                                   GatedApply.Mode gateMode, Map<String, Object> applyEcho) {
         evictExpired();
         String id = UUID.randomUUID().toString();
         entries.put(id, new Entry(id, kind, change, summary,
             diff == null ? "" : diff,
             filePaths == null ? List.of() : List.copyOf(filePaths),
-            clock.getAsLong(), gateMode));
+            clock.getAsLong(), gateMode,
+            applyEcho == null ? Map.of() : Map.copyOf(applyEcho)));
         evictOverflow();
         return id;
     }
