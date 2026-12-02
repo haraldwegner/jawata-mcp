@@ -350,7 +350,26 @@ public final class ChangeEngine {
             return new ApplyOutcome(undoChange, new ArrayList<>(modified), null, applied);
         } catch (CoreException e) {
             log.warn("Change.perform failed for '{}': {}", change.getName(), e.getMessage(), e);
-            return new ApplyOutcome(null, List.of(), e.getMessage());
+            return new ApplyOutcome(null, List.of(), e.getMessage() + undoPartialWrite(change, context));
+        }
+    }
+
+    private static String undoPartialWrite(Change change, org.jawata.mcp.change.ChangeContext context) {
+        if (!(change instanceof CompositeChange composite) || composite.getUndoUntilException() == null) {
+            return "";
+        }
+        try {
+            Change undo = composite.getUndoUntilException();
+            undo.initializeValidationData(new NullProgressMonitor());
+            WorkspaceWrites.Applied undone = context.writes().perform(undo, WorkspaceWrites.WriteMode.UNDO, new NullProgressMonitor());
+            RefactoringStatus validation = undone.validation();
+            if (validation != null && (validation.hasFatalError() || validation.hasError())) {
+                return ". The parts already written could not be undone: " + validation.getMessageMatchingSeverity(validation.getSeverity());
+            }
+            return ". The parts already written were undone.";
+        } catch (CoreException undoFailed) {
+            log.warn("Undoing the partial write of '{}' failed: {}", change.getName(), undoFailed.getMessage(), undoFailed);
+            return ". The parts already written could not be undone: " + undoFailed.getMessage();
         }
     }
 

@@ -125,6 +125,26 @@ class MapperXmlRenameTest {
     }
 
     @Test
+    void unwritableMapperXmlLeavesEveryFileAsItWasAndReportsTheFailure() throws Exception {
+        Path service = dao.resolveSibling("ProductService.java");
+        byte[] daoBefore = Files.readAllBytes(dao);
+        byte[] serviceBefore = Files.readAllBytes(service);
+        byte[] productBefore = Files.readAllBytes(productXml);
+        assertTrue(productXml.toFile().setWritable(false));
+        try {
+            ToolResponse response = tool.execute(rename("getUpdateInfo", 0, "getProductUpdateInfo"));
+
+            assertFalse(response.isSuccess(), () -> String.valueOf(data(response)));
+            assertTrue(String.valueOf(response.getError()).contains("ProductDao.xml"), () -> String.valueOf(response.getError()));
+            assertArrayEquals(daoBefore, Files.readAllBytes(dao));
+            assertArrayEquals(serviceBefore, Files.readAllBytes(service));
+            assertArrayEquals(productBefore, Files.readAllBytes(productXml));
+        } finally {
+            productXml.toFile().setWritable(true);
+        }
+    }
+
+    @Test
     void stagedRenameLeavesTheXmlUntilApplied() throws Exception {
         String productBefore = Files.readString(productXml);
         ObjectNode args = rename("countAll", 0, "countEverything");

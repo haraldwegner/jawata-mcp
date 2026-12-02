@@ -62,6 +62,9 @@ public final class ExternalTextChange extends Change {
             if (!expected.equals(Files.readString(file, StandardCharsets.UTF_8))) {
                 return RefactoringStatus.createFatalErrorStatus(file + " changed since the rename was prepared");
             }
+            if (!Files.isWritable(file)) {
+                return RefactoringStatus.createFatalErrorStatus("Cannot write " + file + ": the file is read-only");
+            }
         } catch (IOException e) {
             return RefactoringStatus.createFatalErrorStatus("Cannot read " + file + ": " + e.getMessage());
         }
