@@ -230,19 +230,34 @@ class MapperXmlRenameTest {
     }
 
     @Test
-    void overloadedMethodWarnsAndLeavesTheXmlAlone() throws Exception {
+    void overloadedMethodIsRefusedNamingTheStatementAndEditsNothing() throws Exception {
         String productBefore = Files.readString(productXml);
+        String daoBefore = Files.readString(dao);
 
         ToolResponse response = tool.execute(rename("search", 0, "lookup"));
 
-        assertTrue(response.isSuccess(), () -> String.valueOf(response.getError()));
+        assertFalse(response.isSuccess());
+        String message = response.getError().getCode() + " " + response.getError().getMessage();
+        assertTrue(message.contains("RENAME_REFUSED"), message);
+        assertTrue(message.contains("com.example.dao.ProductDao.search"), message);
+        assertTrue(message.contains("ProductDao.xml"), message);
         assertEquals(productBefore, Files.readString(productXml));
-        Map<String, Object> data = data(response);
-        assertEquals(Boolean.FALSE, data.get("mapperXmlVerified"));
-        assertNull(data.get("mapperXmlUpdated"));
-        List<?> warnings = (List<?>) data.get("warnings");
-        assertEquals(1, warnings.size());
-        assertTrue(warnings.get(0).toString().contains("overloads"), warnings.get(0).toString());
+        assertEquals(daoBefore, Files.readString(dao));
+    }
+
+    @Test
+    void overloadedMethodIsRefusedWhenOnlyPreviewed() throws Exception {
+        String productBefore = Files.readString(productXml);
+        String daoBefore = Files.readString(dao);
+        ObjectNode args = rename("search", 0, "lookup");
+        args.put("auto_apply", false);
+
+        ToolResponse response = tool.execute(args);
+
+        assertFalse(response.isSuccess());
+        assertTrue(response.getError().getMessage().contains("com.example.dao.ProductDao.search"));
+        assertEquals(productBefore, Files.readString(productXml));
+        assertEquals(daoBefore, Files.readString(dao));
     }
 
     @Test

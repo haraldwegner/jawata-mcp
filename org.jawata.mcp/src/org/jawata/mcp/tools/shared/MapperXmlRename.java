@@ -53,9 +53,9 @@ public final class MapperXmlRename {
     private static final Pattern STATEMENT =
         Pattern.compile("<(?:select|insert|update|delete)\\b[^>]*?\\sid\\s*=\\s*([\"'])(.*?)\\1", Pattern.DOTALL);
 
-    public record Outcome(boolean checked, List<Change> changes, List<String> files, List<String> warnings) {
+    public record Outcome(boolean checked, List<Change> changes, List<String> files, List<String> warnings, List<String> refusals) {
         public static Outcome none() {
-            return new Outcome(false, List.of(), List.of(), List.of());
+            return new Outcome(false, List.of(), List.of(), List.of(), List.of());
         }
     }
 
@@ -77,7 +77,7 @@ public final class MapperXmlRename {
             log.warn("mapper XML scan failed for {}: {}", method.getElementName(), e.getMessage());
             return new Outcome(true, List.of(), List.of(), List.of(
                 "Could not check MyBatis mapper XML for '" + method.getElementName() + "': " + e.getMessage()
-                    + ". Statement ids bound to this method by name were not verified."));
+                    + ". Statement ids bound to this method by name were not verified."), List.of());
         }
     }
 
@@ -97,6 +97,7 @@ public final class MapperXmlRename {
         List<Change> changes = new ArrayList<>();
         List<String> files = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
+        List<String> refusals = new ArrayList<>();
         Pattern qualifiedUse = Pattern.compile("(?<![\\w.$])(?:"
             + String.join("|", namespaces.stream().map(Pattern::quote).toList())
             + ")\\." + Pattern.quote(oldName) + "(?![\\w$])");
@@ -117,7 +118,7 @@ public final class MapperXmlRename {
             Matcher ns = MAPPER_NAMESPACE.matcher(masked);
             boolean bound = ns.find() && namespaces.contains(ns.group(2).trim());
             if (bound) {
-                applyToMapper(file, where, text, masked, oldName, newName, overloaded, changes, files, warnings);
+                applyToMapper(file, where, ns.group(2).trim(), text, masked, oldName, newName, overloaded, changes, files, warnings, refusals);
             }
             Matcher use = qualifiedUse.matcher(masked);
             if (use.find()) {
@@ -125,18 +126,17 @@ public final class MapperXmlRename {
                     + "' by qualified statement id; update that reference to '" + newName + "' by hand.");
             }
         }
-        return new Outcome(true, changes, files, warnings);
+        return new Outcome(true, changes, files, warnings, refusals);
     }
 
-    private static void applyToMapper(Path file, String where, String text, String masked, String oldName, String newName,
-            boolean overloaded, List<Change> changes, List<String> files, List<String> warnings) {
+    private static void applyToMapper(Path file, String where, String namespace, String text, String masked, String oldName, String newName,
+            boolean overloaded, List<Change> changes, List<String> files, List<String> warnings, List<String> refusals) {
         List<Integer> ids = statementIds(masked, oldName);
         if (ids.isEmpty()) {
             return;
         }
         if (overloaded) {
-            warnings.add(where + " binds a statement '" + oldName + "' but the interface overloads that name; "
-                + "MyBatis cannot tell the overloads apart, so the XML id was left unchanged.");
+            refusals.add("statement '" + namespace + "." + oldName + "' in " + where);
             return;
         }
         if (!statementIds(masked, newName).isEmpty()) {

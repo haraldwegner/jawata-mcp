@@ -253,6 +253,16 @@ public class RenameSymbolTool extends AbstractApplyingRefactoringTool {
         org.jawata.mcp.tools.shared.MapperXmlRename.Outcome mapperXml = element instanceof IMethod renamedMethod
             ? org.jawata.mcp.tools.shared.MapperXmlRename.of(service, renamedMethod, newName)
             : org.jawata.mcp.tools.shared.MapperXmlRename.Outcome.none();
+        if (!mapperXml.refusals().isEmpty()) {
+            change.dispose();
+            return Preparation.fail(ToolResponse.error(
+                "RENAME_REFUSED",
+                "rename_symbol refused '" + oldName + "' -> '" + newName + "': the interface overloads '"
+                    + oldName + "' and MyBatis binds a mapper XML " + String.join("; ", mapperXml.refusals())
+                    + " to the name alone. Renaming the Java method would orphan that statement at runtime.",
+                "Rename the statement and its overloads together by hand, or give the overloads distinct "
+                    + "names first. No files were modified."));
+        }
         if (!mapperXml.changes().isEmpty()) {
             CompositeChange combined = new CompositeChange("rename " + oldName + " -> " + newName);
             combined.add(change);
