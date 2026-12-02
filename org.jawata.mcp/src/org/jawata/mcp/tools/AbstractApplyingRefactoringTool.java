@@ -226,7 +226,7 @@ public abstract class AbstractApplyingRefactoringTool extends AbstractTool {
                 data.put("edits", org.jawata.mcp.tools.shared.StagedEdits.of(change, org.jawata.mcp.java.JavaChange.contextFor(service)));
             } else {
                 data.put("changeId", changeCache.put(RefactoringChangeCache.Kind.STAGED, change, summary, diff, files,
-                    gateMode()));
+                    gateMode(), applyEchoOf(preparation.extras)));
             }
             view.putInto(data);
             view.putUnshownInto(data, files);
@@ -333,6 +333,11 @@ public abstract class AbstractApplyingRefactoringTool extends AbstractTool {
                     + "modified files only)",
                 "refactoring(action=undo) with the undoChangeId if verification fails"))
             .build());
+    }
+
+    private static Map<String, Object> applyEchoOf(Map<String, Object> extras) {
+        Object verified = extras.get("mapperXmlVerified");
+        return verified == null ? Map.of() : Map.of("mapperXmlVerified", verified);
     }
 
     /**

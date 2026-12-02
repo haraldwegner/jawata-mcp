@@ -16,6 +16,7 @@ import org.jawata.mcp.fixtures.JavaLifecycle;
 import org.jawata.mcp.fixtures.TestProjectHelper;
 import org.jawata.mcp.java.JavaChange;
 import org.jawata.mcp.models.ToolResponse;
+import org.jawata.mcp.tools.ApplyRefactoringTool;
 import org.jawata.mcp.tools.RenameSymbolTool;
 import org.jawata.mcp.tools.UndoRefactoringTool;
 import org.jawata.resident.workspace.BufferGuardedWrites;
@@ -40,6 +41,7 @@ class MapperXmlRenameTest {
     private RenameSymbolTool tool;
     private UndoRefactoringTool undo;
     private JdtServiceImpl loaded;
+    private ApplyRefactoringTool apply;
     private Path dao;
     private Path productXml;
     private Path otherXml;
@@ -50,6 +52,7 @@ class MapperXmlRenameTest {
         loaded = service;
         RefactoringChangeCache cache = new RefactoringChangeCache();
         tool = new RenameSymbolTool(() -> service, cache, () -> null);
+        apply = new ApplyRefactoringTool(() -> service, cache, JavaLifecycle.changes(service));
         undo = new UndoRefactoringTool(() -> service, cache, JavaLifecycle.changes(service));
         Path root = helper.getTempDirectory().resolve("mybatis-mapper");
         dao = root.resolve("src/main/java/com/example/dao/ProductDao.java");
@@ -258,6 +261,21 @@ class MapperXmlRenameTest {
         assertTrue(response.getError().getMessage().contains("com.example.dao.ProductDao.search"));
         assertEquals(productBefore, Files.readString(productXml));
         assertEquals(daoBefore, Files.readString(dao));
+    }
+
+    @Test
+    void applyingAStagedRenameRepeatsMapperXmlVerified() throws Exception {
+        ObjectNode args = rename("countAll", 0, "countEverything");
+        args.put("auto_apply", false);
+        ToolResponse staged = tool.execute(args);
+        assertTrue(staged.isSuccess(), () -> String.valueOf(staged.getError()));
+        assertEquals(Boolean.TRUE, data(staged).get("mapperXmlVerified"));
+
+        ToolResponse applied = apply.execute(mapper.createObjectNode().put("changeId", (String) data(staged).get("changeId")));
+
+        assertTrue(applied.isSuccess(), () -> String.valueOf(applied.getError()));
+        assertEquals(Boolean.TRUE, data(applied).get("mapperXmlVerified"));
+        assertTrue(Files.readString(productXml).contains("<select id=\"countEverything\""));
     }
 
     @Test
