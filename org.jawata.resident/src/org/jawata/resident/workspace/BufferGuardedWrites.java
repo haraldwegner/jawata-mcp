@@ -9,6 +9,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import org.eclipse.core.filebuffers.FileBuffers;
+import org.eclipse.core.filebuffers.ITextFileBuffer;
+import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
@@ -73,10 +76,18 @@ public final class BufferGuardedWrites implements WorkspaceWrites {
     @Override
     public Optional<String> refusal(Collection<IFile> targets) {
         BufferStore buffers = buffers();
-        if (buffers == null) {
-            return Optional.empty();
-        }
         for (IFile file : targets) {
+            if (!JavaCore.isJavaLikeFileName(file.getName())) {
+                ITextFileBuffer open = FileBuffers.getTextFileBufferManager().getTextFileBuffer(file.getFullPath(), LocationKind.IFILE);
+                if (open != null && open.isDirty()) {
+                    return Optional.of(UNSAVED_IN_EDITOR + ": " + file.getFullPath() + " has text in an editor that is not saved; save or close it "
+                        + "and ask again. Nothing was changed.");
+                }
+                continue;
+            }
+            if (buffers == null) {
+                continue;
+            }
             ICompilationUnit unit = unitOf(file);
             try {
                 if (unit != null && buffers.isDirty(unit)) {
@@ -98,6 +109,9 @@ public final class BufferGuardedWrites implements WorkspaceWrites {
             return;
         }
         for (IFile file : targets) {
+            if (!JavaCore.isJavaLikeFileName(file.getName())) {
+                continue;
+            }
             ICompilationUnit unit = unitOf(file);
             if (unit == null || buffers.view(unit).isEmpty() || file.getLocation() == null) {
                 continue;

@@ -7,10 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.eclipse.core.filebuffers.FileBuffers;
+import org.eclipse.core.filebuffers.ITextFileBufferManager;
+import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jface.text.IDocument;
 import org.eclipse.ltk.core.refactoring.Change;
 import org.eclipse.ltk.core.refactoring.TextFileChange;
 import org.eclipse.text.edits.InsertEdit;
@@ -78,6 +84,56 @@ class BufferGuardedWritesTest {
         assertEquals(saved, Files.readString(calculator), "nothing was written");
         assertEquals(unsaved, store().view(unit()).orElseThrow().getSource(), "the person's text is as they left it");
         store().close(unit());
+    }
+
+    @Test
+    @DisplayName("a change over a file other than Java whose editor text is not saved is refused by name, and nothing is written")
+    void unsavedTextInAFileOtherThanJavaIsNeverWrittenOver() throws Exception {
+        service = helper.loadProjectCopy("mybatis-mapper");
+        Path root = helper.getTempDirectory().resolve("mybatis-mapper");
+        Path xml = Files.copy(root.resolve("src/main/resources/dao/ProductDao.xml"), root.resolve("src/main/java/com/example/dao/ProductDao.xml"));
+        IFile file = ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(xml.toUri())[0];
+        file.refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
+        String onDisk = Files.readString(xml);
+        ITextFileBufferManager manager = FileBuffers.getTextFileBufferManager();
+        manager.connect(file.getFullPath(), LocationKind.IFILE, new NullProgressMonitor());
+        try {
+            IDocument document = manager.getTextFileBuffer(file.getFullPath(), LocationKind.IFILE).getDocument();
+            String unsaved = document.get() + "<!-- typed, not saved -->\n";
+            document.set(unsaved);
+            TextFileChange change = new TextFileChange("top", file);
+            change.setEdit(new InsertEdit(0, "\n"));
+            change.initializeValidationData(new NullProgressMonitor());
+
+            CoreException refused = assertThrows(CoreException.class, () -> guarded().perform(change, new NullProgressMonitor()));
+
+            assertTrue(refused.getMessage().contains(BufferGuardedWrites.UNSAVED_IN_EDITOR), refused.getMessage());
+            assertEquals(onDisk, Files.readString(xml), "nothing was written");
+            assertEquals(unsaved, document.get(), "the person's text is as they left it");
+        } finally {
+            manager.disconnect(file.getFullPath(), LocationKind.IFILE, new NullProgressMonitor());
+        }
+    }
+
+    @Test
+    @DisplayName("a change over a file other than Java with no unsaved editor text is written, and its undo restores it")
+    void aFileOtherThanJavaWithNoUnsavedTextIsWritten() throws Exception {
+        service = helper.loadProjectCopy("mybatis-mapper");
+        Path root = helper.getTempDirectory().resolve("mybatis-mapper");
+        Path xml = Files.copy(root.resolve("src/main/resources/dao/ProductDao.xml"), root.resolve("src/main/java/com/example/dao/ProductDao.xml"));
+        IFile file = ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(xml.toUri())[0];
+        file.refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
+        String onDisk = Files.readString(xml);
+        TextFileChange change = new TextFileChange("top", file);
+        change.setEdit(new InsertEdit(0, "\n"));
+        change.initializeValidationData(new NullProgressMonitor());
+
+        WorkspaceWrites.Applied applied = guarded().perform(change, new NullProgressMonitor());
+        assertEquals("\n" + onDisk, Files.readString(xml));
+
+        applied.undo().initializeValidationData(new NullProgressMonitor());
+        guarded().perform(applied.undo(), new NullProgressMonitor());
+        assertEquals(onDisk, Files.readString(xml), "the undo put the world back");
     }
 
     @Test

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.dao.ProductDao">
+    <resultMap id="getUpdateInfo" type="string"/>
+    <select id="getUpdateInfo" resultType="string">
+        select name from product where id = #{id}
+    </select>
+    <select id="countAll" resultType="int">
+        select count(*) from product
+    </select>
+    <select id="search" resultType="string">
+        select name from product where name like #{term}
+    </select>
+</mapper>

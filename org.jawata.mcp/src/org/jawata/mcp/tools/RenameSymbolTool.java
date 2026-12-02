@@ -1,6 +1,7 @@
 package org.jawata.mcp.tools;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,7 @@ import org.eclipse.text.edits.TextEdit;
 import org.jawata.core.IJdtService;
 import org.jawata.mcp.change.ChangeEngine;
 import org.jawata.mcp.change.CheckedChange;
+import org.jawata.mcp.change.ExternalTextChange;
 import org.jawata.mcp.change.RefactoringChangeCache;
 import org.jawata.mcp.change.RefactoringEngine;
 import org.jawata.mcp.knowledge.ExperienceStore;
@@ -248,14 +250,37 @@ public class RenameSymbolTool extends AbstractApplyingRefactoringTool {
 
         Change change = checked.change();
 
+        org.jawata.mcp.tools.shared.MapperXmlRename.Outcome mapperXml = element instanceof IMethod renamedMethod
+            ? org.jawata.mcp.tools.shared.MapperXmlRename.of(service, renamedMethod, newName)
+            : org.jawata.mcp.tools.shared.MapperXmlRename.Outcome.none();
+        if (!mapperXml.changes().isEmpty()) {
+            CompositeChange combined = new CompositeChange("rename " + oldName + " -> " + newName);
+            combined.add(change);
+            mapperXml.changes().forEach(combined::add);
+            change = combined;
+        }
+
         Map<String, Object> extras = new LinkedHashMap<>();
         extras.put("oldName", oldName);
         extras.put("newName", newName);
         extras.put("symbolKind", symbolKind);
         extras.put("filesAffected", ChangeEngine.affectedFilePaths(change, org.jawata.mcp.java.JavaChange.contextFor(service)).size());
         extras.put("totalEdits", countTextEdits(change));
-        if (checked.hasWarnings()) {
+        if (!mapperXml.warnings().isEmpty()) {
+            List<String> warnings = new ArrayList<>();
+            if (checked.hasWarnings()) {
+                warnings.add(checked.messages());
+            }
+            warnings.addAll(mapperXml.warnings());
+            extras.put("warnings", warnings);
+        } else if (checked.hasWarnings()) {
             extras.put("warnings", checked.messages());
+        }
+        if (!mapperXml.files().isEmpty()) {
+            extras.put("mapperXmlUpdated", mapperXml.files());
+        }
+        if (mapperXml.checked()) {
+            extras.put("mapperXmlVerified", mapperXml.warnings().isEmpty());
         }
 
         // Report the file rename JDT performs for a primary type. The change
@@ -425,6 +450,9 @@ public class RenameSymbolTool extends AbstractApplyingRefactoringTool {
         if (change instanceof TextChange textChange) {
             TextEdit root = textChange.getEdit();
             return root == null ? 0 : countLeafEdits(root);
+        }
+        if (change instanceof ExternalTextChange external) {
+            return external.edits();
         }
         return 0;
     }
