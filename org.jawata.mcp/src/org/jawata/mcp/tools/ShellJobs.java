@@ -1,0 +1,228 @@
+package org.jawata.mcp.tools;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+
+import org.jawata.core.host.HostCommand;
+import org.jawata.core.host.HostProcesses;
+
+/**
+ * Shell commands that run in the background (a change the person ordered, 2026-12-02: a command started with {@code background=true} answers at
+ * once with a job, and {@code shell_wait} asks for its end the way {@code hire_wait} asks for a hire's). The process is started through
+ * {@link HostProcesses#start}, so the engine's own end ends it with everything it started; its output goes to a file that the caller can read
+ * and that {@code shell_wait} shows the end of. A job belongs to the caller that started it: nobody else can wait for it or stop it.
+ */
+public final class ShellJobs {
+
+    private static final ShellJobs SHARED = new ShellJobs();
+
+    /** The most output one job keeps in its file; past it the job goes on and the file stops growing. */
+    static final long MOST_OUTPUT_BYTES = 100L * 1024 * 1024;
+    /** Finished jobs that are kept, so that their end can still be asked for; older ones are forgotten with their files. */
+    private static final int KEPT_FINISHED = 30;
+    /** How much of the end of the output {@code shell_wait} shows. */
+    private static final int TAIL_BYTES = 4_000;
+
+    /** The one registry of this engine. */
+    public static ShellJobs shared() {
+        return SHARED;
+    }
+
+    /** What a caller is told of a job at one moment. */
+    public record Status(String jobId, String state, Integer exitCode, long seconds, long idleSeconds, Path outputFile, boolean truncated,
+            String tail, String command) {
+    }
+
+    /** A job the engine holds. */
+    private static final class Job {
+        final String id;
+        final String owner;
+        final String command;
+        final Process process;
+        final Path file;
+        final long startedNanos = System.nanoTime();
+        volatile long lastOutputNanos = startedNanos;
+        volatile long endedNanos;
+        volatile boolean stopped;
+        volatile boolean truncated;
+        volatile long written;
+        volatile Thread drain;
+
+        Job(String id, String owner, String command, Process process, Path file) {
+            this.id = id;
+            this.owner = owner;
+            this.command = command;
+            this.process = process;
+            this.file = file;
+        }
+    }
+
+    private final Map<String, Job> jobs = new ConcurrentHashMap<>();
+
+    /**
+     * Starts the command and answers at once.
+     *
+     * @param owner the caller that started it; only that caller may ask about it
+     * @param limit how long the job may run; past it the job and what it started are ended
+     */
+    public Status start(HostCommand command, String commandText, String owner, Duration limit) throws IOException {
+        Process process = HostProcesses.system().start(command);
+        try {
+            // a command that reads its input gets the end of it, as from a launch with no terminal
+            process.getOutputStream().close();
+        } catch (IOException ignored) {
+            // nothing was written to it
+        }
+        Path file = Files.createTempFile("jawata-job-", ".log");
+        file.toFile().deleteOnExit();
+        Job job = new Job("job-" + UUID.randomUUID().toString().substring(0, 8), owner, commandText, process, file);
+        Thread drain = new Thread(() -> drain(job), "jawata-shell-job-drain");
+        drain.setDaemon(true);
+        job.drain = drain;
+        drain.start();
+        process.onExit().thenRun(() -> job.endedNanos = System.nanoTime());
+        jobs.put(job.id, job);
+        CompletableFuture.delayedExecutor(Math.max(1, limit.toSeconds()), TimeUnit.SECONDS).execute(() -> {
+            if (process.isAlive()) {
+                job.stopped = true;
+                HostProcesses.reap(process);
+            }
+        });
+        forgetTheOldestFinished();
+        return statusOf(job);
+    }
+
+    /** The job as it is now, or empty when the caller has no such job. */
+    public Optional<Status> status(String jobId, String caller) {
+        return ownJob(jobId, caller).map(this::statusOf);
+    }
+
+    /** Waits up to {@code seconds} for the job to end, and answers how it stands; empty when the caller has no such job. */
+    public Optional<Status> await(String jobId, String caller, long seconds) throws InterruptedException {
+        Optional<Job> job = ownJob(jobId, caller);
+        if (job.isPresent() && job.get().process.isAlive() && seconds > 0) {
+            job.get().process.waitFor(seconds, TimeUnit.SECONDS);
+        }
+        return job.map(this::statusOf);
+    }
+
+    /** Ends the job and what it started; empty when the caller has no such job. */
+    public Optional<Status> stop(String jobId, String caller) throws InterruptedException {
+        Optional<Job> job = ownJob(jobId, caller);
+        if (job.isPresent() && job.get().process.isAlive()) {
+            job.get().stopped = true;
+            HostProcesses.reap(job.get().process);
+            job.get().process.waitFor(5, TimeUnit.SECONDS);
+        }
+        return job.map(this::statusOf);
+    }
+
+    /** Whether the caller's job is still running; false for a job that has ended or is not the caller's. */
+    public boolean isRunning(String jobId, String caller) {
+        return ownJob(jobId, caller).map(job -> job.process.isAlive()).orElse(false);
+    }
+
+    private Optional<Job> ownJob(String jobId, String caller) {
+        Job job = jobId == null ? null : jobs.get(jobId.strip());
+        return job != null && job.owner.equals(caller == null ? "" : caller) ? Optional.of(job) : Optional.empty();
+    }
+
+    private Status statusOf(Job job) {
+        boolean running = job.process.isAlive();
+        if (!running) {
+            joinTheDrain(job);
+        }
+        long now = running ? System.nanoTime() : Math.max(job.endedNanos, job.startedNanos);
+        long seconds = Duration.ofNanos(now - job.startedNanos).toSeconds();
+        long idle = running ? Duration.ofNanos(System.nanoTime() - job.lastOutputNanos).toSeconds() : 0;
+        String state = running ? "running" : job.stopped ? "stopped" : "finished";
+        Integer exit = running ? null : job.process.exitValue();
+        return new Status(job.id, state, exit, seconds, idle, job.file, job.truncated, tail(job.file), job.command);
+    }
+
+    /** The drain of an ended job finishes within moments of the end; the end of the output is read only after it. */
+    private static void joinTheDrain(Job job) {
+        Thread drain = job.drain;
+        if (drain != null && drain != Thread.currentThread()) {
+            try {
+                drain.join(2_000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private static void drain(Job job) {
+        try (InputStream in = job.process.getInputStream(); OutputStream out = Files.newOutputStream(job.file)) {
+            byte[] chunk = new byte[8192];
+            int read;
+            while ((read = in.read(chunk)) != -1) {
+                job.lastOutputNanos = System.nanoTime();
+                long room = MOST_OUTPUT_BYTES - job.written;
+                if (room <= 0) {
+                    job.truncated = true;
+                    continue;
+                }
+                int kept = (int) Math.min(read, room);
+                out.write(chunk, 0, kept);
+                out.flush();
+                job.written += kept;
+                if (kept < read) {
+                    job.truncated = true;
+                }
+            }
+        } catch (IOException e) {
+            // the stream ends with the process, which is how a stopped job ends too
+        }
+    }
+
+    /** The end of the output file, where a build or a test run says how it went; empty when there is none yet. */
+    private static String tail(Path file) {
+        try (RandomAccessFile in = new RandomAccessFile(file.toFile(), "r")) {
+            long length = in.length();
+            int size = (int) Math.min(length, TAIL_BYTES);
+            byte[] bytes = new byte[size];
+            in.seek(length - size);
+            in.readFully(bytes);
+            return new String(bytes, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private void forgetTheOldestFinished() {
+        List<Job> finished = new ArrayList<>();
+        for (Job job : jobs.values()) {
+            if (!job.process.isAlive()) {
+                finished.add(job);
+            }
+        }
+        if (finished.size() <= KEPT_FINISHED) {
+            return;
+        }
+        finished.sort(Comparator.comparingLong((Job job) -> job.endedNanos));
+        for (Job old : finished.subList(0, finished.size() - KEPT_FINISHED)) {
+            jobs.remove(old.id);
+            try {
+                Files.deleteIfExists(old.file);
+            } catch (IOException ignored) {
+                // deleteOnExit takes it at the latest
+            }
+        }
+    }
+}

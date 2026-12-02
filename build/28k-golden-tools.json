@@ -3896,6 +3896,10 @@
  {
   "inputSchema": {
    "properties": {
+    "background": {
+     "description": "Start the command and answer at once with a jobId; ask for its end with shell_wait.",
+     "type": "boolean"
+    },
     "command": {
      "description": "The command line.",
      "type": "string"
@@ -3909,7 +3913,7 @@
      "type": "string"
     },
     "timeoutSeconds": {
-     "description": "Time limit, default 120, at most 600.",
+     "description": "Time limit, default 120, at most 600; with background, the job's lifetime, default 7200, at most 14400.",
      "type": "integer"
     }
    },
@@ -3920,6 +3924,37 @@
    "type": "object"
   },
   "name": "shell"
+ },
+ {
+  "inputSchema": {
+   "properties": {
+    "action": {
+     "description": "wait (default) or stop.",
+     "enum": [
+      "wait",
+      "stop"
+     ],
+     "type": "string"
+    },
+    "jobId": {
+     "description": "From shell with background=true.",
+     "type": "string"
+    },
+    "precedentOverride": {
+     "description": "One line why to call despite a surfaced past failure; logged.",
+     "type": "string"
+    },
+    "waitSeconds": {
+     "description": "0 to 280 (default 0); the call returns the moment the job ends.",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "jobId"
+   ],
+   "type": "object"
+  },
+  "name": "shell_wait"
  },
  {
   "inputSchema": {

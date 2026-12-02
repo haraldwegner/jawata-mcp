@@ -1,5 +1,6 @@
 package org.jawata.mcp.tools;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -37,6 +38,9 @@ public final class ShellTool implements Tool {
 
     private static final int DEFAULT_SECONDS = 120;
     private static final int MOST_SECONDS = 600;
+    /** A job started with background=true lives this long unless it is given another limit, and never longer than the most. */
+    private static final int DEFAULT_BACKGROUND_SECONDS = 7_200;
+    private static final int MOST_BACKGROUND_SECONDS = 14_400;
     private static final int LARGEST_ANSWER = 30_000;
     /** As for a hire (z29): under this much free memory no run of many tests is started. */
     private static final long LEAST_FREE_MB = 1024;
@@ -68,6 +72,9 @@ public final class ShellTool implements Tool {
         return """
             Runs a command line in a folder (bash; cmd on Windows) and answers {exitCode, output, truncated, seconds}.
             A command that runs more than a single test is the test staff's; run one test, or ask the test-manager.
+            background=true starts it and answers at once with {jobId, state: running, outputFile}; shell_wait(jobId, waitSeconds)
+            then waits for its end, shows the end of its output, and with action=stop ends it. timeoutSeconds is then the job's
+            lifetime: default 7200, at most 14400.
             """;
     }
 
@@ -76,7 +83,8 @@ public final class ShellTool implements Tool {
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("command", Map.of("type", "string", "description", "The command line."));
         properties.put("folder", Map.of("type", "string", "description", "Absolute folder it runs in."));
-        properties.put("timeoutSeconds", Map.of("type", "integer", "description", "Time limit, default 120, at most 600."));
+        properties.put("timeoutSeconds", Map.of("type", "integer", "description", "Time limit, default 120, at most 600; with background, the job's lifetime, default 7200, at most 14400."));
+        properties.put("background", Map.of("type", "boolean", "description", "Start the command and answer at once with a jobId; ask for its end with shell_wait."));
         return Map.of("type", "object", "properties", properties, "required", List.of("command", "folder"));
     }
 
@@ -98,7 +106,7 @@ public final class ShellTool implements Tool {
         Optional<String> seat = CallerIdentity.serving().flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id()));
         // 28h-bugfixes 2a step 0b: who is calling is asked once, here; only a hired worker's command passes the hired workers' rules
         return switch (callerOf(seat)) {
-            case MAIN_AUTOCONTINUE_OFF, NO_ROLE -> run(command, Path.of(folder), secondsOf(arguments), environment);
+            case MAIN_AUTOCONTINUE_OFF, NO_ROLE -> run(command, Path.of(folder), arguments, environment);
             case HIRED -> underHiredRules(arguments, command, folder, seat);
             case MAIN_AUTOCONTINUE_ON -> ToolResponse.error("SHELL_NOT_ALLOWED",
                 org.jawata.mcp.execution.PrincipalGrant.refuseShell(CallerIdentity.serving().orElseThrow().id()).orElse("autocontinue is on"),
@@ -156,11 +164,11 @@ public final class ShellTool implements Tool {
         // 28h-bugfixes 1a M4: a hire's command carries its plan, so stop-all ends what it leaves running
         Map<String, String> marked = new LinkedHashMap<>(environment);
         marked.put(org.jawata.mcp.execution.HireProcesses.VARIABLE, CallerIdentity.serving().orElseThrow().id());
-        return run(command, Path.of(folder), secondsOf(arguments), marked);
+        return run(command, Path.of(folder), arguments, marked);
     }
 
     /** The shell itself, the same for every caller: no run of many tests on a machine short of memory, and no forbidden variable. */
-    private ToolResponse run(String command, Path folder, int seconds, Map<String, String> environment) {
+    private ToolResponse run(String command, Path folder, JsonNode arguments, Map<String, String> environment) {
         if (TestCommands.runsMoreThanOneTest(command)) {
             OptionalLong free = freeMemoryMb.get();
             if (free.isPresent() && free.getAsLong() < LEAST_FREE_MB) {
@@ -173,6 +181,10 @@ public final class ShellTool implements Tool {
         List<String> forbidden = org.jawata.mcp.access.AccessCheck.environmentToRemove();
         List<String> argv = windows ? List.of("cmd.exe", "/c", windowsUnset(forbidden) + command)
             : List.of("bash", "-lc", bashUnset(forbidden) + "\n" + command);
+        if (arguments.path("background").asBoolean(false)) {
+            return startJob(command, folder, arguments, argv, environment);
+        }
+        int seconds = secondsOf(arguments);
         long started = System.nanoTime();
         try {
             HostProcessOutcome ran = HostProcesses.system().run(HostCommand.of(argv).in(folder).withEnvironment(environment)
@@ -193,6 +205,25 @@ public final class ShellTool implements Tool {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return ToolResponse.error("INTERRUPTED", "the command was interrupted", null);
+        }
+    }
+
+    /** background=true: the command is started and the call answers at once with the job that shell_wait asks about. */
+    private ToolResponse startJob(String command, Path folder, JsonNode arguments, List<String> argv, Map<String, String> environment) {
+        int limit = Math.max(1, Math.min(MOST_BACKGROUND_SECONDS, arguments.path("timeoutSeconds").asInt(DEFAULT_BACKGROUND_SECONDS)));
+        String owner = CallerIdentity.serving().map(CallerIdentity::id).orElse("");
+        try {
+            ShellJobs.Status job = ShellJobs.shared().start(HostCommand.of(argv).in(folder).withEnvironment(environment), command, owner,
+                Duration.ofSeconds(limit));
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("jobId", job.jobId());
+            data.put("state", job.state());
+            data.put("outputFile", job.outputFile().toString());
+            data.put("limitSeconds", limit);
+            data.put("next", "shell_wait(jobId, waitSeconds) asks for its end and shows the end of its output; call it again while it runs");
+            return ToolResponse.success(data);
+        } catch (IOException e) {
+            return ToolResponse.error("CANNOT_LAUNCH", "the command could not be started: " + e.getMessage(), null);
         }
     }
 
