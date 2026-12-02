@@ -152,8 +152,13 @@ rc=$?
 # observed, so machine load never trips it and a regression in the pass itself
 # does. This call names the kind DELIBERATELY: it measures the
 # detector, while the findings above come from the unprompted family sweep.
+#
+# RE-DERIVED 2026-12-02 on the workspace as it is now: 1,764 files, not 660. The 30s no longer held: the same scan on the tag's release
+# workflow took 29.0s (v4.6.20), 18.6s (v4.6.21) and 31.9s (v4.6.22, which FAILED this gate and published nothing), and 25.5s on an idle
+# developer machine. A budget that sits inside the spread of healthy runs fails one of them sooner or later. 90s is ~2.8x the worst of
+# those: a run on a slow runner never trips it, and a pass that has grown into minutes still does.
 call find_quality_issue '{"kind":"called_only_by_tests"}' > "$WORK/timed.json"
-python3 - "$WORK/timed.json" "${UNWIRED_BUDGET_MS:-30000}" <<'PY'
+python3 - "$WORK/timed.json" "${UNWIRED_BUDGET_MS:-90000}" <<'PY'
 import json, sys
 payload = json.loads(json.load(open(sys.argv[1]))["result"]["content"][0]["text"])
 d = payload["data"]
