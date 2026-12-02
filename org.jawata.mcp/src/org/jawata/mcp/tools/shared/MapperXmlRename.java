@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
@@ -33,6 +34,12 @@ public final class MapperXmlRename {
 
     private static final Logger log = LoggerFactory.getLogger(MapperXmlRename.class);
 
+    private static final List<String> MYBATIS_TYPES =
+        List.of("org.apache.ibatis.session.SqlSession", "org.apache.ibatis.annotations.Mapper");
+    private static final List<String> BUILD_FILES = List.of("pom.xml", "build.gradle", "build.gradle.kts");
+    private static final Pattern MYBATIS_ARTIFACT = Pattern.compile(
+        "<dependency>(?:(?!</dependency>).)*?<artifactId>[^<]*mybatis[^<]*</artifactId>|[\"'][^\"'\n]*:[^\"'\n]*mybatis[^\"'\n]*[\"']",
+        Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern MASKED = Pattern.compile("<!--.*?-->|<!\\[CDATA\\[.*?]]>", Pattern.DOTALL);
     private static final Pattern MAPPER_NAMESPACE =
         Pattern.compile("<mapper\\b[^>]*?\\snamespace\\s*=\\s*([\"'])(.*?)\\1", Pattern.DOTALL);
@@ -54,7 +61,11 @@ public final class MapperXmlRename {
             if (declaring == null || method.isConstructor() || !declaring.isInterface()) {
                 return Outcome.none();
             }
-            return scan(service, method, declaring, newName);
+            Set<Path> roots = roots(service);
+            if (roots.isEmpty()) {
+                return Outcome.none();
+            }
+            return scan(xmlFiles(roots), method, declaring, newName);
         } catch (JavaModelException | IOException e) {
             log.warn("mapper XML scan failed for {}: {}", method.getElementName(), e.getMessage());
             return new Outcome(true, List.of(), List.of(), List.of(
@@ -63,8 +74,8 @@ public final class MapperXmlRename {
         }
     }
 
-    private static Outcome scan(IJdtService service, IMethod method, IType declaring, String newName)
-            throws JavaModelException, IOException {
+    private static Outcome scan(List<Path> xmlFiles, IMethod method, IType declaring, String newName)
+            throws JavaModelException {
         String oldName = method.getElementName();
         Set<String> namespaces = new LinkedHashSet<>();
         namespaces.add(declaring.getFullyQualifiedName('.'));
@@ -83,7 +94,7 @@ public final class MapperXmlRename {
             + String.join("|", namespaces.stream().map(Pattern::quote).toList())
             + ")\\." + Pattern.quote(oldName) + "(?![\\w$])");
 
-        for (Path file : xmlFiles(service)) {
+        for (Path file : xmlFiles) {
             String text;
             try {
                 text = read(file);
@@ -150,9 +161,15 @@ public final class MapperXmlRename {
     private static Set<Path> roots(IJdtService service) throws JavaModelException {
         Set<Path> roots = new LinkedHashSet<>();
         for (LoadedProject project : service.allProjects()) {
-            roots.addAll(project.resourceRoots());
+            if (hasMyBatis(project.javaProject(), project.projectRoot())) {
+                roots.addAll(project.resourceRoots());
+            }
         }
         for (IJavaProject project : JavaCore.create(ResourcesPlugin.getWorkspace().getRoot()).getJavaProjects()) {
+            IPath location = project.getProject().getLocation();
+            if (location == null || !hasMyBatis(project, location.toFile().toPath())) {
+                continue;
+            }
             for (IPackageFragmentRoot root : project.getPackageFragmentRoots()) {
                 if (root.getKind() == IPackageFragmentRoot.K_SOURCE && root.getResource() != null
                         && root.getResource().getLocation() != null) {
@@ -163,9 +180,44 @@ public final class MapperXmlRename {
         return roots;
     }
 
-    private static List<Path> xmlFiles(IJdtService service) throws JavaModelException, IOException {
+    private static boolean hasMyBatis(IJavaProject project, Path root) {
+        if (project != null && project.exists()) {
+            try {
+                for (String type : MYBATIS_TYPES) {
+                    if (project.findType(type) != null) {
+                        return true;
+                    }
+                }
+            } catch (JavaModelException e) {
+                log.debug("classpath lookup for MyBatis failed in {}: {}", project.getElementName(), e.getMessage());
+            }
+        }
+        for (Path dir = root == null ? null : root.toAbsolutePath().normalize(); dir != null; dir = dir.getParent()) {
+            boolean anyBuildFile = false;
+            for (String name : BUILD_FILES) {
+                Path build = dir.resolve(name);
+                if (!Files.isRegularFile(build)) {
+                    continue;
+                }
+                anyBuildFile = true;
+                try {
+                    if (MYBATIS_ARTIFACT.matcher(mask(Files.readString(build, StandardCharsets.UTF_8))).find()) {
+                        return true;
+                    }
+                } catch (IOException e) {
+                    log.debug("could not read {} to look for MyBatis: {}", build, e.getMessage());
+                }
+            }
+            if (!anyBuildFile) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    private static List<Path> xmlFiles(Set<Path> roots) throws IOException {
         Set<Path> found = new LinkedHashSet<>();
-        for (Path root : roots(service)) {
+        for (Path root : roots) {
             if (!Files.isDirectory(root)) {
                 continue;
             }

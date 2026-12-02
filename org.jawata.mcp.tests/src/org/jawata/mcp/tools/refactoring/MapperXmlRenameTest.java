@@ -50,7 +50,11 @@ class MapperXmlRenameTest {
     }
 
     private ObjectNode rename(String method, int occurrence, String newName) throws Exception {
-        String text = Files.readString(dao);
+        return rename(dao, method, occurrence, newName);
+    }
+
+    private ObjectNode rename(Path file, String method, int occurrence, String newName) throws Exception {
+        String text = Files.readString(file);
         int offset = -1;
         for (int i = 0; i <= occurrence; i++) {
             offset = text.indexOf(" " + method + "(", offset + 1);
@@ -60,7 +64,7 @@ class MapperXmlRenameTest {
         int line = (int) before.chars().filter(c -> c == '\n').count();
         int column = offset - (before.lastIndexOf('\n') + 1);
         ObjectNode args = mapper.createObjectNode();
-        args.put("filePath", dao.toString());
+        args.put("filePath", file.toString());
         args.put("line", line);
         args.put("column", column);
         args.put("newName", newName);
@@ -98,6 +102,26 @@ class MapperXmlRenameTest {
         ToolResponse undone = undo.execute(mapper.createObjectNode().put("undoChangeId", (String) data.get("undoChangeId")));
         assertTrue(undone.isSuccess(), () -> String.valueOf(undone.getError()));
         assertEquals(productBefore, Files.readString(productXml));
+    }
+
+    @Test
+    void projectWithoutMyBatisSkipsTheXmlAndLeavesMapperXmlVerifiedOut() throws Exception {
+        JdtServiceImpl plain = helper.loadProjectCopy("mapper-xml-without-mybatis");
+        RenameSymbolTool plainTool = new RenameSymbolTool(() -> plain, new RefactoringChangeCache(), () -> null);
+        Path root = helper.getTempDirectory().resolve("mapper-xml-without-mybatis");
+        Path plainDao = root.resolve("src/main/java/com/example/dao/PlainDao.java");
+        Path plainXml = root.resolve("src/main/resources/dao/PlainDao.xml");
+        byte[] xmlBefore = Files.readAllBytes(plainXml);
+
+        ToolResponse response = plainTool.execute(rename(plainDao, "countAll", 0, "countEverything"));
+
+        assertTrue(response.isSuccess(), () -> String.valueOf(response.getError()));
+        assertTrue(Files.readString(plainDao).contains("countEverything()"));
+        assertArrayEquals(xmlBefore, Files.readAllBytes(plainXml));
+        Map<String, Object> data = data(response);
+        assertFalse(data.containsKey("mapperXmlVerified"), String.valueOf(data));
+        assertFalse(data.containsKey("mapperXmlUpdated"), String.valueOf(data));
+        assertEquals(1, data.get("filesAffected"));
     }
 
     @Test
