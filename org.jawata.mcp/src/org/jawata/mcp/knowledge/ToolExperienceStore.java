@@ -25,6 +25,9 @@ public final class ToolExperienceStore {
 
     private static final Logger log = LoggerFactory.getLogger(ToolExperienceStore.class);
 
+    static final int SITUATION_WIDTH = 1024;
+    static final int OUTCOME_WIDTH = 20;
+
     private final H2ExperienceStore store;
     private final AtomicLong failedWrites = new AtomicLong();
 
@@ -44,13 +47,15 @@ public final class ToolExperienceStore {
                             + " detail_json, workspace_id, project_id, embedding,"
                             + " embedder_identity)"
                             + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-                        ps.setString(1, e.sessionId());
-                        ps.setString(2, e.situation());
-                        ps.setString(3, e.tool());
-                        ps.setString(4, e.outcome());
+                        ps.setString(1, LearnerEventStore.fitted(e.sessionId(), LearnerEventStore.SESSION_ID_WIDTH));
+                        ps.setString(2, LearnerEventStore.fitted(e.situation(), SITUATION_WIDTH));
+                        ps.setString(3, LearnerEventStore.fitted(e.tool(), LearnerEventStore.TOOL_WIDTH));
+                        ps.setString(4, LearnerEventStore.fitted(e.outcome(), OUTCOME_WIDTH));
                         ps.setString(5, e.detailJson());
-                        ps.setString(6, store.provenanceWorkspaceId());
-                        ps.setString(7, store.provenanceProjectId());
+                        ps.setString(6, LearnerEventStore.fitted(store.provenanceWorkspaceId(),
+                            LearnerEventStore.WORKSPACE_ID_WIDTH));
+                        ps.setString(7, LearnerEventStore.fitted(store.provenanceProjectId(),
+                            LearnerEventStore.PROJECT_ID_WIDTH));
                         // Sprint 27 D2: the situation IS this lane's meaning —
                         // it is the key precedent retrieval matches on. A null
                         // vector keeps the row keyword-reachable (v3.3.1
