@@ -67,7 +67,7 @@ class LeadLoopTest {
             }
         }
         // whoever creates it removes it: no hire of this test may stay registered as running for the class that runs next in this JVM
-        assertEquals(List.of(), HireRegistry.shared().runningNames(), "a hire of this test is still registered as running after the test ended");
+        assertEquals(0, HireRegistry.shared().runningCount(), "a hire of this test is still registered as running after the test ended");
     }
 
     /**
@@ -105,7 +105,7 @@ class LeadLoopTest {
                 HireRegistry.shared().record("developer", "m12 " + planId, kept);
             } finally {
                 // as the hire tool's own thread does: a hire that ended with no report is let go of, so nothing stays registered
-                HireRegistry.shared().releaseUnrecorded();
+                HireRegistry.shared().releaseUnrecorded("the stand-in hire ended before its report was kept");
             }
         });
         child.setDaemon(true);

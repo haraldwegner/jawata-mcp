@@ -136,6 +136,8 @@ public final class HireWaitTool implements Tool {
             org.jawata.mcp.execution.HireReport.soFar(running, hires.usedUnder(hireId))));
         // Phase 1b H3: what the engine itself knows of it, from what ran: working or waiting, since when, the current call, its own last sentence
         hires.factsOf(hireId).ifPresent(facts -> data.put("facts", facts));
+        // Phase 1b H4: what it last answered in its own words when its team was asked, also an answer that came after the ask had returned
+        hires.lastAnswerOf(hireId).ifPresent(said -> data.put("answeredLast", said));
     }
 
     /** A lead ends a running hire of its own, and every hire under it (28h z136); the answer says how many and who. */

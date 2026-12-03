@@ -1125,15 +1125,6 @@ public final class HireRegistry {
         return running.size();
     }
 
-    /** The running hires as first name and seat, in the order they began: who a refusal for too many running hires names. */
-    public List<String> runningNames() {
-        List<String> names = new java.util.ArrayList<>();
-        for (Running hire : running) {
-            names.add(hire.name + " · " + hire.seat);
-        }
-        return names;
-    }
-
     /** The threads whose next hire is started in the background; read once, when that hire is registered. */
     private final Set<Thread> backgroundNext = ConcurrentHashMap.newKeySet();
 
@@ -1192,14 +1183,6 @@ public final class HireRegistry {
             }
         }
         return false;
-    }
-
-    /**
-     * Lets go of the hire of the current thread that closed its registration and whose report was never kept, so a thread whose hire ended
-     * without recording leaves nothing among the running (Phase 1b H1).
-     */
-    public void releaseUnrecorded() {
-        releaseUnrecorded("the hire's run ended before its report was kept");
     }
 
     /**
