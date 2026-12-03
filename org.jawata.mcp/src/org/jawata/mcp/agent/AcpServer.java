@@ -178,6 +178,7 @@ public final class AcpServer {
             case "_jawata/brains" -> JsonRpcMessage.successResponse(id, brainsResult());
             case "_jawata/hire/transcript" -> hireTranscript(id, params);
             case "_jawata/hire/figures" -> JsonRpcMessage.successResponse(id, figuresResult());
+            case "_jawata/hire/team" -> JsonRpcMessage.successResponse(id, teamResult(params));
             case "_jawata/hire/brain" -> hireBrain(id, params);
             case "_jawata/hire/stop" -> hireStop(id, params);
             case "_jawata/hire/stopAll" -> hireStopAll(id, params);
@@ -203,6 +204,16 @@ public final class AcpServer {
         }
         result.putArray("notMeasured").add("chief-engineer: edit orders given where a tool existed. An instruction names a tool and does not "
             + "label an edit order, so none is counted against the chief engineer and its row reads 0 for want of a reading, not as a good result.");
+        return result;
+    }
+
+    /**
+     * The hires running under this chat session, as the engine's registry holds them (28h-bugfixes 1b H5): the Agent Control panel asks on
+     * every refresh and reconnect and while agents work, and draws a card for each, so no running hire is missing from it.
+     */
+    private ObjectNode teamResult(JsonNode params) {
+        ObjectNode result = JSON.createObjectNode();
+        result.set("running", JSON.valueToTree(HireRegistry.shared().teamOf(textField(params, "sessionId"))));
         return result;
     }
 

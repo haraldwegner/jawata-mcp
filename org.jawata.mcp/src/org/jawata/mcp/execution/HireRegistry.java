@@ -70,6 +70,8 @@ public final class HireRegistry {
         volatile int lastTestsFailed;
         /** What this hire last answered, in its own words, when its team was asked (Phase 1b H4); empty before its first answer. */
         volatile String lastAnswer = "";
+        /** The latest jawata calls this hire made, each with what the engine answered, short (Phase 1b H5). */
+        final java.util.concurrent.ConcurrentLinkedDeque<java.util.Map<String, String>> answers = new java.util.concurrent.ConcurrentLinkedDeque<>();
         /** The packages this hire has claimed to work in (Stage 24, M13); empty when it claimed none, and emptied when the hire ends. */
         volatile java.util.Set<String> claims = java.util.Set.of();
         /** When the claims were made, in milliseconds. */
@@ -1852,6 +1854,76 @@ public final class HireRegistry {
             }
         }
         return Optional.empty();
+    }
+
+    /** How many of a hire's calls, and of their jawata answers, its card unfolds: the latest ones (Phase 1b H5). */
+    static final int CALLS_SHOWN = 50;
+
+    /** How much of one jawata answer a card shows beside its call (Phase 1b H5). */
+    private static final int ANSWER_SHOWN = 300;
+
+    /**
+     * Keeps the answer of a jawata call a running hire made, short, so its card unfolds the call with what it answered (Phase 1b H5): the stream
+     * of a hire's brain records a call and never its result, and the engine, which answers every jawata call, is the one place that has it.
+     */
+    public void noteAnswer(String callerId, String tool, org.jawata.mcp.models.ToolResponse response) {
+        if (callerId == null || callerId.isEmpty() || response == null) {
+            return;
+        }
+        String answer;
+        if (response.isSuccess()) {
+            String data;
+            try {
+                data = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getData());
+            } catch (com.fasterxml.jackson.core.JsonProcessingException unwritable) {
+                data = String.valueOf(response.getData());
+            }
+            answer = data.length() > ANSWER_SHOWN ? data.substring(0, ANSWER_SHOWN) + "…" : data;
+        } else {
+            answer = "failed: " + String.valueOf(response.getError());
+            answer = answer.length() > ANSWER_SHOWN ? answer.substring(0, ANSWER_SHOWN) + "…" : answer;
+        }
+        for (Running hire : running) {
+            if (callerId.equals(hire.planId)) {
+                hire.answers.addLast(java.util.Map.of("tool", tool == null ? "" : tool, "answer", answer));
+                while (hire.answers.size() > CALLS_SHOWN) {
+                    hire.answers.pollFirst();
+                }
+            }
+        }
+    }
+
+    /**
+     * The hires running under one chat session as the engine holds them (Phase 1b H5): the Agent Control panel builds its cards from this list
+     * on every refresh and reconnect, so a hire that runs is never missing for want of an event the panel missed. Each row carries who the hire
+     * is, the hire above it when that is a hire too, the engine's facts and its latest calls and jawata answers.
+     */
+    public List<java.util.Map<String, Object>> teamOf(String sessionId) {
+        List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+        if (sessionId == null || sessionId.isEmpty()) {
+            return rows;
+        }
+        long now = System.currentTimeMillis();
+        for (Running hire : running) {
+            if (hire.planId.isEmpty() || !rootOf(hire.planId).equals(sessionId)) {
+                continue;
+            }
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("planId", hire.planId);
+            row.put("name", hire.name);
+            row.put("seat", hire.seat);
+            row.put("task", hire.task);
+            row.put("brain", hire.brain);
+            row.put("model", hire.model);
+            row.put("parentPlanId", labels.containsKey(hire.leadId) ? hire.leadId : "");
+            row.put("elapsedMs", now - hire.startedAtMs);
+            row.put("facts", facts(hire.planId, now, hire));
+            List<String> calls = hire.progress.calls();
+            row.put("calls", List.copyOf(calls.subList(Math.max(0, calls.size() - CALLS_SHOWN), calls.size())));
+            row.put("answers", List.copyOf(hire.answers));
+            rows.add(row);
+        }
+        return rows;
     }
 
     /** Keeps the counts of the last run_tests of the hire whose plan made the call (Phase 1b H3), which its facts show and its claims are held to. */
