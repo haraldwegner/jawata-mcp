@@ -2840,6 +2840,14 @@
  {
   "inputSchema": {
    "properties": {
+    "action": {
+     "description": "hire (default), or ask: put question to every hire under you; needs only question.",
+     "enum": [
+      "hire",
+      "ask"
+     ],
+     "type": "string"
+    },
     "boardFile": {
      "description": "Sprint ...-plan.md whose plan board is redrawn.",
      "type": "string"
@@ -2873,6 +2881,10 @@
     },
     "precedentOverride": {
      "description": "One line why to call despite a surfaced past failure; logged.",
+     "type": "string"
+    },
+    "question": {
+     "description": "ask: what to ask the team, e.g. what are you doing?",
      "type": "string"
     },
     "seat": {
@@ -2911,13 +2923,6 @@
      "type": "string"
     }
    },
-   "required": [
-    "seat",
-    "task",
-    "brief",
-    "steps",
-    "workingDirectory"
-   ],
    "type": "object"
   },
   "name": "hire"

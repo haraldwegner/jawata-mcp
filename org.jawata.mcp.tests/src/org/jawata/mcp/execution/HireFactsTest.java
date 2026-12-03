@@ -93,6 +93,28 @@ class HireFactsTest {
     }
 
     @Test
+    @DisplayName("C1b round 2: a lead's facts say how its last declared check came out while it still works; before any check they say nothing")
+    void theFactsSayTheLastCheckResult() {
+        HireRegistry hires = HireRegistry.shared();
+        Map<String, Object> before;
+        Map<String, Object> failed;
+        Map<String, Object> passed;
+        try (HireRegistry.Registration lead = hires.begin("pm", "h3 checks", "", "h3-checks-main", Optional.empty())) {
+            hires.planOpened("plan-h3-checks");
+            before = hires.factsOf("plan-h3-checks").orElseThrow();
+            hires.noteCheck("plan-h3-checks", 2, 3, "compile_workspace", false, "2 errors");
+            failed = hires.factsOf("plan-h3-checks").orElseThrow();
+            hires.noteCheck("plan-h3-checks", 2, 3, "compile_workspace", true, "");
+            passed = hires.factsOf("plan-h3-checks").orElseThrow();
+        }
+
+        assertAll(
+            () -> assertTrue(!before.containsKey("lastCheck"), "CONTROL: a lead with no check run showed one: " + before),
+            () -> assertEquals("check 2 of 3 (compile_workspace) did not pass: 2 errors", failed.get("lastCheck")),
+            () -> assertEquals("check 2 of 3 (compile_workspace) passed", passed.get("lastCheck")));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 1b H4, C1b A5: an agent's words are held to its tests and its plan steps: a contradicted claim is not backed, an agreeing one is backed, words naming nothing checkable are its opinion")
     void aClaimIsHeldToTheStepsAndTestsOrMarkedAnOpinion() {
         HireRegistry.TestCounts red = new HireRegistry.TestCounts(13, 12, 1);

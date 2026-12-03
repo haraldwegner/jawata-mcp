@@ -26,6 +26,13 @@ final class HireFacts {
     volatile String lastAnswer;
     /** The latest jawata calls this hire made, each with what the engine answered, short (Phase 1b H5). */
     final ConcurrentLinkedDeque<Map<String, String>> answers;
+    /**
+     * For each jawata tool, the position in the hire's call list of the last call an answer was paired to (C1b round 2): an answer comes when
+     * its call ends, so it belongs to the oldest call of its tool after that one, never to a call still running.
+     */
+    final java.util.Map<String, Integer> lastPaired = new java.util.HashMap<>();
+    /** The last declared check the engine ran for this lead between its turns, and how it came out (C1b round 2); null before its first. */
+    volatile HireRegistry.CheckResult lastCheck;
 
     HireFacts(long stateSinceMs, String textTail, String lastAnswer, ConcurrentLinkedDeque<Map<String, String>> answers) {
         this.stateSinceMs = stateSinceMs;

@@ -1470,6 +1470,11 @@ public final class HireRegistry {
         if (tests != null) {
             facts.put("lastTests", tests.passed() + " of " + tests.total() + " passed, " + tests.failed() + " failed");
         }
+        CheckResult check = hire.facts.lastCheck;
+        if (check != null) {
+            facts.put("lastCheck", "check " + check.number() + " of " + check.of() + " (" + check.tool() + ") "
+                + (check.passed() ? "passed" : "did not pass" + (check.why().isBlank() ? "" : ": " + check.why())));
+        }
         // Phase 1b H3: the plan steps whose checks passed, from the ledger
         stepsOf(hire.planId).ifPresent(steps -> facts.put("steps", steps[0] + " of " + steps[1] + " passed"));
         // Phase 1b (1b.2): a hire that works and has said nothing about what it does since it began is shown so
@@ -1603,7 +1608,8 @@ public final class HireRegistry {
             // 28h z201: the effective idle replaces the z102 guard: a lead with a hire working below it, at any depth, is not silent, and a whole
             // quiet chain is stopped, each hire judged by the smallest idle of itself and the hires below it.
             long idle = effectiveIdleSeconds(hire, now);
-            if (!hire.planId.isEmpty() && idle >= ceilingSeconds && hire.stalledForSeconds < 0) {
+            // C1b: a hire whose run has ended and whose report is still being kept is listed, not silent: there is nothing left to stop
+            if (!hire.closed && !hire.planId.isEmpty() && idle >= ceilingSeconds && hire.stalledForSeconds < 0) {
                 hire.stalledForSeconds = idle;
                 stopped.add(hire.thread);
                 hire.onStop.forEach(Runnable::run);
@@ -1808,7 +1814,8 @@ public final class HireRegistry {
             boolean gone = endedThen.get(hire) || delivery == Delivery.REFUSED;
             if (gone) {
                 ended++;
-            } else if (delivery == Delivery.NOW || hire.facts.waiting) {
+            } else if (delivery == Delivery.NOW || (delivery == null && hire.facts.waiting)) {
+                // C1b round 2: counted from what the inbox decided, so the count and the row's reason cannot disagree; read live only with no inbox
                 waiting++;
             } else {
                 working++;
@@ -1964,9 +1971,23 @@ public final class HireRegistry {
             answer = "failed: " + String.valueOf(response.getError());
             answer = answer.length() > ANSWER_SHOWN ? answer.substring(0, ANSWER_SHOWN) + "…" : answer;
         }
+        String bare = tool == null ? "" : tool;
         for (Running hire : running) {
             if (callerId.equals(hire.planId)) {
-                hire.facts.answers.addLast(java.util.Map.of("tool", tool == null ? "" : tool, "input", inputShown, "answer", answer));
+                // C1b round 2: the answer is tied to its call by the call's position: the oldest call of this tool after the last one paired,
+                // because an answer comes when its call ends; -1 when the brain streamed no such call
+                int callIndex = -1;
+                synchronized (hire.facts) {
+                    List<String> calls = hire.progress.calls();
+                    for (int at = hire.facts.lastPaired.getOrDefault(bare, -1) + 1; at < calls.size(); at++) {
+                        if (RunEffects.bareName(calls.get(at).strip().split("\\s+", 2)[0]).equals(bare)) {
+                            callIndex = at;
+                            hire.facts.lastPaired.put(bare, at);
+                            break;
+                        }
+                    }
+                }
+                hire.facts.answers.addLast(java.util.Map.of("tool", bare, "input", inputShown, "answer", answer, "callIndex", String.valueOf(callIndex)));
                 while (hire.facts.answers.size() > CALLS_SHOWN) {
                     hire.facts.answers.pollFirst();
                 }
@@ -2003,8 +2024,19 @@ public final class HireRegistry {
             row.put("elapsedMs", now - hire.startedAtMs);
             row.put("facts", facts(hire.planId, now, hire));
             List<String> calls = hire.progress.calls();
-            row.put("calls", List.copyOf(calls.subList(Math.max(0, calls.size() - CALLS_SHOWN), calls.size())));
-            row.put("answers", List.copyOf(hire.facts.answers));
+            int shownFrom = Math.max(0, calls.size() - CALLS_SHOWN);
+            row.put("calls", List.copyOf(calls.subList(shownFrom, calls.size())));
+            // each answer names the call it belongs to by its position in the calls shown; one whose call is not shown, or was not streamed, is left out
+            List<java.util.Map<String, Object>> answers = new java.util.ArrayList<>();
+            for (java.util.Map<String, String> kept : hire.facts.answers) {
+                int at = Integer.parseInt(kept.getOrDefault("callIndex", "-1")) - shownFrom;
+                if (at >= 0) {
+                    java.util.Map<String, Object> shown = new java.util.LinkedHashMap<>(kept);
+                    shown.put("callIndex", at);
+                    answers.add(shown);
+                }
+            }
+            row.put("answers", answers);
             rows.add(row);
         }
         return rows;
@@ -2043,6 +2075,22 @@ public final class HireRegistry {
 
     /** The counts of one run_tests, kept together so a reader never mixes two runs (C1b R1). */
     record TestCounts(int total, int passed, int failed) {
+    }
+
+    /** One run of a lead's declared check between its turns: which check of how many, its tool, whether it passed and why not (C1b round 2). */
+    record CheckResult(int number, int of, String tool, boolean passed, String why) {
+    }
+
+    /**
+     * Keeps how the declared check the engine just ran for this lead came out (Phase 1b H3, C1b round 2): a lead's checks run between its turns,
+     * so its facts say the last result while it still works, and not only when it ends.
+     */
+    public void noteCheck(String planId, int number, int of, String tool, boolean passed, String why) {
+        for (Running hire : running) {
+            if (planId != null && !planId.isEmpty() && planId.equals(hire.planId)) {
+                hire.facts.lastCheck = new CheckResult(number, of, tool == null ? "" : tool, passed, why == null ? "" : why);
+            }
+        }
     }
 
     /** How long a working hire may go without its first STEP line before its facts say the kick-off is missing (Phase 1b, row 1b.2). */

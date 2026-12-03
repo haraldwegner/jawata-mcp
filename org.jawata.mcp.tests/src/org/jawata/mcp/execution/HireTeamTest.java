@@ -28,6 +28,7 @@ class HireTeamTest {
             try (HireRegistry.Registration hire = HireRegistry.shared().begin(seat, "h5 " + planId, "h5 task of " + planId, leadId, Optional.empty())) {
                 HireRegistry.shared().planOpened(planId);
                 HireRegistry.shared().noteToolCall("search_symbols HireRegistry");
+                HireRegistry.shared().noteToolCall("run_tests LeadLoopTest");
                 registered.countDown();
                 end.await();
             } catch (InterruptedException ended) {
@@ -73,7 +74,8 @@ class HireTeamTest {
             () -> assertEquals("plan-h5-pm", developer.get("parentPlanId"), "the developer's lead: " + developer),
             () -> assertEquals("", team.get(0).get("parentPlanId"), "a hire of the principal has no hire above it: " + team.get(0)),
             () -> assertTrue(developer.get("facts") instanceof Map<?, ?> facts && "working".equals(facts.get("state")), "the facts: " + developer),
-            () -> assertEquals(List.of("search_symbols HireRegistry"), developer.get("calls"), "the calls: " + developer),
+            () -> assertEquals(List.of("search_symbols HireRegistry", "run_tests LeadLoopTest"), developer.get("calls"), "the calls: " + developer),
+            () -> assertTrue(String.valueOf(developer.get("answers")).contains("callIndex=1"), "the run_tests answer is not tied to the run_tests call: " + developer),
             () -> assertTrue(developer.get("answers") instanceof List<?> answers && answers.size() == 1
                 && String.valueOf(answers).contains("run_tests") && String.valueOf(answers).contains("\"failed\":0"), "the jawata answers: " + developer),
             () -> assertTrue(String.valueOf(developer.get("answers")).contains("{\"scope\":\"LeadLoopTest\"}"), "a jawata answer came without its call's input: " + developer),
@@ -117,6 +119,77 @@ class HireTeamTest {
             () -> assertTrue(afterRead.stream().noneMatch(row -> "plan-h1-developer".equals(row.get("planId"))), "a hire whose report was read is still listed as unread: " + afterRead),
             () -> assertTrue(endedAfterRead.stream().anyMatch(row -> "plan-h1-developer".equals(row.get("planId")) && "done".equals(row.get("state"))),
                 "the ended hire is not listed with how it ended: " + endedAfterRead));
+    }
+
+    @Test
+    @DisplayName("C1b suite: a background hire whose run ended and whose report is not yet kept is not stopped for silence; it is not silent, it has ended")
+    void aHireWhoseRunEndedIsNotStoppedForSilence() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        Thread hire = new Thread(() -> {
+            hires.nextHireIsBackground();
+            try (HireRegistry.Registration developer = hires.begin("developer", "c1b ended not silent", "", "c1b-silence-lead", Optional.empty())) {
+                hires.planOpened("plan-c1b-ended");
+            }
+        });
+        hire.start();
+        hire.join(5_000);
+        List<String> stopped;
+        try {
+            stopped = hires.stopStalled(0);
+        } finally {
+            // its report is kept now, which lets it go, so nothing of this test stays registered
+            hires.record("developer", "c1b ended not silent",
+                new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("plan", "plan-c1b-ended").put("name", "x").put("cleanExit", true).put("answer", "done"));
+        }
+
+        String label = hires.labelOf("plan-c1b-ended");
+        assertTrue(!label.equals("plan-c1b-ended") && !stopped.contains(label), "THE CLAIM: an ended hire was stopped for silence: " + label + " in " + stopped);
+    }
+
+    @Test
+    @DisplayName("C1b round 2: an answer is tied to the oldest call of its tool that has none, so a call still running never shows an earlier call's answer")
+    void anAnswerIsTiedToItsOwnCallAndNeverToOneStillRunning() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        hires.speaksFor("h5-pair-key", "h5-pair-chat");
+        CountDownLatch called = new CountDownLatch(1);
+        CountDownLatch end = new CountDownLatch(1);
+        Thread hire = new Thread(() -> {
+            try (HireRegistry.Registration developer = hires.begin("developer", "h5 pairing", "", "h5-pair-key", Optional.empty())) {
+                hires.planOpened("plan-h5-pair");
+                hires.noteToolCall("run_tests FirstTest");
+                hires.noteToolCall("search_symbols Foo");
+                hires.noteToolCall("run_tests SecondTest");
+                called.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        hire.setDaemon(true);
+        hire.start();
+        List<Map<String, Object>> afterOne;
+        List<Map<String, Object>> afterTwo;
+        try {
+            assertTrue(called.await(5, TimeUnit.SECONDS), "the hire made no calls");
+            hires.noteAnswer("plan-h5-pair", "run_tests", null, ToolResponse.success(Map.of("first", true)));
+            afterOne = hires.teamOf("h5-pair-chat");
+            hires.noteAnswer("plan-h5-pair", "run_tests", null, ToolResponse.success(Map.of("second", true)));
+            afterTwo = hires.teamOf("h5-pair-chat");
+        } finally {
+            end.countDown();
+            hire.join(5_000);
+        }
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> one = (List<Map<String, Object>>) afterOne.get(0).get("answers");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> two = (List<Map<String, Object>>) afterTwo.get(0).get("answers");
+        assertAll(
+            () -> assertEquals(1, one.size(), "after one answer: " + one),
+            () -> assertEquals(0, one.get(0).get("callIndex"), "THE CLAIM: the first answer is not tied to the first run_tests call: " + one),
+            () -> assertTrue(String.valueOf(one.get(0).get("answer")).contains("first")),
+            () -> assertEquals(2, two.get(1).get("callIndex"), "the second answer is not tied to the second run_tests call: " + two),
+            () -> assertTrue(String.valueOf(two.get(1).get("answer")).contains("second")));
     }
 
     @Test

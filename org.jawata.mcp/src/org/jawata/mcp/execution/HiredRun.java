@@ -506,6 +506,9 @@ public final class HiredRun {
                 ? new GateOutcome(step.tool(), step.gateArguments(), UpwardMessageGate.refusals(answer).size(), true)
                 : declaredGates.run(step);
             PlanLedger.Advance advance = plans.advanceIfGatePassed(plan, gate);
+            // C1b round 2: the lead's facts say how its last declared check came out while it still works
+            HireRegistry.shared().noteCheck(plan.value(), step.index() + 1, planned.size(), step.tool(), advance.advanced(),
+                advance.advanced() ? "" : advance.refusedBecause());
             if (!advance.advanced()) {
                 return Optional.of(new AcpBrainSession.OpenCheck(advance.currentStep() + 1, "[jawata] Your hire is not finished: its declared check "
                     + (step.index() + 1) + " of " + planned.size() + " (" + step.tool() + ") did not pass: " + advance.refusedBecause()
