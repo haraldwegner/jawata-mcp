@@ -42,4 +42,27 @@ class HireFactsTest {
                 "CONTROL: a hire that made no call and wrote nothing showed one: " + beforeAnything),
             () -> assertEquals(Optional.empty(), hires.factsOf("plan-h3-nobody"), "CONTROL: facts for a plan no hire holds"));
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H3: the counts of a hire's run_tests answer, as the engine keeps every test run, reach that hire's facts; another caller's run does not")
+    void aRunTestsAnswerReachesTheHiresFacts() {
+        HireRegistry hires = HireRegistry.shared();
+        Map<String, Object> before;
+        Map<String, Object> after;
+        try (HireRegistry.Registration developer = hires.begin("developer", "h3 test facts", "", "h3-tests-lead", Optional.empty())) {
+            hires.planOpened("plan-h3-tests");
+            before = hires.factsOf("plan-h3-tests").orElseThrow();
+            TestRuns.shared().record("plan-h3-someone-else", "run_tests",
+                org.jawata.mcp.models.ToolResponse.success(Map.of("summary", Map.of("total", 4, "passed", 4, "failed", 0))));
+            TestRuns.shared().record("plan-h3-tests", "run_tests",
+                org.jawata.mcp.models.ToolResponse.success(Map.of("summary", Map.of("total", 13, "passed", 12, "failed", 1))));
+            after = hires.factsOf("plan-h3-tests").orElseThrow();
+            TestRuns.shared().take("plan-h3-tests");
+            TestRuns.shared().take("plan-h3-someone-else");
+        }
+
+        assertAll(
+            () -> assertTrue(!before.containsKey("lastTests"), "CONTROL: a hire that ran no tests showed a test run: " + before),
+            () -> assertEquals("12 of 13 passed, 1 failed", after.get("lastTests"), "the hire's own run is not in its facts: " + after));
+    }
 }

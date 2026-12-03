@@ -252,6 +252,9 @@ public class HireTool extends NeutralTool {
             turn of the hiring seat (or ask hire_wait): start parallel hires, then end your turn. A hire has no
             limit of time, cost or number of calls.
             A claim overlapping a running hire's is refused.
+
+            hire(action="ask", question="...") asks every hire under you what it is doing: a waiting lead
+            answers in its own words, a working hire is answered from what ran. Starts no hire.
             """;
     }
 
@@ -288,11 +291,15 @@ public class HireTool extends NeutralTool {
             "description", "Paths of the files or folders this hire changes."));
         properties.put("workingDirectory", Map.of("type", "string",
             "description", "Where the brain runs, reads and may write. REQUIRED."));
+        properties.put("action", Map.of("type", "string", "enum", List.of("hire", "ask"),
+            "description", "hire (default), or ask: put question to every hire under you; needs only question."));
+        properties.put("question", Map.of("type", "string",
+            "description", "ask: what to ask the team, e.g. what are you doing?"));
+        // 28h-bugfixes 1b H4: seat, task, brief, steps and workingDirectory are required of a hire, which refuses each one missing by name; an
+        // ask needs none of them, so the schema lists none as required
         return Map.of(
             "type", "object",
-            "properties", properties,
-            "required",
-            List.of("seat", "task", "brief", "steps", "workingDirectory"));
+            "properties", properties);
     }
 
     /**
@@ -316,7 +323,35 @@ public class HireTool extends NeutralTool {
     public ToolResponse execute(JsonNode arguments) {
         // The caller is read here, on the thread the call arrived on: a hire started on an engine thread would find no caller there.
         HireCall call = new HireCall(arguments, org.jawata.mcp.models.CallerIdentity.serving());
+        if (arguments != null && "ask".equals(arguments.path("action").asText("hire"))) {
+            return askTheTeam(arguments, call.getServing());
+        }
         return startInBackground(arguments, call);
+    }
+
+    /** How long asking the team waits for the waiting leads' own answers: under the minute after which some clients give up on a call. */
+    static final long ASK_WAIT_MILLIS = 45_000;
+
+    /**
+     * Asks every hire under the caller what it is doing (28h-bugfixes 1b H4, his rule: "ask what they are really doing and not what the machine
+     * tells me"): one call of the tool main already holds, so no role file changes. The answer is the engine's: the tree of hires with their
+     * facts and, under them, each waiting lead's own words, and every count filled in by the engine.
+     */
+    private ToolResponse askTheTeam(JsonNode arguments, java.util.Optional<org.jawata.mcp.models.CallerIdentity> serving) {
+        String question = arguments.path("question").asText("").strip();
+        if (question.isEmpty()) {
+            return ToolResponse.invalidParameter("question", "say what to ask the team, for example question=\"what are you doing?\"");
+        }
+        String asker = serving.map(org.jawata.mcp.models.CallerIdentity::id).orElse("");
+        if (asker.isEmpty()) {
+            return ToolResponse.error("CALLER_UNKNOWN", "the engine does not know who is asking, so it cannot tell which hires are yours",
+                "ask from the session that started the hires");
+        }
+        String name = HireRegistry.shared().seatOfCaller(asker).orElse("main");
+        Map<String, Object> answer = new LinkedHashMap<>(HireRegistry.shared().askTeam(asker, name, question, ASK_WAIT_MILLIS));
+        answer.put("next", "Write one summary for the person of who is doing what, from these rows. Take every count from counts and from each"
+            + " row's facts and write none of your own; an agent's words are only what its row says, and a row marked claim not backed is said so.");
+        return ToolResponse.success(answer);
     }
 
     /**

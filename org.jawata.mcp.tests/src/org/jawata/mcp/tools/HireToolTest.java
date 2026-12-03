@@ -3583,6 +3583,47 @@ class HireToolTest {
         }
     }
 
+    @Test
+    @DisplayName("28h-bugfixes 1b H4: main asks its team through the hire tool it already holds (action ask): the answer is the engine's tree of the hires under it with the engine's counts, and no brain starts")
+    void mainAsksItsTeamThroughTheHireTool() throws Exception {
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
+        Thread developer = new Thread(() -> {
+            try (HireRegistry.Registration hire = HireRegistry.shared().begin("developer", "h4 ask the team", "writing the ask test", "h4-ask-main",
+                Optional.empty())) {
+                HireRegistry.shared().planOpened("plan-h4-ask-dev");
+                registered.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        developer.setDaemon(true);
+        developer.start();
+        try {
+            assertTrue(registered.await(5, java.util.concurrent.TimeUnit.SECONDS), "the hire did not register");
+            HireTool tool = plainToolWithSettings(aHostThatMustNotSpawn(), Map.of());
+            ObjectNode ask = JSON.createObjectNode().put("action", "ask").put("question", "what are you doing?");
+            ToolResponse answered = org.jawata.mcp.models.CallerIdentity.supplied("h4-ask-main").speaking(() -> tool.execute(ask));
+            ToolResponse nobodys = org.jawata.mcp.models.CallerIdentity.supplied("h4-ask-nobody").speaking(() -> tool.execute(ask));
+            ToolResponse unasked = org.jawata.mcp.models.CallerIdentity.supplied("h4-ask-main")
+                .speaking(() -> tool.execute(JSON.createObjectNode().put("action", "ask")));
+            Map<String, Object> data = dataOf(answered);
+            JsonNode tree = JSON.valueToTree(data);
+            assertAll(
+                () -> assertEquals(1, tree.path("counts").path("hires").asInt(-1), "the hire under main was not counted: " + tree),
+                () -> assertEquals("plan-h4-ask-dev", tree.path("team").path(0).path("planId").asText(), "the team: " + tree),
+                () -> assertEquals("writing the ask test", tree.path("team").path(0).path("task").asText(), "the row lost the hire's task: " + tree),
+                () -> assertEquals("the engine, from what ran", tree.path("team").path(0).path("answeredBy").asText(), "a hire that is not a lead: " + tree),
+                () -> assertTrue(tree.path("next").asText().contains("one summary"), "main is not told to write one summary from the engine's counts: " + tree),
+                () -> assertEquals(0, JSON.valueToTree(dataOf(nobodys)).path("counts").path("hires").asInt(-1), "CONTROL: a caller with no hires was shown someone's"),
+                () -> assertFalse(unasked.isSuccess(), "an ask without a question was answered"));
+        } finally {
+            end.countDown();
+            developer.join(5_000);
+        }
+    }
+
     /** A hire tool that runs the hire to its end, whose host settings are exactly these, by key. */
     private HireTool toolWithSettings(HostProcesses processes, Map<String, String> settings) {
         return new Finishing(processes, artifacts, plans, () -> events, () -> aRegistryWithACleanGate(),

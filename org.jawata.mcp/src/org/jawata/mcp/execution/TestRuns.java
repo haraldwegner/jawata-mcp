@@ -39,6 +39,13 @@ public final class TestRuns {
         if (!"run_tests".equals(tool)) {
             return;
         }
+        // Phase 1b H3: the counts of the run go on the hire's facts too, where its claims about its tests are held to them
+        if (response != null && response.isSuccess() && response.getData() != null) {
+            JsonNode summary = MAPPER.valueToTree(response.getData()).path("summary");
+            if (summary.path("total").isNumber()) {
+                HireRegistry.shared().noteTestResult(callerId, summary.path("total").asInt(), summary.path("passed").asInt(), summary.path("failed").asInt());
+            }
+        }
         Deque<TestFirst.Run> kept = byCaller.computeIfAbsent(callerId, id -> new ArrayDeque<>());
         synchronized (kept) {
             kept.addLast(classify(response));

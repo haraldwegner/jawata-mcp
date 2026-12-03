@@ -369,9 +369,26 @@ public final class AcpBrainSession {
                     // Phase 1b H3: the engine keeps that this lead waits, and for whom, until its next turn begins
                     HireRegistry.shared().nowWaiting();
                     try {
-                        reports = inbox.awaitWhileOut(
-                            ceilings.wallClock() == null ? DEATH_CHECK_MILLIS : Math.min(ceilings.wallClock().toMillis(), DEATH_CHECK_MILLIS),
-                            () -> !brain.lost() && !HireRegistry.shared().runningNamesFor(leadId).isEmpty());
+                        while (true) {
+                            // Phase 1b H4: a question put to the waiting lead is given an answer-only turn; the lead answers in its own words and
+                            // goes on waiting, its plan, its hires and their reports untouched
+                            for (Optional<HireRegistry.Question> asked = inbox.takeQuestion(); asked.isPresent() && !brain.lost();
+                                    asked = inbox.takeQuestion()) {
+                                brain.turn(asked.get().prompt(), List.of(), ceilings, onText, toolUpdates, onThinking);
+                                HiredBrain.Outcome answering = brain.outcome();
+                                HireRegistry.shared().answered(asked.get(), brain.lost() ? "" : answering.text());
+                                steps += answering.toolSteps();
+                                names.addAll(answering.toolNames());
+                                calls.addAll(answering.toolCalls());
+                                toolMillis += answering.toolMillis();
+                            }
+                            reports = inbox.awaitWhileOut(
+                                ceilings.wallClock() == null ? DEATH_CHECK_MILLIS : Math.min(ceilings.wallClock().toMillis(), DEATH_CHECK_MILLIS),
+                                () -> !brain.lost() && !HireRegistry.shared().runningNamesFor(leadId).isEmpty() && !inbox.hasQuestion());
+                            if (!reports.isEmpty() || brain.lost() || !inbox.hasQuestion()) {
+                                break;
+                            }
+                        }
                     } finally {
                         HireRegistry.shared().nowWorking();
                     }
@@ -406,6 +423,13 @@ public final class AcpBrainSession {
                 if (ceilings.maxToolSteps() > 0 && steps >= ceilings.maxToolSteps()) {
                     break;
                 }
+                // Phase 1b H4: a question put to the lead while it worked, and no wait came to answer it in, goes before this prompt
+                StringBuilder askedBefore = new StringBuilder();
+                for (Optional<HireRegistry.Question> asked = inbox.takeQuestion(); asked.isPresent(); asked = inbox.takeQuestion()) {
+                    askedBefore.append(asked.get().before());
+                    HireRegistry.shared().answered(asked.get(), "");
+                }
+                next = askedBefore + next;
                 conversation.turn(next, List.of(), left, onText, toolUpdates, onThinking);
                 if (!conversation.lost()) {
                     // the brain answered the turn that showed it these reports; a brain that died in it read none, and closing the inbox hands them up

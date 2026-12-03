@@ -198,6 +198,9 @@ public class FakeAcpAgent {
                     + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"l1\",\"status\":\"completed\"}}}");
             }
             chunk(session, "done");
+        } else if (text.startsWith("ANSWER ONLY.")) {
+            // a question put to a waiting lead (28h-bugfixes 1b H4): it answers in its own words, from what this session holds, and does nothing else
+            chunk(session, "answer: " + (Files.exists(memory) ? Files.readString(memory) : "nothing") + "; tests green");
         } else if (text.contains("SAYSTEPS")) {
             // a hired seat that tells its lead what it is doing (28h z85), in pieces as a real brain streams its text
             chunk(session, "STEP: I will look at");

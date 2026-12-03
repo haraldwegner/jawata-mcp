@@ -64,6 +64,12 @@ public final class HireRegistry {
         volatile long lastCallAtMs;
         /** The end of what this hire's brain has written, enough to hold its last sentence (Phase 1b H3). */
         volatile String textTail = "";
+        /** The counts of this hire's last run_tests through jawata (Phase 1b H3); the total is negative before its first. */
+        volatile int lastTestsTotal = -1;
+        volatile int lastTestsPassed;
+        volatile int lastTestsFailed;
+        /** What this hire last answered, in its own words, when its team was asked (Phase 1b H4); empty before its first answer. */
+        volatile String lastAnswer = "";
         /** The packages this hire has claimed to work in (Stage 24, M13); empty when it claimed none, and emptied when the hire ends. */
         volatile java.util.Set<String> claims = java.util.Set.of();
         /** When the claims were made, in milliseconds. */
@@ -589,6 +595,30 @@ public final class HireRegistry {
             return reports.isEmpty();
         }
 
+        /** The questions put to this lead while its team was asked (Phase 1b H4), in the order asked, until its run gives each a turn. */
+        private final java.util.concurrent.ConcurrentLinkedQueue<Question> questions = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+        /** Puts a question to this lead; false once the inbox is closed, when nobody would ever give it a turn. */
+        boolean ask(Question question) {
+            synchronized (this) {
+                if (closed) {
+                    return false;
+                }
+                questions.add(question);
+            }
+            return true;
+        }
+
+        /** The oldest question put to this lead and not yet given a turn; none when there is none. */
+        public Optional<Question> takeQuestion() {
+            return Optional.ofNullable(questions.poll());
+        }
+
+        /** Whether a question waits for this lead's turn. */
+        public boolean hasQuestion() {
+            return !questions.isEmpty();
+        }
+
         /**
          * Closes this inbox and hands up every report the lead's brain was not shown and did not answer, whatever way the lead's run ended (its
          * brain died, a ceiling stopped it, a report came after its last turn): they are held until the lead ends and then go to its chat
@@ -604,6 +634,10 @@ public final class HireRegistry {
                 reports.drainTo(unread);
             }
             inboxes.remove(leadId, this);
+            // a question its run never gave a turn has no answer coming: whoever waits for it is told so at once
+            for (Question unasked = questions.poll(); unasked != null; unasked = questions.poll()) {
+                unasked.answer.complete(null);
+            }
             unsubscribe.run();
             if (!heldForItsLead(leadId, unread)) {
                 unread.forEach(HireRegistry.this::retell);
@@ -1366,22 +1400,30 @@ public final class HireRegistry {
         long now = System.currentTimeMillis();
         for (Running hire : running) {
             if (planId.equals(hire.planId)) {
-                java.util.Map<String, Object> facts = new java.util.LinkedHashMap<>();
-                facts.put("state", hire.closed ? "ended, report not yet kept" : hire.waiting ? "waiting" : "working");
-                facts.put("sinceSeconds", Math.max(0, now - hire.stateSinceMs) / 1000);
-                if (hire.waiting && !hire.closed) {
-                    facts.put("waitingFor", runningNamesFor(planId));
-                }
-                List<String> calls = hire.progress.calls();
-                if (!calls.isEmpty() && hire.lastCallAtMs > 0) {
-                    facts.put("currentCall", calls.get(calls.size() - 1));
-                    facts.put("currentCallSeconds", Math.max(0, now - hire.lastCallAtMs) / 1000);
-                }
-                lastSentence(hire.textTail).ifPresent(said -> facts.put("lastSaid", said));
+                java.util.Map<String, Object> facts = facts(planId, now, hire);
                 return Optional.of(facts);
             }
         }
         return Optional.empty();
+    }
+
+    private java.util.Map<String, Object> facts(String planId, long now, Running hire) {
+        java.util.Map<String, Object> facts = new java.util.LinkedHashMap<>();
+        facts.put("state", hire.closed ? "ended, report not yet kept" : hire.waiting ? "waiting" : "working");
+        facts.put("sinceSeconds", Math.max(0, now - hire.stateSinceMs) / 1000);
+        if (hire.waiting && !hire.closed) {
+            facts.put("waitingFor", runningNamesFor(planId));
+        }
+        List<String> calls = hire.progress.calls();
+        if (!calls.isEmpty() && hire.lastCallAtMs > 0) {
+            facts.put("currentCall", calls.get(calls.size() - 1));
+            facts.put("currentCallSeconds", Math.max(0, now - hire.lastCallAtMs) / 1000);
+        }
+        if (hire.lastTestsTotal >= 0) {
+            facts.put("lastTests", hire.lastTestsPassed + " of " + hire.lastTestsTotal + " passed, " + hire.lastTestsFailed + " failed");
+        }
+        lastSentence(hire.textTail).ifPresent(said -> facts.put("lastSaid", said));
+        return facts;
     }
 
     /** How much of a hire's own text is kept to find its last sentence in (Phase 1b H3). */
@@ -1608,5 +1650,218 @@ public final class HireRegistry {
             }
         }
         return names;
+    }
+
+    /**
+     * A question put to one hire when its team is asked (Phase 1b H4, his rule: "ask what they are really doing and not what the machine tells
+     * me"). A lead that waits for its hires is given it as an answer-only turn and answers in its own words; one inside a turn is given it
+     * when that turn ends, because a second prompt into a running turn cancels it.
+     */
+    public static final class Question {
+        private final String asker;
+        private final String text;
+        private final java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
+
+        Question(String asker, String text) {
+            this.asker = asker == null || asker.isBlank() ? "your principal" : asker.strip();
+            this.text = text == null ? "" : text.strip();
+        }
+
+        /** The answer-only turn a waiting lead is given: it answers about its own work and goes back to waiting. */
+        public String prompt() {
+            return "ANSWER ONLY. " + asker + " asks the team: \"" + text + "\"\n"
+                + "Answer in your own words, in two or three sentences, about your own work only: what you are really doing now and what you wait "
+                + "for. Do not start work, do not call a tool, do not hire, and do not end: after this answer you go on waiting for your hires' reports.";
+        }
+
+        /** What goes before the next prompt of a lead that was asked inside a turn and gets no wait to answer in. */
+        public String before() {
+            return "Asked while you worked, by " + asker + ": \"" + text + "\" Answer it first, in one or two sentences of your own, then go on.\n\n";
+        }
+    }
+
+    /**
+     * Keeps what the hire on the current thread answered to a question, in its own words, and hands it to whoever is waiting for it (Phase 1b
+     * H4). An empty answer counts as none.
+     */
+    public void answered(Question question, String said) {
+        String words = said == null ? "" : said.strip();
+        for (Running hire : running) {
+            if (hire.thread == Thread.currentThread() && !words.isEmpty()) {
+                hire.lastAnswer = words;
+            }
+        }
+        question.answer.complete(words.isEmpty() ? null : words);
+    }
+
+    /**
+     * Asks every hire under this asker, at the same time and each for itself only, what it is doing (Phase 1b H4). A lead that waits for its
+     * hires answers in its own words in an answer-only turn, and the answers are awaited together up to {@code waitMillis}; a hire inside a
+     * turn is answered for by the engine from what ran, and a lead among them gets the question when its turn ends. No level summarises
+     * another: the answer is the tree of hires, each row with the engine's facts and, under them, the agent's own words; a claim about tests
+     * that what ran contradicts is marked. Every count is the engine's.
+     *
+     * @param askerId the caller id the asker's hires were issued under
+     * @param asker   how the question names its asker to the agents
+     */
+    public java.util.Map<String, Object> askTeam(String askerId, String asker, String question, long waitMillis) {
+        List<Running> team = new java.util.ArrayList<>();
+        for (Running hire : running) {
+            if (isUnder(hire, askerId)) {
+                team.add(hire);
+            }
+        }
+        java.util.Map<Running, Question> askedNow = new java.util.HashMap<>();
+        java.util.Set<Running> askedLater = new java.util.HashSet<>();
+        for (Running hire : team) {
+            Inbox inbox = hire.planId.isEmpty() || hire.closed ? null : inboxes.get(hire.planId);
+            boolean waits = hire.waiting;
+            Question asking = new Question(asker, question);
+            if (inbox != null && inbox.ask(asking)) {
+                if (waits) {
+                    askedNow.put(hire, asking);
+                } else {
+                    askedLater.add(hire);
+                }
+            }
+        }
+        long deadline = System.currentTimeMillis() + Math.max(0, waitMillis);
+        long now = System.currentTimeMillis();
+        int working = 0;
+        int waiting = 0;
+        int ownWords = 0;
+        int fromFacts = 0;
+        int notBacked = 0;
+        java.util.Map<String, java.util.Map<String, Object>> rows = new java.util.LinkedHashMap<>();
+        for (Running hire : team) {
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("name", hire.name);
+            row.put("seat", hire.seat);
+            row.put("planId", hire.planId);
+            if (!hire.task.isEmpty()) {
+                row.put("task", hire.task);
+            }
+            row.put("facts", facts(hire.planId, now, hire));
+            if (hire.waiting) {
+                waiting++;
+            } else {
+                working++;
+            }
+            Optional<String> says = Optional.ofNullable(askedNow.get(hire)).flatMap(asked -> answerBy(asked, deadline));
+            if (says.isPresent()) {
+                ownWords++;
+                row.put("says", says.get());
+                row.put("saysIs", "its own words");
+                Optional<String> claim = claimAgainstTests(says.get(), hire.lastTestsTotal, hire.lastTestsFailed);
+                if (claim.isPresent()) {
+                    notBacked++;
+                    row.put("claim", claim.get());
+                }
+            } else {
+                fromFacts++;
+                row.put("answeredBy", "the engine, from what ran");
+                row.put("questionDelivered", askedNow.containsKey(hire) ? "asked; no answer within " + Math.max(0, waitMillis) / 1000 + " s"
+                    : askedLater.contains(hire) ? "when its turn ends"
+                    : "never: it hires nobody, so no turn follows the one it is in; its report answers when it ends");
+                if (!hire.lastAnswer.isEmpty()) {
+                    row.put("saidEarlier", hire.lastAnswer);
+                }
+            }
+            soFarOfPlan(hire.planId).ifPresent(so -> row.put("soFar", HireReport.soFar(so, usedUnder(hire.planId))));
+            rows.put(hire.planId.isEmpty() ? "thread:" + hire.thread.getId() : hire.planId, row);
+        }
+        List<java.util.Map<String, Object>> top = new java.util.ArrayList<>();
+        for (Running hire : team) {
+            java.util.Map<String, Object> row = rows.get(hire.planId.isEmpty() ? "thread:" + hire.thread.getId() : hire.planId);
+            java.util.Map<String, Object> above = hire.leadId.isEmpty() ? null : rows.get(hire.leadId);
+            if (above == null || above == row) {
+                top.add(row);
+            } else {
+                @SuppressWarnings("unchecked")
+                List<java.util.Map<String, Object>> under = (List<java.util.Map<String, Object>>) above.computeIfAbsent("team", key -> new java.util.ArrayList<>());
+                under.add(row);
+            }
+        }
+        java.util.Map<String, Object> counts = new java.util.LinkedHashMap<>();
+        counts.put("hires", team.size());
+        counts.put("working", working);
+        counts.put("waiting", waiting);
+        counts.put("ownWords", ownWords);
+        counts.put("fromFacts", fromFacts);
+        counts.put("claimsNotBacked", notBacked);
+        java.util.Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        answer.put("question", question == null ? "" : question.strip());
+        answer.put("counts", counts);
+        answer.put("team", top);
+        return answer;
+    }
+
+    /** The answer to this question if it comes before the deadline; none when the agent did not answer in time or its run ended first. */
+    private static Optional<String> answerBy(Question asked, long deadline) {
+        try {
+            return Optional.ofNullable(asked.answer.get(Math.max(1, deadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS));
+        } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException late) {
+            return Optional.empty();
+        } catch (InterruptedException cut) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        }
+    }
+
+    /** Whether this hire was issued by the asker or by a hire under it; a principal's key also reaches the chat it speaks for. */
+    private boolean isUnder(Running hire, String askerId) {
+        if (askerId == null || askerId.isEmpty() || askerId.equals(hire.planId)) {
+            return false;
+        }
+        String chat = speakingKeys.contains(askerId) ? rootOf(askerId) : askerId;
+        String current = hire.leadId;
+        for (int steps = 0; steps < LEVELS_BELOW && current != null && !current.isEmpty(); steps++) {
+            if (current.equals(askerId) || current.equals(chat)) {
+                return true;
+            }
+            current = issuedBy.get(current);
+        }
+        return false;
+    }
+
+    /**
+     * Whether an agent's words about its tests agree with its own last run_tests (Phase 1b H4): a mismatch is named, a claim the engine cannot
+     * check, or a hire that ran no tests through jawata, is left as the agent's opinion.
+     */
+    static Optional<String> claimAgainstTests(String says, int total, int failed) {
+        if (says == null || total < 0) {
+            return Optional.empty();
+        }
+        String words = says.toLowerCase(java.util.Locale.ROOT);
+        boolean green = words.matches("(?s).*\\b(tests?|suite)\\b.{0,40}\\b(green|pass(es|ed|ing)?)\\b.*");
+        boolean red = words.matches("(?s).*\\b(tests?|suite)\\b.{0,40}\\b(red|fail(s|ed|ing)?)\\b.*");
+        if (green && !red && failed > 0) {
+            return Optional.of("claim not backed: it says the tests are green; its last run_tests had " + failed + " of " + total + " failing");
+        }
+        if (red && !green && failed == 0 && total > 0) {
+            return Optional.of("claim not backed: it says tests fail; its last run_tests had all " + total + " passing");
+        }
+        return Optional.empty();
+    }
+
+    /** The last answer this hire gave to a question in its own words (Phase 1b H4); none when it was never asked or did not answer. */
+    public Optional<String> lastAnswerOf(String planId) {
+        for (Running hire : running) {
+            if (!planId.isEmpty() && planId.equals(hire.planId)) {
+                return hire.lastAnswer.isEmpty() ? Optional.empty() : Optional.of(hire.lastAnswer);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Keeps the counts of the last run_tests of the hire whose plan made the call (Phase 1b H3), which its facts show and its claims are held to. */
+    public void noteTestResult(String callerId, int total, int passed, int failed) {
+        for (Running hire : running) {
+            if (callerId != null && !callerId.isEmpty() && callerId.equals(hire.planId)) {
+                hire.lastTestsTotal = total;
+                hire.lastTestsPassed = passed;
+                hire.lastTestsFailed = failed;
+            }
+        }
     }
 }

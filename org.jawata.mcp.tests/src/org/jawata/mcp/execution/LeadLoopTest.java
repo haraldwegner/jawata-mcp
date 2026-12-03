@@ -178,6 +178,167 @@ class LeadLoopTest {
             () -> assertTrue(seen.stream().allMatch(facts -> facts.get("sinceSeconds") instanceof Number), "a state came without since when: " + seen));
     }
 
+    /** The row of one hire in what asking the team answered, looked up through the tree of hires under hires. */
+    @SuppressWarnings("unchecked")
+    private static java.util.Map<String, Object> rowOf(java.util.Map<String, Object> answered, String planId) {
+        java.util.Deque<Object> rows = new java.util.ArrayDeque<>(answered == null ? List.of() : (List<Object>) answered.getOrDefault("team", List.of()));
+        while (!rows.isEmpty()) {
+            java.util.Map<String, Object> row = (java.util.Map<String, Object>) rows.pop();
+            if (planId.equals(row.get("planId"))) {
+                return row;
+            }
+            rows.addAll((List<Object>) row.getOrDefault("team", List.of()));
+        }
+        return java.util.Map.of();
+    }
+
+    /** Waits until the engine sees this lead waiting for its hires, so a question finds it between its turns. */
+    private static void untilWaiting(String lead) throws InterruptedException {
+        long until = System.currentTimeMillis() + 20_000;
+        while (!HireRegistry.shared().factsOf(lead).map(facts -> "waiting".equals(facts.get("state"))).orElse(false)
+            && System.currentTimeMillis() < until) {
+            Thread.sleep(50);
+        }
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H4 (a): a waiting lead that is asked answers in its own words in an answer-only turn, then goes on waiting for its hire and reads its report")
+    void aWaitingLeadAnswersAQuestionInItsOwnWordsAndGoesOnWaiting() throws Exception {
+        String lead = "h4-lead-waiting";
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "h4 a waiting lead is asked", "", "h4-main-a", Optional.empty());
+        java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> asked = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> afterwards = new java.util.concurrent.atomic.AtomicReference<>(java.util.Map.of());
+        java.util.concurrent.atomic.AtomicBoolean hireStillOut = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread asker = new Thread(() -> {
+            try {
+                untilWaiting(lead);
+                asked.set(HireRegistry.shared().askTeam("h4-main-a", "main", "what are you doing?", 30_000));
+                Thread.sleep(300);
+                afterwards.set(HireRegistry.shared().factsOf(lead).orElse(java.util.Map.of()));
+                hireStillOut.set(HireRegistry.shared().isRunningPlan("h4-child-a"));
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        HiredBrain.Outcome outcome;
+        try {
+            HireRegistry.shared().planOpened(lead);
+            HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
+            aHireIsOut(lead, "h4-child-a", "the code is written", 5_000, null);
+            asker.start();
+            outcome = runAsLead("REMEMBER:bluebird", HiredBrain.Ceilings.of(Duration.ofSeconds(60)), lead, watching);
+        } finally {
+            asker.join(15_000);
+            children.get(children.size() - 1).join(10_000);
+            leadRun.close();
+        }
+
+        java.util.Map<String, Object> row = rowOf(asked.get(), lead);
+        HiredBrain.Outcome ran = outcome;
+        assertAll(
+            () -> assertEquals("answer: bluebird; tests green", row.get("says"), "the lead did not answer in its own words, from its own session: " + asked.get()),
+            () -> assertEquals("its own words", row.get("saysIs"), "the answer is not marked as the agent's own: " + row),
+            () -> assertEquals("waiting", afterwards.get().get("state"), "after its answer the lead did not go back to waiting: " + afterwards.get()),
+            () -> assertTrue(afterwards.get().get("waitingFor") instanceof List<?> names && !names.isEmpty(), "after its answer the lead waits for nobody: " + afterwards.get()),
+            () -> assertTrue(hireStillOut.get(), "the lead's hire was not out any more right after the answer"),
+            () -> assertTrue(ran.text().contains("report read: Hire: Joe · developer (h4-child-a)"), "after its answer the lead never read its hire's report: " + ran.text()),
+            () -> assertEquals(0, ran.toolSteps(), "the answer-only turn made a tool call"),
+            () -> assertTrue(ran.clean(), "the lead's run did not end cleanly: " + ran.stderrTail()));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H4 (b): a lead asked in its turn and a hire that works are answered from the engine's facts at once; the lead gets the question when its turn ends and answers it in its own words")
+    void aWorkingLeadIsAnsweredFromTheFactsAndGetsTheQuestionWhenItsTurnEnds() throws Exception {
+        String lead = "h4-lead-working";
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "h4 a working lead is asked", "", "h4-main-b", Optional.empty());
+        java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> asked = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> lateAnswer = new java.util.concurrent.atomic.AtomicReference<>("");
+        java.util.concurrent.atomic.AtomicBoolean looking = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread looker = new Thread(() -> {
+            while (looking.get() && lateAnswer.get().isEmpty()) {
+                HireRegistry.shared().lastAnswerOf(lead).ifPresent(lateAnswer::set);
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException ended) {
+                    return;
+                }
+            }
+        });
+        try {
+            HireRegistry.shared().planOpened(lead);
+            HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
+            aHireIsOut(lead, "h4-child-b", "the code is written", 5_000, null);
+            looker.start();
+            // asked while its first turn streams, from the brain's own text: the lead is inside a turn, and so is its hire
+            AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "STREAM", null, List.of(), Optional.empty(),
+                HiredBrain.Ceilings.of(Duration.ofSeconds(60)), text -> {
+                    if (asked.get() == null) {
+                        asked.set(HireRegistry.shared().askTeam("h4-main-b", "main", "what are you doing?", 30_000));
+                    }
+                }, null, update -> { }, watching, lead, null, text -> java.util.Optional.empty(), null);
+        } finally {
+            looking.set(false);
+            looker.join(5_000);
+            children.get(children.size() - 1).join(10_000);
+            leadRun.close();
+        }
+
+        java.util.Map<String, Object> leadRow = rowOf(asked.get(), lead);
+        java.util.Map<String, Object> hireRow = rowOf(asked.get(), "h4-child-b");
+        assertAll(
+            () -> assertFalse(leadRow.containsKey("says"), "a lead inside its turn was asked, which would cancel the turn: " + leadRow),
+            () -> assertEquals("the engine, from what ran", leadRow.get("answeredBy"), "the working lead's answer is not marked as the engine's: " + leadRow),
+            () -> assertTrue(leadRow.get("facts") instanceof java.util.Map<?, ?> facts && "working".equals(facts.get("state")), "the working lead's facts: " + leadRow),
+            () -> assertEquals("when its turn ends", leadRow.get("questionDelivered"), "the working lead was not promised the question: " + leadRow),
+            () -> assertEquals("the engine, from what ran", hireRow.get("answeredBy"), "the working hire under the lead is missing or not answered from the facts: " + asked.get()),
+            () -> assertEquals("answer: nothing; tests green", lateAnswer.get(), "the lead was never given the question when its turn ended, or did not answer it in its own words"),
+            () -> assertEquals(2, asked.get() == null ? -1 : ((java.util.Map<?, ?>) asked.get().get("counts")).get("hires"), "not every hire under main was counted: " + asked.get()),
+            () -> assertEquals(2, asked.get() == null ? -1 : ((java.util.Map<?, ?>) asked.get().get("counts")).get("fromFacts"), "the engine's own count of answers from the facts: " + asked.get()));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H4 (c): an answer that says the tests are green after the hire's last run_tests had a failure is marked claim not backed; after a green run it is not")
+    void aClaimThatDisagreesWithWhatRanIsMarkedNotBacked() throws Exception {
+        String lead = "h4-lead-claims";
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "h4 a lead's claim is checked", "", "h4-main-c", Optional.empty());
+        java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> afterRed = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> afterGreen = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread asker = new Thread(() -> {
+            try {
+                untilWaiting(lead);
+                HireRegistry.shared().noteTestResult(lead, 13, 12, 1);
+                afterRed.set(HireRegistry.shared().askTeam("h4-main-c", "main", "are the tests green?", 30_000));
+                HireRegistry.shared().noteTestResult(lead, 13, 13, 0);
+                afterGreen.set(HireRegistry.shared().askTeam("h4-main-c", "main", "are the tests green?", 30_000));
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            HireRegistry.shared().planOpened(lead);
+            HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
+            aHireIsOut(lead, "h4-child-c", "the code is written", 6_000, null);
+            asker.start();
+            runAsLead("REMEMBER:bluebird", HiredBrain.Ceilings.of(Duration.ofSeconds(60)), lead, watching);
+        } finally {
+            asker.join(15_000);
+            children.get(children.size() - 1).join(10_000);
+            leadRun.close();
+        }
+
+        java.util.Map<String, Object> red = rowOf(afterRed.get(), lead);
+        java.util.Map<String, Object> green = rowOf(afterGreen.get(), lead);
+        assertAll(
+            () -> assertEquals("answer: bluebird; tests green", red.get("says"), "the lead was not asked: " + afterRed.get()),
+            () -> assertEquals("claim not backed: it says the tests are green; its last run_tests had 1 of 13 failing", red.get("claim"),
+                "a green claim after a red run is not marked: " + red),
+            () -> assertTrue(red.get("facts") instanceof java.util.Map<?, ?> facts && "12 of 13 passed, 1 failed".equals(facts.get("lastTests")),
+                "the facts do not carry the last test run: " + red),
+            () -> assertEquals(1, afterRed.get() == null ? -1 : ((java.util.Map<?, ?>) afterRed.get().get("counts")).get("claimsNotBacked")),
+            () -> assertEquals("answer: bluebird; tests green", green.get("says"), "the lead was not asked the second time: " + afterGreen.get()),
+            () -> assertFalse(green.containsKey("claim"), "CONTROL: a green claim after a green run was marked: " + green));
+    }
+
     @Test
     @DisplayName("a lead with a hire out is prompted with its report and answers it; a lead with nothing out ends after its first turn")
     void aLeadIsPromptedWithTheReportOfAHireItStarted() throws Exception {
