@@ -1,11 +1,13 @@
 package org.jawata.mcp.execution;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -56,20 +58,8 @@ public final class HireRegistry {
         volatile boolean closed;
         /** Whether this hire's report has been kept by {@link HireRegistry#record}; a hire whose report came first is dropped by its close at once. */
         volatile boolean reported;
-        /** Whether this hire's brain has ended its turn and waits for its own hires' reports (Phase 1b H3); a hire is working until told so. */
-        volatile boolean waiting;
-        /** When this hire last began working or waiting, in milliseconds (Phase 1b H3). */
-        volatile long stateSinceMs = System.currentTimeMillis();
-        /** When this hire's brain last opened a call, in milliseconds; 0 before its first (Phase 1b H3). */
-        volatile long lastCallAtMs;
-        /** The end of what this hire's brain has written, enough to hold its last sentence (Phase 1b H3). */
-        volatile String textTail = "";
-        /** The counts of this hire's last run_tests through jawata, one record so two runs are never mixed (Phase 1b H3, C1b R1); null before its first. */
-        volatile TestCounts lastTests;
-        /** What this hire last answered, in its own words, when its team was asked (Phase 1b H4); empty before its first answer. */
-        volatile String lastAnswer = "";
-        /** The latest jawata calls this hire made, each with what the engine answered, short (Phase 1b H5). */
-        final java.util.concurrent.ConcurrentLinkedDeque<java.util.Map<String, String>> answers = new java.util.concurrent.ConcurrentLinkedDeque<>();
+        /** What the engine itself saw this hire do (Phase 1b H3, held apart at C1b R1). */
+        final HireFacts facts = new HireFacts(System.currentTimeMillis(), "", "", new java.util.concurrent.ConcurrentLinkedDeque<>());
         /** The packages this hire has claimed to work in (Stage 24, M13); empty when it claimed none, and emptied when the hire ends. */
         volatile java.util.Set<String> claims = java.util.Set.of();
         /** When the claims were made, in milliseconds. */
@@ -332,7 +322,7 @@ public final class HireRegistry {
                 hire.progress = new Progress(seen.toolSteps() + 1, seen.contextTokens(), seen.costUsd(), calls);
                 hire.lastActivityMs = System.currentTimeMillis();
                 if (title != null && !title.isBlank()) {
-                    hire.lastCallAtMs = hire.lastActivityMs;
+                    hire.facts.lastCallAtMs = hire.lastActivityMs;
                 }
                 // 28h z166: the call ends the line being written, whether or not the brain sent a newline first
                 if (hire.steps.endLine()) {
@@ -1466,27 +1456,27 @@ public final class HireRegistry {
 
     private java.util.Map<String, Object> facts(String planId, long now, Running hire) {
         java.util.Map<String, Object> facts = new java.util.LinkedHashMap<>();
-        facts.put("state", hire.closed ? (hire.reported ? "ended, report not yet read" : "ended, report not yet kept") : hire.waiting ? "waiting" : "working");
-        facts.put("sinceSeconds", Math.max(0, now - hire.stateSinceMs) / 1000);
-        if (hire.waiting && !hire.closed) {
+        facts.put("state", hire.closed ? (hire.reported ? "ended, report not yet read" : "ended, report not yet kept") : hire.facts.waiting ? "waiting" : "working");
+        facts.put("sinceSeconds", Math.max(0, now - hire.facts.stateSinceMs) / 1000);
+        if (hire.facts.waiting && !hire.closed) {
             facts.put("waitingFor", runningNamesFor(planId));
         }
         List<String> calls = hire.progress.calls();
-        if (!calls.isEmpty() && hire.lastCallAtMs > 0) {
+        if (!calls.isEmpty() && hire.facts.lastCallAtMs > 0) {
             facts.put("currentCall", calls.get(calls.size() - 1));
-            facts.put("currentCallSeconds", Math.max(0, now - hire.lastCallAtMs) / 1000);
+            facts.put("currentCallSeconds", Math.max(0, now - hire.facts.lastCallAtMs) / 1000);
         }
-        TestCounts tests = hire.lastTests;
+        TestCounts tests = hire.facts.lastTests;
         if (tests != null) {
             facts.put("lastTests", tests.passed() + " of " + tests.total() + " passed, " + tests.failed() + " failed");
         }
         // Phase 1b H3: the plan steps whose checks passed, from the ledger
         stepsOf(hire.planId).ifPresent(steps -> facts.put("steps", steps[0] + " of " + steps[1] + " passed"));
         // Phase 1b (1b.2): a hire that works and has said nothing about what it does since it began is shown so
-        if (!hire.closed && !hire.waiting && hire.steps.latest().isEmpty() && now - hire.startedAtMs >= KICK_OFF_MS) {
+        if (!hire.closed && !hire.facts.waiting && hire.steps.latest().isEmpty() && now - hire.startedAtMs >= KICK_OFF_MS) {
             facts.put("kickOff", "missing: no STEP line in its first " + (now - hire.startedAtMs) / 1000 + " s");
         }
-        lastSentence(hire.textTail).ifPresent(said -> facts.put("lastSaid", said));
+        lastSentence(hire.facts.textTail).ifPresent(said -> facts.put("lastSaid", said));
         return facts;
     }
 
@@ -1516,9 +1506,9 @@ public final class HireRegistry {
 
     private void markState(boolean waits) {
         for (Running hire : running) {
-            if (hire.thread == Thread.currentThread() && hire.waiting != waits) {
-                hire.waiting = waits;
-                hire.stateSinceMs = System.currentTimeMillis();
+            if (hire.thread == Thread.currentThread() && hire.facts.waiting != waits) {
+                hire.facts.waiting = waits;
+                hire.facts.stateSinceMs = System.currentTimeMillis();
             }
         }
     }
@@ -1653,8 +1643,8 @@ public final class HireRegistry {
                     hire.steppedEvent().ifPresent(told::add);
                 }
                 if (chunk != null) {
-                    String tail = hire.textTail + chunk;
-                    hire.textTail = tail.length() > TEXT_TAIL ? tail.substring(tail.length() - TEXT_TAIL) : tail;
+                    String tail = hire.facts.textTail + chunk;
+                    hire.facts.textTail = tail.length() > TEXT_TAIL ? tail.substring(tail.length() - TEXT_TAIL) : tail;
                 }
                 hire.lastActivityMs = System.currentTimeMillis();
             }
@@ -1755,7 +1745,7 @@ public final class HireRegistry {
         String words = said == null ? "" : said.strip();
         for (Running hire : running) {
             if (hire.thread == Thread.currentThread() && !words.isEmpty()) {
-                hire.lastAnswer = words;
+                hire.facts.lastAnswer = words;
             }
         }
         question.answer.complete(words.isEmpty() ? null : words);
@@ -1818,7 +1808,7 @@ public final class HireRegistry {
             boolean gone = endedThen.get(hire) || delivery == Delivery.REFUSED;
             if (gone) {
                 ended++;
-            } else if (delivery == Delivery.NOW || hire.waiting) {
+            } else if (delivery == Delivery.NOW || hire.facts.waiting) {
                 waiting++;
             } else {
                 working++;
@@ -1836,7 +1826,7 @@ public final class HireRegistry {
                 ownWords++;
                 row.put("says", says.get());
                 row.put("saysIs", "its own words");
-                String claim = claimOf(says.get(), hire.lastTests, steps);
+                String claim = claimOf(says.get(), hire.facts.lastTests, steps);
                 row.put("claim", claim);
                 if (claim.startsWith(NOT_BACKED)) {
                     notBacked++;
@@ -1848,8 +1838,8 @@ public final class HireRegistry {
                     : delivery == Delivery.NOW ? (question1.ended ? "asked; its run ended before it answered" : "asked; no answer within " + Math.max(0, waitMillis) / 1000 + " s")
                     : delivery == Delivery.AT_NEXT_PAUSE ? "when its turn ends"
                     : "never: it hires nobody, so no turn follows the one it is in; its report answers when it ends");
-                if (!hire.lastAnswer.isEmpty()) {
-                    row.put("saidEarlier", hire.lastAnswer);
+                if (!hire.facts.lastAnswer.isEmpty()) {
+                    row.put("saidEarlier", hire.facts.lastAnswer);
                 }
             }
             soFarOfPlan(hire.planId).ifPresent(so -> row.put("soFar", HireReport.soFar(so, usedUnder(hire.planId))));
@@ -1936,7 +1926,7 @@ public final class HireRegistry {
     public Optional<String> lastAnswerOf(String planId) {
         for (Running hire : running) {
             if (!planId.isEmpty() && planId.equals(hire.planId)) {
-                return hire.lastAnswer.isEmpty() ? Optional.empty() : Optional.of(hire.lastAnswer);
+                return hire.facts.lastAnswer.isEmpty() ? Optional.empty() : Optional.of(hire.facts.lastAnswer);
             }
         }
         return Optional.empty();
@@ -1976,9 +1966,9 @@ public final class HireRegistry {
         }
         for (Running hire : running) {
             if (callerId.equals(hire.planId)) {
-                hire.answers.addLast(java.util.Map.of("tool", tool == null ? "" : tool, "input", inputShown, "answer", answer));
-                while (hire.answers.size() > CALLS_SHOWN) {
-                    hire.answers.pollFirst();
+                hire.facts.answers.addLast(java.util.Map.of("tool", tool == null ? "" : tool, "input", inputShown, "answer", answer));
+                while (hire.facts.answers.size() > CALLS_SHOWN) {
+                    hire.facts.answers.pollFirst();
                 }
             }
         }
@@ -2014,7 +2004,7 @@ public final class HireRegistry {
             row.put("facts", facts(hire.planId, now, hire));
             List<String> calls = hire.progress.calls();
             row.put("calls", List.copyOf(calls.subList(Math.max(0, calls.size() - CALLS_SHOWN), calls.size())));
-            row.put("answers", List.copyOf(hire.answers));
+            row.put("answers", List.copyOf(hire.facts.answers));
             rows.add(row);
         }
         return rows;
@@ -2046,7 +2036,7 @@ public final class HireRegistry {
     public void noteTestResult(String callerId, int total, int passed, int failed) {
         for (Running hire : running) {
             if (callerId != null && !callerId.isEmpty() && callerId.equals(hire.planId)) {
-                hire.lastTests = new TestCounts(total, passed, failed);
+                hire.facts.lastTests = new TestCounts(total, passed, failed);
             }
         }
     }

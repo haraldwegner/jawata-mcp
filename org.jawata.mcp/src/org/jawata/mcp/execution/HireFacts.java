@@ -1,0 +1,36 @@
+package org.jawata.mcp.execution;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedDeque;
+
+import org.jawata.mcp.execution.HireRegistry.TestCounts;
+
+/**
+ * What the engine itself saw one running hire do, from what ran and not from what any agent wrote (Sprint 28h-bugfixes Phase 1b H3, held apart
+ * from the registry's lookup at C1b R1): working or waiting and since when, its latest call, the end of its own text, its last test run, its
+ * last answer to its team being asked, and its latest jawata calls with their answers. Written on the hire's own thread and by the engine's
+ * call path, read by whoever asks; each field is read alone, so each is volatile, and the test counts are one record.
+ */
+final class HireFacts {
+    /** Whether this hire's brain has ended its turn and waits for its own hires' reports (Phase 1b H3); a hire is working until told so. */
+    volatile boolean waiting;
+    /** When this hire last began working or waiting, in milliseconds (Phase 1b H3). */
+    volatile long stateSinceMs;
+    /** When this hire's brain last opened a call, in milliseconds; 0 before its first (Phase 1b H3). */
+    volatile long lastCallAtMs;
+    /** The end of what this hire's brain has written, enough to hold its last sentence (Phase 1b H3). */
+    volatile String textTail;
+    /** The counts of this hire's last run_tests through jawata, one record so two runs are never mixed (Phase 1b H3, C1b R1); null before its first. */
+    volatile TestCounts lastTests;
+    /** What this hire last answered, in its own words, when its team was asked (Phase 1b H4); empty before its first answer. */
+    volatile String lastAnswer;
+    /** The latest jawata calls this hire made, each with what the engine answered, short (Phase 1b H5). */
+    final ConcurrentLinkedDeque<Map<String, String>> answers;
+
+    HireFacts(long stateSinceMs, String textTail, String lastAnswer, ConcurrentLinkedDeque<Map<String, String>> answers) {
+        this.stateSinceMs = stateSinceMs;
+        this.textTail = textTail;
+        this.lastAnswer = lastAnswer;
+        this.answers = answers;
+    }
+}
