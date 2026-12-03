@@ -142,9 +142,18 @@ class LeadLoopTest {
         List<java.util.Map<String, Object>> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<java.util.Map<String, Object>> inTheTurn = new java.util.concurrent.CopyOnWriteArrayList<>();
         java.util.concurrent.atomic.AtomicBoolean looking = new java.util.concurrent.atomic.AtomicBoolean(true);
+        // the hire starts its work only once the engine says the lead waits, so a lead's turn that a loaded machine makes longer than a fixed work
+        // time cannot end after the hire is done (a run beside three other suites saw the lead only working): an engine that never says
+        // waiting leaves the hire unstarted and the waiting assertions red
+        CountDownLatch leadWaits = new CountDownLatch(1);
         Thread looker = new Thread(() -> {
             while (looking.get()) {
-                HireRegistry.shared().factsOf(lead).ifPresent(seen::add);
+                HireRegistry.shared().factsOf(lead).ifPresent(facts -> {
+                    seen.add(facts);
+                    if ("waiting".equals(facts.get("state"))) {
+                        leadWaits.countDown();
+                    }
+                });
                 try {
                     Thread.sleep(50);
                 } catch (InterruptedException ended) {
@@ -155,7 +164,7 @@ class LeadLoopTest {
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
-            aHireIsOut(lead, "h3-child-states", "the code is written", 2_000, null);
+            aHireIsOut(lead, "h3-child-states", "the code is written", 500, leadWaits);
             looker.start();
             AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "REMEMBER:bluebird", null, List.of(), Optional.empty(),
                 HiredBrain.Ceilings.of(Duration.ofSeconds(60)), text -> HireRegistry.shared().factsOf(lead).ifPresent(inTheTurn::add),

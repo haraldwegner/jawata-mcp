@@ -81,6 +81,10 @@ class HireStalledDeliveryTest {
                 release.await();
             } catch (InterruptedException ended) {
                 Thread.currentThread().interrupt();
+            } finally {
+                // whoever creates it removes it: since 1b H1 a hire stays registered until its report is kept, and this stand-in keeps none, so it
+                // is let go of as the hire tool's own thread does, or it stays running for every class after this one in the JVM
+                HireRegistry.shared().releaseUnrecorded("the stand-in hire ended before its report was kept");
             }
         });
         thread.setDaemon(true);
