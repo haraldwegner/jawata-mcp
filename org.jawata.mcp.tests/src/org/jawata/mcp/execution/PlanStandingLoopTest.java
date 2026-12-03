@@ -112,18 +112,21 @@ class PlanStandingLoopTest {
     }
 
     @Test
-    @DisplayName("28h Stage 28 (i) M3: the same open step answered three times in a row still gets a turn each time, because the plan's standing is exempt from the no-progress rule")
-    void anUnchangedOpenStepOfThePlanGetsATurnEachTime() throws Exception {
-        String lead = "m3-loop-no-cap";
+    @DisplayName("28h-bugfixes 1b H2 (section 5b, replacing 28h Stage 28 (i) M3's exemption): the same open step with no step passing gets two further turns and then the lead ends; the plan's standing is no longer asked without end")
+    void anUnchangedOpenStepOfThePlanGetsTwoTurnsAndThenTheLeadEnds() throws Exception {
+        String lead = "m3-loop-capped";
         entered(lead);
         int[] asked = {0};
 
-        run("REMEMBER:bluebird", Duration.ofSeconds(60), lead, text -> {
+        HiredBrain.Outcome ended = run("REMEMBER:bluebird", Duration.ofSeconds(60), lead, text -> {
             asked[0]++;
-            return asked[0] > 3 ? Optional.empty() : PlanStandingSendBack.of(plans, HireRegistry.shared(), lead);
+            // a safety stop for the test itself: the old rule never ended, so this ends it at the tenth ask
+            return asked[0] > 10 ? Optional.empty() : PlanStandingSendBack.of(plans, HireRegistry.shared(), lead);
         });
 
-        assertEquals(4, asked[0], "three sends of the same unchanged step are three further turns, and the fourth ask ends the run");
+        assertAll(
+            () -> assertEquals(3, asked[0], "the first ask sends the step, the second sends it again with nothing passed, and the third ends the run"),
+            () -> assertTrue(ended.clean(), "left work open is the plan's verdict in the report, not a stopped run: " + ended.stoppedBy()));
     }
 
     @Test

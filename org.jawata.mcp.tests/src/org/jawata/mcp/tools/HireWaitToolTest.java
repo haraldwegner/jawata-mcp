@@ -165,6 +165,40 @@ class HireWaitToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 1b H3: a hire of the chat's principal is answered at once and says what it is doing: how long it has been quiet, what it has used, its STEP lines and who it waits for; the answer never waits")
+    void aChatPrincipalsHireIsAnsweredAtOnceWithWhatItIsDoing() throws Exception {
+        String brainKey = "h3-principal-brain-key";
+        hires.speaksFor(brainKey, "h3-chat-session");
+        CountDownLatch end = new CountDownLatch(1);
+        try (HireRegistry.Registration lead = hires.begin("pm", "h3 chat principal", "", brainKey, Optional.empty())) {
+            hires.planOpened("plan-h3-chat");
+            hires.noteToolCall("files");
+            hires.noteUsage(java.util.OptionalLong.of(700), java.util.OptionalDouble.of(0.75));
+            hires.noteText("STEP: reading the plan\n");
+            Thread child = heldUnder("plan-h3-chat", "plan-h3-child", end, new java.util.concurrent.atomic.AtomicReference<>());
+            try {
+                long startedAt = System.nanoTime();
+                Map<String, Object> asked = dataOf(ask("plan-h3-chat", 5));
+                long tookMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+                Map<?, ?> soFar = asked.get("soFar") instanceof Map<?, ?> found ? found : Map.of();
+
+                assertAll(
+                    () -> assertTrue(tookMs < 1_000, "the answer waited " + tookMs + " ms: " + asked),
+                    () -> assertEquals(Boolean.TRUE, asked.get("reportComesAsTurn"), String.valueOf(asked)),
+                    () -> assertTrue(asked.containsKey("idleSeconds") && Boolean.FALSE.equals(asked.get("stalled")), "no quiet time in the answer: " + asked),
+                    () -> assertEquals(0.75, soFar.get("costUsd"), "no figure of what it has used: " + asked),
+                    () -> assertEquals("[\"reading the plan\"]", JSON.valueToTree(soFar).path("progressLines").toString(), "no STEP line: " + asked),
+                    () -> assertTrue(asked.get("waitingFor") instanceof List<?> waiting && !waiting.isEmpty(), "it does not say who it waits for: " + asked),
+                    () -> assertTrue(asked.get("facts") instanceof Map<?, ?> facts && "working".equals(facts.get("state"))
+                        && "files".equals(facts.get("currentCall")), "the engine's facts are not in the answer: " + asked));
+            } finally {
+                end.countDown();
+                child.join(5_000);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("28h z85: a running hire's answer carries the STEP lines it has written so far, a line split over chunks and one still being written included, and nothing else of its text")
     void aRunningHireSaysItsProgressLines() throws Exception {
         try (HireRegistry.Registration working = hires.begin("developer", "z85 working", "", "", Optional.empty())) {

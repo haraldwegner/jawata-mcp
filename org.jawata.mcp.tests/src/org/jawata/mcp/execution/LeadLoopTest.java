@@ -40,6 +40,8 @@ class LeadLoopTest {
     private AcpBrainSession.Program agent;
     private final CountDownLatch finishTheChildren = new CountDownLatch(1);
     private final java.util.List<Thread> children = new java.util.ArrayList<>();
+    /** How long a hire of {@link #aHireIsOut} waits between closing its registration and keeping its report; 0 keeps it at once. */
+    private volatile long gapBeforeRecordMillis;
 
     @BeforeEach
     void startAgentSource() throws IOException {
@@ -64,6 +66,8 @@ class LeadLoopTest {
                 walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
             }
         }
+        // whoever creates it removes it: no hire of this test may stay registered as running for the class that runs next in this JVM
+        assertEquals(List.of(), HireRegistry.shared().runningNames(), "a hire of this test is still registered as running after the test ended");
     }
 
     /**
@@ -77,19 +81,32 @@ class LeadLoopTest {
         CountDownLatch started = new CountDownLatch(1);
         Thread child = new Thread(() -> {
             HireRegistry.shared().nextHireIsBackground();
-            try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "m12 " + planId, "", leadId, Optional.empty())) {
-                HireRegistry.shared().planOpened(planId);
-                started.countDown();
-                if (startsWorkWhen != null && !startsWorkWhen.await(60, TimeUnit.SECONDS)) {
+            try {
+                try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "m12 " + planId, "", leadId, Optional.empty())) {
+                    HireRegistry.shared().planOpened(planId);
+                    started.countDown();
+                    if (startsWorkWhen != null && !startsWorkWhen.await(60, TimeUnit.SECONDS)) {
+                        return;
+                    }
+                    Thread.sleep(workMillis);
+                } catch (InterruptedException ended) {
+                    Thread.currentThread().interrupt();
                     return;
                 }
-                Thread.sleep(workMillis);
-            } catch (InterruptedException ended) {
-                Thread.currentThread().interrupt();
-                return;
+                if (gapBeforeRecordMillis > 0) {
+                    try {
+                        Thread.sleep(gapBeforeRecordMillis);
+                    } catch (InterruptedException cut) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+                ObjectNode kept = JSON.createObjectNode().put("plan", planId).put("name", "Joe").put("cleanExit", true).put("answer", answer);
+                HireRegistry.shared().record("developer", "m12 " + planId, kept);
+            } finally {
+                // as the hire tool's own thread does: a hire that ended with no report is let go of, so nothing stays registered
+                HireRegistry.shared().releaseUnrecorded();
             }
-            ObjectNode kept = JSON.createObjectNode().put("plan", planId).put("name", "Joe").put("cleanExit", true).put("answer", answer);
-            HireRegistry.shared().record("developer", "m12 " + planId, kept);
         });
         child.setDaemon(true);
         children.add(child);
@@ -100,6 +117,65 @@ class LeadLoopTest {
     private HiredBrain.Outcome runAsLead(String prompt, HiredBrain.Ceilings ceilings, String leadId, HireRegistry.Inbox inbox) throws Exception {
         return AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), prompt, null, List.of(), Optional.empty(), ceilings, null, null, update -> { },
             inbox, leadId, null, text -> java.util.Optional.empty(), null);
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H1: a lead keeps waiting for the report of a hire whose registration has closed and whose report is not kept yet, and reads it as a new turn")
+    void aLeadWaitsForAReportKeptAfterItsHiresRegistrationClosed() throws Exception {
+        String lead = "h1b-lead-gap";
+        HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
+        // The hire closes its registration after 0.5 s and keeps its report 3 s later, three of the lead's one-second looks.
+        gapBeforeRecordMillis = 3_000;
+        aHireIsOut(lead, "h1b-child-gap", "the code is written", 500, null);
+
+        HiredBrain.Outcome reported = runAsLead("REMEMBER:bluebird", HiredBrain.Ceilings.of(Duration.ofSeconds(60)), lead, watching);
+
+        assertTrue(reported.text().contains("report read: Hire: Joe · developer (h1b-child-gap)"),
+            "the lead ended before the report of its hire, which had closed its registration and not yet kept the report: " + reported.text());
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H3: the engine keeps whether a lead is working in its turn or waiting for its hires, since when, and for whom")
+    void theEngineKeepsWhetherALeadWorksOrWaits() throws Exception {
+        String lead = "h3-lead-states";
+        HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "h3 a lead that works and waits", "", "h3-main", Optional.empty());
+        List<java.util.Map<String, Object>> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<java.util.Map<String, Object>> inTheTurn = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicBoolean looking = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread looker = new Thread(() -> {
+            while (looking.get()) {
+                HireRegistry.shared().factsOf(lead).ifPresent(seen::add);
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException ended) {
+                    return;
+                }
+            }
+        });
+        try {
+            HireRegistry.shared().planOpened(lead);
+            HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
+            aHireIsOut(lead, "h3-child-states", "the code is written", 2_000, null);
+            looker.start();
+            AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "REMEMBER:bluebird", null, List.of(), Optional.empty(),
+                HiredBrain.Ceilings.of(Duration.ofSeconds(60)), text -> HireRegistry.shared().factsOf(lead).ifPresent(inTheTurn::add),
+                null, update -> { }, watching, lead, null, text -> java.util.Optional.empty(), null);
+        } finally {
+            looking.set(false);
+            looker.join(5_000);
+            children.get(children.size() - 1).join(10_000);
+            leadRun.close();
+        }
+
+        java.util.Optional<java.util.Map<String, Object>> waiting = seen.stream().filter(facts -> "waiting".equals(facts.get("state"))).findFirst();
+        assertAll(
+            () -> assertFalse(inTheTurn.isEmpty(), "the lead's turn streamed no text, so nothing was read during it"),
+            () -> assertTrue(inTheTurn.stream().allMatch(facts -> "working".equals(facts.get("state"))), "read during its turn the lead was not working: " + inTheTurn),
+            () -> assertTrue(seen.stream().anyMatch(facts -> "working".equals(facts.get("state"))), "the lead was never seen working: " + seen),
+            () -> assertTrue(waiting.isPresent(), "the lead was never seen waiting while its hire worked: " + seen),
+            () -> assertTrue(waiting.map(facts -> facts.get("waitingFor") instanceof List<?> names && !names.isEmpty()).orElse(false),
+                "waiting did not say for whom: " + waiting),
+            () -> assertTrue(seen.stream().allMatch(facts -> facts.get("sinceSeconds") instanceof Number), "a state came without since when: " + seen));
     }
 
     @Test

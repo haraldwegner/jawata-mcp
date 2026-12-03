@@ -354,6 +354,9 @@ public final class AcpBrainSession {
             // 28h z142: summed over the turns, and absent once any turn reports none, since a partial sum would read as a cheaper run.
             Optional<TokenUsage> spentTokens = last.tokens();
             int passedWhenLastTold = -1;
+            // Phase 1b H2 (section 5b): the steps of the plan the lead entered are bounded too, by the same rule in a form that fits them
+            int planPassedWhenLastTold = -1;
+            int planToldWithoutProgress = 0;
             // A turn the wall-clock watchdog reaped sets no stoppedBy (only the tool-step and cost ceilings do), and lost() cannot tell a reaped brain
             // from a living one until the JDK marks its process dead; the outcome's timedOut() says the clock ended the turn, so no further turn is sent.
             while (last.stoppedBy().isEmpty() && !last.timedOut() && !conversation.lost()) {
@@ -363,9 +366,15 @@ public final class AcpBrainSession {
                     // waits only while the lead's brain lives: a brain that died (an exit 137) is never prompted again, so waiting on would leave
                     // the lead running with nobody to read the reports (28h-C27-15). The wait is cut in slices of a second, after each of which it
                     // asks again whether the brain lives, so a brain that dies with a long hire out ends the lead within a second.
-                    reports = inbox.awaitWhileOut(
-                        ceilings.wallClock() == null ? DEATH_CHECK_MILLIS : Math.min(ceilings.wallClock().toMillis(), DEATH_CHECK_MILLIS),
-                        () -> !brain.lost() && !HireRegistry.shared().runningNamesFor(leadId).isEmpty());
+                    // Phase 1b H3: the engine keeps that this lead waits, and for whom, until its next turn begins
+                    HireRegistry.shared().nowWaiting();
+                    try {
+                        reports = inbox.awaitWhileOut(
+                            ceilings.wallClock() == null ? DEATH_CHECK_MILLIS : Math.min(ceilings.wallClock().toMillis(), DEATH_CHECK_MILLIS),
+                            () -> !brain.lost() && !HireRegistry.shared().runningNamesFor(leadId).isEmpty());
+                    } finally {
+                        HireRegistry.shared().nowWorking();
+                    }
                     // a report that came for a brain that has died is never put into it: closing the inbox hands it up (28h-C27-18)
                     if (reports.isEmpty() || conversation.lost()) {
                         break;
@@ -375,12 +384,19 @@ public final class AcpBrainSession {
                     // Design step 9: with nothing out and nothing unread, a lead whose declared check is still open gets another turn that says
                     // so, as long as the turn before moved a check; a lead that moves nothing ends, and its checks say what is left open.
                     Optional<OpenCheck> open = openChecks.apply(last.text());
-                    // An open step of the plan the lead entered (ofPlan) is exempt from the no-progress rule, which is for declared checks (M3).
                     if (open.isEmpty() || (!open.get().ofPlan() && open.get().passed() <= passedWhenLastTold)) {
                         break;
                     }
                     if (!open.get().ofPlan()) {
                         passedWhenLastTold = open.get().passed();
+                    } else {
+                        // An open step of the plan the lead entered is sent again while the plan moves (M3); asked twice with no step passed in between
+                        // it is sent no more: the lead ends and its report carries where the plan stands, as for a declared check that moves nothing
+                        planToldWithoutProgress = open.get().passed() <= planPassedWhenLastTold ? planToldWithoutProgress + 1 : 0;
+                        if (planToldWithoutProgress >= MOST_SENDS_OF_AN_UNMOVED_PLAN) {
+                            break;
+                        }
+                        planPassedWhenLastTold = open.get().passed();
                     }
                     next = open.get().told();
                 }
@@ -444,6 +460,9 @@ public final class AcpBrainSession {
             this(passed, told, false);
         }
     }
+
+    /** How many times a lead is told the same unmoved step of the plan it entered before it is told no more (Phase 1b H2, section 5b). */
+    static final int MOST_SENDS_OF_AN_UNMOVED_PLAN = 2;
 
     /** How long a lead's wait for its hires' reports goes before it asks again whether its brain still lives. */
     static final long DEATH_CHECK_MILLIS = 1_000;

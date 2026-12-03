@@ -86,7 +86,10 @@ public final class HireWaitTool implements Tool {
             now.put("hireId", hireId);
             now.put("state", "running");
             now.put("reportComesAsTurn", true);
-            now.put("next", "end your turn now: this hire's report comes back to you as a new turn, and the person's messages are answered meanwhile; do not call hire_wait again");
+            // Phase 1b H3: where it stands is told here too, so a lead or the principal that is asked "what is your hire doing" has the answer
+            // Phase 1b H3: where it stands is told here too, so a lead or the principal that is asked "what is your hire doing" has the answer
+            sayWhatItIsDoing(hireId, now);
+            now.put("next", "end your turn now: this hire's report comes back to you as a new turn, and the person's messages are answered meanwhile; asking again only reads where it stands and never waits");
             return ToolResponse.success(now);
         }
         int waitSeconds = Math.max(0, Math.min(MAX_WAIT_SECONDS, arguments.path("waitSeconds").asInt(0)));
@@ -105,17 +108,7 @@ public final class HireWaitTool implements Tool {
         if (hires.isRunningPlan(hireId)) {
             data.put("state", "running");
             // A hire that shows no sign of life is told to its principal here, which is where a client with no chat asks (28h Stage 27, z28).
-            long idle = hires.idleSecondsOf(hireId).orElse(0);
-            data.put("idleSeconds", idle);
-            // 28h z201: the idle is the smallest of the hire and the hires below it, so a lead whose hire works is not stalled and one whose chain is quiet is; the answer still says what it waits for.
-            List<String> waitingFor = hires.runningNamesFor(hireId);
-            data.put("stalled", idle >= (stallSeconds >= 0 ? stallSeconds : hires.quietCeiling()));
-            if (!waitingFor.isEmpty()) {
-                data.put("waitingFor", waitingFor);
-            }
-            // 28h z136: the money and time are seen while the hire still runs, so its hirer can decide to stop it.
-            hires.soFarOfPlan(hireId).ifPresent(running -> data.put("soFar",
-                org.jawata.mcp.execution.HireReport.soFar(running, hires.usedUnder(hireId))));
+            sayWhatItIsDoing(hireId, data);
         } else if (report.isPresent()) {
             data.put("state", "finished");
             // 28h z52: the caller is told the short report; the whole answer and the changes are in the record it names.
@@ -128,6 +121,22 @@ public final class HireWaitTool implements Tool {
             data.put("state", "running");
         }
         return ToolResponse.success(data);
+    }
+
+    private void sayWhatItIsDoing(String hireId, Map<String, Object> data) {
+        long idle = hires.idleSecondsOf(hireId).orElse(0);
+        data.put("idleSeconds", idle);
+        // 28h z201: the idle is the smallest of the hire and the hires below it, so a lead whose hire works is not stalled and one whose chain is quiet is; the answer still says what it waits for.
+        List<String> waitingFor = hires.runningNamesFor(hireId);
+        data.put("stalled", idle >= (stallSeconds >= 0 ? stallSeconds : hires.quietCeiling()));
+        if (!waitingFor.isEmpty()) {
+            data.put("waitingFor", waitingFor);
+        }
+        // 28h z136: the money and time are seen while the hire still runs, so its hirer can decide to stop it.
+        hires.soFarOfPlan(hireId).ifPresent(running -> data.put("soFar",
+            org.jawata.mcp.execution.HireReport.soFar(running, hires.usedUnder(hireId))));
+        // Phase 1b H3: what the engine itself knows of it, from what ran: working or waiting, since when, the current call, its own last sentence
+        hires.factsOf(hireId).ifPresent(facts -> data.put("facts", facts));
     }
 
     /** A lead ends a running hire of its own, and every hire under it (28h z136); the answer says how many and who. */

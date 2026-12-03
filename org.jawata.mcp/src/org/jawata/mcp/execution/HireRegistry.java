@@ -48,6 +48,22 @@ public final class HireRegistry {
         volatile String planId = "";
         /** Whether this hire runs on an engine thread started for it, so its result comes back as a new turn and not as the call's answer. */
         volatile boolean background;
+        /**
+         * Whether this background hire's work and registration have ended and only its report is still to be kept (Phase 1b H1): such a hire
+         * stays among the running ones until {@link HireRegistry#record} has routed its report, so its lead's wait, its card and the stop all
+         * still see it while its answer is built. It reads no inbox and holds no report any more.
+         */
+        volatile boolean closed;
+        /** Whether this hire's report has been kept by {@link HireRegistry#record}; a hire whose report came first is dropped by its close at once. */
+        volatile boolean reported;
+        /** Whether this hire's brain has ended its turn and waits for its own hires' reports (Phase 1b H3); a hire is working until told so. */
+        volatile boolean waiting;
+        /** When this hire last began working or waiting, in milliseconds (Phase 1b H3). */
+        volatile long stateSinceMs = System.currentTimeMillis();
+        /** When this hire's brain last opened a call, in milliseconds; 0 before its first (Phase 1b H3). */
+        volatile long lastCallAtMs;
+        /** The end of what this hire's brain has written, enough to hold its last sentence (Phase 1b H3). */
+        volatile String textTail = "";
         /** The packages this hire has claimed to work in (Stage 24, M13); empty when it claimed none, and emptied when the hire ends. */
         volatile java.util.Set<String> claims = java.util.Set.of();
         /** When the claims were made, in milliseconds. */
@@ -141,7 +157,13 @@ public final class HireRegistry {
             List<Event> handed;
             synchronized (HireRegistry.this) {
                 hire.claims = java.util.Set.of();
-                running.remove(hire);
+                if (hire.background && !hire.planId.isEmpty() && !hire.reported) {
+                    // Phase 1b H1: the report of a background hire is built after its registration closes (the observer, the journal, the
+                    // census of other folders), so the hire stays among the running until record() has put its report in its lead's hands.
+                    hire.closed = true;
+                } else {
+                    running.remove(hire);
+                }
                 stopped.remove(hire.thread);
                 if (!hire.planId.isEmpty()) {
                     endedOn.put(hire.thread, new Ended(hire.planId, hire.name));
@@ -303,6 +325,9 @@ public final class HireRegistry {
                     : java.util.stream.Stream.concat(seen.calls().stream(), java.util.stream.Stream.of(title)).toList();
                 hire.progress = new Progress(seen.toolSteps() + 1, seen.contextTokens(), seen.costUsd(), calls);
                 hire.lastActivityMs = System.currentTimeMillis();
+                if (title != null && !title.isBlank()) {
+                    hire.lastCallAtMs = hire.lastActivityMs;
+                }
                 // 28h z166: the call ends the line being written, whether or not the brain sent a newline first
                 if (hire.steps.endLine()) {
                     hire.steppedEvent().ifPresent(told::add);
@@ -738,7 +763,7 @@ public final class HireRegistry {
     public Optional<String> runningLeadAtOrAbove(String callerId) {
         String current = callerId == null ? "" : callerId;
         for (int steps = 0; steps < 16 && !current.isEmpty(); steps++) {
-            if (isRunningPlan(current)) {
+            if (isLiveLead(current)) {
                 return Optional.of(current);
             }
             current = issuedBy.getOrDefault(current, "");
@@ -1002,7 +1027,7 @@ public final class HireRegistry {
             return true;
         }
         for (Running hire : running) {
-            if (leadId != null && !leadId.isEmpty() && leadId.equals(hire.planId)) {
+            if (leadId != null && !leadId.isEmpty() && leadId.equals(hire.planId) && !hire.closed) {
                 hire.handedUp.addAll(reports);
                 return true;
             }
@@ -1109,6 +1134,28 @@ public final class HireRegistry {
         return false;
     }
 
+    /**
+     * Whether this plan is the plan of a hire that runs and has not ended its work (Phase 1b H1): only such a hire reads an inbox, takes reports
+     * held for it and is a lead a report climbs to. A hire that closed its registration and awaits only its own report is
+     * {@link #isRunningPlan running} and no live lead.
+     */
+    private boolean isLiveLead(String planId) {
+        for (Running hire : running) {
+            if (!planId.isEmpty() && planId.equals(hire.planId) && !hire.closed) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Lets go of the hire of the current thread that closed its registration and whose report was never kept, so a thread whose hire ended
+     * without recording leaves nothing among the running (Phase 1b H1).
+     */
+    public void releaseUnrecorded() {
+        running.removeIf(hire -> hire.closed && hire.thread == Thread.currentThread());
+    }
+
     /** The first name of the running hire of this seat for this brief; none when no such hire is running. */
     public Optional<String> nameOf(String seat, String brief) {
         for (Running hire : running) {
@@ -1209,6 +1256,13 @@ public final class HireRegistry {
             if (ended.background()) {
                 route(inboxes.get(ended.leadId()), ended);
             }
+            // Phase 1b H1: the report is in its lead's hands (or held for it); only now does a hire that closed its registration stop counting as running
+            for (Running hire : running) {
+                if (!plan.isEmpty() && hire.planId.equals(plan)) {
+                    hire.reported = true;
+                }
+            }
+            running.removeIf(hire -> hire.closed && hire.planId.equals(plan));
         }
         // A lead's run that reads an inbox takes the report there. When none takes it, a lead that still runs (its brain's turns are over, or its
         // brain is not started over ACP) has the report held and told again the moment it ends, for its chat (28h-C27-18). A background hire whose
@@ -1299,6 +1353,68 @@ public final class HireRegistry {
             }
         }
         return java.util.OptionalLong.empty();
+    }
+
+    /**
+     * What the engine knows of a running hire right now, from what ran and not from what any agent wrote (Phase 1b H3): whether it is working
+     * in a turn or waiting for its hires, since when, and for whom. Absent for a plan no running hire holds.
+     */
+    public Optional<java.util.Map<String, Object>> factsOf(String planId) {
+        if (planId == null || planId.isEmpty()) {
+            return Optional.empty();
+        }
+        long now = System.currentTimeMillis();
+        for (Running hire : running) {
+            if (planId.equals(hire.planId)) {
+                java.util.Map<String, Object> facts = new java.util.LinkedHashMap<>();
+                facts.put("state", hire.closed ? "ended, report not yet kept" : hire.waiting ? "waiting" : "working");
+                facts.put("sinceSeconds", Math.max(0, now - hire.stateSinceMs) / 1000);
+                if (hire.waiting && !hire.closed) {
+                    facts.put("waitingFor", runningNamesFor(planId));
+                }
+                List<String> calls = hire.progress.calls();
+                if (!calls.isEmpty() && hire.lastCallAtMs > 0) {
+                    facts.put("currentCall", calls.get(calls.size() - 1));
+                    facts.put("currentCallSeconds", Math.max(0, now - hire.lastCallAtMs) / 1000);
+                }
+                lastSentence(hire.textTail).ifPresent(said -> facts.put("lastSaid", said));
+                return Optional.of(facts);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** How much of a hire's own text is kept to find its last sentence in (Phase 1b H3). */
+    private static final int TEXT_TAIL = 2_000;
+
+    /** The last sentence of this text: the last non-blank line, and in it the last part after a full stop, question or exclamation mark. */
+    static Optional<String> lastSentence(String text) {
+        if (text == null || text.isBlank()) {
+            return Optional.empty();
+        }
+        String[] lines = text.strip().split("\\R");
+        String line = lines[lines.length - 1].strip();
+        String[] parts = line.split("(?<=[.!?])\\s+");
+        return Optional.of(parts[parts.length - 1].strip()).filter(said -> !said.isEmpty());
+    }
+
+    /** Tells the engine that the brain of the hire on the current thread has ended its turn and waits for its own hires (Phase 1b H3). */
+    public void nowWaiting() {
+        markState(true);
+    }
+
+    /** Tells the engine that the brain of the hire on the current thread is working in a turn again (Phase 1b H3). */
+    public void nowWorking() {
+        markState(false);
+    }
+
+    private void markState(boolean waits) {
+        for (Running hire : running) {
+            if (hire.thread == Thread.currentThread() && hire.waiting != waits) {
+                hire.waiting = waits;
+                hire.stateSinceMs = System.currentTimeMillis();
+            }
+        }
     }
 
     /** How many levels of hires below a hire are followed when judging it silent, so a cyclic lead link cannot loop (28h z201). */
@@ -1429,6 +1545,10 @@ public final class HireRegistry {
             if (hire.thread == Thread.currentThread()) {
                 if (hire.steps.add(chunk)) {
                     hire.steppedEvent().ifPresent(told::add);
+                }
+                if (chunk != null) {
+                    String tail = hire.textTail + chunk;
+                    hire.textTail = tail.length() > TEXT_TAIL ? tail.substring(tail.length() - TEXT_TAIL) : tail;
                 }
                 hire.lastActivityMs = System.currentTimeMillis();
             }

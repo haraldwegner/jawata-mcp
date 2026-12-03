@@ -361,16 +361,23 @@ public final class PlanLedger {
             return;
         }
         for (Map.Entry<PlanId, Entry> plan : plans.entrySet()) {
-            if (!plan.getKey().value().equals(sessionId)) {
+            Entry entry = plan.getValue();
+            // Phase 1b H2c: a hired brain's own calls carry its plan's id as the session, and a plan a lead or main entered with plan_steps
+            // belongs to the session that entered it: that session's own call of the step's gate moves it too, which it never did (28hb-54).
+            boolean itsOwnSession = plan.getKey().value().equals(sessionId);
+            boolean ownedByTheCaller = !sessionId.isEmpty() && sessionId.equals(entry.owner);
+            if (!itsOwnSession && !ownedByTheCaller) {
                 continue;
             }
-            Entry entry = plan.getValue();
             int next = entry.currentStep + 1;
             if (!entry.closed && next < entry.steps.size() && entry.steps.get(next).tool().equals(tool)
                     && declaredArgumentsAreSatisfied(entry.steps.get(next).gateArguments(), arguments)) {
                 advanceIfGatePassed(plan.getKey(), judge.apply(entry.steps.get(next)));
+                return;
             }
-            return;
+            if (itsOwnSession) {
+                return;
+            }
         }
     }
 

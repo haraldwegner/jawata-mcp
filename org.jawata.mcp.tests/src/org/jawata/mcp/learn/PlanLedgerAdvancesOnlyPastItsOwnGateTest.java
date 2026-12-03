@@ -75,6 +75,25 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 1b H2: a session that owns a plan it entered moves it with its own call of the step's gate; another session's call of the same gate moves nothing")
+    void anOwnersOwnGateCallMovesItsPlan() {
+        PlanId plan = twoSteps();
+        ledger.ownedBy(plan, "principal-owner");
+        java.util.function.Function<GatedStep, GateOutcome> passes = step -> new GateOutcome(step.tool(), step.gateArguments(), 0, true);
+
+        ledger.offerOwnCall("principal-stranger", "compile_workspace", json("{\"scope\":\"main\"}"), passes);
+        int byAStranger = ledger.currentStep(plan).orElseThrow();
+        ledger.offerOwnCall("", "compile_workspace", json("{\"scope\":\"main\"}"), passes);
+        int bySomeoneUnnamed = ledger.currentStep(plan).orElseThrow();
+        ledger.offerOwnCall("principal-owner", "compile_workspace", json("{\"scope\":\"main\"}"), passes);
+
+        assertAll(
+            () -> assertEquals(-1, byAStranger, "CONTROL: a session that does not own the plan moved it"),
+            () -> assertEquals(-1, bySomeoneUnnamed, "CONTROL: a call with no session id moved a plan"),
+            () -> assertEquals(0, ledger.currentStep(plan).orElseThrow(), "the owner's own call of the step's gate did not move its plan"));
+    }
+
+    @Test
     @DisplayName("a FAILING gate leaves the step where it was — with the control that the same call passes at zero errors")
     void aFailingGateDoesNotAdvance() {
         PlanId plan = twoSteps();

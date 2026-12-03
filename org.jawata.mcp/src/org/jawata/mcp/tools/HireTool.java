@@ -505,6 +505,7 @@ public class HireTool extends NeutralTool {
                 ended.completeExceptionally(failure);
             } finally {
                 HireRegistry.shared().forgetPlanListener();
+                HireRegistry.shared().releaseUnrecorded();
             }
         });
         try {
@@ -820,6 +821,14 @@ public class HireTool extends NeutralTool {
             steps = gatedSteps(call.getArguments());
         } catch (IllegalArgumentException e) {
             return ToolResponse.invalidParameter("steps", e.getMessage());
+        }
+        // Phase 1b H2 (a): a declared check naming a tool this engine does not have can never pass, and the engine would run the hire to find that
+        // out; it is refused here, naming the check. (Whether a project key a check names is loaded is the gate's own answer, and is not known here.)
+        Optional<String> unresolvable = known == null ? Optional.empty() : steps.stream().filter(step -> known.getTool(step.tool()).isEmpty())
+            .map(step -> "declared check " + (step.index() + 1) + " names the tool '" + step.tool() + "', which this engine does not have, so it could never pass")
+            .findFirst();
+        if (unresolvable.isPresent()) {
+            return ToolResponse.invalidParameter("steps", unresolvable.get());
         }
         // 28h z27: the engine runs a hire's checks itself, under no caller, so a test run only some seats may order is judged here.
         Optional<String> asks = call.getServing().flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id()));

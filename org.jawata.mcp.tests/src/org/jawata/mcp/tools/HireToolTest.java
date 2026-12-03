@@ -247,13 +247,23 @@ class HireToolTest {
         };
     }
 
-    /** A registry holding one gate that answers a clean compile. */
+    /**
+     * A registry holding the gates the tests declare, each answering clean: a compile, and a test run. Phase 1b H2 (a) refuses a hire whose
+     * declared check names a tool the engine does not have, so a test that declares a {@code run_tests} check needs one here.
+     */
     private static ToolRegistry aRegistryWithACleanGate() {
         ToolRegistry registry = new ToolRegistry();
-        registry.register(new Tool() {
+        registry.register(aCleanGate("compile_workspace"));
+        registry.register(aCleanGate("run_tests"));
+        return registry;
+    }
+
+    /** A gate fixture with this name, answering no errors. */
+    private static Tool aCleanGate(String name) {
+        return new Tool() {
             @Override
             public String getName() {
-                return "compile_workspace";
+                return name;
             }
 
             @Override
@@ -270,8 +280,7 @@ class HireToolTest {
             public ToolResponse execute(JsonNode arguments) {
                 return ToolResponse.success(Map.of("errorCount", 0));
             }
-        });
-        return registry;
+        };
     }
 
     private Path seatFile(String markdown) throws Exception {
@@ -1461,11 +1470,14 @@ class HireToolTest {
     @Test
     @DisplayName("S16-10: a gate that did not answer says WHY, in the answer and in the record a human opens")
     void aGateThatDidNotAnswerSaysWhyInTheAnswer() throws Exception {
-        // A registry with NO compile_workspace: the plan names a gate and no tool answers it.
-        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events,
-            new ToolRegistry());
+        // A gate that runs and cannot be read: compile_workspace asked whether a file changed, which only a git_diff lookup can say.
+        // (A gate naming a tool the engine does not have no longer gets this far: Phase 1b H2 (a) refuses that hire before it starts.)
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
+        ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        args.set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "compile_workspace")
+            .<ObjectNode>set("arguments", JSON.createObjectNode()).set("expect", JSON.createObjectNode().put("changed", true))));
 
-        Map<String, Object> data = dataOf(hire.execute(hireArgs(seatFile(CATALOGUER_SEAT))));
+        Map<String, Object> data = dataOf(hire.execute(args));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> gates = (List<Map<String, Object>>) data.get("gates");
         Map<String, Object> compile = gates.stream()
@@ -1476,9 +1488,25 @@ class HireToolTest {
         assertAll(
             () -> assertEquals(Boolean.FALSE, compile.get("answered")),
             () -> assertTrue(String.valueOf(compile.get("notAnsweredBecause"))
-                .contains("no tool named 'compile_workspace'"), String.valueOf(compile)),
-            () -> assertTrue(record.contains("no tool named 'compile_workspace'"),
+                .contains("a lookup of kind git_diff"), String.valueOf(compile)),
+            () -> assertTrue(record.contains("a lookup of kind git_diff"),
                 "the record says which of the four it was, not only DID NOT ANSWER: " + record));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H2 (a): a hire whose declared check names a tool the engine does not have is refused naming that check, before any brain starts")
+    void aDeclaredCheckNamingNoToolIsRefusedBeforeAnyBrainStarts() throws Exception {
+        ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        args.set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "compile_wrokspace")));
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
+
+        ToolResponse refused = hire.execute(args);
+
+        assertAll(
+            () -> assertFalse(refused.isSuccess(), "a hire whose only check could never pass ran"),
+            () -> assertTrue(refused.getError().getMessage().contains("compile_wrokspace"), "the refusal does not name the tool: " + refused.getError().getMessage()),
+            () -> assertTrue(refused.getError().getMessage().contains("declared check 1"), "the refusal does not name which check: " + refused.getError().getMessage()),
+            () -> assertEquals("INVALID_PARAMETER", refused.getError().getCode()));
     }
 
     @Test
