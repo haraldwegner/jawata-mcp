@@ -336,7 +336,7 @@ class LeadLoopTest {
                 "the facts do not carry the last test run: " + red),
             () -> assertEquals(1, afterRed.get() == null ? -1 : ((java.util.Map<?, ?>) afterRed.get().get("counts")).get("claimsNotBacked")),
             () -> assertEquals("answer: bluebird; tests green", green.get("says"), "the lead was not asked the second time: " + afterGreen.get()),
-            () -> assertFalse(green.containsKey("claim"), "CONTROL: a green claim after a green run was marked: " + green));
+            () -> assertTrue(String.valueOf(green.get("claim")).startsWith("backed"), "CONTROL: a green claim after a green run is not marked backed: " + green));
     }
 
     @Test

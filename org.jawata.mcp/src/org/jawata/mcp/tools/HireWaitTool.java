@@ -87,7 +87,6 @@ public final class HireWaitTool implements Tool {
             now.put("state", "running");
             now.put("reportComesAsTurn", true);
             // Phase 1b H3: where it stands is told here too, so a lead or the principal that is asked "what is your hire doing" has the answer
-            // Phase 1b H3: where it stands is told here too, so a lead or the principal that is asked "what is your hire doing" has the answer
             sayWhatItIsDoing(hireId, now);
             now.put("next", "end your turn now: this hire's report comes back to you as a new turn, and the person's messages are answered meanwhile; asking again only reads where it stands and never waits");
             return ToolResponse.success(now);

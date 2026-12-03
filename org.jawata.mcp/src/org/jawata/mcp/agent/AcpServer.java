@@ -214,6 +214,8 @@ public final class AcpServer {
     private ObjectNode teamResult(JsonNode params) {
         ObjectNode result = JSON.createObjectNode();
         result.set("running", JSON.valueToTree(HireRegistry.shared().teamOf(textField(params, "sessionId"))));
+        // C1b R4: the hires that ended lately, with how, so a card whose end event the panel missed is ended too
+        result.set("ended", JSON.valueToTree(HireRegistry.shared().endedOf(textField(params, "sessionId"))));
         return result;
     }
 

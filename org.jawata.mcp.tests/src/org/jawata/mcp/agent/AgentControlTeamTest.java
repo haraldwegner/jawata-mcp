@@ -73,6 +73,7 @@ class AgentControlTeamTest {
             () -> assertEquals("planning the wire test", row.path("task").asText(), "the row's task: " + row),
             () -> assertEquals("working", row.path("facts").path("state").asText(), "the row's facts: " + row),
             () -> assertTrue(AgentFace.runsAtOnce("_jawata/hire/team"), "the panel's ask would wait behind a running prompt"),
+            () -> assertTrue(team.path("ended").isArray(), "the answer does not carry the hires that ended lately: " + team),
             () -> assertEquals(0, other.path("running").size(), "CONTROL: another chat was answered this chat's hires: " + other));
     }
 }

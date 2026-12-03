@@ -64,10 +64,8 @@ public final class HireRegistry {
         volatile long lastCallAtMs;
         /** The end of what this hire's brain has written, enough to hold its last sentence (Phase 1b H3). */
         volatile String textTail = "";
-        /** The counts of this hire's last run_tests through jawata (Phase 1b H3); the total is negative before its first. */
-        volatile int lastTestsTotal = -1;
-        volatile int lastTestsPassed;
-        volatile int lastTestsFailed;
+        /** The counts of this hire's last run_tests through jawata, one record so two runs are never mixed (Phase 1b H3, C1b R1); null before its first. */
+        volatile TestCounts lastTests;
         /** What this hire last answered, in its own words, when its team was asked (Phase 1b H4); empty before its first answer. */
         volatile String lastAnswer = "";
         /** The latest jawata calls this hire made, each with what the engine answered, short (Phase 1b H5). */
@@ -546,6 +544,13 @@ public final class HireRegistry {
         /** Says these reports were put in front of the lead's brain, which answered them: closing the inbox no longer hands them up. */
         public synchronized void delivered(List<Event> shown) {
             taken.removeAll(shown);
+            // C1b A1: the lead has read them, so their hires leave the list
+            shown.forEach(report -> HireRegistry.this.unread.remove(report.planId()));
+        }
+
+        /** Whether this inbox holds the report of this hire unread: taken in and not yet said to be in front of the lead's brain. */
+        synchronized boolean holds(String planId) {
+            return !closed && (reports.stream().anyMatch(report -> report.planId().equals(planId)) || taken.stream().anyMatch(report -> report.planId().equals(planId)));
         }
 
         /** Whether a report has come that the lead's brain has not been shown and answered, taken or still waiting. */
@@ -600,15 +605,24 @@ public final class HireRegistry {
         /** The questions put to this lead while its team was asked (Phase 1b H4), in the order asked, until its run gives each a turn. */
         private final java.util.concurrent.ConcurrentLinkedQueue<Question> questions = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
-        /** Puts a question to this lead; false once the inbox is closed, when nobody would ever give it a turn. */
-        boolean ask(Question question) {
-            synchronized (this) {
-                if (closed) {
-                    return false;
-                }
-                questions.add(question);
+        /** Whether the lead's run is between its turns waiting for its hires right now, when a question is answered at once; guarded by this inbox. */
+        private boolean pausing;
+
+        /** The lead's run says it is pausing between turns to wait for its hires, or that the pause is over (Phase 1b H4). */
+        public synchronized void pausing(boolean now) {
+            pausing = now;
+        }
+
+        /**
+         * Puts a question to this lead and says what becomes of it, decided under this inbox's lock so the answer and the lead's state cannot
+         * disagree (Phase 1b H4): answered now when the lead is pausing, at its next pause when it is inside a turn, refused once it has ended.
+         */
+        synchronized Delivery ask(Question question) {
+            if (closed) {
+                return Delivery.REFUSED;
             }
-            return true;
+            questions.add(question);
+            return pausing ? Delivery.NOW : Delivery.AT_NEXT_PAUSE;
         }
 
         /** The oldest question put to this lead and not yet given a turn; none when there is none. */
@@ -636,8 +650,11 @@ public final class HireRegistry {
                 reports.drainTo(unread);
             }
             inboxes.remove(leadId, this);
+            // C1b A1: a report this inbox held goes up with the lead's end, so its hire is no longer listed as unread here
+            HireRegistry.this.unread.values().removeIf(hire -> hire.leadId.equals(leadId));
             // a question its run never gave a turn has no answer coming: whoever waits for it is told so at once
             for (Question unasked = questions.poll(); unasked != null; unasked = questions.poll()) {
+                unasked.ended = true;
                 unasked.answer.complete(null);
             }
             unsubscribe.run();
@@ -646,6 +663,9 @@ public final class HireRegistry {
             }
         }
     }
+
+    /** The hires that have ended whose report waits unread in their lead's inbox, by plan id (C1b A1): listed on the card until the lead read it. */
+    private final java.util.Map<String, Running> unread = new ConcurrentHashMap<>();
 
     /** The inbox each lead's run reads its hires' reports from right now, by the lead's plan id. */
     private final java.util.Map<String, Inbox> inboxes = new ConcurrentHashMap<>();
@@ -1189,6 +1209,27 @@ public final class HireRegistry {
      * without recording leaves nothing among the running (Phase 1b H1).
      */
     public void releaseUnrecorded() {
+        releaseUnrecorded("the hire's run ended before its report was kept");
+    }
+
+    /**
+     * Lets go of the hire of the current thread that closed its registration with no report kept, after the engine has kept one for it that
+     * says why (C1b A2: a hire that ends with no report gets an engine-made report), so its lead and its chat learn it ended and why.
+     */
+    public void releaseUnrecorded(String why) {
+        List<Running> unkept = new java.util.ArrayList<>();
+        synchronized (this) {
+            for (Running hire : running) {
+                if (hire.closed && !hire.reported && hire.thread == Thread.currentThread() && !hire.planId.isEmpty()) {
+                    unkept.add(hire);
+                }
+            }
+        }
+        for (Running hire : unkept) {
+            com.fasterxml.jackson.databind.node.ObjectNode made = ANSWER_JSON.createObjectNode().put("plan", hire.planId).put("name", hire.name)
+                .put("cleanExit", false).put("answer", "").put("error", "no report was kept: " + why).put("madeBy", "engine");
+            record(hire.seat, hire.brief, made);
+        }
         running.removeIf(hire -> hire.closed && hire.thread == Thread.currentThread());
     }
 
@@ -1298,6 +1339,16 @@ public final class HireRegistry {
                     hire.reported = true;
                 }
             }
+            // C1b A1: a report its lead's inbox now holds unread keeps the hire listed, as ended with its report not yet read, until the lead's run
+            // has put it in front of its brain or the inbox closes
+            Inbox lead = inboxes.get(ended.leadId());
+            if (ended.background() && lead != null && lead.holds(plan)) {
+                for (Running hire : running) {
+                    if (hire.closed && hire.planId.equals(plan)) {
+                        unread.put(plan, hire);
+                    }
+                }
+            }
             running.removeIf(hire -> hire.closed && hire.planId.equals(plan));
         }
         // A lead's run that reads an inbox takes the report there. When none takes it, a lead that still runs (its brain's turns are over, or its
@@ -1396,10 +1447,14 @@ public final class HireRegistry {
      * in a turn or waiting for its hires, since when, and for whom. Absent for a plan no running hire holds.
      */
     public Optional<java.util.Map<String, Object>> factsOf(String planId) {
+        return factsAt(planId, System.currentTimeMillis());
+    }
+
+    /** The facts of a running hire as they read at this moment, in milliseconds; what {@link #factsOf} answers for now. */
+    Optional<java.util.Map<String, Object>> factsAt(String planId, long now) {
         if (planId == null || planId.isEmpty()) {
             return Optional.empty();
         }
-        long now = System.currentTimeMillis();
         for (Running hire : running) {
             if (planId.equals(hire.planId)) {
                 java.util.Map<String, Object> facts = facts(planId, now, hire);
@@ -1411,7 +1466,7 @@ public final class HireRegistry {
 
     private java.util.Map<String, Object> facts(String planId, long now, Running hire) {
         java.util.Map<String, Object> facts = new java.util.LinkedHashMap<>();
-        facts.put("state", hire.closed ? "ended, report not yet kept" : hire.waiting ? "waiting" : "working");
+        facts.put("state", hire.closed ? (hire.reported ? "ended, report not yet read" : "ended, report not yet kept") : hire.waiting ? "waiting" : "working");
         facts.put("sinceSeconds", Math.max(0, now - hire.stateSinceMs) / 1000);
         if (hire.waiting && !hire.closed) {
             facts.put("waitingFor", runningNamesFor(planId));
@@ -1421,8 +1476,15 @@ public final class HireRegistry {
             facts.put("currentCall", calls.get(calls.size() - 1));
             facts.put("currentCallSeconds", Math.max(0, now - hire.lastCallAtMs) / 1000);
         }
-        if (hire.lastTestsTotal >= 0) {
-            facts.put("lastTests", hire.lastTestsPassed + " of " + hire.lastTestsTotal + " passed, " + hire.lastTestsFailed + " failed");
+        TestCounts tests = hire.lastTests;
+        if (tests != null) {
+            facts.put("lastTests", tests.passed() + " of " + tests.total() + " passed, " + tests.failed() + " failed");
+        }
+        // Phase 1b H3: the plan steps whose checks passed, from the ledger
+        stepsOf(hire.planId).ifPresent(steps -> facts.put("steps", steps[0] + " of " + steps[1] + " passed"));
+        // Phase 1b (1b.2): a hire that works and has said nothing about what it does since it began is shown so
+        if (!hire.closed && !hire.waiting && hire.steps.latest().isEmpty() && now - hire.startedAtMs >= KICK_OFF_MS) {
+            facts.put("kickOff", "missing: no STEP line in its first " + (now - hire.startedAtMs) / 1000 + " s");
         }
         lastSentence(hire.textTail).ifPresent(said -> facts.put("lastSaid", said));
         return facts;
@@ -1663,6 +1725,8 @@ public final class HireRegistry {
         private final String asker;
         private final String text;
         private final java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
+        /** Whether the lead's run ended before it gave this question a turn. */
+        private volatile boolean ended;
 
         Question(String asker, String text) {
             this.asker = asker == null || asker.isBlank() ? "your principal" : asker.strip();
@@ -1676,10 +1740,11 @@ public final class HireRegistry {
                 + "for. Do not start work, do not call a tool, do not hire, and do not end: after this answer you go on waiting for your hires' reports.";
         }
 
-        /** What goes before the next prompt of a lead that was asked inside a turn and gets no wait to answer in. */
-        public String before() {
-            return "Asked while you worked, by " + asker + ": \"" + text + "\" Answer it first, in one or two sentences of your own, then go on.\n\n";
-        }
+    }
+
+    /** What putting a question to a lead leads to (Phase 1b H4): answered now, at the lead's next pause between turns, or refused because it has ended. */
+    public enum Delivery {
+        NOW, AT_NEXT_PAUSE, REFUSED
     }
 
     /**
@@ -1713,17 +1778,19 @@ public final class HireRegistry {
                 team.add(hire);
             }
         }
-        java.util.Map<Running, Question> askedNow = new java.util.HashMap<>();
-        java.util.Set<Running> askedLater = new java.util.HashSet<>();
+        // one snapshot per hire, taken as it is asked: the row, the counts and the reason all read it, so they cannot disagree (C1b R3)
+        java.util.Map<Running, Question> asked = new java.util.HashMap<>();
+        java.util.Map<Running, Delivery> delivered = new java.util.HashMap<>();
+        java.util.Map<Running, Boolean> endedThen = new java.util.HashMap<>();
         for (Running hire : team) {
+            endedThen.put(hire, hire.closed);
             Inbox inbox = hire.planId.isEmpty() || hire.closed ? null : inboxes.get(hire.planId);
-            boolean waits = hire.waiting;
-            Question asking = new Question(asker, question);
-            if (inbox != null && inbox.ask(asking)) {
-                if (waits) {
-                    askedNow.put(hire, asking);
-                } else {
-                    askedLater.add(hire);
+            if (inbox != null) {
+                Question asking = new Question(asker, question);
+                Delivery delivery = inbox.ask(asking);
+                delivered.put(hire, delivery);
+                if (delivery != Delivery.REFUSED) {
+                    asked.put(hire, asking);
                 }
             }
         }
@@ -1731,9 +1798,12 @@ public final class HireRegistry {
         long now = System.currentTimeMillis();
         int working = 0;
         int waiting = 0;
+        int ended = 0;
         int ownWords = 0;
         int fromFacts = 0;
         int notBacked = 0;
+        int stepsPassed = 0;
+        int stepsTotal = 0;
         java.util.Map<String, java.util.Map<String, Object>> rows = new java.util.LinkedHashMap<>();
         for (Running hire : team) {
             java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
@@ -1744,37 +1814,50 @@ public final class HireRegistry {
                 row.put("task", hire.task);
             }
             row.put("facts", facts(hire.planId, now, hire));
-            if (hire.waiting) {
+            Delivery delivery = delivered.get(hire);
+            boolean gone = endedThen.get(hire) || delivery == Delivery.REFUSED;
+            if (gone) {
+                ended++;
+            } else if (delivery == Delivery.NOW || hire.waiting) {
                 waiting++;
             } else {
                 working++;
             }
-            Optional<String> says = Optional.ofNullable(askedNow.get(hire)).flatMap(asked -> answerBy(asked, deadline));
+            Optional<int[]> steps = stepsOf(hire.planId);
+            if (steps.isPresent()) {
+                stepsPassed += steps.get()[0];
+                stepsTotal += steps.get()[1];
+            }
+            Question question1 = asked.get(hire);
+            Optional<String> says = question1 == null ? Optional.empty()
+                : delivery == Delivery.NOW ? answerBy(question1, deadline)
+                : Optional.ofNullable(question1.answer.getNow(null));
             if (says.isPresent()) {
                 ownWords++;
                 row.put("says", says.get());
                 row.put("saysIs", "its own words");
-                Optional<String> claim = claimAgainstTests(says.get(), hire.lastTestsTotal, hire.lastTestsFailed);
-                if (claim.isPresent()) {
+                String claim = claimOf(says.get(), hire.lastTests, steps);
+                row.put("claim", claim);
+                if (claim.startsWith(NOT_BACKED)) {
                     notBacked++;
-                    row.put("claim", claim.get());
                 }
             } else {
                 fromFacts++;
                 row.put("answeredBy", "the engine, from what ran");
-                row.put("questionDelivered", askedNow.containsKey(hire) ? "asked; no answer within " + Math.max(0, waitMillis) / 1000 + " s"
-                    : askedLater.contains(hire) ? "when its turn ends"
+                row.put("questionDelivered", gone ? "not asked: it has ended, and its report answers"
+                    : delivery == Delivery.NOW ? (question1.ended ? "asked; its run ended before it answered" : "asked; no answer within " + Math.max(0, waitMillis) / 1000 + " s")
+                    : delivery == Delivery.AT_NEXT_PAUSE ? "when its turn ends"
                     : "never: it hires nobody, so no turn follows the one it is in; its report answers when it ends");
                 if (!hire.lastAnswer.isEmpty()) {
                     row.put("saidEarlier", hire.lastAnswer);
                 }
             }
             soFarOfPlan(hire.planId).ifPresent(so -> row.put("soFar", HireReport.soFar(so, usedUnder(hire.planId))));
-            rows.put(hire.planId.isEmpty() ? "thread:" + hire.thread.getId() : hire.planId, row);
+            rows.put(hire.planId.isEmpty() ? "thread:" + hire.thread.threadId() : hire.planId, row);
         }
         List<java.util.Map<String, Object>> top = new java.util.ArrayList<>();
         for (Running hire : team) {
-            java.util.Map<String, Object> row = rows.get(hire.planId.isEmpty() ? "thread:" + hire.thread.getId() : hire.planId);
+            java.util.Map<String, Object> row = rows.get(hire.planId.isEmpty() ? "thread:" + hire.thread.threadId() : hire.planId);
             java.util.Map<String, Object> above = hire.leadId.isEmpty() ? null : rows.get(hire.leadId);
             if (above == null || above == row) {
                 top.add(row);
@@ -1788,9 +1871,12 @@ public final class HireRegistry {
         counts.put("hires", team.size());
         counts.put("working", working);
         counts.put("waiting", waiting);
+        counts.put("ended", ended);
         counts.put("ownWords", ownWords);
         counts.put("fromFacts", fromFacts);
         counts.put("claimsNotBacked", notBacked);
+        counts.put("stepsPassed", stepsPassed);
+        counts.put("stepsTotal", stepsTotal);
         java.util.Map<String, Object> answer = new java.util.LinkedHashMap<>();
         answer.put("question", question == null ? "" : question.strip());
         answer.put("counts", counts);
@@ -1838,10 +1924,10 @@ public final class HireRegistry {
         boolean green = words.matches("(?s).*\\b(tests?|suite)\\b.{0,40}\\b(green|pass(es|ed|ing)?)\\b.*");
         boolean red = words.matches("(?s).*\\b(tests?|suite)\\b.{0,40}\\b(red|fail(s|ed|ing)?)\\b.*");
         if (green && !red && failed > 0) {
-            return Optional.of("claim not backed: it says the tests are green; its last run_tests had " + failed + " of " + total + " failing");
+            return Optional.of(NOT_BACKED + "it says the tests are green; its last run_tests had " + failed + " of " + total + " failing");
         }
         if (red && !green && failed == 0 && total > 0) {
-            return Optional.of("claim not backed: it says tests fail; its last run_tests had all " + total + " passing");
+            return Optional.of(NOT_BACKED + "it says tests fail; its last run_tests had all " + total + " passing");
         }
         return Optional.empty();
     }
@@ -1862,19 +1948,24 @@ public final class HireRegistry {
     /** How much of one jawata answer a card shows beside its call (Phase 1b H5). */
     private static final int ANSWER_SHOWN = 300;
 
+    /** One mapper for every kept answer: the answers are written on the path of every jawata call of a running hire (C1b R3). */
+    private static final com.fasterxml.jackson.databind.ObjectMapper ANSWER_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
     /**
      * Keeps the answer of a jawata call a running hire made, short, so its card unfolds the call with what it answered (Phase 1b H5): the stream
      * of a hire's brain records a call and never its result, and the engine, which answers every jawata call, is the one place that has it.
      */
-    public void noteAnswer(String callerId, String tool, org.jawata.mcp.models.ToolResponse response) {
+    public void noteAnswer(String callerId, String tool, com.fasterxml.jackson.databind.JsonNode arguments, org.jawata.mcp.models.ToolResponse response) {
         if (callerId == null || callerId.isEmpty() || response == null) {
             return;
         }
+        String input = arguments == null ? "" : arguments.toString();
+        String inputShown = input.length() > ANSWER_SHOWN ? input.substring(0, ANSWER_SHOWN) + "…" : input;
         String answer;
         if (response.isSuccess()) {
             String data;
             try {
-                data = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getData());
+                data = ANSWER_JSON.writeValueAsString(response.getData());
             } catch (com.fasterxml.jackson.core.JsonProcessingException unwritable) {
                 data = String.valueOf(response.getData());
             }
@@ -1885,7 +1976,7 @@ public final class HireRegistry {
         }
         for (Running hire : running) {
             if (callerId.equals(hire.planId)) {
-                hire.answers.addLast(java.util.Map.of("tool", tool == null ? "" : tool, "answer", answer));
+                hire.answers.addLast(java.util.Map.of("tool", tool == null ? "" : tool, "input", inputShown, "answer", answer));
                 while (hire.answers.size() > CALLS_SHOWN) {
                     hire.answers.pollFirst();
                 }
@@ -1904,7 +1995,9 @@ public final class HireRegistry {
             return rows;
         }
         long now = System.currentTimeMillis();
-        for (Running hire : running) {
+        List<Running> listed = new java.util.ArrayList<>(running);
+        unread.values().stream().filter(hire -> !listed.contains(hire)).forEach(listed::add);
+        for (Running hire : listed) {
             if (hire.planId.isEmpty() || !rootOf(hire.planId).equals(sessionId)) {
                 continue;
             }
@@ -1913,6 +2006,7 @@ public final class HireRegistry {
             row.put("name", hire.name);
             row.put("seat", hire.seat);
             row.put("task", hire.task);
+            row.put("brief", hire.brief);
             row.put("brain", hire.brain);
             row.put("model", hire.model);
             row.put("parentPlanId", labels.containsKey(hire.leadId) ? hire.leadId : "");
@@ -1926,14 +2020,99 @@ public final class HireRegistry {
         return rows;
     }
 
+    /**
+     * The hires of one chat that have ended recently, with how each ended (C1b R4): the panel ends a card drawn from the engine's list whose
+     * end event it missed, so no card stays working after its hire is gone. Bounded as the kept reports are.
+     */
+    public synchronized List<java.util.Map<String, Object>> endedOf(String sessionId) {
+        List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+        if (sessionId == null || sessionId.isEmpty()) {
+            return rows;
+        }
+        for (com.fasterxml.jackson.databind.JsonNode answer : finished.values()) {
+            String plan = answer.path("plan").asText("");
+            if (plan.isEmpty() || !rootOf(plan).equals(sessionId) || unread.containsKey(plan)) {
+                continue;
+            }
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("planId", plan);
+            row.put("state", HireReport.endedBecause(answer).isEmpty() ? "done" : "failed");
+            rows.add(row);
+        }
+        return rows;
+    }
+
     /** Keeps the counts of the last run_tests of the hire whose plan made the call (Phase 1b H3), which its facts show and its claims are held to. */
     public void noteTestResult(String callerId, int total, int passed, int failed) {
         for (Running hire : running) {
             if (callerId != null && !callerId.isEmpty() && callerId.equals(hire.planId)) {
-                hire.lastTestsTotal = total;
-                hire.lastTestsPassed = passed;
-                hire.lastTestsFailed = failed;
+                hire.lastTests = new TestCounts(total, passed, failed);
             }
         }
+    }
+
+    /** The counts of one run_tests, kept together so a reader never mixes two runs (C1b R1). */
+    record TestCounts(int total, int passed, int failed) {
+    }
+
+    /** How long a working hire may go without its first STEP line before its facts say the kick-off is missing (Phase 1b, row 1b.2). */
+    static final long KICK_OFF_MS = 120_000;
+
+    /** What a claim the engine found contradicted by what ran begins with, so it is counted and shown alike. */
+    static final String NOT_BACKED = "claim not backed: ";
+
+    /** Reads how many of a plan's steps have passed and how many it has, as {passed, total}; none for a plan the ledger does not hold. */
+    private volatile java.util.function.Function<String, Optional<int[]>> stepsReader = planId -> Optional.empty();
+
+    /** Installs where the passed steps of a hire's plan are read from: the engine's plan ledger (Phase 1b H3), given by whoever holds it. */
+    public void readStepsWith(java.util.function.Function<String, Optional<int[]>> reader) {
+        stepsReader = reader == null ? planId -> Optional.empty() : reader;
+    }
+
+    /** How many of this plan's steps passed, and how many it has; none for a plan with no steps or no plan. */
+    private Optional<int[]> stepsOf(String planId) {
+        if (planId == null || planId.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return stepsReader.apply(planId).filter(steps -> steps.length == 2 && steps[1] > 0);
+        } catch (RuntimeException unreadable) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * What the engine makes of an agent's own words (Phase 1b H4): a claim about its tests or its plan steps that what ran contradicts is
+     * marked not backed; one that agrees is marked backed; words that name nothing the engine can check are the agent's opinion.
+     */
+    static String claimOf(String says, TestCounts tests, Optional<int[]> steps) {
+        Optional<String> wrong = tests == null ? Optional.empty() : claimAgainstTests(says, tests.total(), tests.failed());
+        if (wrong.isEmpty() && steps.isPresent()) {
+            wrong = claimAgainstSteps(says, steps.get()[0], steps.get()[1]);
+        }
+        if (wrong.isPresent()) {
+            return wrong.get();
+        }
+        String words = says == null ? "" : says.toLowerCase(java.util.Locale.ROOT);
+        boolean aboutTests = tests != null && words.matches("(?s).*\\b(tests?|suite)\\b.*");
+        boolean aboutSteps = steps.isPresent() && words.matches("(?s).*\\bsteps?\\b.*");
+        return aboutTests || aboutSteps ? "backed: what it says of its " + (aboutTests ? "tests" : "steps") + " agrees with what ran"
+            : "opinion: it names nothing the engine can check";
+    }
+
+    /** Whether an agent's words about its plan steps agree with the ledger; a mismatch is named. */
+    static Optional<String> claimAgainstSteps(String says, int passed, int total) {
+        String words = says == null ? "" : says.toLowerCase(java.util.Locale.ROOT);
+        if (words.matches("(?s).*\\ball (the |my )?steps\\b.{0,30}\\b(done|passed|complete|green)\\b.*") && passed < total) {
+            return Optional.of(NOT_BACKED + "it says all steps are done; the ledger has " + passed + " of " + total + " passed");
+        }
+        java.util.regex.Matcher step = java.util.regex.Pattern.compile("\\bstep (\\d+)\\b.{0,30}\\b(done|passed|complete|green)\\b").matcher(words);
+        while (step.find()) {
+            int named = Integer.parseInt(step.group(1));
+            if (named > passed && named <= total) {
+                return Optional.of(NOT_BACKED + "it says step " + named + " is done; the ledger has " + passed + " of " + total + " passed");
+            }
+        }
+        return Optional.empty();
     }
 }

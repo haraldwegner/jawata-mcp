@@ -1509,6 +1509,55 @@ class HireToolTest {
             () -> assertEquals("INVALID_PARAMETER", refused.getError().getCode()));
     }
 
+    /** The clean gates and a project tool whose list holds these project keys. */
+    private static ToolRegistry aRegistryWithProjects(String... keys) {
+        ToolRegistry registry = aRegistryWithACleanGate();
+        registry.register(new Tool() {
+            @Override
+            public String getName() {
+                return "project";
+            }
+
+            @Override
+            public String getDescription() {
+                return "a project list fixture";
+            }
+
+            @Override
+            public Map<String, Object> getInputSchema() {
+                return Map.of("type", "object", "properties", Map.of());
+            }
+
+            @Override
+            public ToolResponse execute(JsonNode arguments) {
+                return ToolResponse.success(Map.of("projects", java.util.Arrays.stream(keys).map(key -> Map.of("projectKey", key)).toList()));
+            }
+        });
+        return registry;
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H2(a), C1b A3: a declared check naming a project the engine has not loaded is refused before any brain starts, naming it; a loaded one is not")
+    void aDeclaredCheckNamingAnUnknownProjectIsRefused() throws Exception {
+        ObjectNode unknown = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        unknown.set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "compile_workspace")
+            .set("arguments", JSON.createObjectNode().put("projectKey", "jawata-orb"))));
+        ObjectNode loaded = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        loaded.set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "compile_workspace")
+            .set("arguments", JSON.createObjectNode().put("projectKey", "jawata-mcp"))));
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithProjects("jawata-mcp", "jawata-chat"));
+
+        ToolResponse refused = hire.execute(unknown);
+        ToolResponse admitted = hire.execute(loaded);
+
+        assertAll(
+            () -> assertFalse(refused.isSuccess(), "a hire whose only check names a project the engine does not have ran"),
+            () -> assertTrue(refused.getError().getMessage().contains("names the project 'jawata-orb'"), "the refusal does not name the project: " + refused.getError().getMessage()),
+            () -> assertTrue(refused.getError().getMessage().contains("jawata-chat"), "the refusal does not say which projects the engine has: " + refused.getError().getMessage()),
+            () -> assertTrue(admitted.isSuccess() || !String.valueOf(admitted.getError()).contains("names the project"),
+                "CONTROL: a check naming a loaded project was refused: " + admitted.getError()));
+    }
+
     @Test
     @DisplayName("S16-27: the journal part of the answer has three states, and 'could not read it' is not 'not there'")
     void theJournalPartOfTheAnswerHasThreeStates() {

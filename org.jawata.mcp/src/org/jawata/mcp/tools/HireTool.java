@@ -212,6 +212,12 @@ public class HireTool extends NeutralTool {
         this.journal = journal;
         this.registry = registry;
         this.self = self == null ? () -> null : self;
+        // Phase 1b H3: a running hire's facts carry how many steps of its plan passed, read from the ledger this tool gates against
+        HireRegistry.shared().readStepsWith(planId -> {
+            org.jawata.mcp.step.PlanId id = new org.jawata.mcp.step.PlanId(planId);
+            int total = plans.steps(id).size();
+            return total == 0 ? java.util.Optional.empty() : java.util.Optional.of(new int[] {plans.passedOutcomes(id).size(), total});
+        });
     }
 
     /**
@@ -327,6 +333,27 @@ public class HireTool extends NeutralTool {
             return askTheTeam(arguments, call.getServing());
         }
         return startInBackground(arguments, call);
+    }
+
+    /** The keys of the projects the gates' registry has loaded, as its project tool lists them; empty when it cannot say, which refuses nothing. */
+    private static Set<String> loadedProjectKeys(ToolRegistry known) {
+        ToolResponse listed;
+        try {
+            listed = known.callTool("project", JSON.createObjectNode().put("action", "list"), org.jawata.mcp.models.CallerIdentity.IN_PROCESS);
+        } catch (Exception noProjectTool) {
+            return Set.of();
+        }
+        if (listed == null || !listed.isSuccess() || listed.getData() == null) {
+            return Set.of();
+        }
+        Set<String> keys = new java.util.HashSet<>();
+        JSON.valueToTree(listed.getData()).path("projects").forEach(project -> {
+            String key = project.path("projectKey").asText("");
+            if (!key.isEmpty()) {
+                keys.add(key);
+            }
+        });
+        return keys;
     }
 
     /** How long asking the team waits for the waiting leads' own answers: under the minute after which some clients give up on a call. */
@@ -534,13 +561,16 @@ public class HireTool extends NeutralTool {
                 opened.complete(answer);
             });
             HireRegistry.shared().nextHireIsBackground();
+            String why = "the hire's run ended before its report was kept";
             try {
                 ended.complete(runAndKeep(arguments, call));
             } catch (RuntimeException | Error failure) {
+                why = "the engine failed while it ran the hire: " + failure;
                 ended.completeExceptionally(failure);
             } finally {
                 HireRegistry.shared().forgetPlanListener();
-                HireRegistry.shared().releaseUnrecorded();
+                // C1b A2: a hire that ended with no report kept gets one from the engine that says why
+                HireRegistry.shared().releaseUnrecorded(why);
             }
         });
         try {
@@ -858,10 +888,19 @@ public class HireTool extends NeutralTool {
             return ToolResponse.invalidParameter("steps", e.getMessage());
         }
         // Phase 1b H2 (a): a declared check naming a tool this engine does not have can never pass, and the engine would run the hire to find that
-        // out; it is refused here, naming the check. (Whether a project key a check names is loaded is the gate's own answer, and is not known here.)
+        // out; it is refused here, naming the check. A check naming a project key the gate's registry has no project for is refused the same way
+        // (C1b A3: Ines's compile_workspace named a project her engine did not know).
         Optional<String> unresolvable = known == null ? Optional.empty() : steps.stream().filter(step -> known.getTool(step.tool()).isEmpty())
             .map(step -> "declared check " + (step.index() + 1) + " names the tool '" + step.tool() + "', which this engine does not have, so it could never pass")
             .findFirst();
+        if (unresolvable.isEmpty() && known != null && steps.stream().anyMatch(step -> !step.gateArguments().path("projectKey").asText("").isBlank())) {
+            Set<String> loaded = loadedProjectKeys(known);
+            unresolvable = loaded.isEmpty() ? Optional.empty() : steps.stream()
+                .filter(step -> { String key = step.gateArguments().path("projectKey").asText(""); return !key.isBlank() && !loaded.contains(key); })
+                .map(step -> "declared check " + (step.index() + 1) + " names the project '" + step.gateArguments().path("projectKey").asText()
+                    + "', which this engine has not loaded (it has " + new java.util.TreeSet<>(loaded) + "), so it could never pass")
+                .findFirst();
+        }
         if (unresolvable.isPresent()) {
             return ToolResponse.invalidParameter("steps", unresolvable.get());
         }

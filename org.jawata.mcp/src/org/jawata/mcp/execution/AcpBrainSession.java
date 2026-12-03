@@ -357,6 +357,9 @@ public final class AcpBrainSession {
             // Phase 1b H2 (section 5b): the steps of the plan the lead entered are bounded too, by the same rule in a form that fits them
             int planPassedWhenLastTold = -1;
             int planToldWithoutProgress = 0;
+            // Phase 1b H4: the answer-only turns this lead was given, counted into its steps, calls and tokens; and why one ended the run, if one did
+            List<HiredBrain.Outcome> answering = new ArrayList<>();
+            Optional<String> answerStopped = Optional.empty();
             // A turn the wall-clock watchdog reaped sets no stoppedBy (only the tool-step and cost ceilings do), and lost() cannot tell a reaped brain
             // from a living one until the JDK marks its process dead; the outcome's timedOut() says the clock ended the turn, so no further turn is sent.
             while (last.stoppedBy().isEmpty() && !last.timedOut() && !conversation.lost()) {
@@ -368,19 +371,14 @@ public final class AcpBrainSession {
                     // asks again whether the brain lives, so a brain that dies with a long hire out ends the lead within a second.
                     // Phase 1b H3: the engine keeps that this lead waits, and for whom, until its next turn begins
                     HireRegistry.shared().nowWaiting();
+                    inbox.pausing(true);
                     try {
                         while (true) {
                             // Phase 1b H4: a question put to the waiting lead is given an answer-only turn; the lead answers in its own words and
                             // goes on waiting, its plan, its hires and their reports untouched
-                            for (Optional<HireRegistry.Question> asked = inbox.takeQuestion(); asked.isPresent() && !brain.lost();
-                                    asked = inbox.takeQuestion()) {
-                                brain.turn(asked.get().prompt(), List.of(), ceilings, onText, toolUpdates, onThinking);
-                                HiredBrain.Outcome answering = brain.outcome();
-                                HireRegistry.shared().answered(asked.get(), brain.lost() ? "" : answering.text());
-                                steps += answering.toolSteps();
-                                names.addAll(answering.toolNames());
-                                calls.addAll(answering.toolCalls());
-                                toolMillis += answering.toolMillis();
+                            answerStopped = answerQuestions(brain, inbox, ceilings, steps + stepsOf(answering), answering, onText, toolUpdates, onThinking);
+                            if (answerStopped.isPresent()) {
+                                break;
                             }
                             reports = inbox.awaitWhileOut(
                                 ceilings.wallClock() == null ? DEATH_CHECK_MILLIS : Math.min(ceilings.wallClock().toMillis(), DEATH_CHECK_MILLIS),
@@ -390,10 +388,11 @@ public final class AcpBrainSession {
                             }
                         }
                     } finally {
+                        inbox.pausing(false);
                         HireRegistry.shared().nowWorking();
                     }
                     // a report that came for a brain that has died is never put into it: closing the inbox hands it up (28h-C27-18)
-                    if (reports.isEmpty() || conversation.lost()) {
+                    if (answerStopped.isPresent() || reports.isEmpty() || conversation.lost()) {
                         break;
                     }
                     next = HireReport.ofAll(reports, HireRegistry.shared().runningNamesFor(leadId));
@@ -417,19 +416,18 @@ public final class AcpBrainSession {
                     }
                     next = open.get().told();
                 }
-                HiredBrain.Ceilings left = ceilings.maxToolSteps() > 0
-                    ? new HiredBrain.Ceilings(ceilings.wallClock(), Math.max(1, ceilings.maxToolSteps() - steps), ceilings.maxCostUsd())
-                    : ceilings;
-                if (ceilings.maxToolSteps() > 0 && steps >= ceilings.maxToolSteps()) {
+                // Phase 1b H4: a question put to the lead while it worked is answered here, between its turns, in an answer-only turn of its own
+                answerStopped = answerQuestions(brain, inbox, ceilings, steps + stepsOf(answering), answering, onText, toolUpdates, onThinking);
+                if (answerStopped.isPresent() || conversation.lost()) {
                     break;
                 }
-                // Phase 1b H4: a question put to the lead while it worked, and no wait came to answer it in, goes before this prompt
-                StringBuilder askedBefore = new StringBuilder();
-                for (Optional<HireRegistry.Question> asked = inbox.takeQuestion(); asked.isPresent(); asked = inbox.takeQuestion()) {
-                    askedBefore.append(asked.get().before());
-                    HireRegistry.shared().answered(asked.get(), "");
+                int used = steps + stepsOf(answering);
+                HiredBrain.Ceilings left = ceilings.maxToolSteps() > 0
+                    ? new HiredBrain.Ceilings(ceilings.wallClock(), Math.max(1, ceilings.maxToolSteps() - used), ceilings.maxCostUsd())
+                    : ceilings;
+                if (ceilings.maxToolSteps() > 0 && used >= ceilings.maxToolSteps()) {
+                    break;
                 }
-                next = askedBefore + next;
                 conversation.turn(next, List.of(), left, onText, toolUpdates, onThinking);
                 if (!conversation.lost()) {
                     // the brain answered the turn that showed it these reports; a brain that died in it read none, and closing the inbox hands them up
@@ -444,7 +442,19 @@ public final class AcpBrainSession {
                 spentTokens = spentTokens.isPresent() && turnTokens.isPresent()
                     ? Optional.of(spentTokens.get().plus(turnTokens.get())) : Optional.empty();
             }
-            Optional<String> stoppedBy = last.stoppedBy();
+            // Phase 1b H4: a question still waiting when the lead's work is done is answered before it ends, unless something stopped it
+            if (answerStopped.isEmpty() && last.stoppedBy().isEmpty() && !last.timedOut()) {
+                answerStopped = answerQuestions(conversation, inbox, ceilings, steps + stepsOf(answering), answering, onText, toolUpdates, onThinking);
+            }
+            for (HiredBrain.Outcome answer : answering) {
+                steps += answer.toolSteps();
+                names.addAll(answer.toolNames());
+                calls.addAll(answer.toolCalls());
+                toolMillis += answer.toolMillis();
+                Optional<TokenUsage> answerTokens = answer.tokens();
+                spentTokens = spentTokens.isPresent() && answerTokens.isPresent() ? Optional.of(spentTokens.get().plus(answerTokens.get())) : Optional.empty();
+            }
+            Optional<String> stoppedBy = last.stoppedBy().isPresent() ? last.stoppedBy() : answerStopped;
             java.util.OptionalInt exit = last.exitCode();
             if (stoppedBy.isEmpty() && conversation.lost() && (inbox.outstanding() > 0 || inbox.hasUndelivered())) {
                 // the brain died with work of its hires still to read: it did not finish, so no check run afterwards proves its step, and the
@@ -475,6 +485,46 @@ public final class AcpBrainSession {
                 inbox.close();
             }
         }
+    }
+
+    /** The tool steps these turns took. */
+    private static int stepsOf(List<HiredBrain.Outcome> turns) {
+        return turns.stream().mapToInt(HiredBrain.Outcome::toolSteps).sum();
+    }
+
+    /**
+     * Gives each question put to this lead an answer-only turn, between its turns, while its brain lives (Phase 1b H4, C1b R2): a question is
+     * taken only from a living brain, so none is lost; each turn runs on the ceilings the run has left and its outcome is kept in
+     * {@code answered}, to be counted. Answers why the run must end when an answer reached a ceiling or the clock; none otherwise.
+     */
+    static Optional<String> answerQuestions(Conversation brain, HireRegistry.Inbox inbox, HiredBrain.Ceilings ceilings, int stepsSoFar,
+            List<HiredBrain.Outcome> answered, Consumer<String> onText, Consumer<JsonNode> toolUpdates, Consumer<JsonNode> onThinking)
+            throws IOException, InterruptedException {
+        int used = stepsSoFar;
+        while (!brain.lost() && inbox.hasQuestion()) {
+            if (ceilings.maxToolSteps() > 0 && used >= ceilings.maxToolSteps()) {
+                return Optional.of("tool steps: " + used + " over the ceiling of " + ceilings.maxToolSteps());
+            }
+            Optional<HireRegistry.Question> asked = inbox.takeQuestion();
+            if (asked.isEmpty()) {
+                break;
+            }
+            HiredBrain.Ceilings left = ceilings.maxToolSteps() > 0
+                ? new HiredBrain.Ceilings(ceilings.wallClock(), Math.max(1, ceilings.maxToolSteps() - used), ceilings.maxCostUsd())
+                : ceilings;
+            brain.turn(asked.get().prompt(), List.of(), left, onText, toolUpdates, onThinking);
+            HiredBrain.Outcome answer = brain.outcome();
+            answered.add(answer);
+            used += answer.toolSteps();
+            HireRegistry.shared().answered(asked.get(), brain.lost() || answer.timedOut() ? "" : answer.text());
+            if (answer.stoppedBy().isPresent()) {
+                return answer.stoppedBy();
+            }
+            if (answer.timedOut()) {
+                return Optional.of("the wall clock ended its answer to a question");
+            }
+        }
+        return Optional.empty();
     }
 
     /** What a lead's declared checks still leave open after a turn (design step 9): how many have passed, and what its brain is told. */

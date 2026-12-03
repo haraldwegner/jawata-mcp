@@ -65,4 +65,49 @@ class HireFactsTest {
             () -> assertTrue(!before.containsKey("lastTests"), "CONTROL: a hire that ran no tests showed a test run: " + before),
             () -> assertEquals("12 of 13 passed, 1 failed", after.get("lastTests"), "the hire's own run is not in its facts: " + after));
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H3 and 1b.2, C1b A4 and A6: the facts carry how many plan steps passed, from the ledger; a working hire that wrote no STEP line in its first minutes shows its kick-off missing, one that wrote one does not")
+    void theFactsCarryThePlanStepsPassedAndAMissingKickOff() {
+        HireRegistry hires = HireRegistry.shared();
+        hires.readStepsWith(planId -> "plan-h3-steps".equals(planId) ? Optional.of(new int[] {1, 3}) : Optional.empty());
+        Map<String, Object> silentLater;
+        Map<String, Object> silentEarly;
+        Map<String, Object> spokenLater;
+        try (HireRegistry.Registration silent = hires.begin("developer", "h3 steps", "", "h3-steps-lead", Optional.empty())) {
+            hires.planOpened("plan-h3-steps");
+            long now = System.currentTimeMillis();
+            silentEarly = hires.factsAt("plan-h3-steps", now).orElseThrow();
+            silentLater = hires.factsAt("plan-h3-steps", now + HireRegistry.KICK_OFF_MS + 1_000).orElseThrow();
+            hires.noteText("STEP: reading the failing test\n");
+            spokenLater = hires.factsAt("plan-h3-steps", now + HireRegistry.KICK_OFF_MS + 1_000).orElseThrow();
+        } finally {
+            hires.readStepsWith(null);
+        }
+
+        assertAll(
+            () -> assertEquals("1 of 3 passed", silentEarly.get("steps"), "the plan steps passed are not in the facts: " + silentEarly),
+            () -> assertTrue(String.valueOf(silentLater.get("kickOff")).startsWith("missing"), "a silent hire past the kick-off time is not shown so: " + silentLater),
+            () -> assertTrue(!silentEarly.containsKey("kickOff"), "CONTROL: a hire just started was shown without its kick-off: " + silentEarly),
+            () -> assertTrue(!spokenLater.containsKey("kickOff"), "CONTROL: a hire that wrote its STEP line was shown without it: " + spokenLater));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H4, C1b A5: an agent's words are held to its tests and its plan steps: a contradicted claim is not backed, an agreeing one is backed, words naming nothing checkable are its opinion")
+    void aClaimIsHeldToTheStepsAndTestsOrMarkedAnOpinion() {
+        HireRegistry.TestCounts red = new HireRegistry.TestCounts(13, 12, 1);
+        HireRegistry.TestCounts green = new HireRegistry.TestCounts(13, 13, 0);
+        Optional<int[]> oneOfThree = Optional.of(new int[] {1, 3});
+
+        assertAll(
+            () -> assertEquals("claim not backed: it says the tests are green; its last run_tests had 1 of 13 failing",
+                HireRegistry.claimOf("all tests green", red, Optional.empty())),
+            () -> assertEquals("claim not backed: it says all steps are done; the ledger has 1 of 3 passed",
+                HireRegistry.claimOf("All steps are done now.", green, oneOfThree)),
+            () -> assertEquals("claim not backed: it says step 2 is done; the ledger has 1 of 3 passed",
+                HireRegistry.claimOf("Step 2 is done, starting step 3.", null, oneOfThree)),
+            () -> assertTrue(HireRegistry.claimOf("the tests are green", green, oneOfThree).startsWith("backed"), "an agreeing claim is not backed"),
+            () -> assertTrue(HireRegistry.claimOf("Step 1 is done.", null, oneOfThree).startsWith("backed"), "an agreeing step claim is not backed"),
+            () -> assertEquals("opinion: it names nothing the engine can check", HireRegistry.claimOf("Almost done, looks good.", red, oneOfThree)));
+    }
 }

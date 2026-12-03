@@ -54,8 +54,8 @@ class HireTeamTest {
             running("h5-principal-key", "plan-h5-pm", "pm", end, started);
             running("h5-principal-key", "plan-h5-tester", "test-manager", end, started);
             running("plan-h5-pm", "plan-h5-developer", "developer", end, started);
-            hires.noteAnswer("plan-h5-developer", "run_tests", ToolResponse.success(Map.of("summary", Map.of("total", 3, "passed", 3, "failed", 0))));
-            hires.noteAnswer("plan-h5-nobody", "run_tests", ToolResponse.success(Map.of("ok", true)));
+            hires.noteAnswer("plan-h5-developer", "run_tests", new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("scope", "LeadLoopTest"), ToolResponse.success(Map.of("summary", Map.of("total", 3, "passed", 3, "failed", 0))));
+            hires.noteAnswer("plan-h5-nobody", "run_tests", null, ToolResponse.success(Map.of("ok", true)));
             team = hires.teamOf("h5-chat");
             otherChat = hires.teamOf("h5-another-chat");
         } finally {
@@ -76,6 +76,70 @@ class HireTeamTest {
             () -> assertEquals(List.of("search_symbols HireRegistry"), developer.get("calls"), "the calls: " + developer),
             () -> assertTrue(developer.get("answers") instanceof List<?> answers && answers.size() == 1
                 && String.valueOf(answers).contains("run_tests") && String.valueOf(answers).contains("\"failed\":0"), "the jawata answers: " + developer),
+            () -> assertTrue(String.valueOf(developer.get("answers")).contains("{\"scope\":\"LeadLoopTest\"}"), "a jawata answer came without its call's input: " + developer),
+            () -> assertEquals("h5 plan-h5-developer", developer.get("brief"), "the row lost the hire's brief: " + developer),
             () -> assertEquals(List.of(), otherChat, "CONTROL: another chat was shown this chat's hires"));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H1, C1b A1: a hire that ended stays listed, its report not yet read, while the report waits in its lead's inbox; once its lead read it, it is listed as ended with how it ended")
+    void anEndedHireStaysListedUntilItsLeadReadItsReport() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        hires.speaksFor("h1-principal-key", "h1-chat");
+        List<Map<String, Object>> beforeRead;
+        List<Map<String, Object>> afterRead;
+        List<Map<String, Object>> endedAfterRead;
+        try (HireRegistry.Registration lead = hires.begin("pm", "h1 a lead reads late", "", "h1-principal-key", Optional.empty())) {
+            hires.planOpened("plan-h1-lead");
+            HireRegistry.Inbox inbox = hires.inboxFor("plan-h1-lead");
+            Thread hire = new Thread(() -> {
+                hires.nextHireIsBackground();
+                try (HireRegistry.Registration developer = hires.begin("developer", "h1 a report waits", "", "plan-h1-lead", Optional.empty())) {
+                    hires.planOpened("plan-h1-developer");
+                }
+                hires.record("developer", "h1 a report waits",
+                    new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("plan", "plan-h1-developer").put("name", "Joe").put("cleanExit", true).put("answer", "done"));
+            });
+            hire.start();
+            hire.join(5_000);
+            beforeRead = hires.teamOf("h1-chat");
+            List<HireRegistry.Event> reports = inbox.await(2_000);
+            inbox.delivered(reports);
+            afterRead = hires.teamOf("h1-chat");
+            endedAfterRead = hires.endedOf("h1-chat");
+            inbox.close();
+        }
+
+        Map<String, Object> unreadRow = beforeRead.stream().filter(row -> "plan-h1-developer".equals(row.get("planId"))).findFirst().orElse(Map.of());
+        assertAll(
+            () -> assertTrue(unreadRow.get("facts") instanceof Map<?, ?> facts && "ended, report not yet read".equals(facts.get("state")),
+                "THE CLAIM: a hire whose report its lead has not read left the list: " + beforeRead),
+            () -> assertTrue(afterRead.stream().noneMatch(row -> "plan-h1-developer".equals(row.get("planId"))), "a hire whose report was read is still listed as unread: " + afterRead),
+            () -> assertTrue(endedAfterRead.stream().anyMatch(row -> "plan-h1-developer".equals(row.get("planId")) && "done".equals(row.get("state"))),
+                "the ended hire is not listed with how it ended: " + endedAfterRead));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 1b H1, C1b A2: a hire whose run ended with no report kept is given one by the engine that says why, and is listed as failed")
+    void aHireThatEndsWithNoReportGetsOneFromTheEngine() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        hires.speaksFor("h1-principal-key-2", "h1-chat-2");
+        Thread hire = new Thread(() -> {
+            hires.nextHireIsBackground();
+            try (HireRegistry.Registration developer = hires.begin("developer", "h1 no report", "", "h1-principal-key-2", Optional.empty())) {
+                hires.planOpened("plan-h1-no-report");
+            }
+            hires.releaseUnrecorded("the engine failed while it ran the hire: boom");
+        });
+        hire.start();
+        hire.join(5_000);
+
+        Optional<com.fasterxml.jackson.databind.JsonNode> report = hires.answerOfPlan("plan-h1-no-report");
+        assertAll(
+            () -> assertTrue(report.isPresent(), "THE CLAIM: a hire that ended with no report has none"),
+            () -> assertTrue(report.map(r -> r.path("error").asText()).orElse("").contains("boom"), "the engine's report does not say why: " + report),
+            () -> assertTrue(hires.endedOf("h1-chat-2").stream().anyMatch(row -> "plan-h1-no-report".equals(row.get("planId")) && "failed".equals(row.get("state"))),
+                "the hire is not listed as failed: " + hires.endedOf("h1-chat-2")),
+            () -> assertTrue(!hires.isRunningPlan("plan-h1-no-report"), "the hire still counts as running"));
     }
 }
