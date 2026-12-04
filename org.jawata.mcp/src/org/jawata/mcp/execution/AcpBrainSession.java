@@ -337,6 +337,11 @@ public final class AcpBrainSession {
             Conversation brain = conversation;
             conversation.onModel(model);
             conversation.onEffort(effort);
+            // The key this lead's brain presents speaks for the lead's plan, so a hire its calls start is issued under the lead from the moment
+            // it begins (28h-bugfixes, finding 28hb-21); a key that is the lead's own id needs no entry, and would make the lead its own lead.
+            if (mcp != null && mcp.sessionId() != null && !mcp.sessionId().isEmpty() && !mcp.sessionId().equals(leadId)) {
+                HireRegistry.shared().speaksFor(mcp.sessionId(), leadId);
+            }
             // A hire this lead's brain starts is the lead's whatever caller id the engine saw its call under: the call's answer names the plan,
             // and the inbox counts the hires issued under the lead's own id (28h Stage 27, finding 28h-C27-1).
             Consumer<JsonNode> toolUpdates = update -> {

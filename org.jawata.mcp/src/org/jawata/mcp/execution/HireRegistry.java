@@ -261,8 +261,7 @@ public final class HireRegistry {
         // managers of one chat were given the same name by a run with Cursor, and a row must tell them apart.
         String name = continuing.filter(kept -> running.stream().noneMatch(other -> other.name.equals(kept)))
             .orElseGet(() -> HireNames.shared().assign(rootOf(conversationKey)));
-        Running hire = new Running(seat, normal(brief), name, conversationKey == null ? "" : conversationKey,
-            Thread.currentThread());
+        Running hire = new Running(seat, normal(brief), name, leadOf(conversationKey), Thread.currentThread());
         hire.task = task == null ? "" : task.strip();
         stopped.remove(hire.thread);
         endedOn.remove(hire.thread); // an end nobody read belongs to an earlier hire of this thread
@@ -270,6 +269,19 @@ public final class HireRegistry {
         running.add(hire);
         begun.incrementAndGet();
         return new Registration(hire);
+    }
+
+    /**
+     * The id a new hire is issued under (28h-bugfixes, finding 28hb-21): the plan id of the running lead whose brain presents this caller key, when
+     * {@link #speaksFor} mapped the key to that plan, so the lead link is right the moment the hire begins and does not wait for {@link #startedBy}
+     * to correct it. A key that is already a running plan's id, a key that speaks for a chat, and a key nobody registered stay as they were seen.
+     */
+    private String leadOf(String callerKey) {
+        if (callerKey == null || callerKey.isEmpty() || isRunningPlan(callerKey)) {
+            return callerKey == null ? "" : callerKey;
+        }
+        String speaksFor = issuedBy.get(callerKey);
+        return speaksFor != null && isRunningPlan(speaksFor) ? speaksFor : callerKey;
     }
 
     /** How many hires this engine has begun, which with the running list answers whether any hire worked since a moment. */
