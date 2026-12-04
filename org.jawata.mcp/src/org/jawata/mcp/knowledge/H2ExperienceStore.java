@@ -1796,10 +1796,14 @@ public final class H2ExperienceStore implements ExperienceStore {
         return s == null ? "" : s.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
     }
 
+    /**
+     * Reads one entry's document by id. A read that does not answer within
+     * {@link StoreReadLimit#SECONDS} throws {@link StoreReadLimit.StoreNotAnsweringException}.
+     */
     @Override
     @SuppressWarnings("unchecked")
     public Optional<Map<String, Object>> get(String id) {
-        return withRead("get entry", c -> {
+        return StoreReadLimit.run(() -> withRead("get entry", c -> {
             try (PreparedStatement ps =
                     c.prepareStatement("SELECT body_json FROM experience_entry WHERE id = ?")) {
                 ps.setString(1, id);
@@ -1816,7 +1820,7 @@ public final class H2ExperienceStore implements ExperienceStore {
                     }
                 }
             }
-        });
+        }));
     }
 
     @Override
@@ -2060,14 +2064,18 @@ public final class H2ExperienceStore implements ExperienceStore {
         return ordered;
     }
 
+    /**
+     * Counts the stored entries. A read that does not answer within
+     * {@link StoreReadLimit#SECONDS} throws {@link StoreReadLimit.StoreNotAnsweringException}.
+     */
     @Override
     public long count() {
-        return withRead("count entries", c -> {
+        return StoreReadLimit.run(() -> withRead("count entries", c -> {
             try (Statement s = c.createStatement();
                     ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM experience_entry")) {
                 return rs.next() ? rs.getLong(1) : 0L;
             }
-        });
+        }));
     }
 
     // --- Sprint 21a (item G): curation — export / import / list -------------------------
@@ -2744,8 +2752,14 @@ public final class H2ExperienceStore implements ExperienceStore {
         }
     }
 
+    /**
+     * Counts the entries in total and by status, language, origin client and lane. A read that
+     * does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.
+     */
     @Override
     public Map<String, Object> stats() {
+        return StoreReadLimit.run(() -> {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("total", count());
         Map<String, Object> byStatus = withRead("group by status", c -> groupCount("status", c));
@@ -2781,6 +2795,7 @@ public final class H2ExperienceStore implements ExperienceStore {
         // whether its clean-up stuck.
         out.put("tombstones", tombstonedRefs().size());
         return out;
+        });
     }
 
     private Map<String, Object> groupCount(String column, Connection c) {
