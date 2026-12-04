@@ -606,12 +606,10 @@ public final class AcpServer {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "Autonomy is on or off, not: " + value, null);
         }
         boolean wasOn = session.autonomy();
-        if (!session.setAutonomy(from, "on".equals(value))) {
+        if (!grant(session, from, "on".equals(value))) {
             return JsonRpcMessage.errorResponse(id, NOT_PERMITTED,
                 "Only the person sets autonomy; a message from a hired agent does not change it.", null);
         }
-        // D57 (m): the brain is told, so the jawata hook inside it obeys the button as well.
-        brain.autonomyChanged(session.autonomy());
         if (session.autonomy() && !wasOn) {
             startATurnByItself(session);
         }
@@ -866,12 +864,25 @@ public final class AcpServer {
     }
 
     /**
+     * The one place that sets a session's grant of autonomy and tells the brain, so the two cannot drift apart.
+     *
+     * @return whether the grant was accepted; when it was not, the brain is told nothing
+     */
+    private boolean grant(PrincipalSession session, Channel from, boolean on) {
+        if (!session.setAutonomy(from, on)) {
+            return false;
+        }
+        // D57 (m): the brain is told, so the jawata hook inside it obeys the button as well.
+        brain.autonomyChanged(session.autonomy());
+        return true;
+    }
+
+    /**
      * Ends the session's autonomy the way {@code /autocontinue-off} does (28h z99): the grant is cleared, the brain and the chat are told, and the
      * chat is given the reason as an agent message.
      */
     private void switchAutonomyOff(PrincipalSession session, String reason, String messageId) {
-        session.setAutonomy(Channel.HOST, false);
-        brain.autonomyChanged(false);
+        grant(session, Channel.HOST, false);
         update(session.id(), messageChunk("agent_message_chunk", reason, messageId));
         update(session.id(), configOptionUpdate(session));
     }
@@ -1005,8 +1016,7 @@ public final class AcpServer {
             // /autocontinue is itself the turn that begins the work, so it does not start a second one.
             String command = typed == null ? "" : typed.strip();
             if ("/autocontinue".equals(command) && !session.autonomy()) {
-                session.setAutonomy(Channel.HOST, true);
-                brain.autonomyChanged(true);
+                grant(session, Channel.HOST, true);
                 update(session.id(), messageChunk("agent_message_chunk", "Autonomy on: you typed /autocontinue.\n\n", messageId));
                 update(session.id(), configOptionUpdate(session));
                 text = "[jawata] autonomy: on (the person typed /autocontinue)\n" + text;
