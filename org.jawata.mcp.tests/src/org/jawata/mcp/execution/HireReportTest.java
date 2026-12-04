@@ -102,6 +102,15 @@ class HireReportTest {
     }
 
     @Test
+    @DisplayName("z208: the text every hired brain is given tells it a background command does not wake it, so it waits in the same turn with shell_wait instead of ending its turn")
+    void theAskTellsAHireNotToEndItsTurnToWaitForABackgroundCommand() {
+        assertAll(
+            () -> assertTrue(HireReport.ASK.contains("shell_wait"), "the phrase `shell_wait` is missing from HireReport.ASK"),
+            () -> assertTrue(HireReport.ASK.contains("does not wake you"), "the phrase `does not wake you` is missing from HireReport.ASK"),
+            () -> assertTrue(HireReport.ASK.contains("in the same turn"), "the phrase `in the same turn` is missing from HireReport.ASK"));
+    }
+
+    @Test
     @DisplayName("D57 (d), the control: a hire with no instruction score gets no instruction lines")
     void aHireWithNoScoreGetsNoInstructionLines() throws Exception {
         String report = reportOf("{\"cleanExit\":true,\"answer\":\"REPORT: PROBE OK\"}");
