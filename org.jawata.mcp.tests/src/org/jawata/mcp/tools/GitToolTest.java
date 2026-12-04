@@ -548,4 +548,55 @@ class GitToolTest {
         assertEquals(List.of("a.txt"), listed(answer, "thrownAway"));
         assertEquals("one\n", Files.readString(repo.resolve("a.txt")), "the file was not put back");
     }
+
+    /** 28h-H13 (a): the id of a plan the ledger never held, whose recorded answer reports a.txt changed and carries the given gates (a JSON array text). */
+    private String planOnlyTheRegistryKnows(String gates) throws Exception {
+        String id = "plan-h13a-" + System.nanoTime();
+        com.fasterxml.jackson.databind.JsonNode answer = JSON.readTree("""
+            {"plan": "%s", "cleanExit": true, "changedFiles": ["a.txt"], "gates": %s}
+            """.formatted(id, gates));
+        HireRegistry.shared().record("developer", "brief for " + id, answer);
+        org.jawata.mcp.execution.WrittenFiles.shared().record(id, List.of(repo.resolve("a.txt").toString()));
+        return id;
+    }
+
+    @Test
+    @DisplayName("28h-H13 (a): a plan the ledger no longer holds is committed when the gates its hire recorded all passed")
+    void aCommitIsMadeForAPlanTheLedgerNoLongerHoldsWhenItsRecordedGatesPassed() throws Exception {
+        Files.writeString(repo.resolve("a.txt"), "dropped\n");
+        String id = planOnlyTheRegistryKnows("[{\"tool\":\"compile_workspace\",\"answered\":true,\"errorCount\":0}]");
+
+        ToolResponse made = commit(id, "kept after the drop");
+
+        assertTrue(made.isSuccess(), String.valueOf(made.getError()));
+        assertEquals("kept after the drop", run(repo, "log", "-1", "--format=%s"));
+        assertEquals("a.txt", run(repo, "show", "--name-only", "--format=", "HEAD"));
+    }
+
+    @Test
+    @DisplayName("28h-H13 (a): a plan the ledger no longer holds is refused when a recorded gate did not answer or reported errors, and the refusal says which")
+    void aCommitIsRefusedForAPlanTheLedgerNoLongerHoldsWhenARecordedGateDidNotPass() throws Exception {
+        Files.writeString(repo.resolve("a.txt"), "dropped\n");
+        String silent = planOnlyTheRegistryKnows("[{\"tool\":\"run_tests\",\"answered\":false,\"notAnsweredBecause\":\"runner crashed\"}]");
+        String broken = planOnlyTheRegistryKnows("[{\"tool\":\"compile_workspace\",\"answered\":true,\"errorCount\":2}]");
+
+        String first = refusedWith(commit(silent, "x"));
+        String second = refusedWith(commit(broken, "x"));
+
+        assertTrue(first.startsWith("CHECKS_NOT_PASSED") && first.contains(silent) && first.contains("ledger"), first);
+        assertTrue(first.contains("run_tests") && first.contains("runner crashed"), first);
+        assertTrue(second.startsWith("CHECKS_NOT_PASSED") && second.contains("compile_workspace") && second.contains("2"), second);
+        assertEquals("start", run(repo, "log", "-1", "--format=%s"));
+    }
+
+    @Test
+    @DisplayName("28h-H13 (a): a plan id neither the ledger nor the registry knows is refused as before")
+    void aCommitIsRefusedForAPlanNoOneKnows() throws Exception {
+        Files.writeString(repo.resolve("a.txt"), "dropped\n");
+
+        String said = refusedWith(commit("plan-h13a-nobody", "x"));
+
+        assertEquals("NO_SUCH_PLAN: no plan plan-h13a-nobody is held by this engine, so whether its checks passed cannot be read", said);
+        assertEquals("start", run(repo, "log", "-1", "--format=%s"));
+    }
 }

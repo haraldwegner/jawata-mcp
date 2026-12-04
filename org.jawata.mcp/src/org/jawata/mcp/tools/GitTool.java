@@ -200,20 +200,28 @@ public final class GitTool implements Tool {
             return refused("AGENT_ATTRIBUTION", "the repository's configured author is an AI agent: " + author.get());
         }
         Optional<PlanLedger.PlanView> plan = plans.view().stream().filter(view -> view.id().toString().equals(planId)).findFirst();
-        if (plan.isEmpty()) {
-            return refused("NO_SUCH_PLAN", "no plan " + planId + " is held by this engine, so whether its checks passed cannot be read");
-        }
-        // passedStep is the index of the last step whose gate passed, -1 for none, so every step has passed at the last index
-        int passed = plan.get().passedStep() + 1;
         Optional<JsonNode> answer = HireRegistry.shared().answerOfPlan(planId);
-        if (passed < plan.get().steps().size()) {
-            // 28h z103, z125: the refusal names what did not pass, and recheck runs the open checks on the files as they stand.
-            boolean recheck = arguments.path("recheck").asBoolean(false);
-            List<String> open = recheck ? stillFailing(plan.get(), passed) : List.of(lastFailure(plan.get(), passed, answer));
-            if (!open.isEmpty()) {
-                return refused("CHECKS_NOT_PASSED", "the step's checks have not all passed (" + passed + " of " + plan.get().steps().size()
-                    + "), so it is not committed. " + String.join("; ", open)
-                    + (recheck ? "" : ". commit with recheck=true runs the open checks again on the files as they stand"));
+        if (plan.isEmpty()) {
+            if (answer.isEmpty()) {
+                return refused("NO_SUCH_PLAN", "no plan " + planId + " is held by this engine, so whether its checks passed cannot be read");
+            }
+            // 28h-H13 (a): the ledger drops ended plans past a limit, so the gates the hire recorded in its answer stand in for the plan's steps.
+            Optional<String> notShown = droppedPlanNotProven(planId, answer.get());
+            if (notShown.isPresent()) {
+                return refused("CHECKS_NOT_PASSED", notShown.get());
+            }
+        } else {
+            // passedStep is the index of the last step whose gate passed, -1 for none, so every step has passed at the last index
+            int passed = plan.get().passedStep() + 1;
+            if (passed < plan.get().steps().size()) {
+                // 28h z103, z125: the refusal names what did not pass, and recheck runs the open checks on the files as they stand.
+                boolean recheck = arguments.path("recheck").asBoolean(false);
+                List<String> open = recheck ? stillFailing(plan.get(), passed) : List.of(lastFailure(plan.get(), passed, answer));
+                if (!open.isEmpty()) {
+                    return refused("CHECKS_NOT_PASSED", "the step's checks have not all passed (" + passed + " of " + plan.get().steps().size()
+                        + "), so it is not committed. " + String.join("; ", open)
+                        + (recheck ? "" : ". commit with recheck=true runs the open checks again on the files as they stand"));
+                }
             }
         }
         if (answer.isEmpty() || !answer.get().path("changedFiles").isArray()) {
@@ -269,6 +277,25 @@ public final class GitTool implements Tool {
             data.put("unclaimed", unclaimed);
         }
         return ToolResponse.success(data);
+    }
+
+    /** Why the gates a hire recorded do not show that a plan the ledger no longer holds passed its checks; empty when every recorded gate passed. */
+    private static Optional<String> droppedPlanNotProven(String planId, JsonNode answer) {
+        String head = "plan " + planId + " is no longer held by the ledger, so the gates its hire recorded are read: ";
+        JsonNode gates = answer.path("gates");
+        if (!gates.isArray() || gates.isEmpty()) {
+            return Optional.of(head + "no recorded gate shows its checks passed");
+        }
+        for (JsonNode gate : gates) {
+            String tool = gate.path("tool").asText();
+            if (!gate.path("answered").asBoolean(false)) {
+                return Optional.of(head + tool + " did not answer: " + gate.path("notAnsweredBecause").asText("no reason given"));
+            }
+            if (gate.path("errorCount").asInt() > 0) {
+                return Optional.of(head + tool + " reported " + gate.path("errorCount").asInt() + " error(s)");
+            }
+        }
+        return Optional.empty();
     }
 
     /** The first check that did not pass, as the hire's own record has it: its step, tool, arguments and why. */
