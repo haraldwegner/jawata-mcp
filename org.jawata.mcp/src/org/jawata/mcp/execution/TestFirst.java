@@ -45,6 +45,16 @@ public final class TestFirst {
      *                      place: the model decides where it holds the file, and the path rule only where it does not (28h-C27-24)
      */
     public static List<String> violations(List<ToolCall> made, List<Run> runs, Path root, Function<String, Optional<Boolean>> modelSaysTest) {
+        return violations(made, runs, root, modelSaysTest, command -> false);
+    }
+
+    /**
+     * The same check as the four-argument form, told which shell commands run a test.
+     *
+     * @param runsATest for the command of a call of the jawata shell tool, whether it runs a test; the four-argument form says none does
+     */
+    public static List<String> violations(List<ToolCall> made, List<Run> runs, Path root, Function<String, Optional<Boolean>> modelSaysTest,
+            java.util.function.Predicate<String> runsATest) {
         List<String> violations = new ArrayList<>();
         int runIndex = 0;
         boolean redSeen = false;
@@ -56,7 +66,9 @@ public final class TestFirst {
         boolean greenSinceLastProduction = false;
         for (int i = 0; i < made.size(); i++) {
             ToolCall call = made.get(i);
-            if ("run_tests".equals(call.bareName())) {
+            // a test run is a run_tests call, or a test command in a call of the jawata shell tool (28h z209b), which only the engine's own prefix names
+            if ("run_tests".equals(call.bareName())
+                    || call.name().startsWith("mcp__") && "shell".equals(call.bareName()) && runsATest.test(ToolCall.commandOf(call.arguments()))) {
                 Run run = runIndex < runs.size() ? runs.get(runIndex) : Run.NOT_RUN;
                 runIndex++;
                 if (heldWrite != null && run != Run.RED) {

@@ -444,6 +444,17 @@ public final class HiredRun {
         return this;
     }
 
+    private java.util.function.Predicate<String> testCommandRecognizer = command -> false;
+
+    /**
+     * Says how this run asks whether a shell command runs a test (28h z209b): the hire tool hands the access package's own reading, so a test
+     * run made through the jawata shell takes a run of the test-first check. By default no command does.
+     */
+    public HiredRun recognisingTestCommandsBy(java.util.function.Predicate<String> runsATest) {
+        this.testCommandRecognizer = runsATest;
+        return this;
+    }
+
     /**
      * Names the seat that runs, the seat that hired it and the first name the hire carries; a run is built for one hire, so the names belong to
      * that hire alone.
@@ -571,7 +582,7 @@ public final class HiredRun {
         List<TestFirst.Run> testRuns = testRunsOf.apply(plan.value());
         List<String> notTestFirst = new ArrayList<>();
         if (worker && !Instructions.builds(brief).isEmpty()) {
-            notTestFirst.addAll(TestFirst.violations(outcome.toolCalls(), testRuns, base.workingDirectory(), testByModel));
+            notTestFirst.addAll(TestFirst.violations(outcome.toolCalls(), testRuns, base.workingDirectory(), testByModel, testCommandRecognizer));
             notTestFirst.addAll(TestFirst.unseenWrites(outcome.toolCalls(), changed.changed(), changesCodeOf, testByModel));
         }
         int alreadyPassed = plans.currentStep(plan).orElse(-1);

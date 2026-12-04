@@ -1,5 +1,7 @@
 package org.jawata.mcp.execution;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -66,5 +68,16 @@ public record ToolCall(String name, JsonNode arguments) {
     public boolean changesCode(Function<String, Optional<Boolean>> jawataChanges) {
         String bare = bareName();
         return !RunEffects.isCliShell(bare) && jawataChanges.apply(bare).orElse(false) || RunEffects.isCliEditor(bare);
+    }
+
+    /** The shell command a call carried: the {@code command} or {@code cmd} argument, a list joined by spaces. */
+    public static String commandOf(JsonNode arguments) {
+        JsonNode command = arguments.has("command") ? arguments.get("command") : arguments.path("cmd");
+        if (command.isArray()) {
+            List<String> parts = new ArrayList<>();
+            command.forEach(part -> parts.add(part.asText()));
+            return String.join(" ", parts);
+        }
+        return command.asText("");
     }
 }

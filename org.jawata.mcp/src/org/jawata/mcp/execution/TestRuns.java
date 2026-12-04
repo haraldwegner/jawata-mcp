@@ -34,13 +34,18 @@ public final class TestRuns {
         return SHARED;
     }
 
-    /** Keeps what this call showed under its caller when the tool is {@code run_tests}; any other tool is not kept. */
-    public void record(String callerId, String tool, ToolResponse response) {
-        if (!"run_tests".equals(tool)) {
+    /**
+     * Keeps what this call showed under its caller when the tool is {@code run_tests}, or {@code shell} and the command it carried runs a test
+     * (28h z209b); any other tool, and a shell call that ran no test, is not kept.
+     * @param runsATest whether the caller recognised the command of a shell call as a test run; it is read only when the tool is shell
+     */
+    public void record(String callerId, String tool, ToolResponse response, boolean runsATest) {
+        boolean shell = "shell".equals(tool) && runsATest;
+        if (!shell && !"run_tests".equals(tool)) {
             return;
         }
         // Phase 1b H3: the counts of the run go on the hire's facts too, where its claims about its tests are held to them
-        if (response != null && response.isSuccess() && response.getData() != null) {
+        if (!shell && response != null && response.isSuccess() && response.getData() != null) {
             JsonNode summary = MAPPER.valueToTree(response.getData()).path("summary");
             if (summary.path("total").isNumber()) {
                 HireRegistry.shared().noteTestResult(callerId, summary.path("total").asInt(), summary.path("passed").asInt(), summary.path("failed").asInt());
@@ -48,7 +53,7 @@ public final class TestRuns {
         }
         Deque<TestFirst.Run> kept = byCaller.computeIfAbsent(callerId, id -> new ArrayDeque<>());
         synchronized (kept) {
-            kept.addLast(classify(response));
+            kept.addLast(shell ? classifyShell(response) : classify(response));
             while (kept.size() > PER_CALLER) {
                 kept.removeFirst();
             }
@@ -64,6 +69,18 @@ public final class TestRuns {
         synchronized (kept) {
             return new ArrayList<>(kept);
         }
+    }
+
+    /** What one answer of the {@code shell} tool showed of a test command: red for a non-zero exit code, green for zero, otherwise no run. */
+    static TestFirst.Run classifyShell(ToolResponse response) {
+        if (response == null || !response.isSuccess() || response.getData() == null) {
+            return TestFirst.Run.NOT_RUN;
+        }
+        JsonNode exitCode = MAPPER.valueToTree(response.getData()).path("exitCode");
+        if (!exitCode.isNumber()) {
+            return TestFirst.Run.NOT_RUN;
+        }
+        return exitCode.asInt() == 0 ? TestFirst.Run.GREEN : TestFirst.Run.RED;
     }
 
     /** What one answer of {@code run_tests} showed: red when a test failed, green when tests ran and none did, otherwise no run. */

@@ -1043,6 +1043,8 @@ public class HireTool extends NeutralTool {
             .classifyingToolsBy(bare -> registry.get().getTool(bare).map(Tool::changesCode))
             // Which of its files are test code is the loaded model's answer where the model holds the file (28h-C27-24).
             .judgingTestFilesBy(modelSaysTest(base))
+            // Which shell commands run a test is the access package's reading (28h z209b).
+            .recognisingTestCommandsBy(org.jawata.mcp.access.TestCommands::runsTests)
             .fixing(getStringParam(call.getArguments(), "fixes"))
             .issuedFrom(getStringParam(call.getArguments(), "instructionsFrom"));
         HiredRun.Proposal proposal;

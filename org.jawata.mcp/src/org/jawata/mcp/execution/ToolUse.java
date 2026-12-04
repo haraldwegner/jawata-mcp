@@ -66,8 +66,8 @@ public record ToolUse(boolean observed, int jawata, int other, List<ShellOnJava>
             String bare = call.bareName();
             if (!RunEffects.isCliShell(bare) && isJawata(call.name(), bare, isJawataTool)) {
                 jawata++;
-            } else if (RunEffects.isCliShell(bare) && JAVA_FILE.matcher(commandOf(call.arguments())).find()) {
-                shell.add(shellOnJava(commandOf(call.arguments())));
+            } else if (RunEffects.isCliShell(bare) && JAVA_FILE.matcher(ToolCall.commandOf(call.arguments())).find()) {
+                shell.add(shellOnJava(ToolCall.commandOf(call.arguments())));
             } else if (RunEffects.isCliFileReader(bare) && readsJava(bare, call.arguments())) {
                 shell.add(shellOnJava(java.util.stream.Stream.of(bare, call.target(), call.arguments().path("type").asText(""))
                     .filter(part -> !part.isEmpty()).collect(java.util.stream.Collectors.joining(" "))));
@@ -136,17 +136,6 @@ public record ToolUse(boolean observed, int jawata, int other, List<ShellOnJava>
             .anyMatch(key -> JAVA_FILE.matcher(arguments.path(key).asText("")).find());
         return named || "java".equals(arguments.path("type").asText(""))
             || "glob".equalsIgnoreCase(tool) && JAVA_FILE.matcher(arguments.path("pattern").asText("")).find();
-    }
-
-    /** The shell command a call carried: the {@code command} or {@code cmd} argument, a list joined by spaces. */
-    private static String commandOf(JsonNode arguments) {
-        JsonNode command = arguments.has("command") ? arguments.get("command") : arguments.path("cmd");
-        if (command.isArray()) {
-            List<String> parts = new ArrayList<>();
-            command.forEach(part -> parts.add(part.asText()));
-            return String.join(" ", parts);
-        }
-        return command.asText("");
     }
 
     public ToolUse(boolean observed, int jawata, int other, List<ShellOnJava> shellOnJava) {

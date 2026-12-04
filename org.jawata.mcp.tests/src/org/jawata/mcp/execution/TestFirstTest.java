@@ -252,6 +252,56 @@ class TestFirstTest {
             () -> assertEquals(1, byPathRule.size(), "CONTROL: without the model the same file is production, so it is named: " + byPathRule));
     }
 
+    private static ToolCall callNamed(String name, String command) {
+        return new ToolCall(name, MAPPER.createObjectNode().put("command", command));
+    }
+
+    @Test
+    @DisplayName("28h z209b T4: a test run made through the jawata shell tool (a prefixed shell call whose command runs a test) takes the next run, as a run_tests call does")
+    void aJawataShellTestRunTakesARun() {
+        List<String> violations = TestFirst.violations(
+            List.of(write(TEST), callNamed("mcp__jawata-javata-dev__shell", "mvn -Dtest=FooTest test"), edit(PRODUCTION),
+                callNamed("mcp__jawata-javata-dev__shell", "mvn -Dtest=FooTest test")),
+            List.of(Run.RED, Run.GREEN), null, path -> Optional.empty(), org.jawata.mcp.access.TestCommands::runsTests);
+
+        assertTrue(violations.isEmpty(), "a test run made through the jawata shell was not counted as a run: " + violations);
+    }
+
+    @Test
+    @DisplayName("28h z209b T10: without the predicate a jawata shell test command is no run, a bare shell or Bash call is no run either way, and a run_tests call is a run either way")
+    void theTestCommandPredicateDecidesWhichShellCallsAreRuns() {
+        List<ToolCall> jawataShell = List.of(write(TEST), callNamed("mcp__jawata-javata-dev__shell", "mvn -Dtest=FooTest test"), runTests(), edit(PRODUCTION), runTests());
+        List<ToolCall> bareShell = List.of(write(TEST), callNamed("shell", "mvn -Dtest=FooTest test"), runTests(), edit(PRODUCTION), runTests());
+        List<ToolCall> bash = List.of(write(TEST), callNamed("Bash", "mvn -Dtest=FooTest test"), runTests(), edit(PRODUCTION), runTests());
+        List<ToolCall> runTestsOnly = List.of(write(TEST), runTests(), edit(PRODUCTION), runTests());
+        List<Run> redGreen = List.of(Run.RED, Run.GREEN);
+
+        assertAll(
+            () -> assertFalse(TestFirst.violations(jawataShell, redGreen, null, path -> Optional.empty(), org.jawata.mcp.access.TestCommands::runsTests).isEmpty(),
+                "with the predicate the jawata shell call takes the first run (a green), so the run_tests calls after it are left without one"),
+            () -> assertTrue(TestFirst.violations(jawataShell, List.of(Run.RED, Run.RED, Run.GREEN), null, path -> Optional.empty(),
+                org.jawata.mcp.access.TestCommands::runsTests).isEmpty(), "with the predicate the jawata shell call takes a run of its own"),
+            () -> assertTrue(TestFirst.violations(jawataShell, redGreen, null, path -> Optional.empty()).isEmpty(),
+                "the four-argument form counts the same jawata shell call as no run"),
+            () -> assertTrue(TestFirst.violations(bareShell, redGreen, null, path -> Optional.empty(), org.jawata.mcp.access.TestCommands::runsTests).isEmpty(),
+                "a bare shell call is no run with the predicate"),
+            () -> assertTrue(TestFirst.violations(bash, redGreen, null, path -> Optional.empty(), org.jawata.mcp.access.TestCommands::runsTests).isEmpty(),
+                "a Bash call is no run with the predicate"),
+            () -> assertTrue(TestFirst.violations(runTestsOnly, redGreen, null, path -> Optional.empty()).isEmpty(), "a run_tests call is a run in the four-argument form"),
+            () -> assertTrue(TestFirst.violations(runTestsOnly, redGreen, null, path -> Optional.empty(), org.jawata.mcp.access.TestCommands::runsTests).isEmpty(),
+                "a run_tests call is a run in the five-argument form"));
+    }
+
+    @Test
+    @DisplayName("28h z209b T5 CONTROL: the brain's own shell call, named shell without the prefix, consumes no run, so the run_tests calls take the runs")
+    void aShellCallWithoutThePrefixConsumesNoRun() {
+        List<String> violations = TestFirst.violations(
+            List.of(write(TEST), callNamed("shell", "mvn -Dtest=FooTest test"), runTests(), edit(PRODUCTION), runTests()),
+            List.of(Run.RED, Run.GREEN), null, path -> Optional.empty());
+
+        assertTrue(violations.isEmpty(), "the brain's own shell call consumed a run: " + violations);
+    }
+
     // ---- what a run_tests answer showed ----
 
     private static ToolResponse ran(int total, int failed) {
@@ -273,10 +323,10 @@ class TestFirstTest {
     @DisplayName("only run_tests answers are kept, per caller, in order, and handed over once")
     void runsAreKeptPerCallerInOrderAndTakenOnce() {
         TestRuns runs = new TestRuns();
-        runs.record("plan-1", "run_tests", ran(3, 1));
-        runs.record("plan-1", "search_symbols", ToolResponse.success("ok"));
-        runs.record("plan-2", "run_tests", ran(1, 0));
-        runs.record("plan-1", "run_tests", ran(3, 0));
+        runs.record("plan-1", "run_tests", ran(3, 1), false);
+        runs.record("plan-1", "search_symbols", ToolResponse.success("ok"), false);
+        runs.record("plan-2", "run_tests", ran(1, 0), false);
+        runs.record("plan-1", "run_tests", ran(3, 0), false);
 
         List<Run> first = runs.take("plan-1");
 

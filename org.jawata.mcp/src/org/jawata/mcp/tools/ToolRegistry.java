@@ -704,8 +704,8 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         }
         // Stage 27 (z5): what a running hire's test runs showed, kept in order whatever they showed, so the engine can read whether its worker
         // saw a test fail before it wrote production code.
-        if ("run_tests".equals(name) && org.jawata.mcp.execution.HireRegistry.shared().isRunningPlan(caller.id())) {
-            org.jawata.mcp.execution.TestRuns.shared().record(caller.id(), name, response);
+        if (("run_tests".equals(name) || "shell".equals(name)) && org.jawata.mcp.execution.HireRegistry.shared().isRunningPlan(caller.id())) {
+            org.jawata.mcp.execution.TestRuns.shared().record(caller.id(), name, response, arguments != null && "shell".equals(name) && org.jawata.mcp.access.TestCommands.runsTests(org.jawata.mcp.execution.ToolCall.commandOf(arguments)));
         }
         // 28h-bugfixes 1b H5: what the engine answered a running hire's jawata call is kept short on its record, so its card unfolds the call with it
         if (org.jawata.mcp.execution.HireRegistry.shared().isRunningPlan(caller.id())) {

@@ -53,9 +53,9 @@ class HireFactsTest {
             hires.planOpened("plan-h3-tests");
             before = hires.factsOf("plan-h3-tests").orElseThrow();
             TestRuns.shared().record("plan-h3-someone-else", "run_tests",
-                org.jawata.mcp.models.ToolResponse.success(Map.of("summary", Map.of("total", 4, "passed", 4, "failed", 0))));
+                org.jawata.mcp.models.ToolResponse.success(Map.of("summary", Map.of("total", 4, "passed", 4, "failed", 0))), false);
             TestRuns.shared().record("plan-h3-tests", "run_tests",
-                org.jawata.mcp.models.ToolResponse.success(Map.of("summary", Map.of("total", 13, "passed", 12, "failed", 1))));
+                org.jawata.mcp.models.ToolResponse.success(Map.of("summary", Map.of("total", 13, "passed", 12, "failed", 1))), false);
             after = hires.factsOf("plan-h3-tests").orElseThrow();
             TestRuns.shared().take("plan-h3-tests");
             TestRuns.shared().take("plan-h3-someone-else");
