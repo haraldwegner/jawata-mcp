@@ -63,7 +63,20 @@ jobs:
       with:
         java-version: '21'
         distribution: 'temurin'
-        cache: maven
+
+    # The Maven cache, restored by prefix when there is no exact match. Its key hashes the poms, and every version bump
+    # edits them, so setup-java's own exact-key cache started EMPTY on every release commit, every job downloaded
+    # everything from Maven Central at once, and Central answered 429 Too Many Requests (CI 2026-12-02 and 2026-12-04,
+    # maven-antrun-plugin 3.1.0). jawata's own artifacts are left out, so the cache does not grow by one engine per release.
+    - name: Maven cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.m2/repository
+          !~/.m2/repository/org/jawata
+        key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          maven-${{ runner.os }}-
 
     # 22d: plain Maven build (Eclipse bundles from Maven Central; no Tycho, no p2).
     - name: Build
