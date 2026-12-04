@@ -193,6 +193,80 @@ class HireReportTest {
     }
 
     @Test
+    @DisplayName("28hb-16 T1: three hires begun and ended one after the other under one lead are counted as started 3 with at most 1 at once")
+    void threeHiresOneAfterTheOtherAreStartedThreePeakOne() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        String lead = "28hb16-t1-lead";
+        endedUnder(hires, lead, "28hb16-t1-a", "{\"plan\":\"28hb16-t1-a\"}");
+        endedUnder(hires, lead, "28hb16-t1-b", "{\"plan\":\"28hb16-t1-b\"}");
+        endedUnder(hires, lead, "28hb16-t1-c", "{\"plan\":\"28hb16-t1-c\"}");
+
+        HireTotals total = hires.usedUnder(lead).orElseThrow();
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals(3, total.asMap().get("started"), "started: " + total),
+            () -> org.junit.jupiter.api.Assertions.assertEquals(1, total.asMap().get("peakAtOnce"), "peak: " + total),
+            () -> org.junit.jupiter.api.Assertions.assertEquals(3, total.hires(), "ended: " + total));
+    }
+
+    @Test
+    @DisplayName("28hb-16 T2: two hires of one lead begun before either ended are counted as started 2 with 2 at once")
+    void twoHiresRunningTogetherArePeakTwo() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        String lead = "28hb16-t2-lead";
+        hires.nextHireIsBackground();
+        try (HireRegistry.Registration first = hires.begin("developer", "28hb16-t2-a", "", lead, Optional.empty())) {
+            hires.planOpened("28hb16-t2-a");
+            hires.nextHireIsBackground();
+            try (HireRegistry.Registration second = hires.begin("developer", "28hb16-t2-b", "", lead, Optional.empty())) {
+                hires.planOpened("28hb16-t2-b");
+            }
+        }
+        hires.record("developer", "28hb16-t2-a", JSON.readTree("{\"plan\":\"28hb16-t2-a\"}"));
+        hires.record("developer", "28hb16-t2-b", JSON.readTree("{\"plan\":\"28hb16-t2-b\"}"));
+
+        HireTotals total = hires.usedUnder(lead).orElseThrow();
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals(2, total.asMap().get("started"), "started: " + total),
+            () -> org.junit.jupiter.api.Assertions.assertEquals(2, total.asMap().get("peakAtOnce"), "peak: " + total));
+    }
+
+    @Test
+    @DisplayName("28hb-16 T3, the control: a hire of another lead changes neither figure of the first lead, and shows its own")
+    void aHireOfAnotherLeadIsNotCounted() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        endedUnder(hires, "28hb16-t3-lead", "28hb16-t3-a", "{\"plan\":\"28hb16-t3-a\"}");
+        endedUnder(hires, "28hb16-t3-other", "28hb16-t3-b", "{\"plan\":\"28hb16-t3-b\"}");
+
+        HireTotals first = hires.usedUnder("28hb16-t3-lead").orElseThrow();
+        HireTotals other = hires.usedUnder("28hb16-t3-other").orElseThrow();
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals(1, first.asMap().get("started"), "first started: " + first),
+            () -> org.junit.jupiter.api.Assertions.assertEquals(1, first.asMap().get("peakAtOnce"), "first peak: " + first),
+            () -> org.junit.jupiter.api.Assertions.assertEquals(1, other.asMap().get("started"), "other started: " + other),
+            () -> org.junit.jupiter.api.Assertions.assertEquals(1, other.asMap().get("peakAtOnce"), "other peak: " + other));
+    }
+
+    @Test
+    @DisplayName("28hb-16 T4: a lead with one hire begun and still running is answered with started 1, peak 1 and no ended hire")
+    void aRunningHireIsStartedButNotEnded() {
+        HireRegistry hires = HireRegistry.shared();
+        String lead = "28hb16-t4-lead";
+        try (HireRegistry.Registration running = hires.begin("developer", "28hb16-t4-a", "", lead, Optional.empty())) {
+            Optional<HireTotals> used = hires.usedUnder(lead);
+
+            assertTrue(used.isPresent(), "a lead with a running hire was given no figures");
+            HireTotals total = used.get();
+            assertAll(
+                () -> org.junit.jupiter.api.Assertions.assertEquals(1, total.asMap().get("started"), "started: " + total),
+                () -> org.junit.jupiter.api.Assertions.assertEquals(1, total.asMap().get("peakAtOnce"), "peak: " + total),
+                () -> org.junit.jupiter.api.Assertions.assertEquals(0, total.hires(), "ended: " + total));
+        }
+    }
+
+    @Test
     @DisplayName("28h z52: a worker that wrote no REPORT section is reported as such, with its record, and its answer does not go up")
     void anAnswerWithNoReportSectionDoesNotGoUp() throws Exception {
         String report = reportOf("{\"cleanExit\":true,\"record\":\"/tmp/records/a2/proposal.md\",\"answer\":\"first I looked at the tree, then\"}");

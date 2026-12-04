@@ -267,6 +267,11 @@ public final class HireRegistry {
         endedOn.remove(hire.thread); // an end nobody read belongs to an earlier hire of this thread
         hire.background = backgroundNext.remove(hire.thread);
         running.add(hire);
+        if (!hire.leadId.isEmpty()) {
+            startedUnder.merge(hire.leadId, 1, Integer::sum);
+            int atOnce = (int) running.stream().filter(other -> other.leadId.equals(hire.leadId)).count();
+            peakUnder.merge(hire.leadId, atOnce, Math::max);
+        }
         begun.incrementAndGet();
         return new Registration(hire);
     }
@@ -1618,9 +1623,27 @@ public final class HireRegistry {
     /** What the ended hires under each lead used (28h z136), by the lead's plan id; added up as each hire's answer is kept. */
     private final java.util.Map<String, HireTotals> below = new ConcurrentHashMap<>();
 
-    /** The one total of what the ended hires under this lead used, theirs and what they carried from below; none when none has ended. */
+    /** How many hires have begun under each lead (28hb-16), by the lead's id, ended or still running. */
+    private final java.util.Map<String, Integer> startedUnder = new ConcurrentHashMap<>();
+
+    /** The most hires of each lead (28hb-16) that were in {@code running} at the same moment, by the lead's id. */
+    private final java.util.Map<String, Integer> peakUnder = new ConcurrentHashMap<>();
+
+    /**
+     * The one total of what the ended hires under this lead used, theirs and what they carried from below, with how many hires of the lead have
+     * begun and the most of them at once (28hb-16); none when the lead has begun no hire and none has ended. A lead whose hires all still run has
+     * zero ended hires and its figures of what they used at zero.
+     */
     public java.util.Optional<HireTotals> usedUnder(String leadPlanId) {
-        return java.util.Optional.ofNullable(below.get(leadPlanId == null ? "" : leadPlanId));
+        String lead = leadPlanId == null ? "" : leadPlanId;
+        HireTotals ended = below.get(lead);
+        int started = startedUnder.getOrDefault(lead, 0);
+        if (ended == null && started == 0) {
+            return java.util.Optional.empty();
+        }
+        HireTotals used = ended == null ? new HireTotals(0, 0, 0, 0, 0, 0, 0, 0) : ended;
+        return java.util.Optional.of(new HireTotals(used.hires(), used.costUsd(), used.withoutCost(), used.elapsedMs(), used.tokens(),
+            used.withoutTokens(), started, peakUnder.getOrDefault(lead, 0)));
     }
 
     /** Which attempt at its task each ended hire was, by its plan id, for the hires that corrected an earlier one (28h z137). */
