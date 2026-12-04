@@ -161,12 +161,14 @@ public final class EmbeddingIndex {
      * distribution the decision is made against.
      */
     public java.util.Map<String, Double> toolExperienceProfile(String cue) {
-        java.util.Map<String, Double> profile = new java.util.LinkedHashMap<>();
-        for (Hit h : nearest("tool_experience", "id", cue,
-                Integer.MAX_VALUE, Double.NEGATIVE_INFINITY, null)) {
-            profile.put(h.id(), h.score());
-        }
-        return profile;
+        return StoreReadLimit.run(() -> {
+            java.util.Map<String, Double> profile = new java.util.LinkedHashMap<>();
+            for (Hit h : nearest("tool_experience", "id", cue,
+                    Integer.MAX_VALUE, Double.NEGATIVE_INFINITY, null)) {
+                profile.put(h.id(), h.score());
+            }
+            return profile;
+        });
     }
 
     /** Meaning-nearest entries at the plan's volume caps ({@link #DEFAULT_K},

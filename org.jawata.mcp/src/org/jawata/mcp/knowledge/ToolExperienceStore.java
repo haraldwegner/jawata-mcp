@@ -78,39 +78,43 @@ public final class ToolExperienceStore {
 
     /** Sprint 27 D3: rows by numeric id, in the given order (the nominator's
      *  ranking); missing ids are skipped. Empty on failure — the caller's
-     *  keyword half still answers, so a lookup failure narrows, never lies. */
+     *  keyword half still answers, so a lookup failure narrows, never lies. A read
+     *  that does not answer within {@link StoreReadLimit#SECONDS} throws
+     *  {@link StoreReadLimit.StoreNotAnsweringException}, never an empty list. */
     public List<ToolExperience> byIds(List<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        synchronized (store) {
-            java.util.Map<String, ToolExperience> found = new java.util.LinkedHashMap<>();
-            String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
-            try (PreparedStatement ps = store.sharedConnection().prepareStatement(
-                    "SELECT id, session_id, situation, tool, outcome, detail_json"
-                    + " FROM tool_experience WHERE id IN (" + placeholders + ")")) {
-                for (int i = 0; i < ids.size(); i++) {
-                    ps.setLong(i + 1, Long.parseLong(ids.get(i)));
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                java.util.Map<String, ToolExperience> found = new java.util.LinkedHashMap<>();
+                String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+                try (PreparedStatement ps = store.sharedConnection().prepareStatement(
+                        "SELECT id, session_id, situation, tool, outcome, detail_json"
+                        + " FROM tool_experience WHERE id IN (" + placeholders + ")")) {
+                    for (int i = 0; i < ids.size(); i++) {
+                        ps.setLong(i + 1, Long.parseLong(ids.get(i)));
+                    }
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            found.put(rs.getString(1), new ToolExperience(rs.getString(2),
+                                rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6)));
+                        }
+                    }
+                } catch (Exception e) {
+                    log.error("tool_experience byIds failed", e);
+                    return List.of();
                 }
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        found.put(rs.getString(1), new ToolExperience(rs.getString(2),
-                            rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6)));
+                List<ToolExperience> ordered = new java.util.ArrayList<>();
+                for (String id : ids) {
+                    ToolExperience e = found.get(id);
+                    if (e != null) {
+                        ordered.add(e);
                     }
                 }
-            } catch (Exception e) {
-                log.error("tool_experience byIds failed", e);
-                return List.of();
+                return ordered;
             }
-            List<ToolExperience> ordered = new java.util.ArrayList<>();
-            for (String id : ids) {
-                ToolExperience e = found.get(id);
-                if (e != null) {
-                    ordered.add(e);
-                }
-            }
-            return ordered;
-        }
+        });
     }
 
     /** Total captured rows; {@code -1} on a failed query — a failure is never a clean zero. */
@@ -134,40 +138,44 @@ public final class ToolExperienceStore {
      * The most recent captures whose situation contains ALL whitespace-separated
      * terms of {@code situationQuery} (baseline keyword retrieval — Sprint 27
      * swaps this for embeddings behind the retrieval seam). Newest first, capped
-     * at {@code limit}. An empty query returns the most recent captures.
+     * at {@code limit}. An empty query returns the most recent captures. A read
+     * that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty list.
      */
     public List<ToolExperience> recentMatching(String situationQuery, int limit) {
-        synchronized (store) {
-            List<ToolExperience> out = new ArrayList<>();
-            String[] terms = situationQuery == null || situationQuery.isBlank()
-                ? new String[0]
-                : situationQuery.trim().toLowerCase().split("\\s+");
-            try {
-                Connection conn = store.sharedConnection();
-                StringBuilder sql = new StringBuilder(
-                    "SELECT session_id, situation, tool, outcome, detail_json FROM tool_experience");
-                for (int i = 0; i < terms.length; i++) {
-                    sql.append(i == 0 ? " WHERE" : " AND").append(" LOWER(situation) LIKE ?");
-                }
-                sql.append(" ORDER BY id DESC LIMIT ?");
-                try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
-                    int p = 1;
-                    for (String term : terms) {
-                        ps.setString(p++, "%" + term + "%");
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                List<ToolExperience> out = new ArrayList<>();
+                String[] terms = situationQuery == null || situationQuery.isBlank()
+                    ? new String[0]
+                    : situationQuery.trim().toLowerCase().split("\\s+");
+                try {
+                    Connection conn = store.sharedConnection();
+                    StringBuilder sql = new StringBuilder(
+                        "SELECT session_id, situation, tool, outcome, detail_json FROM tool_experience");
+                    for (int i = 0; i < terms.length; i++) {
+                        sql.append(i == 0 ? " WHERE" : " AND").append(" LOWER(situation) LIKE ?");
                     }
-                    ps.setInt(p, Math.max(1, limit));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            out.add(new ToolExperience(rs.getString(1), rs.getString(2),
-                                rs.getString(3), rs.getString(4), rs.getString(5)));
+                    sql.append(" ORDER BY id DESC LIMIT ?");
+                    try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+                        int p = 1;
+                        for (String term : terms) {
+                            ps.setString(p++, "%" + term + "%");
+                        }
+                        ps.setInt(p, Math.max(1, limit));
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                out.add(new ToolExperience(rs.getString(1), rs.getString(2),
+                                    rs.getString(3), rs.getString(4), rs.getString(5)));
+                            }
                         }
                     }
+                } catch (Exception e) {
+                    log.error("tool_experience retrieval failed for '{}'", situationQuery, e);
                 }
-            } catch (Exception e) {
-                log.error("tool_experience retrieval failed for '{}'", situationQuery, e);
+                return out;
             }
-            return out;
-        }
+        });
     }
 
     /** Dropped-write count — surfaced, never hidden. */

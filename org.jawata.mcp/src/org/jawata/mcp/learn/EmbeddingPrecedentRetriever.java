@@ -63,6 +63,8 @@ public final class EmbeddingPrecedentRetriever implements PrecedentRetriever {
                     out.add(e);
                 }
             }
+        } catch (org.jawata.mcp.knowledge.StoreReadLimit.StoreNotAnsweringException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
             // The union must never make retrieval WORSE than keyword-only.
             return keyword;

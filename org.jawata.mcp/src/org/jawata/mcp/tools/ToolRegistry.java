@@ -1007,6 +1007,10 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             if (!rules.isEmpty()) {
                 response.appendStoreAnswer("Rules that bind " + name + ":\n- " + String.join("\n- ", rules));
             }
+        } catch (org.jawata.mcp.knowledge.StoreReadLimit.StoreNotAnsweringException e) {
+            log.warn("the store did not answer for the rules on {}: {}", name, e.getMessage());
+            response.appendStoreAnswer("The rules that bind " + name
+                + " were NOT consulted — this is not an absence: " + e.getMessage());
         } catch (RuntimeException e) {
             log.warn("the rules that bind tool {} could not be read; its answer goes out without them: {}", name, e.toString());
         }
@@ -1180,6 +1184,10 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
                 precedentLedger.warn(caller, verdict.warnedTool(), target);
                 measure(org.jawata.mcp.knowledge.QualityLedger::warned);
             }
+        } catch (org.jawata.mcp.knowledge.StoreReadLimit.StoreNotAnsweringException e) {
+            log.warn("the store did not answer for precedent on {}: {}", name, e.getMessage());
+            response.appendStoreAnswer("The store was NOT consulted for precedent on " + name
+                + " — this is not an absence: " + e.getMessage());
         } catch (Exception e) {
             log.error("Precedent push failed after {}", name, e);
         }
@@ -1351,23 +1359,58 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         }
     }
 
+    /**
+     * 28h z191: the learning step of an earlier call has not finished. The engine's watch is
+     * synchronized and reads the store, so a store that stops answering holds it, and a call that
+     * waited for it would wait as long. A call that finds this set skips the learning step at once.
+     * It is cleared when the watch's own work ends, not when the caller gave up waiting for it.
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean watchInFlight =
+        new java.util.concurrent.atomic.AtomicBoolean();
+
     /** Sprint 26 (D1): runs the watch engine over the call's delta. Returns
-     *  whether a smell finding was produced — the D3b gate's smell trigger. */
+     *  whether a smell finding was produced — the D3b gate's smell trigger.
+     *  28h z191: never makes the call wait on the learning step's lock. */
     private boolean watch(String sessionId, String name, java.util.List<String> syncDelta,
             ToolResponse response) {
         if (watchEngine == null || "find_quality_issue".equals(name)) {
             return false;
         }
+        if (!watchInFlight.compareAndSet(false, true)) {
+            log.warn("Learning step skipped after {}: an earlier one has not finished", name);
+            return false;
+        }
+        // set by whichever side comes first: the work that starts, or the caller that finds it never did
+        java.util.concurrent.atomic.AtomicBoolean began = new java.util.concurrent.atomic.AtomicBoolean();
         try {
             java.util.List<String> delta = new java.util.ArrayList<>(syncDelta);
             if (response.getData() instanceof Map<?, ?> map
                     && map.get("filesModified") instanceof List<?> files) {
                 files.forEach(f -> delta.add(String.valueOf(f)));
             }
-            java.util.Optional<String> findings = watchEngine.watch(sessionId, delta);
+            java.util.Optional<String> findings = org.jawata.mcp.knowledge.StoreReadLimit.run(() -> {
+                if (!began.compareAndSet(false, true)) {
+                    return java.util.Optional.<String>empty();
+                }
+                try {
+                    return watchEngine.watch(sessionId, delta);
+                } finally {
+                    watchInFlight.set(false);
+                }
+            });
             findings.ifPresent(response::appendSteering);
             return findings.isPresent();
+        } catch (org.jawata.mcp.knowledge.StoreReadLimit.StoreNotAnsweringException e) {
+            log.warn("Learning step skipped after {}: {}", name, e.getMessage());
+            if (began.compareAndSet(false, true)) {
+                // the work was never started, so nothing else will clear the mark
+                watchInFlight.set(false);
+            }
+            return false;
         } catch (Exception e) {
+            if (began.compareAndSet(false, true)) {
+                watchInFlight.set(false);
+            }
             log.error("Watch engine failed after {} — findings for this delta were lost", name, e);
             return false;
         }

@@ -482,7 +482,8 @@ public final class ExperienceRetrieval {
     /**
      * #37: how long a retrieval may take before the CALLER is released.
      *
-     * <p>Fifteen seconds is not a performance target — a healthy recall over this corpus
+     * <p>Ten seconds ({@link StoreReadLimit#SECONDS}, the one limit on every read of the
+     * store) is not a performance target — a healthy recall over this corpus
      * is milliseconds. It is the point past which "slow" is indistinguishable from
      * "never", and the caller is better served by a typed unavailable than by a wait.</p>
      *
@@ -492,7 +493,7 @@ public final class ExperienceRetrieval {
      * silently running on it. A deadline is a property of the CALL: it arrives with the
      * request, is clamped, is used, and is gone.</p>
      */
-    public static final long RETRIEVAL_BUDGET_MILLIS = 15_000;
+    public static final long RETRIEVAL_BUDGET_MILLIS = StoreReadLimit.SECONDS * 1000;
 
     /** Floor on a caller-supplied budget: below this, a healthy read would be cut off. */
     public static final long MIN_RETRIEVAL_BUDGET_MILLIS = 200;
@@ -581,8 +582,8 @@ public final class ExperienceRetrieval {
             // REL44-42: said as what was OBSERVED. A deadline cannot tell a stuck store from a slow
             // one, and about 35 consecutive writes in an hour were called "unreachable or wedged"
             // while the same store answered the other calls of that hour.
-            return unavailable(out, "the store did not answer within " + budgetMillis
-                + "ms; whether it is slow, busy or stuck is not known from here — this is not a"
+            return unavailable(out, StoreReadLimit.notAnswering(budgetMillis)
+                + "; whether it is slow, busy or stuck is not known from here — this is not a"
                 + " verdict that it is down");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -180,7 +180,9 @@ public final class SeatRules {
      * The accepted rules as of one change stamp of one store. A tool's answer asks for them on every
      * call, so the lane is read again only when the store says it changed ({@code changeStamp}); a
      * store that cannot say (stamp null) is read every time, as it always was. The read itself is the
-     * whole lane and is never capped, so a rule is never "absent" because a page was full.
+     * whole lane and is never capped, so a rule is never "absent" because a page was full. A read
+     * that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}; that is not an empty list.
      */
     private record CachedRules(String stamp, List<StoredEntry> rules) {
     }
@@ -190,25 +192,27 @@ public final class SeatRules {
 
     /** The rules that are live and accepted — what the lane serves, asked of the lane itself. */
     private static List<StoredEntry> acceptedRules(ExperienceStore store) {
-        String changed = store.changeStamp();
-        String stamp = changed == null ? null : changed + "|" + store.provenanceWorkspaceId();
-        if (stamp != null) {
-            CachedRules cached = CACHED.get(store);
-            if (cached != null && stamp.equals(cached.stamp())) {
-                return cached.rules();
+        return StoreReadLimit.run(() -> {
+            String changed = store.changeStamp();
+            String stamp = changed == null ? null : changed + "|" + store.provenanceWorkspaceId();
+            if (stamp != null) {
+                CachedRules cached = CACHED.get(store);
+                if (cached != null && stamp.equals(cached.stamp())) {
+                    return cached.rules();
+                }
             }
-        }
-        List<StoredEntry> rules = new ArrayList<>();
-        for (StoredEntry e : store.all()) {
-            if (KnowledgeLane.RULE_TYPE.equals(e.type()) && e.isLive()
-                    && e.answersFor(store.provenanceWorkspaceId())) {
-                rules.add(e);
+            List<StoredEntry> rules = new ArrayList<>();
+            for (StoredEntry e : store.all()) {
+                if (KnowledgeLane.RULE_TYPE.equals(e.type()) && e.isLive()
+                        && e.answersFor(store.provenanceWorkspaceId())) {
+                    rules.add(e);
+                }
             }
-        }
-        if (stamp != null) {
-            CACHED.put(store, new CachedRules(stamp, List.copyOf(rules)));
-        }
-        return rules;
+            if (stamp != null) {
+                CACHED.put(store, new CachedRules(stamp, List.copyOf(rules)));
+            }
+            return rules;
+        });
     }
 
     /** What a brief carries for one rule: the instruction, and when it applies if the rule says. */
