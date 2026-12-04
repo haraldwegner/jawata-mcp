@@ -8,6 +8,7 @@ import org.jawata.mcp.fixtures.TestProjectHelper;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.runtime.RuntimeArtifactStore;
 import org.jawata.mcp.runtime.RuntimeSessionRegistry;
+import org.jawata.mcp.runtime.profile.LevelSetter;
 import org.jawata.mcp.tools.DebugTool;
 import org.jawata.mcp.tools.ProfileTool;
 import org.junit.jupiter.api.AfterEach;
@@ -20,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -44,10 +46,11 @@ class IncidentBundleTest {
     private RuntimeArtifactStore artifacts;
     private ObjectMapper om;
     private Path targetClasses;
+    private JdtServiceImpl service;
 
     @BeforeEach
     void setUp() throws Exception {
-        JdtServiceImpl service = helper.loadProjectCopy("debug-target");
+        service = helper.loadProjectCopy("debug-target");
         sessions = new RuntimeSessionRegistry();
         artifacts = new RuntimeArtifactStore(Files.createTempDirectory("jawata-incident-artifacts-"));
         debug = new DebugTool(() -> service, sessions, artifacts);
@@ -501,7 +504,7 @@ class IncidentBundleTest {
         assertEquals(baseline, data(secondR).get("revertsTo"),
             "but it must revert to the TRUE baseline, not to FINE: " + data(secondR));
 
-        Thread.sleep(4_000);   // well past both expiries
+        Thread.sleep(5_500);   // well past both expiries, and past the retries a failed revert gets
 
         ObjectNode probe = profileAction("log_level");
         probe.put("sessionId", sessionId);
@@ -511,6 +514,74 @@ class IncidentBundleTest {
         assertEquals(baseline, data(probeR).get("previousLevel"),
             "after BOTH expiries the logger is back where it started — not stranded at an "
                 + "intermediate level by one reverter racing another");
+    }
+
+    /** A revert step that fails the way a dropped JMX connection did on CI (macOS, 2026-12-03), the first {@code failures} times. */
+    private static LevelSetter failingFirst(int failures, AtomicInteger calls) {
+        return (pid, loggerName, level) -> {
+            if (calls.incrementAndGet() <= failures) {
+                throw new java.rmi.UnmarshalException("Error unmarshaling return header", new java.io.EOFException());
+            }
+            LevelSetter.JMX.set(pid, loggerName, level);
+        };
+    }
+
+    @Test
+    @DisplayName("a revert whose connection drops is tried again, and the logger still goes back to where it started")
+    void aRevertThatFailsOnceIsTriedAgain() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        profile = new ProfileTool(() -> service, sessions, artifacts, failingFirst(1, calls));
+        String sessionId = launchAndResume("com.example.debug.DebugTarget", List.of());
+
+        ObjectNode bump = profileAction("log_level");
+        bump.put("sessionId", sessionId);
+        bump.put("level", "FINE");
+        bump.put("expirySeconds", 1);
+        ToolResponse bumped = profile.execute(bump);
+        assertTrue(bumped.isSuccess(), "got: " + bumped.getError());
+        String baseline = (String) data(bumped).get("previousLevel");
+        assertNotEquals("FINE", baseline, "sanity: the baseline must differ from what we set");
+
+        Thread.sleep(4_000);   // the expiry, a failed first try, and the retry after it
+
+        ObjectNode probe = profileAction("log_level");
+        probe.put("sessionId", sessionId);
+        probe.put("level", "INFO");
+        ToolResponse probed = profile.execute(probe);
+        assertTrue(probed.isSuccess(), "got: " + probed.getError());
+        assertEquals(baseline, data(probed).get("previousLevel"),
+            "the revert's first try failed and the logger stayed at FINE: it was not tried again");
+        assertEquals(2, calls.get(), "one failed try and one that set the level back");
+    }
+
+    @Test
+    @DisplayName("a revert that never gets through is named in the next answer for that logger, not only in the log")
+    void aRevertThatNeverGetsThroughIsNamedInTheNextAnswer() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        profile = new ProfileTool(() -> service, sessions, artifacts, failingFirst(Integer.MAX_VALUE, calls));
+        String sessionId = launchAndResume("com.example.debug.DebugTarget", List.of());
+
+        ObjectNode bump = profileAction("log_level");
+        bump.put("sessionId", sessionId);
+        bump.put("level", "FINE");
+        bump.put("expirySeconds", 1);
+        ToolResponse bumped = profile.execute(bump);
+        assertTrue(bumped.isSuccess(), "got: " + bumped.getError());
+        String baseline = (String) data(bumped).get("previousLevel");
+
+        Thread.sleep(5_000);   // the expiry and every retry
+
+        ObjectNode next = profileAction("log_level");
+        next.put("sessionId", sessionId);
+        next.put("level", "INFO");
+        ToolResponse answered = profile.execute(next);
+        assertTrue(answered.isSuccess(), "got: " + answered.getError());
+        Object failed = data(answered).get("earlierRevertFailed");
+        assertNotNull(failed, "the logger was left at FINE and the next answer does not say so: " + data(answered));
+        assertTrue(String.valueOf(failed).contains(baseline), "it names the level it could not go back to: " + failed);
+        assertEquals(3, calls.get(), "three tries, then it gives up");
+        ToolResponse after = profile.execute(next);
+        assertNull(data(after).get("earlierRevertFailed"), "said once, not on every later answer");
     }
 
     @Test

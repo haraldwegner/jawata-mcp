@@ -17,6 +17,7 @@ import org.jawata.mcp.runtime.profile.Jcmd;
 import org.jawata.mcp.runtime.profile.JfrParser;
 import org.jawata.mcp.runtime.profile.JmxClient;
 import org.jawata.mcp.runtime.profile.LatencyCalculator;
+import org.jawata.mcp.runtime.profile.LevelSetter;
 import org.jawata.mcp.runtime.profile.ProfileParsers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -119,6 +120,12 @@ public class ProfileTool extends AbstractTool {
 
     /** One pending revert per (target, logger) — see {@link LogLevelBump}. */
     private final Map<String, LogLevelBump> logLevelBumps = new ConcurrentHashMap<>();
+    /** How many tries an expired bump gets at setting its logger back before it gives up (see {@link #tryRevert}). */
+    static final int REVERT_ATTEMPTS = 3;
+    /** Seconds between those tries. */
+    static final int REVERT_RETRY_SECONDS = 1;
+    /** Per (target, logger): the revert that never got through, said once in the next {@code log_level} answer for that logger. */
+    private final Map<String, String> logLevelRevertFailures = new ConcurrentHashMap<>();
     /**
      * One bounded, daemon scheduler for every pending log-level revert. The old code started
      * a raw Thread per call — unbounded, and each carrying its own idea of what to revert to.
@@ -132,6 +139,8 @@ public class ProfileTool extends AbstractTool {
 
     private final RuntimeSessionRegistry sessions;
     private final RuntimeArtifactStore artifacts;
+    /** How an expired log-level bump sets the logger back (see {@link #revertLogLevel}). */
+    private final LevelSetter reverter;
 
     /**
      * Profiling reads a running JVM or a crash log, not the Java model (mcp#28).
@@ -154,9 +163,19 @@ public class ProfileTool extends AbstractTool {
 
     public ProfileTool(Supplier<IJdtService> serviceSupplier, RuntimeSessionRegistry sessions,
                        RuntimeArtifactStore artifacts) {
+        this(serviceSupplier, sessions, artifacts, LevelSetter.JMX);
+    }
+
+    /**
+     * @param reverter how an expired {@code log_level} bump sets the logger back; {@link LevelSetter#JMX} in production, a test's
+     *                 own to make that step fail the way a dropped JMX connection does
+     */
+    public ProfileTool(Supplier<IJdtService> serviceSupplier, RuntimeSessionRegistry sessions,
+                       RuntimeArtifactStore artifacts, LevelSetter reverter) {
         super(serviceSupplier);
         this.sessions = sessions;
         this.artifacts = artifacts;
+        this.reverter = reverter;
     }
 
     /**
@@ -1543,6 +1562,10 @@ public class ProfileTool extends AbstractTool {
         data.put("loggerName", loggerName);
         data.put("previousLevel", previous);
         data.put("newLevel", level);
+        String unrestored = logLevelRevertFailures.remove(bumpKey);
+        if (unrestored != null) {
+            data.put("earlierRevertFailed", unrestored);
+        }
         if (expirySeconds != null) {
             data.put("expirySeconds", expirySeconds);
             data.put("revertsTo", revertsTo);
@@ -1574,22 +1597,41 @@ public class ProfileTool extends AbstractTool {
 
     private void revertLogLevel(String bumpKey, LogLevelBump bump, long pid,
                                 String loggerName, String baseline) {
+        tryRevert(bumpKey, bump, pid, loggerName, baseline, 1);
+    }
+
+    /**
+     * One try at setting the logger back. A try that fails is tried again, up to {@value #REVERT_ATTEMPTS} tries
+     * {@value #REVERT_RETRY_SECONDS} s apart: one dropped JMX connection (CI 2026-12-03, macOS: "Error unmarshaling return
+     * header") used to leave the target at the bumped level for good, the opposite of what an expiry promises. A newer bump
+     * of the same logger supersedes the retries; when every try fails, the next {@code log_level} answer for that logger says so.
+     */
+    private void tryRevert(String bumpKey, LogLevelBump bump, long pid, String loggerName, String baseline, int attempt) {
+        String shown = loggerName.isEmpty() ? "<root>" : loggerName;
         try {
-            JmxClient.withConnection(pid, mbs -> {
-                mbs.invoke(JmxClient.LOGGING_MBEAN, "setLoggerLevel",
-                    new Object[] {loggerName, baseline},
-                    new String[] {"java.lang.String", "java.lang.String"});
-                return null;
-            });
-            log.info("log_level expiry: {} reverted to {}",
-                loggerName.isEmpty() ? "<root>" : loggerName, baseline);
-        } catch (Exception e) {
-            // The target may simply be gone — that is fine, and it is not an error worth
-            // failing anything over. It must not pass silently either.
-            log.warn("log_level expiry: could not revert {} to {}: {}",
-                loggerName.isEmpty() ? "<root>" : loggerName, baseline, e.getMessage());
-        } finally {
+            reverter.set(pid, loggerName, baseline);
+            log.info("log_level expiry: {} reverted to {}", shown, baseline);
             logLevelBumps.remove(bumpKey, bump);   // only if this bump is still the current one
+        } catch (Exception e) {
+            if (attempt < REVERT_ATTEMPTS) {
+                log.warn("log_level expiry: try {} of {} to revert {} to {} failed, trying again in {} s: {}",
+                    attempt, REVERT_ATTEMPTS, shown, baseline, REVERT_RETRY_SECONDS, e.getMessage());
+                // checked and scheduled under the map's lock, so a newer bump either sees this retry and cancels it or is seen here
+                logLevelBumps.computeIfPresent(bumpKey, (key, current) -> {
+                    if (current == bump) {
+                        bump.revert = logLevelReverts.schedule(
+                            () -> tryRevert(bumpKey, bump, pid, loggerName, baseline, attempt + 1), REVERT_RETRY_SECONDS, TimeUnit.SECONDS);
+                    }
+                    return current;
+                });
+                return;
+            }
+            // The target may simply be gone. Either way it must not pass silently: the log says it, and so does the next answer.
+            log.warn("log_level expiry: could not revert {} to {} after {} tries: {}", shown, baseline, REVERT_ATTEMPTS, e.getMessage());
+            if (logLevelBumps.remove(bumpKey, bump)) {
+                logLevelRevertFailures.put(bumpKey, "the level of " + shown + " was NOT set back to " + baseline + " when its expiry came: "
+                    + REVERT_ATTEMPTS + " tries failed, the last with " + e.getMessage() + ". It stayed at the level jawata had set.");
+            }
         }
     }
 
