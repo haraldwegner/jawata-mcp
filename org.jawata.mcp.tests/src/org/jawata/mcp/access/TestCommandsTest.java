@@ -40,4 +40,45 @@ class TestCommandsTest {
         }
         assertEquals(List.of(), refused);
     }
+
+    @Test
+    @DisplayName("28h z209: a single test, a wider run or a shell that runs tests counts as a test run")
+    void runsTestsAcceptsASingleTestAndAWiderRun() {
+        List<String> missed = new ArrayList<>();
+        for (String command : List.of("mvn -Dtest=FooTest test", "./mvnw -q -Dtest=FooTest#bar verify", "mvn test", "./gradlew test --tests FooTest",
+                "gradle test", "cargo test my_test", "pytest tests/test_a.py", "pytest -k bar", "go test -run TestX ./...",
+                "bash -c \"mvn -Dtest=FooTest test\"", "timeout 600 mvn -Dtest=FooTest test",
+                "node --test a.test.js", "java -runTests -Djawata.test.classlist=FooTest", "go test -run TestX", "pytest", "pytest -k",
+                "mvn -Dit.test=FooIT verify", "mvnd -Dtest=FooTest test", "gradle test --tests FooTest",
+                "sh -c \"mvn -Dtest=FooTest test\"", "zsh -c \"mvn -Dtest=FooTest test\"", "cmd /c \"mvn -Dtest=FooTest test\"",
+                "cmd.exe /c \"mvn -Dtest=FooTest test\"", "powershell -command \"mvn -Dtest=FooTest test\"", "pwsh -c \"mvn -Dtest=FooTest test\"")) {
+            if (!TestCommands.runsTests(command)) {
+                missed.add(command);
+            }
+        }
+        assertEquals(List.of(), missed);
+    }
+
+    @Test
+    @DisplayName("28h z209: a build that skips the tests, a command that only mentions a test run and a listing run no test")
+    void runsTestsRefusesWhatRunsNoTest() {
+        List<String> accepted = new ArrayList<>();
+        for (String command : List.of("ls -la", "echo mvn test", "git status", "mvn compile", "mvn -DskipTests package",
+                "mvn -Dtest=FooTest -DskipTests test", "gradle build -x test", "cat pom.xml",
+                "env FOO=1", "nice", "bash -c \"ls -la\"", "bash build.sh", "sh -c \"ls -la\"", "zsh -c \"ls -la\"", "cmd /c \"dir\"",
+                "cmd.exe /c \"dir\"", "powershell -command \"ls -la\"", "pwsh -c \"ls -la\"", "mvn -Dtest=FooTest clean",
+                "gradle help --tests FooTest", "cargo build my_test", "go build ./...", "node a.js", "java -jar jawata.jar")) {
+            if (TestCommands.runsTests(command)) {
+                accepted.add(command);
+            }
+        }
+        assertEquals(List.of(), accepted);
+    }
+
+    @Test
+    @DisplayName("28h z209: runsMoreThanOneTest stays false for a single test and true for a run of the whole suite")
+    void runsMoreThanOneTestStaysFalseForASingleTest() {
+        assertEquals(false, TestCommands.runsMoreThanOneTest("mvn -Dtest=FooTest test"));
+        assertEquals(true, TestCommands.runsMoreThanOneTest("mvn test"));
+    }
 }
