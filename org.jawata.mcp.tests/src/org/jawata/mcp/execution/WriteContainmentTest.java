@@ -74,6 +74,17 @@ class WriteContainmentTest {
     }
 
     @Test
+    @DisplayName("claude: a writing hire with the endpoint attached is not told a mechanism refuses its writes")
+    void aWritingClaudeHireWithTheEndpointAttachedIsNotToldItsWritesAreRefusedByAMechanism() {
+        WriteContainment answer = new ClaudeCodeDialect("claude", 5, null, false, SELF).writeContainment();
+        assertAll(
+            () -> assertEquals(Basis.NONE, answer.basis(),
+                "toolAttachment() says writes are NOT blocked for this hire; the containment must not say the opposite"),
+            () -> assertTrue(answer.report().contains("writes are not blocked"),
+                "the report says the writes are not blocked: " + answer.report()));
+    }
+
+    @Test
     @DisplayName("codex: the sandbox is the mechanism, and only while it is read-only")
     void codex() {
         assertAll(

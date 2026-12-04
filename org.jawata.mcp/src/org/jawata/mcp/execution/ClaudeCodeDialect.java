@@ -279,7 +279,7 @@ public final class ClaudeCodeDialect implements BrainDialect {
      */
     @Override
     public WriteContainment writeContainment() {
-        if (self != null) {
+        if (self != null && readOnly) {
             return WriteContainment.mechanism((builtIns.isEmpty()
                 ? "--tools \"\": the CLI's OWN editors (Edit, Write,"
                     + " NotebookEdit) are not offered to the brain, so there is nothing to refuse."
@@ -289,6 +289,12 @@ public final class ClaudeCodeDialect implements BrainDialect {
                 + " The resident's own tools stay attached and some of them change code; those are"
                 + " governed by the hirer's tool list and the record's code-change count, not by"
                 + " this bound");
+        }
+        if (self != null) {
+            return WriteContainment.none("--permission-mode manual, by explicit request: writes are not"
+                + " blocked for this hire. The CLI's OWN editors (Edit, Write, NotebookEdit) are not"
+                + " offered (--tools), but the resident's tools stay attached and some of them change"
+                + " code; those are governed by the hirer's tool list and the record's code-change count");
         }
         if (readOnly) {
             return WriteContainment.instruction("--permission-mode plan",
