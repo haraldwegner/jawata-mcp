@@ -98,6 +98,9 @@ public final class DescribedUnits {
      * <p>A store that cannot be read answers with the candidates UNFILTERED rather than with
      * nothing. That direction is deliberate: describing a unit twice costs tokens, and answering
      * "everything is done" when the ledger is unreadable costs the whole remaining corpus.</p>
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} seconds throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or unfiltered answer.</p>
      */
     public List<Unit> outstanding(List<Unit> candidates, int limit) {
         if (candidates == null || candidates.isEmpty() || limit <= 0) {
@@ -155,32 +158,39 @@ public final class DescribedUnits {
         }
     }
 
-    /** How many units are described, per bundle — the numerator of any coverage figure. */
+    /**
+     * How many units are described, per bundle — the numerator of any coverage figure.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} seconds throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or partial map.</p>
+     */
     public Map<String, Long> describedPerBundle() {
-        Map<String, Long> out = new LinkedHashMap<>();
-        try {
-            H2ExperienceStore store = stores.get();
-            if (store == null) {
-                return out;
-            }
-            Connection c = store.sharedConnection();
-            synchronized (store) {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT bundle, COUNT(*) FROM described_unit GROUP BY bundle");
-                        ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        String bundle = rs.getString(1);
-                        // A null bundle is a real state — a unit described before anyone
-                        // said whose it was — and it is NAMED rather than folded into
-                        // whichever group happens to sort first.
-                        out.put(bundle == null ? "unattributed" : bundle, rs.getLong(2));
+        return StoreReadLimit.run(() -> {
+            Map<String, Long> out = new LinkedHashMap<>();
+            try {
+                H2ExperienceStore store = stores.get();
+                if (store == null) {
+                    return out;
+                }
+                Connection c = store.sharedConnection();
+                synchronized (store) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT bundle, COUNT(*) FROM described_unit GROUP BY bundle");
+                            ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            String bundle = rs.getString(1);
+                            // A null bundle is a real state — a unit described before anyone
+                            // said whose it was — and it is NAMED rather than folded into
+                            // whichever group happens to sort first.
+                            out.put(bundle == null ? "unattributed" : bundle, rs.getLong(2));
+                        }
                     }
                 }
+            } catch (SQLException e) {
+                drop("describedPerBundle", e);
             }
-        } catch (SQLException e) {
-            drop("describedPerBundle", e);
-        }
-        return out;
+            return out;
+        });
     }
 
     /** Bookkeeping writes this ledger LOST. Reported beside any count taken from it. */
@@ -188,28 +198,33 @@ public final class DescribedUnits {
         return failedWrites.get();
     }
 
-    /** unit path → the content hash it was last described at. */
+    /**
+     * unit path → the content hash it was last described at. A read that does not answer within
+     * {@link StoreReadLimit#SECONDS} seconds throws {@link StoreReadLimit.StoreNotAnsweringException}.
+     */
     private Map<String, String> describedHashes() {
-        Map<String, String> out = new LinkedHashMap<>();
-        try {
-            H2ExperienceStore store = stores.get();
-            if (store == null) {
-                return out;
-            }
-            Connection c = store.sharedConnection();
-            synchronized (store) {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT unit, content_hash FROM described_unit");
-                        ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        out.put(rs.getString(1), rs.getString(2));
+        return StoreReadLimit.run(() -> {
+            Map<String, String> out = new LinkedHashMap<>();
+            try {
+                H2ExperienceStore store = stores.get();
+                if (store == null) {
+                    return out;
+                }
+                Connection c = store.sharedConnection();
+                synchronized (store) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT unit, content_hash FROM described_unit");
+                            ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            out.put(rs.getString(1), rs.getString(2));
+                        }
                     }
                 }
+            } catch (SQLException e) {
+                drop("describedHashes", e);
             }
-        } catch (SQLException e) {
-            drop("describedHashes", e);
-        }
-        return out;
+            return out;
+        });
     }
 
     /** The number of hex characters {@link #hash} renders a SHA-256 digest into. */
@@ -264,12 +279,7 @@ public final class DescribedUnits {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] d = md.digest(content.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(d.length * 2);
-            for (byte b : d) {
-                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
-                sb.append(Character.forDigit(b & 0xF, 16));
-            }
-            return sb.toString();
+            return java.util.HexFormat.of().formatHex(d);
         } catch (Exception e) {
             // SHA-256 is mandated by the platform; if it is genuinely absent, an empty hash
             // makes every unit outstanding, which re-describes rather than skipping.

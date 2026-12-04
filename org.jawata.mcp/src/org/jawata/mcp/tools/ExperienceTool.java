@@ -609,6 +609,12 @@ public final class ExperienceTool implements Tool {
             return executeKind(args);
         } catch (org.jawata.mcp.knowledge.StoreBackups.UncleanCopyException e) {
             return cleanCopyRefusal(e);
+        } catch (org.jawata.mcp.knowledge.StoreReadLimit.StoreNotAnsweringException e) {
+            // 28h z191 part 3: a bounded read of the store ran out. An error, never an empty list or a zero count.
+            return ToolResponse.error("STORE_NOT_ANSWERING",
+                "The store was NOT consulted — this is not an absence: " + e.getMessage(),
+                "The read was not answered, so no empty list and no zero count stands for it:"
+                    + " nothing is established about what was asked. Ask again once the store answers.");
         }
     }
 

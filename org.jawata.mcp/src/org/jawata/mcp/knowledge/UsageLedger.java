@@ -179,6 +179,9 @@ public final class UsageLedger {
      * Entries shown at least {@code minShown} times and never chosen, worst
      * first. The review seat presents this for a human ruling; nothing here
      * deletes anything.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} seconds throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
      */
     public List<Map<String, Object>> deletionList(long minShown, int limit) {
         return read("deletionList",
@@ -216,6 +219,9 @@ public final class UsageLedger {
      * Questions asked at least {@code minTimes} times that nothing answered,
      * most-asked first. This is the writing backlog: what the corpus is missing,
      * stated by the people who went looking for it.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} seconds throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
      */
     public List<Map<String, Object>> writingBacklog(int minTimes, int limit) {
         return read("writingBacklog",
@@ -292,41 +298,46 @@ public final class UsageLedger {
      * nominated</b> — borrowed knowingly from studio's own utilization figure,
      * whose comment says an empty denominator is not 100 % and that printing one
      * would be the exact lie this work exists to end.</p>
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} seconds throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
      */
     public Map<String, Object> conformance() {
-        H2ExperienceStore store = stores.get();
-        if (store == null) {
-            throw new IllegalStateException(
-                "usage ledger read failed (conformance): no H2 store behind this resident");
-        }
-        Connection c = store.borrowRead();
-        boolean healthy = true;
-        // COUNT(decided_at) counts the NON-NULL ones, which is the whole question.
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT COUNT(*), COUNT(decided_at) FROM usage_query")) {
-            long nominations = 0;
-            long observed = 0;
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    nominations = rs.getLong(1);
-                    observed = rs.getLong(2);
-                }
+        return StoreReadLimit.run(() -> {
+            H2ExperienceStore store = stores.get();
+            if (store == null) {
+                throw new IllegalStateException(
+                    "usage ledger read failed (conformance): no H2 store behind this resident");
             }
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("nominations", nominations);
-            out.put("observed", observed);
-            out.put("derived", nominations - observed);
-            out.put("percentObserved", nominations == 0
-                ? null
-                : Math.round((observed * 1000.0) / nominations) / 10.0);
-            out.put("caveat", CONFORMANCE_CAVEAT);
-            return out;
-        } catch (SQLException e) {
-            healthy = false;
-            throw new IllegalStateException("usage ledger read failed (conformance)", e);
-        } finally {
-            store.releaseRead(c, healthy);
-        }
+            Connection c = store.borrowRead();
+            boolean healthy = true;
+            // COUNT(decided_at) counts the NON-NULL ones, which is the whole question.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT COUNT(*), COUNT(decided_at) FROM usage_query")) {
+                long nominations = 0;
+                long observed = 0;
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        nominations = rs.getLong(1);
+                        observed = rs.getLong(2);
+                    }
+                }
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("nominations", nominations);
+                out.put("observed", observed);
+                out.put("derived", nominations - observed);
+                out.put("percentObserved", nominations == 0
+                    ? null
+                    : Math.round((observed * 1000.0) / nominations) / 10.0);
+                out.put("caveat", CONFORMANCE_CAVEAT);
+                return out;
+            } catch (SQLException e) {
+                healthy = false;
+                throw new IllegalStateException("usage ledger read failed (conformance)", e);
+            } finally {
+                store.releaseRead(c, healthy);
+            }
+        });
     }
 
     /** How many ledger writes were dropped. Reported, never swallowed. */
@@ -346,33 +357,35 @@ public final class UsageLedger {
      */
     private List<Map<String, Object>> read(String what, String sql, long a, int b,
                                            RowReader reader) {
-        H2ExperienceStore store = stores.get();
-        if (store == null) {
-            throw new IllegalStateException(
-                "usage ledger read failed (" + what + "): no H2 store behind this resident");
-        }
-        Connection c = store.borrowRead();
-        boolean healthy = true;
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setLong(1, a);
-            ps.setInt(2, b);
-            List<Map<String, Object>> out = new ArrayList<>();
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    out.add(reader.read(rs));
-                }
+        return StoreReadLimit.run(() -> {
+            H2ExperienceStore store = stores.get();
+            if (store == null) {
+                throw new IllegalStateException(
+                    "usage ledger read failed (" + what + "): no H2 store behind this resident");
             }
-            return out;
-        } catch (SQLException e) {
-            healthy = false;
-            throw new IllegalStateException("usage ledger read failed (" + what + ")", e);
-        } finally {
-            store.releaseRead(c, healthy);
-        }
+            Connection c = store.borrowRead();
+            boolean healthy = true;
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setLong(1, a);
+                ps.setInt(2, b);
+                List<Map<String, Object>> out = new ArrayList<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(reader.read(rs));
+                    }
+                }
+                return out;
+            } catch (SQLException e) {
+                healthy = false;
+                throw new IllegalStateException("usage ledger read failed (" + what + ")", e);
+            } finally {
+                store.releaseRead(c, healthy);
+            }
+        });
     }
 
     private static String clip(String q) {
-        return q.length() <= 4096 ? q : q.substring(0, 4096);
+        return q.substring(0, Math.min(q.length(), 4096));
     }
 
     private void drop(String what, SQLException e) {

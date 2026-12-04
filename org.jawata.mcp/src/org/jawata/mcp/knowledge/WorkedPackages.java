@@ -103,14 +103,16 @@ public final class WorkedPackages {
      * meant to follow the work wants the second: a package opened forty times last spring has
      * had its turn, and the one opened twice this morning is where somebody is.</p>
      *
-     * <p>Returns an empty list — never throws — when the store cannot be read. The caller is
-     * assembling a describing batch, and a batch that fails because the preference could not be
-     * computed is worse than one that falls back to the ordinary order. The drop is counted.</p>
+     * <p>Returns an empty list — never throws — when the store cannot be read. A read that does
+     * not answer within {@link StoreReadLimit#SECONDS} seconds throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty list: an empty answer
+     * there would read as nothing still undescribed. The caller is assembling a describing batch,
+     * and a batch that fails because the preference could not be computed is worse than one that
+     * falls back to the ordinary order. The drop is counted.</p>
      */
     public List<String> stillUndescribed(int limit) {
-        List<String> found = new ArrayList<>();
         if (limit <= 0) {
-            return found;
+            return List.of();
         }
         String sql =
             "SELECT w.package FROM worked_package w WHERE NOT EXISTS ("
@@ -118,31 +120,36 @@ public final class WorkedPackages {
                 + "  WHERE e.type = 'area' AND e.package_name = w.package AND e.retired_at IS NULL)"
                 + " ORDER BY w.last_seen DESC LIMIT ?";
         try {
-            H2ExperienceStore store = stores.get();
-            if (store == null) {
-                return found;
-            }
-            // Not closed, and not a leak: the connection belongs to the store and is shared by
-            // every reader and writer here. Closing it would take the store's own down. A
-            // resource-leak check reads this as unclosed because from inside this method it is
-            // indistinguishable from one — the difference is ownership, which only this sentence
-            // carries.
-            Connection c = store.sharedConnection();
-            synchronized (store) {
-                try (PreparedStatement ps = c.prepareStatement(sql)) {
-                    ps.setInt(1, limit);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            found.add(rs.getString(1));
+            return StoreReadLimit.run(() -> {
+                List<String> rows = new ArrayList<>();
+                H2ExperienceStore store = stores.get();
+                if (store == null) {
+                    return rows;
+                }
+                // Not closed, and not a leak: the connection belongs to the store and is shared by
+                // every reader and writer here. Closing it would take the store's own down. A
+                // resource-leak check reads this as unclosed because from inside this method it is
+                // indistinguishable from one — the difference is ownership, which only this sentence
+                // carries.
+                Connection c = store.sharedConnection();
+                synchronized (store) {
+                    try (PreparedStatement ps = c.prepareStatement(sql)) {
+                        ps.setInt(1, limit);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                rows.add(rs.getString(1));
+                            }
                         }
                     }
                 }
-            }
-        } catch (SQLException | RuntimeException e) {
+                return rows;
+            });
+        } catch (StoreReadLimit.StoreNotAnsweringException e) {
+            throw e;
+        } catch (RuntimeException e) {
             drop("read the worked packages", e);
             return List.of();
         }
-        return found;
     }
 
     /** How many writes were dropped — so a store that stopped recording is answerable. */
