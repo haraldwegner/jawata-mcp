@@ -465,6 +465,10 @@ public final class TranscriptStore {
     /**
      * The quotes that best match {@code cue}, best first.
      *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or 'could not check'
+     * answer.</p>
+     *
      * @param cue the words to look for
      * @param limit the most quotes to return
      * @return the quotes and how many turns were searched; empty hits when the lane is off
@@ -474,25 +478,31 @@ public final class TranscriptStore {
             purge();
             return new Found(List.of(), 0);
         }
-        synchronized (store) {
-            try {
-                Connection conn = store.sharedConnection();
-                long turns = countTurns(conn);
-                List<String> terms = cueTerms(cue);
-                if (terms.isEmpty() || turns == 0) {
-                    return new Found(List.of(), turns);
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    long turns = countTurns(conn);
+                    List<String> terms = cueTerms(cue);
+                    if (terms.isEmpty() || turns == 0) {
+                        return new Found(List.of(), turns);
+                    }
+                    return new Found(rank(conn, terms, turns, Math.max(1,limit)), turns);
+                } catch (Exception e) {
+                    log.error("transcript search failed for '{}'", cue, e);
+                    return new Found(List.of(), -1);
                 }
-                return new Found(rank(conn, terms, turns, Math.max(1,limit)), turns);
-            } catch (Exception e) {
-                log.error("transcript search failed for '{}'", cue, e);
-                return new Found(List.of(), -1);
             }
-        }
+        });
     }
 
     /**
      * Whether he said these words, and where. Used before something is attributed to him: a quote
      * found here is his; a quote not found is named back to whoever attributed it.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or 'could not check'
+     * answer.</p>
      *
      * @param quote the words attributed to him
      * @return the turn that holds them among his words, or empty when none does
@@ -501,29 +511,31 @@ public final class TranscriptStore {
         if (!enabled() || quote == null || quote.isBlank()) {
             return Said.unchecked();
         }
-        synchronized (store) {
-            try {
-                Connection conn = store.sharedConnection();
-                List<String> terms = tokensOf(quote, MAX_QUOTE_TERMS);
-                if (terms.isEmpty() || countTurns(conn) == 0) {
-                    // Nothing to look for, or nothing held to look in: the lane cannot vouch either way.
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    List<String> terms = tokensOf(quote, MAX_QUOTE_TERMS);
+                    if (terms.isEmpty() || countTurns(conn) == 0) {
+                        // Nothing to look for, or nothing held to look in: the lane cannot vouch either way.
+                        return Said.unchecked();
+                    }
+                    List<Long> candidates = hisTurnsHoldingEvery(conn, terms);
+                    String wanted = normalise(quote);
+                    for (Long id : candidates) {
+                        Hit hit = hisSentenceContaining(conn, id, wanted);
+                        if (hit != null) {
+                            return Said.found(hit);
+                        }
+                    }
+                    // Read in full, so a miss is an absence; cut at the cap, it is only a failure to look.
+                    return candidates.size() >= MAX_QUOTE_CANDIDATES ? Said.unchecked() : Said.notFound();
+                } catch (Exception e) {
+                    log.error("transcript quote check failed", e);
                     return Said.unchecked();
                 }
-                List<Long> candidates = hisTurnsHoldingEvery(conn, terms);
-                String wanted = normalise(quote);
-                for (Long id : candidates) {
-                    Hit hit = hisSentenceContaining(conn, id, wanted);
-                    if (hit != null) {
-                        return Said.found(hit);
-                    }
-                }
-                // Read in full, so a miss is an absence; cut at the cap, it is only a failure to look.
-                return candidates.size() >= MAX_QUOTE_CANDIDATES ? Said.unchecked() : Said.notFound();
-            } catch (Exception e) {
-                log.error("transcript quote check failed", e);
-                return Said.unchecked();
             }
-        }
+        });
     }
 
     /**
@@ -576,6 +588,10 @@ public final class TranscriptStore {
     /**
      * What he typed most recently, newest first: the thread to pick up after a compaction.
      *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or 'could not check'
+     * answer.</p>
+     *
      * @param sessionId the session, or {@code null} for any
      * @param limit how many of his messages
      */
@@ -584,38 +600,40 @@ public final class TranscriptStore {
             purge();
             return new Found(List.of(), 0);
         }
-        synchronized (store) {
-            try {
-                Connection conn = store.sharedConnection();
-                long turns = countTurns(conn);
-                List<Hit> hits = new ArrayList<>();
-                String sql = "SELECT session_id, turn_no, ts, body FROM transcript_turn"
-                    + (sessionId == null || sessionId.isBlank() ? "" : " WHERE session_id = ?")
-                    + " ORDER BY ts DESC, id DESC LIMIT ?";
-                try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                    int p = 1;
-                    if (sessionId != null && !sessionId.isBlank()) {
-                        ps.setString(p++, sessionId);
-                    }
-                    ps.setInt(p, Math.max(1, limit));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            Map<Who, List<String>> segments = decode(decompress(rs.getBytes(4)));
-                            List<String> his = segments.getOrDefault(Who.HE, List.of());
-                            if (!his.isEmpty()) {
-                                hits.add(new Hit(rs.getString(1), rs.getInt(2),
-                                    rs.getTimestamp(3).toInstant(), Who.HE,
-                                    clip(his.get(0), 0), 0));
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    long turns = countTurns(conn);
+                    List<Hit> hits = new ArrayList<>();
+                    String sql = "SELECT session_id, turn_no, ts, body FROM transcript_turn"
+                        + (sessionId == null || sessionId.isBlank() ? "" : " WHERE session_id = ?")
+                        + " ORDER BY ts DESC, id DESC LIMIT ?";
+                    try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                        int p = 1;
+                        if (sessionId != null && !sessionId.isBlank()) {
+                            ps.setString(p++, sessionId);
+                        }
+                        ps.setInt(p, Math.max(1, limit));
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                Map<Who, List<String>> segments = decode(decompress(rs.getBytes(4)));
+                                List<String> his = segments.getOrDefault(Who.HE, List.of());
+                                if (!his.isEmpty()) {
+                                    hits.add(new Hit(rs.getString(1), rs.getInt(2),
+                                        rs.getTimestamp(3).toInstant(), Who.HE,
+                                        clip(his.get(0), 0), 0));
+                                }
                             }
                         }
                     }
+                    return new Found(hits, turns);
+                } catch (Exception e) {
+                    log.error("transcript recent failed", e);
+                    return new Found(List.of(), -1);
                 }
-                return new Found(hits, turns);
-            } catch (Exception e) {
-                log.error("transcript recent failed", e);
-                return new Found(List.of(), -1);
             }
-        }
+        });
     }
 
     /**
@@ -631,39 +649,47 @@ public final class TranscriptStore {
     public record SessionRow(String sessionId, String client, Instant first, Instant last, int turns, String title) {
     }
 
-    /** The sessions held, the most recently active first; empty when the lane is off or cannot be read (logged). */
+    /**
+     * The sessions held, the most recently active first; empty when the lane is off or cannot be read (logged).
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or 'could not check'
+     * answer.</p>
+     */
     public List<SessionRow> sessions(int limit) {
         if (!enabled()) {
             purge();
             return List.of();
         }
-        synchronized (store) {
-            try {
-                Connection conn = store.sharedConnection();
-                List<SessionRow> rows = new ArrayList<>();
-                String sql = "SELECT session_id, MIN(client), MIN(ts), MAX(ts), COUNT(*) FROM transcript_turn"
-                    + " GROUP BY session_id ORDER BY MAX(ts) DESC LIMIT ?";
-                try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                    ps.setInt(1, Math.max(1, limit));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            rows.add(new SessionRow(rs.getString(1), rs.getString(2), rs.getTimestamp(3).toInstant(),
-                                rs.getTimestamp(4).toInstant(), rs.getInt(5), ""));
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    List<SessionRow> rows = new ArrayList<>();
+                    String sql = "SELECT session_id, MIN(client), MIN(ts), MAX(ts), COUNT(*) FROM transcript_turn"
+                        + " GROUP BY session_id ORDER BY MAX(ts) DESC LIMIT ?";
+                    try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                        ps.setInt(1, Math.max(1, limit));
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                rows.add(new SessionRow(rs.getString(1), rs.getString(2), rs.getTimestamp(3).toInstant(),
+                                    rs.getTimestamp(4).toInstant(), rs.getInt(5), ""));
+                            }
                         }
                     }
+                    List<SessionRow> titled = new ArrayList<>();
+                    for (SessionRow row : rows) {
+                        List<TurnText> first = turnsOf(conn, row.sessionId(), 1);
+                        String title = first.isEmpty() || first.get(0).his().isEmpty() ? "" : clip(first.get(0).his().get(0), 0);
+                        titled.add(new SessionRow(row.sessionId(), row.client(), row.first(), row.last(), row.turns(), title));
+                    }
+                    return titled;
+                } catch (Exception e) {
+                    log.error("transcript sessions failed", e);
+                    return List.of();
                 }
-                List<SessionRow> titled = new ArrayList<>();
-                for (SessionRow row : rows) {
-                    List<TurnText> first = turnsOf(conn, row.sessionId(), 1);
-                    String title = first.isEmpty() || first.get(0).his().isEmpty() ? "" : clip(first.get(0).his().get(0), 0);
-                    titled.add(new SessionRow(row.sessionId(), row.client(), row.first(), row.last(), row.turns(), title));
-                }
-                return titled;
-            } catch (Exception e) {
-                log.error("transcript sessions failed", e);
-                return List.of();
             }
-        }
+        });
     }
 
     /**
@@ -678,19 +704,27 @@ public final class TranscriptStore {
     public record TurnText(int turnNo, Instant ts, List<String> his, List<String> agent, List<String> tools) {
     }
 
-    /** Every turn of {@code sessionId} in order, in full (not clipped); empty when the lane holds none, is off or cannot be read. */
+    /**
+     * Every turn of {@code sessionId} in order, in full (not clipped); empty when the lane holds none, is off or cannot be read.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or 'could not check'
+     * answer.</p>
+     */
     public List<TurnText> turnsOf(String sessionId) {
         if (!enabled()) {
             return List.of();
         }
-        synchronized (store) {
-            try {
-                return turnsOf(store.sharedConnection(), sessionId, Integer.MAX_VALUE);
-            } catch (Exception e) {
-                log.error("transcript turns failed", e);
-                return List.of();
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    return turnsOf(store.sharedConnection(), sessionId, Integer.MAX_VALUE);
+                } catch (Exception e) {
+                    log.error("transcript turns failed", e);
+                    return List.of();
+                }
             }
-        }
+        });
     }
 
     private static List<TurnText> turnsOf(Connection conn, String sessionId, int limit) throws Exception {
@@ -710,16 +744,24 @@ public final class TranscriptStore {
         return turns;
     }
 
-    /** Turns held; {@code -1} when the count could not be read, which is never a clean zero. */
+    /**
+     * Turns held; {@code -1} when the count could not be read, which is never a clean zero.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or 'could not check'
+     * answer.</p>
+     */
     public long count() {
-        synchronized (store) {
-            try {
-                return countTurns(store.sharedConnection());
-            } catch (Exception e) {
-                log.error("transcript count failed", e);
-                return -1;
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    return countTurns(store.sharedConnection());
+                } catch (Exception e) {
+                    log.error("transcript count failed", e);
+                    return -1L;
+                }
             }
-        }
+        });
     }
 
     /** Removes every transcript row, and only those. Returns how many turns went. */

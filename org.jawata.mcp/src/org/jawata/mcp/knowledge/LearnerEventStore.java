@@ -177,48 +177,62 @@ public final class LearnerEventStore {
      * @return the rows, empty when nothing was written under the id; ABSENT when the journal could
      *     not be read. The two are different answers — an empty list is a reading, an absence is
      *     the lack of one — and a caller must not be able to mistake the second for the first.
+     *     A read that does not answer within {@link StoreReadLimit#SECONDS} seconds throws
+     *     {@link StoreReadLimit.StoreNotAnsweringException}; that is not an empty list and not an
+     *     absent journal.
      */
     public Optional<List<LearnerEvent>> eventsOfSession(String sessionId) {
-        synchronized (store) {
-            try {
-                Connection conn = store.sharedConnection();
-                try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT session_id, kind, tool, detail_json FROM learner_event"
-                        + " WHERE session_id = ? ORDER BY id")) {
-                    ps.setString(1, fitted(sessionId, SESSION_ID_WIDTH));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        List<LearnerEvent> rows = new ArrayList<>();
-                        while (rs.next()) {
-                            rows.add(new LearnerEvent(rs.getString(1), rs.getString(2),
-                                rs.getString(3), rs.getString(4)));
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT session_id, kind, tool, detail_json FROM learner_event"
+                            + " WHERE session_id = ? ORDER BY id")) {
+                        ps.setString(1, fitted(sessionId, SESSION_ID_WIDTH));
+                        try (ResultSet rs = ps.executeQuery()) {
+                            List<LearnerEvent> rows = new ArrayList<>();
+                            while (rs.next()) {
+                                rows.add(new LearnerEvent(rs.getString(1), rs.getString(2),
+                                    rs.getString(3), rs.getString(4)));
+                            }
+                            return Optional.of(List.copyOf(rows));
                         }
-                        return Optional.of(List.copyOf(rows));
                     }
+                } catch (Exception e) {
+                    log.error("learner_event read failed for session {}", sessionId, e);
+                    return Optional.<List<LearnerEvent>>empty();
                 }
-            } catch (Exception e) {
-                log.error("learner_event read failed for session {}", sessionId, e);
-                return Optional.empty();
             }
-        }
+        });
     }
 
-    /** A learner's persisted state (model + rolling record), if any. */
+    /**
+     * A learner's persisted state (model + rolling record), if any.
+     *
+     * <p>28h z191: the whole read, the wait for the store's monitor included, is bounded by
+     * {@link StoreReadLimit}. A store that stops answering makes this throw
+     * {@link StoreReadLimit.StoreNotAnsweringException}; it is never turned into an empty result,
+     * which would read as "nothing recorded yet".</p>
+     */
     public Optional<String> loadState(String learner) {
-        synchronized (store) {
-            try {
-                Connection conn = store.sharedConnection();
-                try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT state_json FROM learner_state WHERE learner = ?")) {
-                    ps.setString(1, learner);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        return rs.next() ? Optional.ofNullable(rs.getString(1)) : Optional.empty();
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT state_json FROM learner_state WHERE learner = ?")) {
+                        ps.setString(1, learner);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            return rs.next() ? Optional.ofNullable(rs.getString(1)) : Optional.<String>empty();
+                        }
                     }
+                } catch (Exception e) {
+                    log.error("learner_state load failed for {}", learner, e);
+                    return Optional.<String>empty();
                 }
-            } catch (Exception e) {
-                log.error("learner_state load failed for {}", learner, e);
-                return Optional.empty();
             }
-        }
+        });
     }
 
     /**

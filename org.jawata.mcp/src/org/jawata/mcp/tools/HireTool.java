@@ -1171,8 +1171,7 @@ public class HireTool extends NeutralTool {
         // S16-27: what the journal HOLDS for this run, read back by its plan id rather than
         // assumed from the write — `HiredRun` appends inside a catch that swallows, so a run whose
         // row was lost still returns a proposal.
-        data.putAll(journalReport(ran.landsIn.eventsOfSession(ran.hire.getProposal().plan().value()),
-            ran.landsIn.failedWrites()));
+        data.putAll(journalReportFor(ran.landsIn, ran.hire.getProposal().plan().value()));
         data.put("complete", ran.hire.getProposal().complete());
         data.put("stepsPassed", ran.hire.getProposal().stepsPassed());
         // The seat's own checks over its answer are steps of the plan too, ahead of the hirer's.
@@ -1491,6 +1490,20 @@ public class HireTool extends NeutralTool {
     }
 
     /**
+     * What the hire answer carries for a run's journal: the journal is read by the run's plan id, and a read that
+     * does not answer is named as not an absence.
+     */
+    static Map<String, Object> journalReportFor(LearnerEventStore journal, String plan) {
+        try {
+            return journalReport(journal.eventsOfSession(plan), journal.failedWrites());
+        } catch (org.jawata.mcp.knowledge.StoreReadLimit.StoreNotAnsweringException notAnswering) {
+            Map<String, Object> report = journalReport(Optional.empty(), journal.failedWrites());
+            report.put("journalNotAnswering", "The journal was NOT read — this is not an absence: " + notAnswering.getMessage());
+            return report;
+        }
+    }
+
+    /**
      * HOW MANY OF THE ISSUER'S INSTRUCTIONS THE WORKER RAN AS WRITTEN, and what the issuer spent per
      * instruction that did (the sprint spec's measure for the PM). Both halves are read from the hire
      * records: the issuer's from its journal row (the instructions its answer carried and the tokens its
@@ -1504,7 +1517,14 @@ public class HireTool extends NeutralTool {
     static Map<String,Object> instructionScore(LearnerEventStore journal, String issuerPlan, HiredBrain.Outcome worker, ToolRegistry engine, List<String> refusedAttempts, Observer.BatchJudge judge, List<Observer.Flag> more, boolean buildInstructed) {
         Map<String, Object> score = new LinkedHashMap<>();
         score.put("issuerPlan", issuerPlan);
-        Optional<List<LearnerEvent>> read = journal.eventsOfSession(issuerPlan);
+        Optional<List<LearnerEvent>> read;
+        try {
+            read = journal.eventsOfSession(issuerPlan);
+        } catch (org.jawata.mcp.knowledge.StoreReadLimit.StoreNotAnsweringException notAnswering) {
+            score.put("computable", false);
+            score.put("because", "the journal was not read: " + notAnswering.getMessage());
+            return score;
+        }
         Optional<LearnerEvent> row = read.flatMap(events -> events.stream()
             .filter(event -> LearnerEvent.KIND_HIRED_RUN.equals(event.kind()))
             .reduce((earlier, later) -> later));

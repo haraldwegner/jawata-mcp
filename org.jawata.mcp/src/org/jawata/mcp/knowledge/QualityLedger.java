@@ -193,22 +193,27 @@ public final class QualityLedger {
      * Every counter, name → count. An empty map means nothing has been
      * measured yet — which is a real state (a fresh store), and is reported as
      * itself rather than as zeros for counters that were never touched.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty map or zero counts.</p>
      */
     public Map<String, Long> counters() {
-        Map<String, Long> out = new LinkedHashMap<>();
-        try (PreparedStatement ps = store.sharedConnection().prepareStatement(
-                "SELECT name, count FROM quality_counter ORDER BY name");
-                ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                out.put(rs.getString(1), rs.getLong(2));
+        return StoreReadLimit.run(() -> {
+            Map<String, Long> out = new LinkedHashMap<>();
+            try (PreparedStatement ps = store.sharedConnection().prepareStatement(
+                    "SELECT name, count FROM quality_counter ORDER BY name");
+                    ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getString(1), rs.getLong(2));
+                }
+            } catch (SQLException e) {
+                // An empty map on failure would be a LIE — it reads as "nothing
+                // measured". Say what happened instead, in the data.
+                log.error("quality counters could not be READ", e);
+                out.put("(unavailable: " + e.getMessage() + ")", -1L);
             }
-        } catch (SQLException e) {
-            // An empty map on failure would be a LIE — it reads as "nothing
-            // measured". Say what happened instead, in the data.
-            log.error("quality counters could not be READ", e);
-            out.put("(unavailable: " + e.getMessage() + ")", -1L);
-        }
-        return out;
+            return out;
+        });
     }
 
     /**
@@ -216,6 +221,9 @@ public final class QualityLedger {
      * counters, grouped, and ALWAYS the correlation label. The label is not
      * optional and not conditional: a caller must not be able to obtain the
      * numbers without the sentence that says how to read them.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty block or zero counts.</p>
      */
     public Map<String, Object> statsBlock() {
         Map<String, Long> all = counters();
