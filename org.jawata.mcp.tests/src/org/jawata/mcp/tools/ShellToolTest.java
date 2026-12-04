@@ -205,6 +205,85 @@ class ShellToolTest {
     }
 
     @Test
+    @DisplayName("28hb-2: a hired worker's gh release create, upload, edit or delete in the shell is refused, however it is wrapped")
+    void aGhReleaseThatPublishesIsRefusedInAWorkersShell() throws Exception {
+        running("developer", "plan-28hb2-developer");
+
+        ToolResponse create = asCaller("plan-28hb2-developer", command("gh release create v1 --notes x"));
+        ToolResponse upload = asCaller("plan-28hb2-developer", command("gh release upload v1 a.zip"));
+        ToolResponse edit = asCaller("plan-28hb2-developer", command("gh release edit v1 --draft=false"));
+        ToolResponse delete = asCaller("plan-28hb2-developer", command("gh release delete v1"));
+        ToolResponse repo = asCaller("plan-28hb2-developer", command("gh -R org/repo release create v1"));
+        ToolResponse wrapped = asCaller("plan-28hb2-developer", command("bash -c \"gh release create v1\""));
+
+        assertAll(
+            () -> assertEquals("GIT_BY_JAWATA", code(create)),
+            () -> assertTrue(create.getError().getMessage().contains("gh release")),
+            () -> assertEquals("GIT_BY_JAWATA", code(upload)),
+            () -> assertTrue(upload.getError().getMessage().contains("gh release")),
+            () -> assertEquals("GIT_BY_JAWATA", code(edit)),
+            () -> assertTrue(edit.getError().getMessage().contains("gh release")),
+            () -> assertEquals("GIT_BY_JAWATA", code(delete)),
+            () -> assertTrue(delete.getError().getMessage().contains("gh release")),
+            () -> assertEquals("GIT_BY_JAWATA", code(repo)),
+            () -> assertTrue(repo.getError().getMessage().contains("gh release")),
+            () -> assertEquals("GIT_BY_JAWATA", code(wrapped)),
+            () -> assertTrue(wrapped.getError().getMessage().contains("gh release")));
+    }
+
+    @Test
+    @DisplayName("28hb-2: a hired worker's gh commands that only read, such as gh release list, view and gh pr list, are not refused")
+    void aGhCommandThatOnlyReadsIsNotRefused() throws Exception {
+        running("developer", "plan-28hb2-reader");
+
+        ToolResponse list = asCaller("plan-28hb2-reader", command("gh release list"));
+        ToolResponse view = asCaller("plan-28hb2-reader", command("gh release view v1"));
+        ToolResponse pr = asCaller("plan-28hb2-reader", command("gh pr list"));
+
+        assertAll(
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(list))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(view))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(pr))));
+    }
+
+    @Test
+    @DisplayName("28hb-2: a gh command of odd shape is judged by its words: options before or between release and the verb are skipped, a value option swallows the next word")
+    void aGhCommandOfOddShapeIsJudgedByItsWords() throws Exception {
+        running("developer", "plan-28hb2-odd");
+
+        ToolResponse bare = asCaller("plan-28hb2-odd", command("gh"));
+        ToolResponse releaseOnly = asCaller("plan-28hb2-odd", command("gh release"));
+        ToolResponse repoOnly = asCaller("plan-28hb2-odd", command("gh -R"));
+        ToolResponse releaseRepoOnly = asCaller("plan-28hb2-odd", command("gh release -R"));
+        ToolResponse repoLong = asCaller("plan-28hb2-odd", command("gh --repo org/repo"));
+        ToolResponse valueThenVerb = asCaller("plan-28hb2-odd", command("gh release -R org/repo create v1"));
+        ToolResponse repoBeforeRelease = asCaller("plan-28hb2-odd", command("gh --repo org/repo release delete v1"));
+        ToolResponse plainBetween = asCaller("plan-28hb2-odd", command("gh release --draft edit v1"));
+        ToolResponse plainBefore = asCaller("plan-28hb2-odd", command("gh --version release create v1"));
+        ToolResponse exe = asCaller("plan-28hb2-odd", command("gh.exe release create v1"));
+        ToolResponse download = asCaller("plan-28hb2-odd", command("gh release download v1"));
+        ToolResponse list = asCaller("plan-28hb2-odd", command("gh release list"));
+        ToolResponse swallowed = asCaller("plan-28hb2-odd", command("gh release -R create"));
+        ToolResponse api = asCaller("plan-28hb2-odd", command("gh api repos/x/y/releases"));
+
+        assertAll(
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(bare))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(releaseOnly))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(repoOnly))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(releaseRepoOnly))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(repoLong))),
+            () -> assertEquals("GIT_BY_JAWATA", code(valueThenVerb)),
+            () -> assertEquals("GIT_BY_JAWATA", code(repoBeforeRelease)),
+            () -> assertEquals("GIT_BY_JAWATA", code(plainBetween)),
+            () -> assertEquals("GIT_BY_JAWATA", code(plainBefore)),
+            () -> assertEquals("GIT_BY_JAWATA", code(exe)),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(download))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(list))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(swallowed))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(api))));
+    }
+
+    @Test
     @DisplayName("28h z31: a command that runs more than a single test is refused while the machine is short of memory; another command still runs")
     void aWiderRunNeedsFreeMemory() {
         ShellTool shortOfMemory = new ShellTool(() -> java.util.OptionalLong.of(10));
