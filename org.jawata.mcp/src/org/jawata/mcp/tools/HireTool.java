@@ -290,7 +290,9 @@ public class HireTool extends NeutralTool {
         properties.put("instructionsFrom", Map.of("type", "string",
             "description", "Plan id of the pm/chief-engineer hire whose instructions this one carries out (scores them)."));
         properties.put("fixes", Map.of("type", "string",
-            "description", "Plan id of an earlier hire this one corrects."));
+            "description", "Plan id of an earlier hire this one corrects; this hire is a new agent with a clean session."));
+        properties.put("fresh", Map.of("type", "boolean",
+            "description", "Start a clean session, not the seat's earlier one (default false)."));
         properties.put("observerSeatFile", Map.of("type", "string",
             "description", "With instructionsFrom: observer seat file that judges steps not run as written."));
         properties.put("boardFile", Map.of("type", "string",
@@ -1029,7 +1031,9 @@ public class HireTool extends NeutralTool {
         // useless return), so it continues neither the session nor the name of the hire it corrects; its own session is still kept for the next.
         // Seen 2026-12-04: a successor pm was shown as "Ines", the pm it replaced, and could not tell whether the label was stale.
         String corrects = getStringParam(call.getArguments(), "fixes");
-        Optional<String> continuable = corrects == null || corrects.isBlank() ? principalSession : Optional.empty();
+        // 28h-bugfixes H12: the hirer may also ask for a clean session outright
+        boolean fresh = call.getArguments() != null && call.getArguments().path("fresh").asBoolean(false);
+        Optional<String> continuable = (corrects == null || corrects.isBlank()) && !fresh ? principalSession : Optional.empty();
         // 28h Stage 27 (z26): a pm runs one sprint plan, so a pm hire names it. Without a plan file there is nothing to hold a second pm to, and a pm
         // would start for a few fixes outside any sprint, which is the slicing the chief engineer does.
         String namedPlanFile = getStringParam(call.getArguments(), "boardFile");

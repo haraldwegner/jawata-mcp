@@ -2821,6 +2821,26 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H12: a hire that asks for fresh starts a clean session under a new name; a plain later hire continues that one")
+    void aFreshHireStartsACleanSession() throws Exception {
+        Map<String, Object> program = theStandInAcpProgram();
+        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
+        org.jawata.mcp.models.CallerIdentity principal = org.jawata.mcp.models.CallerIdentity.supplied("principal-h12-fresh");
+        Path seat = seatFile(CATALOGUER_SEAT);
+
+        Map<String, Object> first = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIREREMEMBER:bluebird"))));
+        ObjectNode freshArgs = (ObjectNode) hireWithBrief(seat, "HIRERECALL");
+        freshArgs.put("fresh", true);
+        Map<String, Object> fresh = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(freshArgs)));
+        Map<String, Object> later = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
+
+        assertAll(
+            () -> assertFalse(java.util.Objects.equals(first.get("brainSessionId"), fresh.get("brainSessionId")), "THE CLAIM: the fresh hire continued the earlier session"),
+            () -> assertFalse("bluebird".equals(fresh.get("answer")), "the fresh hire knew what only the earlier session saw: " + fresh),
+            () -> assertEquals(fresh.get("brainSessionId"), later.get("brainSessionId"), "CONTROL: a plain later hire did not continue the fresh one"));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes H8 (e), F14: a hire that names fixes is a new agent: it continues neither the session nor the name of the hire it corrects, and a plain later hire continues the successor")
     void aHireThatFixesAnotherIsANewAgent() throws Exception {
         Map<String, Object> program = theStandInAcpProgram();

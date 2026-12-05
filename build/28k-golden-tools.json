@@ -2865,8 +2865,12 @@
      "type": "array"
     },
     "fixes": {
-     "description": "Plan id of an earlier hire this one corrects.",
+     "description": "Plan id of an earlier hire this one corrects; this hire is a new agent with a clean session.",
      "type": "string"
+    },
+    "fresh": {
+     "description": "Start a clean session, not the seat's earlier one (default false).",
+     "type": "boolean"
     },
     "hireId": {
      "description": "widen: the hireId of your hire whose claims grow.",
