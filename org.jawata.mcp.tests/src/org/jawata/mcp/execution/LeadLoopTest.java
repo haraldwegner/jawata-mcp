@@ -259,6 +259,39 @@ class LeadLoopTest {
     @DisplayName("28h-bugfixes H10: a lead that ends a turn with an Upward message while its hire is out puts it to its own lead, which gets a turn "
         + "with it; the answer comes back to the first lead as its next turn, and meanwhile it reads as waiting for its lead (the 2026-12-04 standoff)")
     void aLeadsUpwardMessageReachesItsLeadAndTheAnswerComesBack() throws Exception {
+        UpwardRun run = upwardRun();
+
+        assertAll(
+            () -> assertTrue(run.pmSaid().contains("cleared: bluebird"), "the lead above never got a turn with the Upward message: " + run.pmSaid()),
+            () -> assertTrue(run.ceSaid().contains("got the lead's answer: cleared"), "the answer of the lead above never came back as a turn: " + run.ceSaid()),
+            () -> assertTrue(run.ceSaid().contains("report read: Hire: Joe"), "after its lead's answer the lead below no longer read its hire's report: " + run.ceSaid()),
+            () -> assertFalse(run.ceWaitedFor().isEmpty() || run.ceWaitedFor().contains(""), "while its Upward message was open the lead below never read as waiting for its lead: " + run.ceWaitedFor()),
+            () -> assertTrue(run.pmOutcome().text().contains("report read: Hire: Henrik"), "the lead above never read the report of the lead below: " + run.pmOutcome().text()),
+            () -> assertTrue(run.pmOutcome().clean(), "the lead above did not end cleanly: " + run.pmOutcome().stderrTail()));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes C1b-2 audit: a lead that writes the same Upward message again after its lead answered does not send it up again, "
+        + "so the two leads do not trade the same question and answer for as long as its hire works")
+    void theSameUpwardMessageGoesUpOnlyOnce() throws Exception {
+        Files.writeString(dir.resolve("stubborn.marker"), "again");
+        UpwardRun run = upwardRun();
+
+        assertAll(
+            () -> assertEquals(1, run.pmSaid().split("cleared: bluebird", -1).length - 1, "THE CLAIM: the same Upward message went up again: " + run.pmSaid()),
+            () -> assertTrue(run.ceSaid().contains("report read: Hire: Joe"), "the lead below no longer read its hire's report: " + run.ceSaid()),
+            () -> assertTrue(run.pmOutcome().clean(), "the lead above did not end cleanly: " + run.pmOutcome().stderrTail()));
+    }
+
+    /** What a stand-in pm and the chief engineer it hired said and showed in one run of the Upward channel (28h-bugfixes H10). */
+    private record UpwardRun(String pmSaid, String ceSaid, java.util.Set<String> ceWaitedFor, HiredBrain.Outcome pmOutcome) {
+    }
+
+    /**
+     * Runs a stand-in pm that hired a stand-in chief engineer; the chief engineer ends its first turn with an Upward message while a developer of
+     * its own works for 8 s, and reports to the pm when it is done.
+     */
+    private UpwardRun upwardRun() throws Exception {
         String pm = "h10-pm";
         String ce = "h10-ce";
         HireRegistry.Registration pmRun = HireRegistry.shared().begin("pm", "h10 the lead above", "", "h10-main", Optional.empty());
@@ -312,15 +345,7 @@ class LeadLoopTest {
             looker.join(5_000);
             pmRun.close();
         }
-
-        HiredBrain.Outcome ran = pmOutcome;
-        assertAll(
-            () -> assertTrue(pmSaid.toString().contains("cleared: bluebird"), "the lead above never got a turn with the Upward message: " + pmSaid),
-            () -> assertTrue(ceSaid.toString().contains("got the lead's answer: cleared"), "the answer of the lead above never came back as a turn: " + ceSaid),
-            () -> assertTrue(ceSaid.toString().contains("report read: Hire: Joe"), "after its lead's answer the lead below no longer read its hire's report: " + ceSaid),
-            () -> assertFalse(ceWaitedFor.isEmpty() || ceWaitedFor.contains(""), "while its Upward message was open the lead below never read as waiting for its lead: " + ceWaitedFor),
-            () -> assertTrue(ran.text().contains("report read: Hire: Henrik"), "the lead above never read the report of the lead below: " + ran.text()),
-            () -> assertTrue(ran.clean(), "the lead above did not end cleanly: " + ran.stderrTail()));
+        return new UpwardRun(pmSaid.toString(), ceSaid.toString(), ceWaitedFor, pmOutcome);
     }
 
     @Test

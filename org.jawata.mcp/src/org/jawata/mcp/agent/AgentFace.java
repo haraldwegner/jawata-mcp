@@ -225,6 +225,8 @@ public final class AgentFace implements RoutedFace {
         server.offerModelChoices(brainName -> modelsOfferedBy(attached, brainName));
         server.offerCommandTexts(name -> commandText(attached, name));
         server.offerConsultBrains(this::consultBrain);
+        // C1b-2 audit: a pick in the consult's panel is held to the consult's own rule, another company's agent than main's
+        server.offerConsultRule(PrincipalBrain.consultRule(attached));
         return server;
     }
 

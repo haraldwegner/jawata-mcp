@@ -392,6 +392,8 @@ public final class AcpBrainSession {
             Optional<String> answerStopped = Optional.empty();
             // 28h-bugfixes H10: the upward message this lead put to the lead above it, until its answer has been given to it as a turn
             Optional<HireRegistry.Question> upward = Optional.empty();
+            // the last upward message that went up: the same one again is not sent, so two leads do not trade one question and its answer (C1b-2 audit)
+            String sentUpward = "";
             // A turn the wall-clock watchdog reaped sets no stoppedBy (only the tool-step and cost ceilings do), and lost() cannot tell a reaped brain
             // from a living one until the JDK marks its process dead; the outcome's timedOut() says the clock ended the turn, so no further turn is sent.
             while (last.stoppedBy().isEmpty() && !last.timedOut() && !conversation.lost()) {
@@ -404,10 +406,13 @@ public final class AcpBrainSession {
                     // Phase 1b H3: the engine keeps that this lead waits, and for whom, until its next turn begins
                     // 28h-bugfixes H10: a turn that ends with an upward message while the lead waits puts it to the lead that hired this one, so
                     // a lead that needs its own lead is not left waiting for its hires while its lead waits for it (the 2026-12-04 standoff)
-                    Optional<HireRegistry.Question> asked = UpwardMessageGate.messageIn(last.text())
-                        .flatMap(message -> HireRegistry.shared().askLeadAbove(leadId, message));
-                    if (asked.isPresent()) {
-                        upward = asked;
+                    Optional<String> message = UpwardMessageGate.messageIn(last.text());
+                    if (message.isPresent() && !message.get().equals(sentUpward)) {
+                        Optional<HireRegistry.Question> asked = HireRegistry.shared().askLeadAbove(leadId, message.get());
+                        if (asked.isPresent()) {
+                            upward = asked;
+                            sentUpward = message.get();
+                        }
                     }
                     Optional<HireRegistry.Question> open = upward;
                     HireRegistry.shared().nowWaiting();

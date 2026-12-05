@@ -235,6 +235,14 @@ public final class PrincipalBrain implements AgentBrain {
         return consultant;
     }
 
+    /**
+     * The consultant's rule as the ACP server asks it for a pick in the consult's panel (C1b-2 audit): why the consultant may not run on the brain
+     * of that name, or none. The same rule a new consult is started under.
+     */
+    static java.util.function.Function<String, Optional<String>> consultRule(EngineApi engine) {
+        return brainName -> consultantRefusal(engine, brainName);
+    }
+
     /** The consultant's rule, asked as the hire tool asks it: main's company and the consultant's must be known and differ. */
     private static Optional<String> consultantRefusal(EngineApi engine, String consultantBrain) {
         Hirer rule = new Hirer(SeatTree.forSetting(engine.settings().get(ScheduledHires.SEATS_SETTING), Set.of()).tree(), Map.of(), Set.of());

@@ -133,4 +133,49 @@ class ConsultPanelTest {
             server.closed();
         }
     }
+
+    @Test
+    @DisplayName("28h-bugfixes C1b-2 audit: a pick for the consultant that the consult's rule refuses (main's own company) is refused with the rule's "
+        + "reason, not stored, and the open consult stays on its agent")
+    void aConsultantPickTheRuleRefusesIsNotTaken(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        List<String> moved = new ArrayList<>();
+        AcpServer server = new AcpServer(answering(mainAsked, "x"), List::of, message -> said.add(JSON.valueToTree(message)), TurnBoundary.open(),
+            AgentRecorder.off(), () -> answering(btwAsked, "btw"));
+        server.offerBrains(() -> "{\"claude-code\":{\"command\":[\"claude-agent-acp\"],\"vendor\":\"anthropic\",\"model\":\"opus\"},"
+            + "\"codex\":{\"command\":[\"codex-acp\"],\"vendor\":\"openai\",\"model\":\"gpt-5\"}}");
+        server.offerConsultRule(name -> "claude-code".equals(name) ? java.util.Optional.of("main runs on anthropic, and the consultant needs another company")
+            : java.util.Optional.empty());
+        server.offerConsultBrains(() -> new AgentBrain() {
+            @Override
+            public void answer(String prompt, Consumer<String> chunks) {
+                chunks.accept("It does not.");
+            }
+
+            @Override
+            public boolean useBrain(String registry, String name) {
+                moved.add("brain " + name);
+                return true;
+            }
+        });
+        java.nio.file.Path storeFile = dir.resolve("seats-brains");
+        org.jawata.mcp.execution.SeatBrains.install(storeFile);
+        try {
+            String consult = open(server, 1, "consult");
+            ObjectNode prompt = JSON.createObjectNode().put("sessionId", consult);
+            prompt.putArray("prompt").addObject().put("type", "text").put("text", "Does Foo close its stream?");
+            server.receive(JsonRpcMessage.request(2, "session/prompt", prompt));
+            server.receive(JsonRpcMessage.request(3, "_jawata/hire/brain", JSON.createObjectNode().put("seat", "consultant").put("brain", "claude-code").put("model", "opus")));
+
+            JsonNode refused = said.stream().filter(m -> m.path("id").asInt() == 3).findFirst().orElseThrow();
+            assertAll(
+                () -> assertEquals("The consultant does not run on claude-code: main runs on anthropic, and the consultant needs another company",
+                    refused.path("error").path("message").asText(), "THE CLAIM: the pick the rule refuses was taken: " + refused),
+                () -> assertTrue(!java.nio.file.Files.exists(storeFile) || !java.nio.file.Files.readString(storeFile).contains("consultant="),
+                    "the refused pick was stored for the consultant"),
+                () -> assertEquals(List.of(), moved, "the open consult was moved onto the refused agent"));
+        } finally {
+            org.jawata.mcp.execution.SeatBrains.uninstall();
+            server.closed();
+        }
+    }
 }

@@ -344,6 +344,11 @@ public final class AcpServer {
                     + "; the script brain needs a program of its own and cannot be picked", null);
         }
         String model = textField(params, "model");
+        // C1b-2 audit: the consultant is held to the consult's rule here too, so an open consult is never moved onto a brain a new one refuses
+        java.util.Optional<String> broken = CONSULTANT_SEAT.equals(seat) ? consultRule.apply(brain.get().label()) : java.util.Optional.empty();
+        if (broken.isPresent()) {
+            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "The consultant does not run on " + brain.get().label() + ": " + broken.get(), null);
+        }
         org.jawata.mcp.execution.SeatBrains.Store store = org.jawata.mcp.execution.SeatBrains.installed().orElse(null);
         if (store == null) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "no seat-choice store is open. " + org.jawata.mcp.execution.SeatBrains.WHERE, null);
@@ -1208,6 +1213,14 @@ public final class AcpServer {
 
     void offerConsultBrains(java.util.function.Supplier<AgentBrain> consultBrains) {
         this.consultBrains = consultBrains;
+    }
+
+    /** Why the consultant may not run on a brain of this name, or none (the consult's rule, C1b-2 audit); none is refused until the engine offers it. */
+    private volatile java.util.function.Function<String, java.util.Optional<String>> consultRule = brainName -> java.util.Optional.empty();
+
+    /** Installs the consult's rule, which a pick for the consultant is held to before it is stored (application wiring). */
+    void offerConsultRule(java.util.function.Function<String, java.util.Optional<String>> rule) {
+        this.consultRule = rule == null ? brainName -> java.util.Optional.empty() : rule;
     }
 
     /** What main is asked, when the person typed {@code /consult}: the prompt is main's, the review is not (28h-bugfixes 1a M7). */

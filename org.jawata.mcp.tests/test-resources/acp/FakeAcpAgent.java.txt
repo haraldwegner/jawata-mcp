@@ -209,7 +209,10 @@ public class FakeAcpAgent {
             chunk(session, "cleared: " + (Files.exists(memory) ? Files.readString(memory) : "nothing"));
         } else if (text.startsWith("[jawata] Your lead")) {
             // the answer of its own lead comes back to a lead as a turn (28h-bugfixes H10)
-            chunk(session, "got the lead's answer: " + (text.contains("cleared: bluebird") ? "cleared" : "something else"));
+            // with $FAKE_ACP_STATE/stubborn.marker it says the same upward message again, as a lead that ignores the answer would
+            chunk(session, "got the lead's answer: " + (text.contains("cleared: bluebird") ? "cleared" : "something else")
+                + (Files.exists(state.resolve("stubborn.marker"))
+                    ? "\n**Upward.**\n**Fact.** the hold stops my next hire.\n**Cause:** the duplicate gate holds the test.\n**Cost:** no hire until it is cleared." : ""));
         } else if (text.startsWith("ANSWER ONLY.")) {
             // a question put to a waiting lead (28h-bugfixes 1b H4): it answers in its own words, from what this session holds, and does nothing else
             chunk(session, "answer: " + (Files.exists(memory) ? Files.readString(memory) : "nothing") + "; tests green");
