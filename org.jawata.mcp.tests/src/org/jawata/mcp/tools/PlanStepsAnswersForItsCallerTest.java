@@ -106,6 +106,28 @@ class PlanStepsAnswersForItsCallerTest {
             () -> assertEquals(List.of(), notAsking, "CONTROL: without the ask a caller that owns none sees plans that belong to other sessions"));
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("28h-bugfixes H20 (a): a call that asks for all plans also answers how many hires run, so a hire whose plan has no open step (a lead waiting for its hires) is counted; the old in-flight rows miss it")
+    void aCallForAllPlansCountsEveryRunningHire() throws Exception {
+        CallerIdentity hook = CallerIdentity.minted("http");
+        Map<String, Object> before = (Map<String, Object>) hook.speaking(() -> tool.execute(JSON.createObjectNode().put("all", true))).getData();
+        Map<String, Object> during;
+        try (org.jawata.mcp.execution.HireRegistry.Registration lead =
+                 org.jawata.mcp.execution.HireRegistry.shared().begin("pm", "h20a waits for its hires", "", "", java.util.Optional.empty())) {
+            org.jawata.mcp.execution.HireRegistry.shared().planOpened("plan-h20a-no-open-step");
+            during = (Map<String, Object>) hook.speaking(() -> tool.execute(JSON.createObjectNode().put("all", true))).getData();
+        }
+        long inFlightRows = ((List<Map<String, Object>>) during.get("pending")).stream().filter(row -> Boolean.TRUE.equals(row.get("inFlight"))).count();
+        Map<String, Object> asOne = (Map<String, Object>) hook.speaking(() -> tool.execute(JSON.createObjectNode())).getData();
+
+        assertAll(
+            () -> assertEquals(((Number) before.get("hiresRunning")).intValue() + 1, ((Number) during.get("hiresRunning")).intValue(),
+                "the running hire with no open step is not counted: " + during),
+            () -> assertEquals(0L, inFlightRows, "CONTROL: the in-flight rows, which the hook read before, see this hire"),
+            () -> assertTrue(!asOne.containsKey("hiresRunning"), "a caller asking for its own plans is told the engine-wide count: " + asOne));
+    }
+
     @Test
     @DisplayName("a call made outside the registry has no caller to answer for and sees every plan")
     void aCallWithNoCallerSeesEveryPlan() throws Exception {

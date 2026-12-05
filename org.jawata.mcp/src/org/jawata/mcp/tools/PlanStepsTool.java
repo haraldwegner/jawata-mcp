@@ -137,6 +137,11 @@ public final class PlanStepsTool implements Tool {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("pending", pending);
         data.put("planCount", plans.planCount());
+        // 28h-bugfixes H20 (a): the stop hook counts the hires that run, and a hire whose plan has no open step (a lead waiting for its hires, a hire
+        // whose plan is not open yet) is in no pending row; asked for every session's plans, the answer carries the engine's own count
+        if (everyones) {
+            data.put("hiresRunning", org.jawata.mcp.execution.HireRegistry.shared().runningCount());
+        }
         // Where the caller's own newest sprint plan stands and whether it may go on, so a lead's turn loop reads the one standing (28h Stage 28 (i), M1, M2).
         // A call with no caller, or one that asked for every session's plans, has no plan of its own to answer for.
         if (!everyones) {
