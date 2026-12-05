@@ -201,6 +201,15 @@ public class FakeAcpAgent {
         } else if (text.startsWith("[jawata] A command you started in the background has ended")) {
             // 28h-bugfixes H30: the engine gives a hire the end of its background command as a turn; it answers what it was told
             chunk(session, "saw the end of " + (text.contains("the-command-ended") ? "the command, with its output" : "a command"));
+        } else if (text.startsWith("NEEDLEAD")) {
+            // a lead that needs its own lead before it can go on (28h-bugfixes H10): its turn ends with an upward message
+            chunk(session, "**Upward.**\n**Fact.** the hold stops my next hire.\n**Cause:** the duplicate gate holds the test.\n**Cost:** no hire until it is cleared.");
+        } else if (text.startsWith("FROM BELOW.")) {
+            // a lead asked by the lead it hired for what that one needs (28h-bugfixes H10): it answers from what this session holds
+            chunk(session, "cleared: " + (Files.exists(memory) ? Files.readString(memory) : "nothing"));
+        } else if (text.startsWith("[jawata] Your lead")) {
+            // the answer of its own lead comes back to a lead as a turn (28h-bugfixes H10)
+            chunk(session, "got the lead's answer: " + (text.contains("cleared: bluebird") ? "cleared" : "something else"));
         } else if (text.startsWith("ANSWER ONLY.")) {
             // a question put to a waiting lead (28h-bugfixes 1b H4): it answers in its own words, from what this session holds, and does nothing else
             chunk(session, "answer: " + (Files.exists(memory) ? Files.readString(memory) : "nothing") + "; tests green");

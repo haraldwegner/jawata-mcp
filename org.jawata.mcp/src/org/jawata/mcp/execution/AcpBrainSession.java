@@ -390,6 +390,8 @@ public final class AcpBrainSession {
             // Phase 1b H4: the answer-only turns this lead was given, counted into its steps, calls and tokens; and why one ended the run, if one did
             List<HiredBrain.Outcome> answering = new ArrayList<>();
             Optional<String> answerStopped = Optional.empty();
+            // 28h-bugfixes H10: the upward message this lead put to the lead above it, until its answer has been given to it as a turn
+            Optional<HireRegistry.Question> upward = Optional.empty();
             // A turn the wall-clock watchdog reaped sets no stoppedBy (only the tool-step and cost ceilings do), and lost() cannot tell a reaped brain
             // from a living one until the JDK marks its process dead; the outcome's timedOut() says the clock ended the turn, so no further turn is sent.
             while (last.stoppedBy().isEmpty() && !last.timedOut() && !conversation.lost()) {
@@ -400,6 +402,14 @@ public final class AcpBrainSession {
                     // the lead running with nobody to read the reports (28h-C27-15). The wait is cut in slices of a second, after each of which it
                     // asks again whether the brain lives, so a brain that dies with a long hire out ends the lead within a second.
                     // Phase 1b H3: the engine keeps that this lead waits, and for whom, until its next turn begins
+                    // 28h-bugfixes H10: a turn that ends with an upward message while the lead waits puts it to the lead that hired this one, so
+                    // a lead that needs its own lead is not left waiting for its hires while its lead waits for it (the 2026-12-04 standoff)
+                    Optional<HireRegistry.Question> asked = UpwardMessageGate.messageIn(last.text())
+                        .flatMap(message -> HireRegistry.shared().askLeadAbove(leadId, message));
+                    if (asked.isPresent()) {
+                        upward = asked;
+                    }
+                    Optional<HireRegistry.Question> open = upward;
                     HireRegistry.shared().nowWaiting();
                     inbox.pausing(true);
                     try {
@@ -412,7 +422,8 @@ public final class AcpBrainSession {
                             }
                             reports = inbox.awaitWhileOut(
                                 ceilings.wallClock() == null ? DEATH_CHECK_MILLIS : Math.min(ceilings.wallClock().toMillis(), DEATH_CHECK_MILLIS),
-                                () -> !brain.lost() && !HireRegistry.shared().runningNamesFor(leadId).isEmpty() && !inbox.hasQuestion());
+                                () -> !brain.lost() && !HireRegistry.shared().runningNamesFor(leadId).isEmpty() && !inbox.hasQuestion()
+                                    && open.map(question -> !question.settled()).orElse(true));
                             if (!reports.isEmpty() || brain.lost() || !inbox.hasQuestion()) {
                                 break;
                             }
@@ -421,11 +432,20 @@ public final class AcpBrainSession {
                         inbox.pausing(false);
                         HireRegistry.shared().nowWorking();
                     }
+                    // the answer of the lead above, once there is one, goes to this lead with its next turn, ahead of any report that came with it
+                    String fromAbove = "";
+                    if (upward.isPresent() && upward.get().settled()) {
+                        fromAbove = "[jawata] Your lead answered your Upward message: \""
+                            + upward.get().answerGiven().orElse("(it ended without an answer)") + "\"";
+                        upward = Optional.empty();
+                    }
                     // a report that came for a brain that has died is never put into it: closing the inbox hands it up (28h-C27-18)
-                    if (answerStopped.isPresent() || reports.isEmpty() || conversation.lost()) {
+                    if (answerStopped.isPresent() || (reports.isEmpty() && fromAbove.isEmpty()) || conversation.lost()) {
                         break;
                     }
-                    next = HireReport.ofAll(reports, HireRegistry.shared().runningNamesFor(leadId));
+                    next = reports.isEmpty() ? fromAbove
+                        : fromAbove.isEmpty() ? HireReport.ofAll(reports, HireRegistry.shared().runningNamesFor(leadId))
+                        : fromAbove + "\n\n" + HireReport.ofAll(reports, HireRegistry.shared().runningNamesFor(leadId));
                 } else {
                     // Design step 9: with nothing out and nothing unread, a lead whose declared check is still open gets another turn that says
                     // so, as long as the turn before moved a check; a lead that moves nothing ends, and its checks say what is left open.

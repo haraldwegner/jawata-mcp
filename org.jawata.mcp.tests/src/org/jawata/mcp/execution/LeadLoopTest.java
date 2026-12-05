@@ -256,6 +256,74 @@ class LeadLoopTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H10: a lead that ends a turn with an Upward message while its hire is out puts it to its own lead, which gets a turn "
+        + "with it; the answer comes back to the first lead as its next turn, and meanwhile it reads as waiting for its lead (the 2026-12-04 standoff)")
+    void aLeadsUpwardMessageReachesItsLeadAndTheAnswerComesBack() throws Exception {
+        String pm = "h10-pm";
+        String ce = "h10-ce";
+        HireRegistry.Registration pmRun = HireRegistry.shared().begin("pm", "h10 the lead above", "", "h10-main", Optional.empty());
+        StringBuilder pmSaid = new StringBuilder();
+        StringBuilder ceSaid = new StringBuilder();
+        java.util.Set<String> ceWaitedFor = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        java.util.concurrent.atomic.AtomicBoolean looking = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread looker = new Thread(() -> {
+            while (looking.get()) {
+                HireRegistry.shared().factsOf(ce).map(facts -> facts.get("waitingForLead")).ifPresent(whom -> ceWaitedFor.add(String.valueOf(whom)));
+                try {
+                    Thread.sleep(20);
+                } catch (InterruptedException ended) {
+                    return;
+                }
+            }
+        });
+        CountDownLatch ceStarted = new CountDownLatch(1);
+        Thread chiefEngineer = new Thread(() -> {
+            HireRegistry.shared().nextHireIsBackground();
+            try {
+                try (HireRegistry.Registration ignored = HireRegistry.shared().begin("chief-engineer", "h10 the lead below", "", pm, Optional.empty())) {
+                    HireRegistry.shared().planOpened(ce);
+                    HireRegistry.Inbox ceInbox = HireRegistry.shared().inboxFor(ce);
+                    ceStarted.countDown();
+                    aHireIsOut(ce, "h10-dev", "the code is written", 8_000, null);
+                    HiredBrain.Outcome ceOutcome = AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "NEEDLEAD", null, List.of(), Optional.empty(),
+                        HiredBrain.Ceilings.of(Duration.ofSeconds(60)), ceSaid::append, null, update -> { }, ceInbox, ce, null, text -> Optional.empty(), null);
+                    ObjectNode kept = JSON.createObjectNode().put("plan", ce).put("name", "Henrik").put("cleanExit", true).put("answer", ceOutcome.text());
+                    HireRegistry.shared().record("chief-engineer", "h10 the lead below", kept);
+                }
+            } catch (Exception failed) {
+                ceSaid.append(" FAILED: ").append(failed);
+            } finally {
+                HireRegistry.shared().releaseUnrecorded("the stand-in chief engineer ended before its report was kept");
+            }
+        });
+        chiefEngineer.setDaemon(true);
+        HiredBrain.Outcome pmOutcome;
+        try {
+            HireRegistry.shared().planOpened(pm);
+            HireRegistry.Inbox pmInbox = HireRegistry.shared().inboxFor(pm);
+            chiefEngineer.start();
+            assertTrue(ceStarted.await(5, TimeUnit.SECONDS), "the chief engineer did not start");
+            looker.start();
+            pmOutcome = AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "REMEMBER:bluebird", null, List.of(), Optional.empty(),
+                HiredBrain.Ceilings.of(Duration.ofSeconds(60)), pmSaid::append, null, update -> { }, pmInbox, pm, null, text -> Optional.empty(), null);
+        } finally {
+            chiefEngineer.join(30_000);
+            looking.set(false);
+            looker.join(5_000);
+            pmRun.close();
+        }
+
+        HiredBrain.Outcome ran = pmOutcome;
+        assertAll(
+            () -> assertTrue(pmSaid.toString().contains("cleared: bluebird"), "the lead above never got a turn with the Upward message: " + pmSaid),
+            () -> assertTrue(ceSaid.toString().contains("got the lead's answer: cleared"), "the answer of the lead above never came back as a turn: " + ceSaid),
+            () -> assertTrue(ceSaid.toString().contains("report read: Hire: Joe"), "after its lead's answer the lead below no longer read its hire's report: " + ceSaid),
+            () -> assertFalse(ceWaitedFor.isEmpty() || ceWaitedFor.contains(""), "while its Upward message was open the lead below never read as waiting for its lead: " + ceWaitedFor),
+            () -> assertTrue(ran.text().contains("report read: Hire: Henrik"), "the lead above never read the report of the lead below: " + ran.text()),
+            () -> assertTrue(ran.clean(), "the lead above did not end cleanly: " + ran.stderrTail()));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 1b H4 (b): a lead asked in its turn and a hire that works are answered from the engine's facts at once; the lead gets the question when its turn ends and answers it in its own words")
     void aWorkingLeadIsAnsweredFromTheFactsAndGetsTheQuestionWhenItsTurnEnds() throws Exception {
         String lead = "h4-lead-working";

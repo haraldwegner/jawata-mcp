@@ -16,6 +16,10 @@ final class HireFacts {
     volatile boolean waiting;
     /** What this hire waits on inside a call, such as its background command or its hire (28h-bugfixes H30); empty while it does not. */
     volatile String waitingOn = "";
+    /** The upward message this lead put to the lead above it, while that one has not answered (28h-bugfixes H10); null when there is none. */
+    volatile HireRegistry.Question askedAbove;
+    /** The name of the lead above it that this lead's upward message went to (28h-bugfixes H10). */
+    volatile String askedWhom = "";
     /** When this hire last began working or waiting, in milliseconds (Phase 1b H3). */
     volatile long stateSinceMs;
     /** When this hire's brain last opened a call, in milliseconds; 0 before its first (Phase 1b H3). */

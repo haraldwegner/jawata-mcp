@@ -60,6 +60,18 @@ public final class UpwardMessageGate {
     }
 
     /**
+     * The upward message this answer carries, from its line onward; none when the answer has no line naming one (28h-bugfixes H10: a lead's
+     * message to the lead above it is found by the same line this gate reads).
+     */
+    public static java.util.Optional<String> messageIn(String answer) {
+        if (answer == null) {
+            return java.util.Optional.empty();
+        }
+        Matcher found = MESSAGE.matcher(answer);
+        return found.find() ? java.util.Optional.of(answer.substring(found.start()).strip()) : java.util.Optional.empty();
+    }
+
+    /**
      * The reasons this answer's upward message is refused, each naming the rule and quoting what
      * broke it. Empty when no upward message is present or the one present is whole.
      */

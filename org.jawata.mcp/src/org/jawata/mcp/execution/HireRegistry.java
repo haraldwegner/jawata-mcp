@@ -1611,6 +1611,10 @@ public final class HireRegistry {
         if (hire.facts.waiting && !hire.closed) {
             facts.put("waitingFor", runningNamesFor(planId));
         }
+        Question above = hire.facts.askedAbove;
+        if (above != null && !above.settled() && !hire.closed) {
+            facts.put("waitingForLead", hire.facts.askedWhom);
+        }
         List<String> calls = hire.progress.calls();
         if (!calls.isEmpty() && hire.facts.lastCallAtMs > 0) {
             facts.put("currentCall", calls.get(calls.size() - 1));
@@ -1945,13 +1949,39 @@ public final class HireRegistry {
         /** Whether the lead's run ended before it gave this question a turn. */
         private volatile boolean ended;
 
+        /** Whether this is the upward message of a lead this lead hired, which needs something of it (28h-bugfixes H10), and not its team being asked. */
+        private final boolean fromBelow;
+
         Question(String asker, String text) {
-            this.asker = asker == null || asker.isBlank() ? "your principal" : asker.strip();
-            this.text = text == null ? "" : text.strip();
+            this(asker, text, false);
         }
 
-        /** The answer-only turn a waiting lead is given: it answers about its own work and goes back to waiting. */
+        Question(String asker, String text, boolean fromBelow) {
+            this.asker = asker == null || asker.isBlank() ? "your principal" : asker.strip();
+            this.text = text == null ? "" : text.strip();
+            this.fromBelow = fromBelow;
+        }
+
+        /** What was answered, once it was; none while the question waits, or when the answer was empty or never given. */
+        public Optional<String> answerGiven() {
+            return answer.isDone() ? Optional.ofNullable(answer.getNow(null)) : Optional.empty();
+        }
+
+        /** Whether the question has been answered or will never be. */
+        public boolean settled() {
+            return answer.isDone() || ended;
+        }
+
+        /**
+         * The turn a waiting lead is given: about its own work and back to waiting for its team's question; for the upward message of a lead it
+         * hired (28h-bugfixes H10), a turn in which it does what that lead needs, or says why not, since the answer goes back to that lead.
+         */
         public String prompt() {
+            if (fromBelow) {
+                return "FROM BELOW. " + asker + ", whom you hired, needs this from you before it can go on:\n\"" + text + "\"\n"
+                    + "Do what it needs now, with your own tools, or say why you will not. Your answer goes back to " + asker
+                    + " as its next turn. After it you go on waiting for your hires' reports.";
+            }
             return "ANSWER ONLY. " + asker + " asks the team: \"" + text + "\"\n"
                 + "Answer in your own words, in two or three sentences, about your own work only: what you are really doing now and what you wait "
                 + "for. Do not start work, do not call a tool, do not hire, and do not end: after this answer you go on waiting for your hires' reports.";
@@ -1962,6 +1992,37 @@ public final class HireRegistry {
     /** What putting a question to a lead leads to (Phase 1b H4): answered now, at the lead's next pause between turns, or refused because it has ended. */
     public enum Delivery {
         NOW, AT_NEXT_PAUSE, REFUSED
+    }
+
+    /**
+     * Puts the upward message of the lead whose hires are issued under {@code leadId} to the lead that hired it (28h-bugfixes H10, the 2026-12-04
+     * standoff: the chief engineer waited on its pm and the pm on the chief engineer). The lead above is given it as a turn of its own at its next
+     * pause, and until it answers the lead below reads as waiting for it. None when the lead below is not a running hire, or the one that hired it
+     * is no lead whose run takes questions (main is told by the lead's report, as before).
+     */
+    public Optional<Question> askLeadAbove(String leadId, String message) {
+        for (Running hire : running) {
+            if (leadId.equals(hire.planId) && !hire.closed && hire.leadId != null) {
+                Inbox above = inboxes.get(hire.leadId);
+                if (above == null) {
+                    return Optional.empty();
+                }
+                Question asking = new Question(hire.name, message, true);
+                if (above.ask(asking) == Delivery.REFUSED) {
+                    return Optional.empty();
+                }
+                String whom = hire.leadId;
+                for (Running lead : running) {
+                    if (hire.leadId.equals(lead.planId)) {
+                        whom = lead.name;
+                    }
+                }
+                hire.facts.askedWhom = whom;
+                hire.facts.askedAbove = asking;
+                return Optional.of(asking);
+            }
+        }
+        return Optional.empty();
     }
 
     /**
