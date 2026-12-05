@@ -34,7 +34,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 public record HireEntry(String planId, String seat, Optional<String> brain, Optional<String> model, String state, long elapsedMs,
         long tokens, OptionalDouble costUsd, String task, Optional<String> parentPlanId, Optional<String> brainSessionId,
         Optional<String> verdict, int level, int toolSteps, java.util.OptionalLong contextTokens, Optional<String> seatCommand, Optional<String> enginePlan, Optional<String> name, java.util.OptionalInt changedFiles, java.util.Optional<com.fasterxml.jackson.databind.JsonNode> toolUse, Optional<String> refusal, java.util.Optional<String> step, String workingOn,
-        Optional<String> ended) {
+        Optional<String> ended, Optional<String> engineVersion) {
+
+    /** An entry that does not say which engine version ran it (28h-bugfixes H20 (e)). */
+    public HireEntry(String planId, String seat, Optional<String> brain, Optional<String> model, String state, long elapsedMs, long tokens, OptionalDouble costUsd, String task, Optional<String> parentPlanId, Optional<String> brainSessionId, Optional<String> verdict, int level, int toolSteps, java.util.OptionalLong contextTokens, Optional<String> seatCommand, Optional<String> enginePlan, Optional<String> name, java.util.OptionalInt changedFiles, java.util.Optional<com.fasterxml.jackson.databind.JsonNode> toolUse, Optional<String> refusal, java.util.Optional<String> step, String workingOn, Optional<String> ended) {
+        this(planId, seat, brain, model, state, elapsedMs, tokens, costUsd, task, parentPlanId, brainSessionId, verdict, level, toolSteps, contextTokens, seatCommand, enginePlan, name, changedFiles, toolUse, refusal, step, workingOn, ended, Optional.empty());
+    }
 
     /** An entry that has not ended in a failure: no reason why (28h-bugfixes H9). */
     public HireEntry(String planId, String seat, Optional<String> brain, Optional<String> model, String state, long elapsedMs, long tokens, OptionalDouble costUsd, String task, Optional<String> parentPlanId, Optional<String> brainSessionId, Optional<String> verdict, int level, int toolSteps, java.util.OptionalLong contextTokens, Optional<String> seatCommand, Optional<String> enginePlan, Optional<String> name, java.util.OptionalInt changedFiles, java.util.Optional<com.fasterxml.jackson.databind.JsonNode> toolUse, Optional<String> refusal, java.util.Optional<String> step, String workingOn) {
@@ -147,6 +152,8 @@ public record HireEntry(String planId, String seat, Optional<String> brain, Opti
         }
         // 28h-bugfixes H9: why a failed hire failed, the engine's own words, and the check that did not pass
         ended.ifPresent(why -> meta.put("endedBecause", why));
+        // 28h-bugfixes H20 (e): the engine version the hire ran on, as its answer names it
+        engineVersion.ifPresent(version -> meta.put("engineVersion", version));
         return meta;
     }
 

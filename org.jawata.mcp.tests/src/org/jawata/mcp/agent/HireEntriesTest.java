@@ -206,6 +206,20 @@ class HireEntriesTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H20 (e): a card names the engine version its hire ran on, from the hire's answer; an answer that names none gives none")
+    void aCardNamesTheEngineVersion() {
+        watch.observe(withInput(hireCall("tool_call", "v1", "pending"), "pm", "developer", "do it"));
+        HireEntry named = watch.observe(answered(hireCall("tool_call_update", "v1", "completed"),
+            "{\"cleanExit\":true,\"engineVersion\":\"4.6.26\"}")).orElseThrow();
+        watch.observe(withInput(hireCall("tool_call", "v2", "pending"), "pm", "developer", "do the other"));
+        HireEntry unnamed = watch.observe(answered(hireCall("tool_call_update", "v2", "completed"), "{\"cleanExit\":true}")).orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals("4.6.26", named.toMeta().path("engineVersion").asText(""), "the card does not name the engine version: " + named.toMeta()),
+            () -> assertFalse(unnamed.toMeta().has("engineVersion"), "CONTROL: a card names a version its answer did not give: " + unnamed.toMeta()));
+    }
+
+    @Test
     @DisplayName("D53 (i): after a Replace the card and its line name the brain that answered, not the one the seat file named")
     void theCardNamesTheBrainThatAnswered(@TempDir java.nio.file.Path dir) throws Exception {
         java.nio.file.Path plain = Files.writeString(dir.resolve("plain.md"), "---\nname: pm\nbrain: cursor\n---\n\nbody\n");

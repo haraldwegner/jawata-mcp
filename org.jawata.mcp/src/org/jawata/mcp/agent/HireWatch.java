@@ -83,6 +83,8 @@ final class HireWatch {
         Optional<String> refusal = Optional.empty();
         /** Why the hire failed, in the engine's words, with the check that did not pass (28h-bugfixes H9); absent for a hire that did not fail. */
         Optional<String> ended = Optional.empty();
+        /** The engine version the hire ran on, from its answer (28h-bugfixes H20 (e)); absent until it has answered. */
+        Optional<String> engineVersion = Optional.empty();
 
         Live(String id, long startedMs) {
             this.id = id;
@@ -397,6 +399,9 @@ final class HireWatch {
             || answer.path("timedOut").asBoolean(false)
             || answer.has("answer") && !org.jawata.mcp.execution.HireReport.endedBecause(answer).isEmpty());
         finish(hire, clean ? HireEntry.DONE : HireEntry.FAILED);
+        // 28h-bugfixes H20 (e): which engine ran it, so a card from before a restart says so
+        String version = answer.path("engineVersion").asText("");
+        hire.engineVersion = version.isBlank() ? Optional.empty() : Optional.of(version);
         // 28h-bugfixes H9 (F21): a failed card says why, in the report's own words, and which check did not pass
         if (!clean) {
             String why = String.join("; ", org.jawata.mcp.execution.HireReport.endedBecause(answer));
@@ -561,7 +566,7 @@ final class HireWatch {
         return new HireEntry(hire.id, hire.seat, hire.brain, hire.model, state, end - hire.startedMs, hire.tokens, cost,
             hire.task, hire.parent, hire.brainSessionId, hire.verdict, levelOf(hire), steps, context, hire.seatCommand,
             hire.enginePlan.isBlank() ? Optional.empty() : Optional.of(hire.enginePlan), hire.name, hire.changedCount, hire.toolUse, hire.refusal, step,
-            hire.workingOn, hire.ended);
+            hire.workingOn, hire.ended, hire.engineVersion);
     }
 
     /** How many hires the agent saw above this one, so a root is level 0, the chief engineer it hires 1, and the developer under that 2. */
