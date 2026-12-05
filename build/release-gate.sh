@@ -61,7 +61,11 @@ step "the engine end-to-end gate on the built dist (28k-e2e.sh)" build/28k-e2e.s
 # check (a headless Claude session over three throwaway engines of THIS dist); a red check refuses an engine release too.
 step "the one server reaches every workspace (jawata-studio/build/one-server-gate.sh)" \
     "${JAWATA_STUDIO:-$ROOT/../jawata-studio}/build/one-server-gate.sh"
-step "whole suite, embedder ON (with the hollow-wiring and end-to-end gates)" build/run-suite.sh 4 --full
+# 2026-12-05 (28h-bugfixes H33): the two gates the suite script used to run only after its last shard run here, alone and before it, so a
+# hollow member or a broken front door costs minutes and not a whole suite; the suite is told to skip them and says so.
+step "the hollow-wiring gate, alone (unwired-gate.sh)" build/unwired-gate.sh
+step "the end-to-end test, alone (end-to-end-test.sh)" build/end-to-end-test.sh
+step "whole suite, embedder ON" env JAWATA_SKIP_UNWIRED=1 JAWATA_SKIP_E2E=1 build/run-suite.sh 4 --full
 
 # The same suite with the embedder switched off, as the CI job runs it. The end-to-end gate ran
 # above with the embedder on and is skipped here: it drives the product's front door and is not

@@ -545,6 +545,12 @@ fi
 # EXIT 2 IS NOT A PASS. The gate answers 2 when it could not run at all — no dist, a
 # dead resident, an empty scan — and reading that as green is how a gate becomes
 # decoration. It is failed here, distinctly, so the reason is visible.
+#
+# 2026-12-05 (28h-bugfixes H33): build/release-gate.sh runs this gate BEFORE the suite, alone, and passes JAWATA_SKIP_UNWIRED=1 here,
+# so a hollow member costs three minutes and not a whole suite; the run says it skipped it.
+if [ "${JAWATA_SKIP_UNWIRED:-0}" = "1" ]; then
+    echo "note: JAWATA_SKIP_UNWIRED=1 — the hollow-wiring gate did NOT run in this suite run; the caller ran it on its own."
+else
 "$ROOT/build/unwired-gate.sh"
 UNWIRED=$?
 if [ "$UNWIRED" -eq 2 ]; then
@@ -553,6 +559,7 @@ if [ "$UNWIRED" -eq 2 ]; then
     exit 2
 elif [ "$UNWIRED" -ne 0 ]; then
     exit "$UNWIRED"
+fi
 fi
 
 # AND THE END-TO-END GATE, for the same reason and found the same way. It was the
