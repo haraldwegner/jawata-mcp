@@ -148,11 +148,6 @@ public final class EmbeddingIndex {
         return nearest("experience_entry", "id", cue, k, floor, knowledgeLanes);
     }
 
-    /** Meaning-nearest tool-experience rows for {@code cue}; empty when unavailable. */
-    public List<Hit> nearestToolExperience(String cue, int k, double floor) {
-        return nearest("tool_experience", "id", cue, k, floor, null);
-    }
-
     /**
      * The FULL unfloored score profile for a cue over the tool-experience lane —
      * every scored id, for {@link AnalogyPolicy} to decide. Sprint 27a routes

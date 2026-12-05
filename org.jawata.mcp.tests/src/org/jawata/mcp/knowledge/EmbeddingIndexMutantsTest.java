@@ -359,11 +359,9 @@ public class EmbeddingIndexMutantsTest {
             assertEquals(List.of(entryId),
                 idsOf(index.nearestEntries(entryText, 12, Double.NEGATIVE_INFINITY)),
                 "entries first: only the entry");
-            assertEquals(List.of(toolId),
-                idsOf(index.nearestToolExperience(entryText, 12, Double.NEGATIVE_INFINITY)),
+            assertEquals(java.util.Set.of(toolId), index.toolExperienceProfile(entryText).keySet(),
                 "then the tool row: only the tool row");
-            assertEquals(List.of(toolId),
-                idsOf(index.nearestToolExperience(entryText, 12, Double.NEGATIVE_INFINITY)),
+            assertEquals(java.util.Set.of(toolId), index.toolExperienceProfile(entryText).keySet(),
                 "tool rows first: only the tool row");
             assertEquals(List.of(entryId),
                 idsOf(index.nearestEntries(entryText, 12, Double.NEGATIVE_INFINITY)),
