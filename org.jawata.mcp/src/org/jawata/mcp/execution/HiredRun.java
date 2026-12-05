@@ -559,6 +559,8 @@ public final class HiredRun {
             }
             GateOutcome gate = UpwardMessageGate.STEP.equals(step.tool())
                 ? new GateOutcome(step.tool(), step.gateArguments(), UpwardMessageGate.refusals(answer).size(), true)
+                : FiguresFromFileGate.STEP.equals(step.tool())
+                ? new GateOutcome(step.tool(), step.gateArguments(), FiguresFromFileGate.refusals(answer).size(), true)
                 : declaredGates.run(step);
             PlanLedger.Advance advance = plans.advanceIfGatePassed(plan, gate);
             // C1b round 2: the lead's facts say how its last declared check came out while it still works
@@ -670,6 +672,10 @@ public final class HiredRun {
                 gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, order);
             } else if (UpwardMessageGate.STEP.equals(step.tool())) {
                 List<String> refusals = UpwardMessageGate.refusals(outcome.text());
+                answerRefusals.addAll(refusals);
+                gate = new GateOutcome(step.tool(), step.gateArguments(), refusals.size(), true);
+            } else if (FiguresFromFileGate.STEP.equals(step.tool())) {
+                List<String> refusals = FiguresFromFileGate.refusals(outcome.text());
                 answerRefusals.addAll(refusals);
                 gate = new GateOutcome(step.tool(), step.gateArguments(), refusals.size(), true);
             } else {
@@ -828,11 +834,13 @@ public final class HiredRun {
     private static List<GatedStep> withAnswerGates(List<GatedStep> steps, List<String> answerGates) {
         List<GatedStep> planned = new ArrayList<>();
         for (String name : answerGates) {
-            if (!"upward_message".equals(name)) {
+            // 28h-bugfixes H19: figures_from_file, a lead's figures named with the evidence file they were read from
+            String step = "upward_message".equals(name) ? UpwardMessageGate.STEP : FiguresFromFileGate.NAME.equals(name) ? FiguresFromFileGate.STEP : null;
+            if (step == null) {
                 throw new IllegalArgumentException("the seat declares answer gate '" + name
-                    + "', which this build has no check for. Known: upward_message");
+                    + "', which this build has no check for. Known: upward_message, " + FiguresFromFileGate.NAME);
             }
-            planned.add(new GatedStep(planned.size(), UpwardMessageGate.STEP,
+            planned.add(new GatedStep(planned.size(), step,
                 com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()));
         }
         int shift = planned.size();
