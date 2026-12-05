@@ -2696,7 +2696,7 @@ class HireToolTest {
         Map<String, Object> alone = dataOf(hire.execute(hireArgs(seatFile(CATALOGUER_SEAT))));
 
         assertAll(
-            () -> assertEquals(Map.of("hires", 1, "costUsd", 0.25, "withoutCost", 0, "elapsedMs", 4000L, "tokens", 700L, "withoutTokens", 0),
+            () -> assertEquals(Map.of("hires", 1, "costUsd", 0.25, "withoutCost", 0, "elapsedMs", 4000L, "tokens", 700L, "withoutTokens", 0, "started", 1, "peakAtOnce", 1),
                 led.get("below"), "the lead's answer does not carry what its worker used: " + led.keySet()),
             () -> assertTrue(!alone.containsKey("below"), "CONTROL: a hire with none under it has the field: " + alone.get("below")));
     }

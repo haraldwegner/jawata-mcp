@@ -28,12 +28,6 @@ public class QualityLedgerReadIsBoundedTest {
 
     private static final String NOT_ANSWERING = "the store did not answer within 10 seconds";
 
-    /** Counted down from inside the statement, once the shared connection is busy. */
-    private static volatile CountDownLatch connectionHeld;
-
-    /** Released by the test so the statement, and the connection, can finish. */
-    private static volatile CountDownLatch connectionRelease;
-
     @Test
     @DisplayName("28h z191: counters on a store whose shared connection is held throws after 10 seconds, not a map")
     void countersOnAStuckStoreThrowsAfterTheLimit() throws Exception {
@@ -50,8 +44,6 @@ public class QualityLedgerReadIsBoundedTest {
             } finally {
                 release.countDown();
                 holder.join(5_000);
-                connectionHeld = null;
-                connectionRelease = null;
             }
         } finally {
             store.close();
@@ -74,8 +66,6 @@ public class QualityLedgerReadIsBoundedTest {
             } finally {
                 release.countDown();
                 holder.join(5_000);
-                connectionHeld = null;
-                connectionRelease = null;
             }
         } finally {
             store.close();
@@ -125,42 +115,37 @@ public class QualityLedgerReadIsBoundedTest {
     }
 
     /**
-     * H2 runs this while the statement still holds the connection's session, so another thread's
-     * statement on that same connection waits.
+     * Holds the shared connection inside one long statement of plain SQL, so another thread's
+     * statement on that same connection waits; {@code release} cancels the statement. It is plain
+     * SQL because H2 loads a Java alias's class through its own bundle, and in the engine's
+     * framework that bundle cannot see a test class ("cannot be found by com.h2database").
+     * Returns once the statement has had half a second to start.
      */
-    public static int holdTheSharedConnection() {
-        CountDownLatch held = connectionHeld;
-        if (held != null) {
-            held.countDown();
-        }
-        CountDownLatch release = connectionRelease;
-        if (release != null) {
-            try {
-                release.await(20, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
-        return 0;
-    }
-
     private static Thread holdTheSharedConnection(H2ExperienceStore store, CountDownLatch holding,
             CountDownLatch release) throws Exception {
-        connectionHeld = holding;
-        connectionRelease = release;
-        try (java.sql.Statement s = store.sharedConnection().createStatement()) {
-            s.execute("CREATE ALIAS IF NOT EXISTS HOLD_CONNECTION FOR \""
-                + QualityLedgerReadIsBoundedTest.class.getName() + ".holdTheSharedConnection\"");
-        }
         Thread holder = new Thread(() -> {
             try (java.sql.Statement s = store.sharedConnection().createStatement()) {
-                s.execute("CALL HOLD_CONNECTION()");
+                s.setQueryTimeout(30);
+                Thread canceller = new Thread(() -> {
+                    try {
+                        release.await(30, TimeUnit.SECONDS);
+                        s.cancel();
+                    } catch (Exception e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }, "shared-connection-canceller");
+                canceller.setDaemon(true);
+                canceller.start();
+                holding.countDown();
+                s.execute("SELECT SUM(X % 7) FROM SYSTEM_RANGE(1, 1000000000000)");
             } catch (Exception e) {
                 holding.countDown();
             }
         }, "shared-connection-holder");
         holder.setDaemon(true);
         holder.start();
+        holding.await(5, TimeUnit.SECONDS);
+        Thread.sleep(500);
         return holder;
     }
 
