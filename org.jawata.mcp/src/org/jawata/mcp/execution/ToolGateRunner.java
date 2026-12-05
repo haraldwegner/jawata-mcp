@@ -190,7 +190,35 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         // it to Integer.MAX_VALUE on the belief the record held an int; reading the record is what
         // corrected that. Narrowing a count nothing asked to be narrowed would have invented a
         // ceiling and lost information above it, for no reader's benefit.
-        return new GateOutcome(step.tool(), step.gateArguments(), errors.getAsLong(), true);
+        // 28h-bugfixes H8 (b): a failed test run says which tests failed, so the hire's lead reads them without running the tests again
+        String failing = errors.getAsLong() > 0 && "run_tests".equals(step.tool()) ? failingTests(response) : null;
+        return new GateOutcome(step.tool(), step.gateArguments(), errors.getAsLong(), true, null, failing);
+    }
+
+    /** The most failing tests a gate names. */
+    static final int FAILING_SHOWN = 10;
+
+    /** The first failing tests of a run_tests answer, one line each (class#method: the first line of its message); null when it names none. */
+    static String failingTests(ToolResponse response) {
+        if (!(response.getData() instanceof java.util.Map<?, ?> data) || !(data.get("failures") instanceof java.util.List<?> failures) || failures.isEmpty()) {
+            return null;
+        }
+        StringBuilder lines = new StringBuilder();
+        int shown = 0;
+        for (Object one : failures) {
+            if (!(one instanceof java.util.Map<?, ?> failure) || shown == FAILING_SHOWN) {
+                continue;
+            }
+            String message = failure.get("message") == null ? "" : String.valueOf(failure.get("message")).strip();
+            int lineEnd = message.indexOf('\n');
+            lines.append(failure.get("testClass")).append('#').append(failure.get("testMethod"))
+                .append(message.isEmpty() ? "" : ": " + (lineEnd < 0 ? message : message.substring(0, lineEnd))).append('\n');
+            shown++;
+        }
+        if (failures.size() > shown) {
+            lines.append("and ").append(failures.size() - shown).append(" more\n");
+        }
+        return lines.toString().strip();
     }
 
     /** The keys under which each search tool answers what it found, as (list, total) pairs; a total that is not published is null. */

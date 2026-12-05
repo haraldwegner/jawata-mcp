@@ -328,6 +328,11 @@ public final class HireReport {
                 text.append("did not answer: ").append(because.isBlank() ? "unknown" : because);
             } else if (gate.path("errorCount").asInt() > 0) {
                 text.append("failed: ").append(gate.path("errorCount").asInt()).append(" error(s)");
+                // 28h-bugfixes H8 (b): which tests failed, so the lead needs no second hire to learn it
+                String failing = textOf(gate.path("failures"));
+                if (!failing.isBlank()) {
+                    text.append("\n  failing: ").append(failing.replace("\n", "\n  failing: "));
+                }
             } else {
                 text.append("passed");
             }

@@ -100,6 +100,20 @@ class ToolGateRunnerTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H8 (b): a failed run_tests gate names its failing tests, each with the first line of its message; a passed one names none")
+    void aFailedTestGateNamesItsFailingTests() {
+        GateOutcome failed = new ToolGateRunner(registryWith(new FakeGate("run_tests", () -> data("{\"errorCount\": 2, \"failures\": ["
+            + "{\"testClass\": \"a.FirstTest\", \"testMethod\": \"adds\", \"message\": \"expected: <2> but was: <3>\\nat a.First\"},"
+            + "{\"testClass\": \"a.SecondTest\", \"testMethod\": \"subtracts\"}]}")))).run(step("run_tests"));
+        GateOutcome passed = new ToolGateRunner(registryWith(new FakeGate("run_tests", () -> data("{\"errorCount\": 0, \"failures\": []}"))))
+            .run(step("run_tests"));
+
+        assertAll(
+            () -> assertEquals("a.FirstTest#adds: expected: <2> but was: <3>\na.SecondTest#subtracts", failed.failures()),
+            () -> assertEquals(null, passed.failures(), "CONTROL: a passed run named failing tests"));
+    }
+
+    @Test
     @DisplayName("a step naming a tool that does not exist has been gated by nothing")
     void anUnknownToolDoesNotAnswer() {
         ToolGateRunner runner = new ToolGateRunner(registryWith(

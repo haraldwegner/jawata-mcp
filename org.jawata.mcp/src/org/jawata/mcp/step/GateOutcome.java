@@ -36,7 +36,15 @@ import com.fasterxml.jackson.databind.JsonNode;
  *     different. Null on an answered gate, which the constructor enforces; null on an unanswered
  *     one means its producer gave no reason, which a record must say rather than invent
  */
-public record GateOutcome(String tool, JsonNode arguments, long errorCount, boolean succeeded, String notAnsweredBecause) {
+public record GateOutcome(String tool, JsonNode arguments, long errorCount, boolean succeeded, String notAnsweredBecause, String failures) {
+
+    /**
+     * A gate outcome with no failing lines named (28h-bugfixes H8 (b) added {@code failures}: the first failing tests of a failed
+     * {@code run_tests} gate, one per line, so the hire's lead reads them without running the tests again; null where there are none).
+     */
+    public GateOutcome(String tool, JsonNode arguments, long errorCount, boolean succeeded, String notAnsweredBecause) {
+        this(tool, arguments, errorCount, succeeded, notAnsweredBecause, null);
+    }
 
     public GateOutcome {
         Objects.requireNonNull(tool, "a gate outcome with no tool names no gate");

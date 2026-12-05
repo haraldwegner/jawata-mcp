@@ -1825,6 +1825,10 @@ public class HireTool extends NeutralTool {
             if (gate.notAnsweredBecause() != null) {
                 row.put("notAnsweredBecause", gate.notAnsweredBecause());
             }
+            // 28h-bugfixes H8 (b): the tests a failed test check names, for the lead to read
+            if (gate.failures() != null) {
+                row.put("failures", gate.failures());
+            }
             rows.add(row);
         });
         return rows;

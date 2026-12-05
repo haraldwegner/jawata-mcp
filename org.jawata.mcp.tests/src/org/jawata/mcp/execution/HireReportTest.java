@@ -27,6 +27,19 @@ class HireReportTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H8 (b): the report of a hire whose test check failed names the failing tests under that check")
+    void aFailedTestCheckNamesItsTestsInTheReport() throws Exception {
+        String report = reportOf("""
+            {"cleanExit": true, "answer": "done", "stepsPassed": 0, "stepsDeclared": 1,
+             "gates": [{"tool": "run_tests", "answered": true, "errorCount": 2,
+                        "failures": "a.FirstTest#adds: expected: <2> but was: <3>\\na.SecondTest#subtracts"}]}
+            """);
+
+        assertTrue(report.contains("failing: a.FirstTest#adds: expected: <2> but was: <3>"), report);
+        assertTrue(report.contains("failing: a.SecondTest#subtracts"), report);
+    }
+
+    @Test
     @DisplayName("D57 (d): the report of a worker's hire says how many instructions ran as written, and carries each correction with its instruction's number and each step nobody judged")
     void aWorkersReportCarriesItsInstructionScore() throws Exception {
         String report = reportOf("""
