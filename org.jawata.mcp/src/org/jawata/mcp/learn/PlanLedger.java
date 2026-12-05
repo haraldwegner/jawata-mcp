@@ -52,8 +52,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * <p>A plan a pm enters with {@link #openSprint} is KEPT, when the ledger is built with {@link #PlanLedger(java.nio.file.Path)}: the entered
  * plan, its name, its marks and the person's steps, and the gate outcomes that moved it, are written to the plan file after every entry, every
  * advance and every close of such a plan (a temporary file beside it, moved over it), and are read when the ledger is built, so an entered plan
- * and its passed steps survive an engine restart. A restored plan has its id, its passed steps and its closed flag, and its owner is EMPTY: the
- * session that entered it is gone, and an empty owner is listed for every caller by {@link #pendingFor}. Restoring replays the stored outcomes
+ * and its passed steps survive an engine restart. A restored plan keeps its id, its passed steps, its closed flag, its owner and its sequence number. A plan
+ * file of the older format has no owner, and then the restored plan's owner is empty and it is listed for no session by {@link #pendingWhere}. Restoring replays the stored outcomes
  * through the same check {@link #advanceIfGatePassed} applies, so a restored plan is only where its gates took it. A plan file that cannot be
  * read, or that does not replay, is not dropped silently: it is kept beside as {@code <file>.corrupt}, the ledger starts empty, and the log says
  * so at WARNING. The plan file is the workspace's own; the learner-event store, which every resident on the machine shares, is not used.</p>
@@ -157,7 +157,7 @@ public final class PlanLedger {
         /** The session that opened the plan, or empty when nobody said: a plan's pending step is that session's to answer for (S10). */
         private String owner = "";
 
-        /** The number openSprint gave the plan when it was entered, counting up; 0 for a plan restored from the plan file. Entry order is never read off the access-ordered map. */
+        /** The number openSprint gave the plan when it was entered, counting up; a plan restored from the plan file keeps the number it was stored with, and has 0 only when the file stores no number (the older format). Entry order is never read off the access-ordered map. */
         private long sequence;
 
         /** The tools the hired seat may call, or null when no list was given (S13): the choke refuses a call outside it. */
@@ -506,6 +506,9 @@ public final class PlanLedger {
         Entry entry = plans.get(id);
         if (entry != null) {
             entry.owner = owner == null ? "" : owner;
+            if (entry.marks != null) {
+                persist();
+            }
         }
     }
 
@@ -557,14 +560,17 @@ public final class PlanLedger {
     }
 
     /**
-     * The pending plans a caller answers for: those whose recorded owner passes {@code mine} and those no session was recorded for. A plan
-     * another session opened is not listed, so a hire running for someone else does not hold this session's turn at its end (S10).
+     * The pending plans a caller answers for: those whose recorded owner passes {@code mine}, and a hire's plan no session was recorded for,
+     * which is listed for every caller. A sprint plan no session is recorded for, such as one restored from a plan file of the older format, is
+     * listed for no session. A plan another session opened is not listed, so a hire running for someone else does not hold this session's turn
+     * at its end (S10).
      */
     public synchronized List<Pending> pendingWhere(java.util.function.Predicate<String> mine) {
         List<Pending> listed = new ArrayList<>();
         for (Pending open : pending()) {
-            String opened = plans.get(open.id()).owner;
-            if (opened.isEmpty() || mine.test(opened)) {
+            Entry entry = plans.get(open.id());
+            String opened = entry.owner;
+            if (opened.isEmpty() ? entry.marks == null : mine.test(opened)) {
                 listed.add(open);
             }
         }
@@ -669,6 +675,8 @@ public final class PlanLedger {
                 stored.put("id", plan.getKey().value());
                 stored.put("name", entry.marks.name());
                 stored.put("closed", entry.closed);
+                stored.put("owner", entry.owner);
+                stored.put("sequence", entry.sequence);
                 ArrayNode steps = stored.putArray("steps");
                 for (GatedStep step : entry.steps) {
                     ObjectNode storedStep = steps.addObject();
@@ -749,6 +757,10 @@ public final class PlanLedger {
                 }
             }
             entry.closed = stored.path("closed").asBoolean();
+            JsonNode storedOwner = stored.path("owner");
+            entry.owner = storedOwner.isTextual() ? storedOwner.asText() : "";
+            entry.sequence = stored.path("sequence").asLong(0);
+            entered = Math.max(entered, entry.sequence);
             plans.put(new PlanId(stored.path("id").asText()), entry);
         }
     }

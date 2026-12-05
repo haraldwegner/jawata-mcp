@@ -157,8 +157,8 @@ class PlanLedgerStandingTest {
     }
 
     @Test
-    @DisplayName("28h Stage 28 (i) M3: M3/M4 ledger: a ledger rebuilt from its plan file finds nothing for the id that owned the plan before, because a restored plan has no owner")
-    void aRestoredPlanIsFoundByNoId(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+    @DisplayName("28h Stage 28 (i) M3: M3/M4 ledger: a ledger rebuilt from its plan file finds the plan for the id that owned it before and for no other id, because a restored plan keeps its owner (28h z204)")
+    void aRestoredPlanIsFoundByItsOwnerAndByNoOtherId(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
         java.nio.file.Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
         PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
@@ -167,7 +167,8 @@ class PlanLedgerStandingTest {
 
         PlanLedger second = new PlanLedger(file);
 
-        assertEquals(Optional.empty(), second.standingOf("pm-1"));
+        assertEquals(true, second.standingOf("pm-1").isPresent());
+        assertEquals(Optional.empty(), second.standingOf("pm-2"));
     }
 
     @Test

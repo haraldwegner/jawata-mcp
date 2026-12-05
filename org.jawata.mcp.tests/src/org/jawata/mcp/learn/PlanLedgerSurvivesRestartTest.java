@@ -74,19 +74,118 @@ class PlanLedgerSurvivesRestartTest {
     }
 
     @Test
-    @DisplayName("a restored plan belongs to no session, so it is pending for any session, while a plan owned by one session is not pending for another")
-    void aRestoredPlanBelongsToNoSession() {
+    @DisplayName("a saved owner comes back after a restart, and the restored plan is pending for that session only")
+    void aRestoredPlanKeepsItsOwnerAndIsPendingForThatSessionOnly() {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
         PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
         first.ownedBy(id, "session-1");
-        assertEquals(List.of(), first.pendingWhere("another session"::equals));
 
         PlanLedger second = new PlanLedger(file);
 
-        assertEquals("", second.ownerOf(id));
-        assertEquals(1, second.pendingWhere("any session"::equals).size());
-        assertEquals(id, second.pendingWhere("any session"::equals).get(0).id());
+        assertEquals("session-1", second.ownerOf(id), "the owner recorded by ownedBy is not kept across a restart");
+        assertEquals(List.of(), second.pendingWhere("another session"::equals), "a restored plan is pending for a session that is not its owner");
+        assertEquals(1, second.pendingWhere("session-1"::equals).size(), "the restored plan is not pending for its owner");
+        assertEquals(id, second.pendingWhere("session-1"::equals).get(0).id());
+        assertEquals(true, second.standingOf("session-1").isPresent(), "the restored plan has no standing for its owner");
+    }
+
+    @Test
+    @DisplayName("a plan file in the older format, with no owner and no sequence, loads with an empty owner and is pending for no session")
+    void aPlanFileWithoutAnOwnerLoadsWithNoOwnerAndIsPendingForNoSession() throws IOException {
+        Path file = directory.resolve("plans.json");
+        Files.writeString(file, "{\"plans\":[{\"id\":\"plan-1\",\"name\":\"n\",\"closed\":false,\"steps\":[{\"title\":\"A\",\"tool\":\"compile_workspace\","
+            + "\"arguments\":{},\"expect\":null,\"checkpoint\":false}],\"person\":[],\"passed\":[]}]}");
+
+        PlanLedger ledger = new PlanLedger(file);
+
+        assertEquals(1, ledger.planCount());
+        assertEquals("", ledger.ownerOf(ledger.view().get(0).id()));
+        assertEquals(List.of(), ledger.pendingWhere(any -> true), "a restored sprint plan with no recorded owner is pending for some session");
+    }
+
+    @Test
+    @DisplayName("a plan opened in memory from gated steps and given no owner is still pending for any session")
+    void aHirePlanWithNoOwnerIsStillListedAsPending() {
+        PlanLedger ledger = new PlanLedger(directory.resolve("plans.json"));
+        ledger.open(List.of(new GatedStep(0, "compile_workspace", empty())));
+
+        assertEquals(1, ledger.pendingWhere(any -> true).size());
+    }
+
+    @Test
+    @DisplayName("of two plans owned by one session the later entered is the one whose standing comes back after a restart")
+    void ofTwoPlansOfOneOwnerTheLaterOneStandsAfterARestart() {
+        Path file = directory.resolve("plans.json");
+        PlanLedger first = new PlanLedger(file);
+        first.ownedBy(first.openSprint("one", List.of(checked("A", "compile_workspace"))), "session-1");
+        first.ownedBy(first.openSprint("two", List.of(checked("B", "run_tests"))), "session-1");
+
+        PlanLedger second = new PlanLedger(file);
+
+        var standing = second.standingWhere("session-1"::equals);
+        assertEquals(true, standing.isPresent(), "there is no standing for the owner after a restart");
+        assertEquals("B", standing.get().next().get().title(), "the standing is not that of the later plan (its next step is titled B)");
+    }
+
+    @Test
+    @DisplayName("a plan entered after a restart outranks a restored one of the same owner")
+    void aPlanEnteredAfterARestartOutranksARestoredOne() {
+        Path file = directory.resolve("plans.json");
+        PlanLedger first = new PlanLedger(file);
+        first.ownedBy(first.openSprint("one", List.of(checked("A", "compile_workspace"))), "session-1");
+        PlanLedger second = new PlanLedger(file);
+        second.ownedBy(second.openSprint("two", List.of(checked("B", "run_tests"))), "session-1");
+
+        PlanLedger third = new PlanLedger(file);
+
+        var standing = third.standingWhere("session-1"::equals);
+        assertEquals(true, standing.isPresent(), "there is no standing for the owner after two restarts");
+        assertEquals("B", standing.get().next().get().title(), "the standing is not that of plan two (its next step is titled B)");
+    }
+
+    @Test
+    @DisplayName("a closed plan keeps its owner after a restart")
+    void aClosedPlanKeepsItsOwnerAfterARestart() {
+        Path file = directory.resolve("plans.json");
+        PlanLedger first = new PlanLedger(file);
+        PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        first.ownedBy(id, "session-1");
+        first.close(id);
+
+        PlanLedger second = new PlanLedger(file);
+
+        assertEquals("session-1", second.ownerOf(id), "a closed plan's owner is not kept across a restart");
+    }
+
+    @Test
+    @DisplayName("a stored owner that is JSON null loads as an empty owner and not as the text null")
+    void aStoredNullOwnerLoadsAsAnEmptyOwner() throws IOException {
+        Path file = directory.resolve("plans.json");
+        Files.writeString(file, "{\"plans\":[{\"id\":\"plan-1\",\"name\":\"n\",\"closed\":false,\"owner\":null,\"sequence\":3,\"steps\":[{\"title\":\"A\","
+            + "\"tool\":\"compile_workspace\",\"arguments\":{},\"expect\":null,\"checkpoint\":false}],\"person\":[],\"passed\":[]}]}");
+
+        PlanLedger ledger = new PlanLedger(file);
+
+        assertEquals(1, ledger.planCount());
+        assertEquals("", ledger.ownerOf(ledger.view().get(0).id()), "a null owner in the plan file is not read as an empty owner");
+    }
+
+    @Test
+    @DisplayName("a plan entered on a ledger restored from a file with one plan lacking a sequence and one with sequence 7 outranks both")
+    void aPlanEnteredAfterAMixedFileOutranksBothRestoredPlans() throws IOException {
+        Path file = directory.resolve("plans.json");
+        String step = "\"steps\":[{\"title\":\"%s\",\"tool\":\"compile_workspace\",\"arguments\":{},\"expect\":null,\"checkpoint\":false}],\"person\":[],\"passed\":[]}";
+        Files.writeString(file, "{\"plans\":["
+            + "{\"id\":\"plan-1\",\"name\":\"older\",\"closed\":false,\"owner\":\"session-1\"," + step.formatted("OLD") + ","
+            + "{\"id\":\"plan-2\",\"name\":\"seven\",\"closed\":false,\"owner\":\"session-1\",\"sequence\":7," + step.formatted("SEVEN") + "]}");
+        PlanLedger ledger = new PlanLedger(file);
+        ledger.ownedBy(ledger.openSprint("new", List.of(checked("NEW", "compile_workspace"))), "session-1");
+
+        var standing = ledger.standingWhere("session-1"::equals);
+
+        assertEquals(true, standing.isPresent(), "there is no standing for the owner");
+        assertEquals("NEW", standing.get().next().get().title(), "a plan entered after the restore does not outrank the restored ones (its next step is titled NEW)");
     }
 
     @Test
