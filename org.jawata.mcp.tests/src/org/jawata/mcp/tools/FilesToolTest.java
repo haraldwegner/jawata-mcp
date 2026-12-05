@@ -198,6 +198,24 @@ class FilesToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H22: a table's ids are counted with their prefix as written (letters, digits, a hyphen); two calls give two numbers and the prefix is written once")
+    void aTablesIdsAreCountedWithTheirPrefixAsWritten(@TempDir Path folder) throws Exception {
+        Path table = Files.writeString(folder.resolve("findings.tsv"), "id\twhat\n28h-z217\tone\n28h-z218\ttwo\n");
+        Path other = Files.writeString(folder.resolve("other.tsv"), "id\twhat\n28hb-57\tone\n28hb-58\ttwo\n");
+
+        Object first = data(call("append_row", Map.of("path", table.toString(), "prefix", "28h-z", "content", "{row}\tthree"))).get("row");
+        Object second = data(call("append_row", Map.of("path", table.toString(), "prefix", "28h-z", "content", "28h-z{row}\tfour"))).get("row");
+        Object hb = data(call("append_row", Map.of("path", other.toString(), "prefix", "28hb-", "content", "{row}\tthree"))).get("row");
+
+        assertAll(
+            () -> assertEquals("28h-z219", first),
+            () -> assertEquals("28h-z220", second, "the second call took the first one's number"),
+            () -> assertEquals("28hb-59", hb, "a prefix with digits and a hyphen was refused or misread"),
+            () -> assertEquals("id\twhat\n28h-z217\tone\n28h-z218\ttwo\n28h-z219\tthree\n28h-z220\tfour\n", Files.readString(table)),
+            () -> assertEquals("id\twhat\n28hb-57\tone\n28hb-58\ttwo\n28hb-59\tthree\n", Files.readString(other)));
+    }
+
+    @Test
     @DisplayName("28h z127: two writers appending at once get different numbers and both rows stay")
     void concurrentAppendsGetDistinctNumbers(@TempDir Path folder) throws Exception {
         Path plan = Files.writeString(folder.resolve("plan.md"), "- **(z1) First.**\n");

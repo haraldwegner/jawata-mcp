@@ -289,9 +289,12 @@ public final class FilesTool implements Tool {
         String given = arguments.path("path").asText("");
         String prefix = arguments.path("prefix").asText("");
         String content = arguments.path("content").asText("");
-        if (given.isBlank() || !prefix.matches("[A-Za-z]+") || !content.contains("{row}")) {
-            return ToolResponse.invalidParameter(given.isBlank() ? "path" : !prefix.matches("[A-Za-z]+") ? "prefix" : "content",
-                "append_row needs the plan's path, the letters its rows are numbered with, and the row with {row} where its number goes");
+        // 28h-bugfixes H22: a prefix is written as the table writes it before the number, such as z, 28h-z or 28hb-
+        String allowed = "[A-Za-z0-9][A-Za-z0-9-]*";
+        if (given.isBlank() || !prefix.matches(allowed) || !content.contains("{row}")) {
+            return ToolResponse.invalidParameter(given.isBlank() ? "path" : !prefix.matches(allowed) ? "prefix" : "content",
+                "append_row needs the document's path, the prefix its ids carry before the number (such as z, 28h-z or 28hb-), and the row with"
+                    + " {row} where the id goes");
         }
         if (org.jawata.mcp.execution.OwnWrites.tellsAnAgentWhatItMayDo(given) || !org.jawata.mcp.execution.OwnWrites.isTextDocument(given)) {
             return ToolResponse.invalidParameter("path", "only a text document that tells no agent what it may do is appended to, not " + given,
@@ -303,8 +306,9 @@ public final class FilesTool implements Tool {
         }
         synchronized (FilesTool.class) {
             List<String> lines = new ArrayList<>(List.of(Files.readString(path, StandardCharsets.UTF_8).split("\n", -1)));
-            Pattern numbered = Pattern.compile("\\(" + prefix + "(\\d+)\\)");
-            Pattern row = Pattern.compile("^- \\*\\*\\(" + prefix + "\\d+\\)");
+            // every id the document holds counts, a plan's (z12) as a table's 28h-z218: the prefix not glued to a letter or digit before it
+            Pattern numbered = Pattern.compile("(?<![A-Za-z0-9])" + Pattern.quote(prefix) + "(\\d+)(?!\\d)");
+            Pattern row = Pattern.compile("^(- \\*\\*\\()?" + Pattern.quote(prefix) + "\\d+(?!\\d)");
             int highest = 0;
             int after = -1;
             for (int i = 0; i < lines.size(); i++) {
@@ -322,7 +326,8 @@ public final class FilesTool implements Tool {
             while (after >= 0 && at < lines.size() && lines.get(at).startsWith("  ")) {
                 at++;
             }
-            lines.add(at, content.replace("{row}", number));
+            // a row that writes the prefix itself before {row} gets it once, not twice (28h-zz218 was seen)
+            lines.add(at, content.replace(prefix + "{row}", number).replace("{row}", number));
             Files.writeString(path, String.join("\n", lines), StandardCharsets.UTF_8);
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("path", path.toString());
