@@ -411,6 +411,9 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v5
 
+    - name: The samples hold only what git tracks (one git status; first, as in build/release-gate.sh)
+      run: build/test-resources-clean-gate.sh
+
     - name: Skip wording - every skip is worded so an abort budget accepts it
       run: python3 build/skip-wording-gate.py
 
