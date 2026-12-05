@@ -44,6 +44,27 @@ class HireFactsTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H30: a hire waiting inside a call for its background command or its hire reads waiting, with what it waits on, and working again after")
+    void aHireInsideAWaitReadsWaiting() {
+        HireRegistry hires = HireRegistry.shared();
+        Map<String, Object> during;
+        Map<String, Object> after;
+        try (HireRegistry.Registration developer = hires.begin("developer", "h30 waiting", "", "h30-waiting-lead", Optional.empty())) {
+            hires.planOpened("plan-h30-waiting");
+            try (HireRegistry.Busy waiting = hires.waitingOn("plan-h30-waiting", "its background command job-h30")) {
+                during = hires.factsOf("plan-h30-waiting").orElseThrow();
+            }
+            after = hires.factsOf("plan-h30-waiting").orElseThrow();
+        }
+
+        assertAll(
+            () -> assertEquals("waiting", during.get("state"), "a hire inside a wait reads " + during),
+            () -> assertEquals("its background command job-h30", during.get("waitingOn")),
+            () -> assertEquals("working", after.get("state"), "CONTROL: the hire did not read working after the wait"),
+            () -> assertTrue(!after.containsKey("waitingOn"), "CONTROL: the wait is still named after it ended: " + after));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 1b H3: the counts of a hire's run_tests answer, as the engine keeps every test run, reach that hire's facts; another caller's run does not")
     void aRunTestsAnswerReachesTheHiresFacts() {
         HireRegistry hires = HireRegistry.shared();

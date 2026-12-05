@@ -93,12 +93,16 @@ public final class HireWaitTool implements Tool {
         }
         int waitSeconds = Math.max(0, Math.min(MAX_WAIT_SECONDS, arguments.path("waitSeconds").asInt(0)));
         long deadline = System.nanoTime() + waitSeconds * 1_000_000_000L;
-        while (hires.isRunningPlan(hireId) && System.nanoTime() < deadline) {
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
+        // 28h-bugfixes H30: a hire waiting here for its own hire reads waiting, with what it waits on, and not working
+        String waiter = org.jawata.mcp.models.CallerIdentity.serving().map(org.jawata.mcp.models.CallerIdentity::id).orElse("");
+        try (org.jawata.mcp.execution.HireRegistry.Busy waiting = waitSeconds > 0 ? hires.waitingOn(waiter, "its hire " + hires.labelOf(hireId)) : () -> { }) {
+            while (hires.isRunningPlan(hireId) && System.nanoTime() < deadline) {
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
         }
         Map<String, Object> data = new LinkedHashMap<>();

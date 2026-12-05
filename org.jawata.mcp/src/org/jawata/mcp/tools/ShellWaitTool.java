@@ -83,9 +83,16 @@ public final class ShellWaitTool implements Tool {
                     ? ToolResponse.error("JOB_NOT_RUNNING", "the job " + jobId + " has ended already", "ask shell_wait for its end instead")
                     : noSuchJob(jobId);
             }
-            Optional<ShellJobs.Status> status = stop
-                ? jobs.stop(jobId, caller)
-                : jobs.await(jobId, caller, Math.max(0, arguments.path("waitSeconds").asInt(0)));
+            Optional<ShellJobs.Status> status;
+            if (stop) {
+                status = jobs.stop(jobId, caller);
+            } else {
+                // 28h-bugfixes H30: a hire waiting here for its background command reads waiting, with what it waits on, and not working
+                try (org.jawata.mcp.execution.HireRegistry.Busy waiting =
+                        org.jawata.mcp.execution.HireRegistry.shared().waitingOn(caller, "its background command " + jobId)) {
+                    status = jobs.await(jobId, caller, Math.max(0, arguments.path("waitSeconds").asInt(0)));
+                }
+            }
             return status.map(ShellWaitTool::answer).orElseGet(() -> noSuchJob(jobId));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

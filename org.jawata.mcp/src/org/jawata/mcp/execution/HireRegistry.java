@@ -1456,8 +1456,13 @@ public final class HireRegistry {
 
     private java.util.Map<String, Object> facts(String planId, long now, Running hire) {
         java.util.Map<String, Object> facts = new java.util.LinkedHashMap<>();
-        facts.put("state", hire.closed ? (hire.reported ? "ended, report not yet read" : "ended, report not yet kept") : hire.facts.waiting ? "waiting" : "working");
+        boolean waitsInACall = !hire.facts.waitingOn.isEmpty();
+        facts.put("state", hire.closed ? (hire.reported ? "ended, report not yet read" : "ended, report not yet kept")
+            : hire.facts.waiting || waitsInACall ? "waiting" : "working");
         facts.put("sinceSeconds", Math.max(0, now - hire.facts.stateSinceMs) / 1000);
+        if (waitsInACall && !hire.closed) {
+            facts.put("waitingOn", hire.facts.waitingOn);
+        }
         if (hire.facts.waiting && !hire.closed) {
             facts.put("waitingFor", runningNamesFor(planId));
         }
@@ -1497,6 +1502,26 @@ public final class HireRegistry {
         String line = lines[lines.length - 1].strip();
         String[] parts = line.split("(?<=[.!?])\\s+");
         return Optional.of(parts[parts.length - 1].strip()).filter(said -> !said.isEmpty());
+    }
+
+    /**
+     * The hire of this plan waits inside a call for {@code what}, such as its background command or its hire (28h-bugfixes H30, his words of
+     * 2026-12-05: "some kind of jawata status like waiting or running"): until the answer is closed its facts read {@code waiting} with what it
+     * waits on, not working. A plan no running hire holds is marked nowhere.
+     */
+    public Busy waitingOn(String planId, String what) {
+        List<Running> marked = new java.util.ArrayList<>();
+        for (Running hire : running) {
+            if (planId != null && !planId.isEmpty() && planId.equals(hire.planId) && !hire.closed) {
+                hire.facts.waitingOn = what == null || what.isBlank() ? "something it started" : what.strip();
+                hire.facts.stateSinceMs = System.currentTimeMillis();
+                marked.add(hire);
+            }
+        }
+        return () -> marked.forEach(hire -> {
+            hire.facts.waitingOn = "";
+            hire.facts.stateSinceMs = System.currentTimeMillis();
+        });
     }
 
     /** Tells the engine that the brain of the hire on the current thread has ended its turn and waits for its own hires (Phase 1b H3). */

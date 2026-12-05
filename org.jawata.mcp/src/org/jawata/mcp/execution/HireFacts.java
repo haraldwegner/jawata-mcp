@@ -14,6 +14,8 @@ import org.jawata.mcp.execution.HireRegistry.TestCounts;
 final class HireFacts {
     /** Whether this hire's brain has ended its turn and waits for its own hires' reports (Phase 1b H3); a hire is working until told so. */
     volatile boolean waiting;
+    /** What this hire waits on inside a call, such as its background command or its hire (28h-bugfixes H30); empty while it does not. */
+    volatile String waitingOn = "";
     /** When this hire last began working or waiting, in milliseconds (Phase 1b H3). */
     volatile long stateSinceMs;
     /** When this hire's brain last opened a call, in milliseconds; 0 before its first (Phase 1b H3). */
