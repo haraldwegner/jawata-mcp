@@ -139,6 +139,32 @@ class AgentControlStopTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H9 (F21, his words: \"The single stop button doesn't work either\"): a hire whose card reads compacting is stopped as a running one is")
+    void aCompactingHireIsStopped() throws Exception {
+        CountDownLatch registered = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        Thread worker = new Thread(() -> {
+            try (HireRegistry.Registration registration = HireRegistry.shared().begin(SEAT, BRIEF, "", "", Optional.empty())) {
+                HireRegistry.shared().noteCompaction(true);
+                registered.countDown();
+                Thread.sleep(30_000);
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+            }
+        });
+        worker.setDaemon(true);
+        worker.start();
+        assertTrue(registered.await(5, TimeUnit.SECONDS), "the hire did not register as running");
+        Connection connection = new Connection(false);
+
+        JsonNode answer = connection.stop("t1");
+
+        assertNull(answer.get("error"), "a compacting hire was refused: " + answer);
+        assertTrue(interrupted.await(5, TimeUnit.SECONDS), "the thread running the compacting hire was never interrupted");
+        worker.join(5_000);
+    }
+
+    @Test
     @DisplayName("a hire that has already finished has nothing to stop, and the running hire of the same seat is left alone")
     void aFinishedHireIsNotStopped() throws Exception {
         CountDownLatch interrupted = new CountDownLatch(1);

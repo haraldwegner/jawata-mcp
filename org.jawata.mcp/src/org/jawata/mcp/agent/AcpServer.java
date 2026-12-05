@@ -370,8 +370,11 @@ public final class AcpServer {
         if (entry.isEmpty()) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "no hire " + planId + " was seen by this agent", null);
         }
-        if (!HireEntry.RUNNING.equals(entry.get().state())) {
-            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "hire " + planId + " has already " + entry.get().state() + "; there is nothing to stop", null);
+        // 28h-bugfixes H9 (F21, his words: "The single stop button doesn't work either"): a stalled or a compacting hire is still running, and
+        // its card's Stop must end it; only a hire that has ended has nothing to stop
+        if (!List.of(HireEntry.RUNNING, HireEntry.STALLED, HireEntry.COMPACTING).contains(entry.get().state())) {
+            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "hire " + planId + " has already ended (" + entry.get().state()
+                + "); there is nothing to stop", null);
         }
         // A hire the engine knows by plan id is stopped with every hire below it, and the answer names them (Stage 24, M14, ND3); one it does not
         // know by plan id is found by its seat and brief as before.
