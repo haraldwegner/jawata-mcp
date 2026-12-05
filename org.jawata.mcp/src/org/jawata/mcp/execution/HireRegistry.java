@@ -1004,6 +1004,63 @@ public final class HireRegistry {
         return java.util.Set.of();
     }
 
+    /**
+     * Why a write of these files by the caller is refused (28h-bugfixes H27 (d), his design of 2026-12-05): a hire that claimed files writes
+     * only inside them, and asks its lead to widen the claim for anything else. None for a caller that is no running hire or claimed no file.
+     *
+     * @param callerId the caller id of the call that writes, which for a hired brain is its plan id
+     * @param files    the absolute paths of the files the write changes
+     */
+    public Optional<String> writeRefusal(String callerId, java.util.Collection<java.nio.file.Path> files) {
+        java.util.List<String> held = claimsOf(callerId).stream().filter(claim -> !claim.startsWith("sprint:")).toList();
+        if (held.isEmpty()) {
+            return Optional.empty();
+        }
+        for (java.nio.file.Path file : files) {
+            String path = file.toAbsolutePath().normalize().toString().replace('\\', '/');
+            if (held.stream().noneMatch(claim -> path.equals(claim) || path.startsWith(claim + "/"))) {
+                return Optional.of(path + " is outside the files this hire claimed (" + String.join(", ", held) + "). Ask your lead to widen "
+                    + "your claim with hire(action=\"widen\", hireId=\"" + callerId + "\", claims=[...]); it can do so only while no other "
+                    + "running hire holds that file");
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Widens the claim of a running hire by these files (28h-bugfixes H27 (d)): only the hire's lead, or a hire or principal above it, may,
+     * and only while no other running hire holds them, which the same admission as a new claim refuses naming the holder.
+     *
+     * @param callerId the caller asking, which must be above the hire
+     * @param planId   the plan id of the hire whose claim grows
+     * @param files    the absolute paths of the files or folders added
+     * @return the refusal, or empty when the claim was widened
+     */
+    public Optional<String> widen(String callerId, String planId, java.util.Collection<String> files) {
+        Running hire = null;
+        for (Running candidate : running) {
+            if (planId != null && !planId.isEmpty() && planId.equals(candidate.planId)) {
+                hire = candidate;
+            }
+        }
+        if (hire == null) {
+            return Optional.of("no running hire has the plan id " + planId);
+        }
+        boolean above = false;
+        String issuer = hire.leadId;
+        for (int steps = 0; steps < 16 && !issuer.isEmpty() && !above; steps++) {
+            above = issuer.equals(callerId);
+            issuer = issuedBy.getOrDefault(issuer, "");
+        }
+        if (!above) {
+            return Optional.of("only the lead of hire " + planId + " (" + (hire.leadId.isEmpty() ? "nobody" : hire.leadId)
+                + ") or one above it widens its claim");
+        }
+        java.util.Set<String> wider = new java.util.LinkedHashSet<>(hire.claims);
+        wider.addAll(files);
+        return claim(hire, wider);
+    }
+
     /** Whether the hire {@code maybe} is above {@code hire} in the chain of hires that issued it: an ancestor's claim admits what its hires claim. */
     private boolean isAncestorOf(Running maybe, Running hire) {
         String above = hire.leadId;

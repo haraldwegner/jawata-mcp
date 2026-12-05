@@ -653,6 +653,9 @@ public final class AcpBrainSession {
             // A stop from the Agent Control panel kills this process: the read of its output is blocked and a thread interrupt cannot end it.
             HireRegistry.shared().onStop(() -> HostProcesses.reap(child));
             Conversation conversation = new Conversation(child, new HashSet<>(allowedTools == null ? List.of() : allowedTools), ceilings, ownTools);
+            // 28h-bugfixes H27 (d): which hire's claims bound the brain's own writes; every brain of a hire carries its plan id
+            conversation.wire.planId = environment.getOrDefault(HireProcesses.VARIABLE, "");
+            conversation.wire.folder = base.workingDirectory();
             conversation.arm(ceilings);
             try {
                 conversation.handshake(base, mcp, resume);
@@ -1331,6 +1334,40 @@ public final class AcpBrainSession {
     }
 
     /** The brain's stdio as JSON-RPC lines: one request at a time, the brain's own requests answered while a reply is awaited. */
+    /**
+     * Why a write a brain's own editor asks for in a permission request is refused (28h-bugfixes H27 (d)): a hire that claimed files writes
+     * only inside them. None for a request that writes nothing, names no file, or comes from a brain of no hire.
+     *
+     * @param tool   the request's {@code toolCall}
+     * @param planId the plan id of the hire the brain works for, empty for none
+     * @param folder the folder the brain runs in, from which a relative path is read; null for none
+     */
+    static Optional<String> outsideTheClaims(JsonNode tool, String planId, java.nio.file.Path folder) {
+        String kind = tool.path("kind").asText("");
+        boolean writes = "edit".equals(kind) || "delete".equals(kind) || "move".equals(kind)
+            || RunEffects.isCliEditor(RunEffects.bareName(tool.path("title").asText("")));
+        if (planId.isEmpty() || !writes) {
+            return Optional.empty();
+        }
+        List<String> named = new ArrayList<>();
+        TestFirst.writtenFile(new ToolCall("Write", tool.path("rawInput"))).ifPresent(named::add);
+        for (JsonNode location : tool.path("locations")) {
+            if (location.path("path").isTextual()) {
+                named.add(location.path("path").asText());
+            }
+        }
+        List<java.nio.file.Path> files = new ArrayList<>();
+        for (String path : named) {
+            try {
+                java.nio.file.Path file = java.nio.file.Path.of(path);
+                files.add(file.isAbsolute() || folder == null ? file : folder.resolve(file));
+            } catch (java.nio.file.InvalidPathException notAPath) {
+                // a value that is no path names no file to judge
+            }
+        }
+        return files.isEmpty() ? Optional.empty() : HireRegistry.shared().writeRefusal(planId, files);
+    }
+
     private static final class Wire {
 
         private final BufferedReader in;
@@ -1358,6 +1395,14 @@ public final class AcpBrainSession {
         Consumer<JsonNode> onThinking;
         /** Whether the brain's own editors and shell are withheld, so a permission request for one is refused whatever the allowlist says. */
         private final OwnTools ownTools;
+        /** The plan id of the hire this brain works for (28h-bugfixes H27 (d)); empty for a brain of no hire, whose writes no claim bounds. */
+        String planId = "";
+        /** The folder the brain runs in, from which a relative path it writes is read; null when it has none. */
+        java.nio.file.Path folder;
+
+        private Optional<String> outsideTheClaims(JsonNode tool) {
+            return AcpBrainSession.outsideTheClaims(tool, planId, folder);
+        }
 
         Wire(Process child, Set<String> allowed, HiredBrain.Ceilings ceilings, OwnTools ownTools) {
             this.child = child;
@@ -1562,7 +1607,12 @@ public final class AcpBrainSession {
                     || ofTheResident != null && allowed.contains(ofTheResident);
                 // A call of the resident is never "a command of the brain's own", whatever kind the brain files it under (agy files a tool of an MCP
                 // server as kind execute, which a brain whose own tools are withheld is refused).
-                String wanted = listed && (ofTheResident != null || !withheld(tool)) && LookupDriver.refusal(tool.path("rawInput")).isEmpty() ? "allow" : "reject";                String chosen = null;
+                String wanted = listed && (ofTheResident != null || !withheld(tool)) && LookupDriver.refusal(tool.path("rawInput")).isEmpty() ? "allow" : "reject";
+                // 28h-bugfixes H27 (d): the brain's own editor writes only inside the files its hire claimed
+                if ("allow".equals(wanted) && ofTheResident == null && outsideTheClaims(tool).isPresent()) {
+                    wanted = "reject";
+                }
+                String chosen = null;
                 for (JsonNode option : request.path("params").path("options")) {
                     if (option.path("kind").asText("").startsWith(wanted)) {
                         chosen = option.path("optionId").asText();

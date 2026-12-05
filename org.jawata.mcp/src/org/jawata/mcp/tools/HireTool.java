@@ -297,8 +297,11 @@ public class HireTool extends NeutralTool {
             "description", "Paths of the files or folders this hire changes."));
         properties.put("workingDirectory", Map.of("type", "string",
             "description", "Where the brain runs, reads and may write. REQUIRED."));
-        properties.put("action", Map.of("type", "string", "enum", List.of("hire", "ask"),
-            "description", "hire (default), or ask: put question to every hire under you; needs only question."));
+        properties.put("action", Map.of("type", "string", "enum", List.of("hire", "ask", "widen"),
+            "description", "hire (default); ask: put question to every hire under you, needs only question; widen: grow the claims of "
+                + "your hire hireId, refused while another running hire holds one."));
+        properties.put("hireId", Map.of("type", "string",
+            "description", "widen: the hireId of your hire whose claims grow."));
         properties.put("question", Map.of("type", "string",
             "description", "ask: what to ask the team, e.g. what are you doing?"));
         // 28h-bugfixes 1b H4: seat, task, brief, steps and workingDirectory are required of a hire, which refuses each one missing by name; an
@@ -332,7 +335,44 @@ public class HireTool extends NeutralTool {
         if (arguments != null && "ask".equals(arguments.path("action").asText("hire"))) {
             return askTheTeam(arguments, call.getServing());
         }
+        if (arguments != null && "widen".equals(arguments.path("action").asText("hire"))) {
+            return widenTheClaim(arguments, call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""));
+        }
         return startInBackground(arguments, call);
+    }
+
+    /**
+     * 28h-bugfixes H27 (d): a lead widens the claim of a hire it runs, when that hire was refused a write outside it. Refused when the caller is
+     * not above the hire, and when another running hire holds one of the files, naming it.
+     */
+    private static ToolResponse widenTheClaim(JsonNode arguments, String callerId) {
+        String hireId = arguments.path("hireId").asText("");
+        if (hireId.isBlank()) {
+            return ToolResponse.invalidParameter("hireId", "widen names the hire whose claim grows: the hireId its hire call answered");
+        }
+        String folder = arguments.path("workingDirectory").asText("");
+        List<String> files = new ArrayList<>();
+        for (JsonNode claim : arguments.path("claims")) {
+            if (claim.asText().isBlank()) {
+                continue;
+            }
+            Optional<String> file = folder.isBlank() && !Path.of(claim.asText()).isAbsolute() ? Optional.empty()
+                : HireRegistry.shared().fileClaim(folder.isBlank() ? Path.of("/") : Path.of(folder), claim.asText());
+            if (file.isEmpty()) {
+                return ToolResponse.invalidParameter("claims", "a claim is the absolute path of a file or folder, or one relative to "
+                    + "workingDirectory; '" + claim.asText() + "' is no path to one");
+            }
+            files.add(file.get());
+        }
+        if (files.isEmpty()) {
+            return ToolResponse.invalidParameter("claims", "widen names the files or folders the hire's claim grows by");
+        }
+        Optional<String> refused = HireRegistry.shared().widen(callerId, hireId, files);
+        if (refused.isPresent()) {
+            return ToolResponse.error("CLAIM_REFUSED", "refused: " + refused.get(),
+                "wait for the holder to end, which releases its claim, or let the hire do without that file");
+        }
+        return ToolResponse.success(Map.of("hireId", hireId, "claims", HireRegistry.shared().claimsOf(hireId)));
     }
 
     /** The keys of the projects the gates' registry has loaded, as its project tool lists them; empty when it cannot say, which refuses nothing. */

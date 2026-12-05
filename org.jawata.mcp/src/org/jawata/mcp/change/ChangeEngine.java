@@ -291,6 +291,22 @@ public final class ChangeEngine {
             return new ApplyOutcome(null, List.of(), refused.get());
         }
         List<java.nio.file.Path> externalTargets = externalFiles(change);
+        // 28h-bugfixes H27 (d): a hire that claimed files changes only those, whichever jawata tool writes for it; nothing is written otherwise.
+        // A trial is checked too, since a tool may keep what it tried; only the engine's own undo of a kept change is not
+        if (mode != WorkspaceWrites.WriteMode.UNDO) {
+            List<java.nio.file.Path> written = new ArrayList<>(externalTargets);
+            for (IFile file : targetFiles(change, paths)) {
+                if (file.getLocation() != null) {
+                    written.add(file.getLocation().toFile().toPath());
+                }
+            }
+            java.util.Optional<String> outside = org.jawata.mcp.models.CallerIdentity.serving()
+                .flatMap(caller -> org.jawata.mcp.execution.HireRegistry.shared().writeRefusal(caller.id(), written));
+            if (outside.isPresent()) {
+                log.info("A hire's write of '{}' was refused: {}", change.getName(), outside.get());
+                return new ApplyOutcome(null, List.of(), "refused: " + outside.get());
+            }
+        }
         try {
             change.initializeValidationData(new NullProgressMonitor());
 
