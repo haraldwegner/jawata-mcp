@@ -2841,10 +2841,11 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "hire (default), or ask: put question to every hire under you; needs only question.",
+     "description": "hire (default); ask: put question to every hire under you, needs only question; widen: grow the claims of your hire hireId, refused while another running hire holds one.",
      "enum": [
       "hire",
-      "ask"
+      "ask",
+      "widen"
      ],
      "type": "string"
     },
@@ -2865,6 +2866,10 @@
     },
     "fixes": {
      "description": "Plan id of an earlier hire this one corrects.",
+     "type": "string"
+    },
+    "hireId": {
+     "description": "widen: the hireId of your hire whose claims grow.",
      "type": "string"
     },
     "hirer": {

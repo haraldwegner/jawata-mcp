@@ -261,6 +261,16 @@ public final class GitTool implements Tool {
                 + (leftOut.isEmpty() ? "" : " Written by other hires: " + leftOut + ".")
                 + (unclaimed.isEmpty() ? "" : " Claimed by nobody (a shell, the person or the main chat wrote them, or the engine restarted): " + unclaimed));
         }
+        // 28h-bugfixes H27 (f), his rule: we do not commit files which do not compile, nor files that use a change another file holds uncommitted
+        List<String> untracked = lines(git(top, "ls-files", "--others", "--exclude-standard"));
+        List<String> changedOutside = new ArrayList<>(lines(git(top, "diff", "--name-only", "HEAD")));
+        changedOutside.addAll(untracked);
+        changedOutside.removeAll(own);
+        Optional<CommitCompiles.Refusal> notCompiling = CommitCompiles.refusal(engineTools.get(), top, own, changedOutside,
+            file -> untracked.contains(file) ? null : changedLines(git(top, "diff", "-U0", "HEAD", "--", file)));
+        if (notCompiling.isPresent()) {
+            return refused(notCompiling.get().code(), notCompiling.get().why());
+        }
         List<String> add = new ArrayList<>(List.of("add", "--"));
         add.addAll(own);
         git(top, add.toArray(String[]::new));
@@ -391,6 +401,24 @@ public final class GitTool implements Tool {
     private static Optional<String> agentAuthor(Path folder) throws IOException, InterruptedException {
         String who = git(folder, "var", "GIT_AUTHOR_IDENT");
         return AGENT.matcher(who.toLowerCase(Locale.ROOT)).find() ? Optional.of(who) : Optional.empty();
+    }
+
+    /** The non-blank lines of a git answer. */
+    private static List<String> lines(String text) {
+        return text.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+    }
+
+    /** The lines a zero-context diff changes in the new text, as zero-based {first, last} pairs; a pure deletion marks the line it follows. */
+    static List<int[]> changedLines(String diff) {
+        List<int[]> ranges = new ArrayList<>();
+        java.util.regex.Matcher hunk = java.util.regex.Pattern.compile("(?m)^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,(\\d+))? @@").matcher(diff);
+        while (hunk.find()) {
+            int start = Integer.parseInt(hunk.group(1));
+            int count = hunk.group(2) == null ? 1 : Integer.parseInt(hunk.group(2));
+            int first = Math.max(0, start - 1);
+            ranges.add(new int[] {first, count == 0 ? first : first + count - 1});
+        }
+        return ranges;
     }
 
     private static ToolResponse refused(String code, String why) {

@@ -261,6 +261,8 @@ public class HireTool extends NeutralTool {
 
             hire(action="ask", question="...") asks every hire under you what it is doing: a waiting lead
             answers in its own words, a working hire is answered from what ran. Starts no hire.
+            hire(action="widen", hireId="...", claims=[...]) grows the claims of a hire under you; refused,
+            naming the holder, while another running hire holds one. A hire writes only inside its claims.
             """;
     }
 

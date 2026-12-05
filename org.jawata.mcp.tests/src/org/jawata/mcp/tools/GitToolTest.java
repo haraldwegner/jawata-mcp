@@ -226,6 +226,83 @@ class GitToolTest {
         assertEquals("a.txt", run(repo, "show", "--name-only", "--format=", "HEAD"));
     }
 
+    /** A tool that answers one fixed JSON object, standing in for the compile check, the symbol outline and the reference search. */
+    private record Answers(String name, String json) implements Tool {
+        @Override public String getName() {
+            return name;
+        }
+        @Override public String getDescription() {
+            return "a stand-in for " + name;
+        }
+        @Override public java.util.Map<String, Object> getInputSchema() {
+            return java.util.Map.of();
+        }
+        @Override public ToolResponse execute(com.fasterxml.jackson.databind.JsonNode arguments) {
+            try {
+                return ToolResponse.success(JSON.readValue(json, java.util.Map.class));
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    private static ToolRegistry engineAnswering(String compile, String symbols, String references) {
+        ToolRegistry tools = new ToolRegistry();
+        tools.register(new Answers("compile_workspace", compile));
+        tools.register(new Answers("inspect", symbols));
+        tools.register(new Answers("find_references", references));
+        return tools;
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes H27 (f), his rule: a file that does not compile is not committed, and the refusal names it; once it compiles it is")
+    void aFileThatDoesNotCompileIsNotCommitted() throws Exception {
+        Files.createDirectories(repo.resolve("src"));
+        Files.writeString(repo.resolve("src/A.java"), "class A { int x = y; }\n");
+        String plan = hireThatChanged(true, "src/A.java");
+        String a = Path.of(run(repo, "rev-parse", "--show-toplevel")).resolve("src/A.java").toAbsolutePath().normalize().toString().replace('\\', '/');
+
+        git = new GitTool(ledger, () -> engineAnswering("{\"errorCount\":1,\"errorsByFile\":{\"" + a + "\":1}}", "{\"symbols\":[]}", "{\"references\":[]}"));
+        ToolResponse refused = commit(plan, "Step 1");
+        String afterRefusal = run(repo, "log", "-1", "--format=%s");
+        git = new GitTool(ledger, () -> engineAnswering("{\"errorCount\":0}", "{\"symbols\":[]}", "{\"references\":[]}"));
+        ToolResponse committed = commit(plan, "Step 1");
+
+        assertFalse(refused.isSuccess(), "a file with a compile error was committed");
+        assertEquals("DOES_NOT_COMPILE", refused.getError().getCode());
+        assertTrue(refused.getError().getMessage().contains("src/A.java"), refused.getError().getMessage());
+        assertEquals("start", afterRefusal, "a commit was made");
+        assertTrue(committed.isSuccess(), "CONTROL: the file that compiles was refused: " + committed.getError());
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes H27 (f), his rule: a file that uses a member another file changed and did not commit is not committed, naming that file")
+    void aFileThatUsesAnUncommittedChangeIsNotCommitted() throws Exception {
+        Files.createDirectories(repo.resolve("src"));
+        Files.writeString(repo.resolve("src/B.java"), "class B {\n  int helper() { return 1; }\n}\n");
+        run(repo, "add", "src/B.java");
+        run(repo, "commit", "-q", "-m", "B");
+        Files.writeString(repo.resolve("src/B.java"), "class B {\n  int helper() { return 2; }\n}\n");
+        Files.writeString(repo.resolve("src/A.java"), "class A { int x = new B().helper(); }\n");
+        String plan = hireThatChanged(true, "src/A.java");
+        String bOutline = "{\"symbols\":[{\"name\":\"B\",\"line\":0,\"endLine\":2,\"nameRange\":{\"line\":0,\"column\":6},"
+            + "\"children\":[{\"name\":\"helper\",\"line\":1,\"endLine\":1,\"nameRange\":{\"line\":1,\"column\":6}}]}]}";
+
+        git = new GitTool(ledger, () -> engineAnswering("{\"errorCount\":0}", bOutline, "{\"references\":[{\"filePath\":\"src/A.java\",\"line\":0}]}"));
+        ToolResponse refused = commit(plan, "Step 1");
+        String afterRefusal = run(repo, "log", "-1", "--format=%s");
+        git = new GitTool(ledger, () -> engineAnswering("{\"errorCount\":0}", bOutline, "{\"references\":[]}"));
+        ToolResponse committed = commit(plan, "Step 1");
+
+        assertFalse(refused.isSuccess(), "a file that uses an uncommitted change was committed");
+        assertEquals("DEPENDS_ON_UNCOMMITTED", refused.getError().getCode());
+        assertTrue(refused.getError().getMessage().contains("src/B.java") && refused.getError().getMessage().contains("helper"),
+            refused.getError().getMessage());
+        assertEquals("B", afterRefusal, "a commit was made");
+        assertTrue(committed.isSuccess(), "CONTROL: a file that uses nothing uncommitted was refused: " + committed.getError());
+        assertEquals("src/A.java", run(repo, "show", "--name-only", "--format=", "HEAD"), "the commit took more than the hire's file");
+    }
+
     @Test
     @DisplayName("28h D57 (j): a commit message naming an AI agent as co-author is refused, and nothing is committed")
     void anAgentCoAuthorIsRefused() throws Exception {
