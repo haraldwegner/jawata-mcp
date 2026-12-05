@@ -178,16 +178,24 @@ public final class ShellTool implements Tool {
         }
         boolean windows = org.jawata.core.host.HostOS.current().isWindows();
         // a login shell, so the build tools the person's shell finds are found (z21); the forbidden variables go after the profile ran (M1p)
-        List<String> forbidden = org.jawata.mcp.access.AccessCheck.environmentToRemove();
+        List<String> forbidden = new java.util.ArrayList<>(org.jawata.mcp.access.AccessCheck.environmentToRemove());
+        // 28h-bugfixes H31: what the studio's AppImage launcher pointed into its mount does not reach the command
+        Map<String, String> seen = new java.util.HashMap<>(System.getenv());
+        seen.putAll(environment);
+        AppImageVariables.Cleaned launcher = AppImageVariables.of(seen);
+        Map<String, String> given = new LinkedHashMap<>(environment);
+        launcher.removed().forEach(given::remove);
+        given.putAll(launcher.rewritten());
+        forbidden.addAll(launcher.removed());
         List<String> argv = windows ? List.of("cmd.exe", "/c", windowsUnset(forbidden) + command)
             : List.of("bash", "-lc", bashUnset(forbidden) + "\n" + command);
         if (arguments.path("background").asBoolean(false)) {
-            return startJob(command, folder, arguments, argv, environment);
+            return startJob(command, folder, arguments, argv, given);
         }
         int seconds = secondsOf(arguments);
         long started = System.nanoTime();
         try {
-            HostProcessOutcome ran = HostProcesses.system().run(HostCommand.of(argv).in(folder).withEnvironment(environment)
+            HostProcessOutcome ran = HostProcesses.system().run(HostCommand.of(argv).in(folder).withEnvironment(given)
                 .waitingAtMost(Duration.ofSeconds(seconds)));
             if (ran instanceof HostProcessOutcome.TimedOut) {
                 return ToolResponse.error("TIMEOUT", "the command was ended after " + seconds + " s: " + end(ran.output(), 2_000),

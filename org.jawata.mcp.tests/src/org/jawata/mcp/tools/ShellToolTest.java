@@ -284,6 +284,26 @@ class ShellToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H31: a variable the studio's AppImage launcher set into its mount does not reach a command, and a path list keeps its other entries")
+    void theAppImageLaunchersVariablesDoNotReachACommand() {
+        org.junit.jupiter.api.Assumptions.assumeFalse(WINDOWS, "the fixture is a POSIX shell; the Windows path has no equivalent one-liner");
+        String mount = dir.resolve(".mount_jawataTest").toString();
+        ShellTool underAnAppImage = new ShellTool(java.util.OptionalLong::empty, java.util.Map.of(
+            "APPDIR", mount,
+            "PYTHONHOME", mount + "/usr/",
+            "PYTHONPATH", mount + "/usr/share/pyshared/:",
+            "JAWATA_H31_LIST", mount + "/usr/bin/:/usr/bin",
+            "JAWATA_H31_PLAIN", "kept"));
+
+        ToolResponse ran = underAnAppImage.execute(command(
+            "echo \"home=${PYTHONHOME:-none} path=${PYTHONPATH:-none} appdir=${APPDIR:-none} list=${JAWATA_H31_LIST:-none} plain=${JAWATA_H31_PLAIN:-none}\""));
+
+        String[] lines = String.valueOf(field(ran, "output")).strip().split("\n");
+        assertEquals("home=none path=none appdir=none list=/usr/bin plain=kept", lines[lines.length - 1].strip(),
+            "the launcher's variables reached the command (the login profile may print lines before it): " + ran.getData());
+    }
+
+    @Test
     @DisplayName("28h z31: a command that runs more than a single test is refused while the machine is short of memory; another command still runs")
     void aWiderRunNeedsFreeMemory() {
         ShellTool shortOfMemory = new ShellTool(() -> java.util.OptionalLong.of(10));
