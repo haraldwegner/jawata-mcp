@@ -265,8 +265,12 @@ public final class AcpBrainSession {
      */
     static final List<String> OWN_WRITERS = List.of("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "BashOutput", "KillShell", "Task", "Agent");
 
-    /** The Claude adapter's own shell, withheld from every brain, a worker's too (28h z31). */
-    static final List<String> OWN_SHELL = List.of("Bash", "BashOutput", "KillShell");
+    /**
+     * The Claude adapter's own shell, withheld from every brain, a worker's too (28h z31), and its own agents (28h-bugfixes H34, his order
+     * 2026-12-05: "Then we need to fucking switch that off"): an agent the brain starts itself works outside jawata's hierarchy, and its report
+     * reaches nobody once the brain's process ends.
+     */
+    static final List<String> OWN_SHELL = List.of("Bash", "BashOutput", "KillShell", "Task", "Agent");
 
     /** The kinds of tool call ACP gives an edit or a command; a permission request for one is refused when the brain's own tools are withheld. */
     static final Set<String> WRITING_KINDS = Set.of("edit", "delete", "move", "execute");

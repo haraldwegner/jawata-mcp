@@ -1013,6 +1013,8 @@ class PrincipalBrainTest {
                 () -> assertEquals("changed by the brain\n", Files.readString(foo), "main's code write was put back with autocontinue off"),
                 () -> assertFalse(code.contains("Put back") || code.contains("Do not edit code"), "main was corrected for editing with autocontinue off: " + code),
                 () -> assertTrue(withheldOff.contains("Bash") && !withheldOff.contains("\"Edit\""), "off: the own shell must be withheld, the editors not: " + withheldOff),
+                // 28h-bugfixes H34: main with autocontinue off started two background agents of its own on 2026-12-05; it must not hold them
+                () -> assertTrue(withheldOff.contains("\"Agent\"") && withheldOff.contains("\"Task\""), "off: main was left its own agents: " + withheldOff),
                 () -> assertEquals("permission:allow_once", renameOff, "off: main was refused a jawata refactoring"),
                 () -> assertEquals("permission:reject_once", ownShellOff, "off: main's brain ran its own shell"),
                 () -> assertTrue(withheldOn.contains("\"Edit\"") && withheldOn.contains("Bash"), "on: the editors and the shell must be withheld at the next turn: " + withheldOn));

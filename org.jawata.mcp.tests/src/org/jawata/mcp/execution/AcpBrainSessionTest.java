@@ -109,6 +109,9 @@ class AcpBrainSessionTest {
         // 28h z31: a worker keeps its editors and not its shell; it hands its commands to jawata's shell
         String kept = converse("WITHHELD", List.of(), AcpBrainSession.OwnTools.KEPT);
         assertTrue(kept.contains("\"Bash\"") && !kept.contains("\"Edit\""), "a worker's brain was not asked to drop its shell and keep its editors: " + kept);
+        // 28h-bugfixes, his order 2026-12-05 ("Then we need to fucking switch that off"): a brain never starts the agent program's own background
+        // agents, whose work and whose report jawata never sees; with its editors kept too
+        assertTrue(kept.contains("\"Agent\"") && kept.contains("\"Task\""), "a brain that keeps its editors was left its own agents: " + kept);
     }
 
     @Test
