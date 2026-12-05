@@ -76,6 +76,53 @@ class PlanStepsEnterTest {
         assertEquals(0, ledger.planCount());
     }
 
+    private ToolResponse enterAs(String caller, String arguments) {
+        return CallerIdentity.supplied(caller).speaking(() -> {
+            try {
+                return enter(arguments);
+            } catch (Exception failed) {
+                throw new IllegalStateException(failed);
+            }
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("28h-bugfixes H17: a pm entering the name of a plan whose pm has ended takes that plan over with its passed steps; a plan whose pm still runs stays refused")
+    void aNewPmTakesOverThePlanOfAnEndedPm() {
+        String sprint = "{\"action\":\"enter\",\"name\":\"h17 sprint\",\"steps\":[{\"title\":\"A\",\"check\":{\"tool\":\"compile_workspace\"}},"
+            + "{\"title\":\"B\",\"check\":{\"tool\":\"get_diagnostics\"}}]}";
+        String endedPm = "plan-h17-ended";
+        String newPm = "plan-h17-new";
+        PlanId id = new PlanId((String) ((Map<String, Object>) enterAs(endedPm, sprint).getData()).get("planId"));
+        ledger.advanceIfGatePassed(id, new org.jawata.mcp.step.GateOutcome("compile_workspace", JSON.createObjectNode(), 0, true));
+
+        ToolResponse taken = enterAs(newPm, sprint);
+
+        assertEquals(true, taken.isSuccess(), "the new pm was refused: " + taken.getError());
+        Map<String, Object> data = (Map<String, Object>) taken.getData();
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(id.value(), data.get("planId"), "the new pm got another plan instead of the old one"),
+            () -> assertEquals(endedPm, data.get("takenOverFrom")),
+            () -> assertEquals(newPm, ledger.ownerOf(id), "the plan is still owned by the pm that ended"),
+            () -> assertEquals(1, ledger.passedOutcomes(id).size(), "the passed step was lost"),
+            () -> assertEquals(1, ledger.planCount()));
+        ledger.offerOwnCall(newPm, "get_diagnostics", JSON.createObjectNode(),
+            step -> new org.jawata.mcp.step.GateOutcome("get_diagnostics", JSON.createObjectNode(), 0, true));
+        assertEquals(2, ledger.passedOutcomes(id).size(), "the new pm's own gate call did not count for the plan it took over");
+
+        String other ="{\"action\":\"enter\",\"name\":\"h17 running\",\"steps\":[{\"title\":\"A\",\"check\":{\"tool\":\"compile_workspace\"}}]}";
+        String runningPm = "plan-h17-running";
+        try (org.jawata.mcp.execution.HireRegistry.Registration running =
+                org.jawata.mcp.execution.HireRegistry.shared().begin("pm", "h17 running pm", "", "", java.util.Optional.empty())) {
+            org.jawata.mcp.execution.HireRegistry.shared().planOpened(runningPm);
+            enterAs(runningPm, other);
+            ToolResponse refused = enterAs("plan-h17-another", other);
+            assertEquals("PLAN_EXISTS", refused.isSuccess() ? "success" : refused.getError().getCode(),
+                "CONTROL: the plan of a pm that still runs was taken from it");
+        }
+    }
+
     @SuppressWarnings("unchecked")
     @Test
     @DisplayName("a name an open plan holds is refused as PLAN_EXISTS naming that plan, and the same name enters once that plan is closed")
