@@ -52,4 +52,28 @@ class HireQuietEventTest {
             unsubscribe.run();
         }
     }
+
+    @Test
+    @DisplayName("28h-bugfixes H8 (d): a hire whose jawata call the engine is still serving is not quiet, however long the call; after it, its own idle counts again")
+    void aHireInsideALongCallIsNotQuiet() throws Exception {
+        List<HireRegistry.Event> heard = new ArrayList<>();
+        Runnable unsubscribe = HireRegistry.shared().subscribe(heard::add);
+        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "a long call h8d", "", "lead-h8d", Optional.empty())) {
+            HireRegistry.shared().planOpened("plan-h8d-busy");
+            try (HireRegistry.Busy call = HireRegistry.shared().serving("plan-h8d-busy")) {
+                Thread.sleep(1_300);
+                HireRegistry.shared().noteQuiet(1);
+            }
+            int whileServed = stalledEventsOf("plan-h8d-busy", heard).size();
+            Thread.sleep(1_300);
+            HireRegistry.shared().noteQuiet(1);
+            int afterTheCall = stalledEventsOf("plan-h8d-busy", heard).size();
+
+            assertAll(
+                () -> assertEquals(0, whileServed, "a hire inside a call the engine was still serving was announced as stalled"),
+                () -> assertEquals(1, afterTheCall, "CONTROL: a hire quiet after its call was not announced"));
+        } finally {
+            unsubscribe.run();
+        }
+    }
 }

@@ -695,7 +695,11 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         // The private helpers below still take the id; which of them carry the
         // whole identity is settled one step later, where the collaborators
         // that would read its origin live.
-        ToolResponse response = dispatch(name, arguments, caller);
+        ToolResponse response;
+        // 28h-bugfixes H8 (d): while the engine serves a hire's call, that hire shows a sign of life, however long the call runs
+        try (org.jawata.mcp.execution.HireRegistry.Busy served = org.jawata.mcp.execution.HireRegistry.shared().serving(caller.id())) {
+            response = dispatch(name, arguments, caller);
+        }
         // Stage 27 (o): a call of a RUNNING hire that failed or was refused is kept under its plan id, for Agent Control. The stream a hire's
         // brain sends records a call and not its result, and this is the one place every call's answer passes. A caller that is no running hire
         // is not kept, or the store would grow with every session of every client.

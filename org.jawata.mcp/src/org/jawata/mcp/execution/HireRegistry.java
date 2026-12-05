@@ -1518,6 +1518,37 @@ public final class HireRegistry {
         }
     }
 
+    /** The jawata calls the engine is serving right now, by the plan id of the hire that made them (28h-bugfixes H8 (d)). */
+    private final java.util.concurrent.ConcurrentHashMap<String, Integer> callsServed = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A call being served for a hire; closing it ends the call and counts as the hire's last sign of life. */
+    public interface Busy extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /**
+     * Marks a jawata call the engine serves for this caller as running until the answer is closed (28h-bugfixes H8 (d)): while it runs, the hire
+     * is not quiet, however long the call takes. Seen 2026-12-04: Ines was shown stalled for 50 minutes while her hires Greta and Luca ran
+     * {@code run_tests}, because a call's start was the last sign of life anyone recorded. A caller that is no running hire is marked all the same
+     * and costs nothing.
+     */
+    public Busy serving(String callerId) {
+        if (callerId == null || callerId.isEmpty()) {
+            return () -> { };
+        }
+        callsServed.merge(callerId, 1, Integer::sum);
+        return () -> {
+            callsServed.computeIfPresent(callerId, (id, count) -> count > 1 ? count - 1 : null);
+            long now = System.currentTimeMillis();
+            for (Running hire : running) {
+                if (callerId.equals(hire.planId)) {
+                    hire.lastActivityMs = Math.max(hire.lastActivityMs, now);
+                }
+            }
+        };
+    }
+
     /** How many levels of hires below a hire are followed when judging it silent, so a cyclic lead link cannot loop (28h z201). */
     private static final int LEVELS_BELOW = 16;
 
@@ -1527,7 +1558,8 @@ public final class HireRegistry {
      * levels. A lead whose hire works is not silent, and a hire with nothing running below it has just its own idle. Never negative.
      */
     private long effectiveIdleSeconds(Running hire, long now) {
-        long latestActivityMs = hire.lastActivityMs;
+        // 28h-bugfixes H8 (d): a hire whose jawata call the engine is still serving is acting now, however long the call runs
+        long latestActivityMs = callsServed.getOrDefault(hire.planId, 0) > 0 ? now : hire.lastActivityMs;
         java.util.Set<String> frontier = new java.util.HashSet<>();
         if (!hire.planId.isEmpty()) {
             frontier.add(hire.planId);
@@ -1536,7 +1568,7 @@ public final class HireRegistry {
             java.util.Set<String> next = new java.util.HashSet<>();
             for (Running below : running) {
                 if (frontier.contains(below.leadId)) {
-                    latestActivityMs = Math.max(latestActivityMs, below.lastActivityMs);
+                    latestActivityMs = Math.max(latestActivityMs, callsServed.getOrDefault(below.planId, 0) > 0 ? now : below.lastActivityMs);
                     if (!below.planId.isEmpty()) {
                         next.add(below.planId);
                     }
