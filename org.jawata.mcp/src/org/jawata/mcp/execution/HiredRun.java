@@ -432,6 +432,20 @@ public final class HiredRun {
         return this;
     }
 
+    /**
+     * Whether a brief asks its worker to change code (28h-bugfixes H8 (a)): a build instruction, or an instruction whose tool changes code or
+     * is not known not to. A worker whose instructions only run tests or read leaves its tree unchanged by design: Elena, 2026-12-04, ran 16 of
+     * 16 tests and was failed "checks: 0 of 2 passed" because her unchanged tree was read as work not done.
+     */
+    private boolean briefAsksForAChange(String brief) {
+        if (!Instructions.builds(brief).isEmpty()) {
+            return true;
+        }
+        return Instructions.parse(brief).stream().map(Instructions.Instruction::tool)
+            .map(tool -> tool.contains("__") ? tool.substring(tool.lastIndexOf("__") + 2) : tool)
+            .anyMatch(tool -> !changesCodeOf.apply(tool).equals(Optional.of(false)));
+    }
+
     private java.util.function.Function<String, Optional<Boolean>> testByModel = path -> Optional.empty();
 
     /**
@@ -600,7 +614,7 @@ public final class HiredRun {
                     + outcome.stoppedBy().orElse("its wall-clock ceiling") + "), so no check run afterwards proves this step";
                 answerRefusals.add(stopped);
                 gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, stopped);
-            } else if (worker && changed.changed().map(List::isEmpty).orElse(false) && !Instructions.parse(brief).isEmpty()) {
+            } else if (worker && changed.changed().map(List::isEmpty).orElse(false) && briefAsksForAChange(brief)) {
                 // 28h Stage 27 (l): a worker whose brief carries instructions and whose tree is unchanged when it ends has not done its work, so
                 // no check run over that tree proves the step: the first step still open fails here, and the plan stops. A tree the census could
                 // not see (no repository) is not this case.

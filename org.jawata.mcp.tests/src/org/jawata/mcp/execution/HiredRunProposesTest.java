@@ -449,6 +449,32 @@ class HiredRunProposesTest {
             () -> assertTrue(changed.complete(), "CONTROL: the same brief with a change does not read as complete"));
     }
 
+    @Test
+    @DisplayName("28h-bugfixes H8 (a): a worker whose instructions only run tests changes nothing and its checks still count; one whose instruction changes code and changes nothing still does not move its plan")
+    void aWorkerWhoseInstructionsChangeNoCodeIsNotFailedForAnUnchangedTree() throws Exception {
+        String runsTests = "Run the tests.\n\nINSTRUCTION 1\nTOOL: run_tests\nARGUMENTS: {\"scope\": {\"kind\": \"class\", \"typeName\": \"org.x.FooTest\"}}\n";
+        String edits = "Change the colour.\n\nINSTRUCTION 1\nTOOL: rename_symbol\nARGUMENTS: {\"symbol\": \"org.x.Foo#a\", \"newName\": \"b\"}\n";
+        java.util.function.Function<String, java.util.Optional<Boolean>> registry = tool -> java.util.Optional.of(!"run_tests".equals(tool));
+
+        Path testedRepo = aTreeHolding("org/x/Foo.java");
+        HostCommand tests = brain("echo '{\"type\":\"result\",\"result\":\"16 of 16 passed\"}'").in(testedRepo);
+        HiredRun.Proposal tested = new HiredRun(new RecordsTheArgv(host, tests), artifacts, plans, events, null, () -> store).changing(true)
+            .classifyingToolsBy(registry)
+            .issue(SeatHire.read(CODE_SEAT), site(tests), runsTests, twoSteps(), HiredRunProposesTest::passed, List.of());
+
+        Path idleRepo = aTreeHolding("org/x/Foo.java");
+        HostCommand idle = brain("echo '{\"type\":\"result\",\"result\":\"done\"}'").in(idleRepo);
+        HiredRun.Proposal nothing = new HiredRun(new RecordsTheArgv(host, idle), artifacts, plans, events, null, () -> store).changing(true)
+            .classifyingToolsBy(registry)
+            .issue(SeatHire.read(CODE_SEAT), site(idle), edits, twoSteps(), HiredRunProposesTest::passed, List.of());
+
+        assertAll(
+            () -> assertEquals(2, tested.stepsPassed(), "a worker that only ran tests was failed for an unchanged tree: "
+                + Files.readString(tested.record())),
+            () -> assertTrue(tested.complete(), "a worker that only ran tests reads as incomplete"),
+            () -> assertEquals(0, nothing.stepsPassed(), "CONTROL: a worker told to change code that changed nothing moved its plan"));
+    }
+
     /**
      * A stand-in worker's script: one assistant message carrying these calls in order ({@code Write:rel}, {@code Edit:rel} for the brain's own
      * editor on a file of the tree, {@code run_tests} for a test run), and the production file edited on disk so the tree shows a change.
