@@ -1041,6 +1041,30 @@ public final class HireRegistry {
     }
 
     /**
+     * The running hire outside this plan's chain that claims this file (28h-bugfixes H13 (b), F28): a file the tree shows changed and no call
+     * recorded is committed with the plan, except one another running hire holds, which stays in that hire's lane. A hire issued under the plan,
+     * and a lead above it, are in its chain and never count. None when nobody else holds the file.
+     *
+     * @param file        the absolute path of the file
+     * @param accountPlan the plan whose commit asks
+     * @return the holder as first name, seat and plan id
+     */
+    public Optional<String> claimantOutside(java.nio.file.Path file, String accountPlan) {
+        String path = file.toAbsolutePath().normalize().toString().replace('\\', '/');
+        for (Running holder : running) {
+            if (holder.planId.isEmpty() || isOfAccount(holder.planId, accountPlan) || isOfAccount(accountPlan, holder.planId)) {
+                continue;
+            }
+            for (String held : holder.claims) {
+                if (path.equals(held) || path.startsWith(held + "/")) {
+                    return Optional.of(holder.name + " · " + holder.seat + " (hire " + holder.planId + ")");
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
      * Why a write of these files by the caller is refused (28h-bugfixes H27 (d), his design of 2026-12-05): a hire that claimed files writes
      * only inside them, and asks its lead to widen the claim for anything else. None for a caller that is no running hire or claimed no file.
      *

@@ -74,10 +74,10 @@ public final class GitTool implements Tool {
 
             discard: puts back single files the plan changed, only for the caller that issued that hire (or one above it), only a file that
             held nothing but HEAD before the hire and still holds what the hire left. Answers thrownAway and kept (each kept file with its reason).
-            commit: only when every check of that hire's plan passed, and only the files the hire reported changed that it is also recorded
-            as writing (its jawata calls and its brain's editor, or those of a hire under it); any other change stays uncommitted, one
-            another hire wrote listed under leftOut and one nobody claims (a shell's writes) under unclaimed. One that another hire still
-            running also wrote refuses the commit. The author is the repository's own configured person. A refusal names each check that
+            commit: only when every check of that hire's plan passed, and only the files the hire reported changed: those it is recorded
+            as writing (its jawata calls and its brain's editor, or those of a hire under it), and those no call recorded, listed under
+            fromCensus; one another hire wrote or another running hire claims stays uncommitted, listed under leftOut, and a change the hire
+            did not report is never taken. One that another hire still running also wrote refuses the commit. The author is the repository's own configured person. A refusal names each check that
             did not pass; recheck=true runs the open checks again on the files as they stand and commits when they pass.
             release: only when the person's own last message is the order, "/release" (with a tag or notes after it) or the word "release"
             alone (at most with "please", "it" or "now"), never a sentence that only mentions a release; refused while any unpushed commit names an AI agent as author
@@ -234,15 +234,23 @@ public final class GitTool implements Tool {
         }
         Path top = Path.of(git(folder, "rev-parse", "--show-toplevel"));
         // 28h z120: the change set is what changed in the tree while the hire ran, which holds what hires beside it wrote. A commit takes only
-        // what this hire and those under it are recorded as writing; another hire's file stays out, and one nobody claims is listed.
+        // what this hire and those under it are recorded as writing; another hire's file stays out.
         List<String> own = new ArrayList<>();
         Map<String, String> leftOut = new LinkedHashMap<>();
-        List<String> unclaimed = new ArrayList<>();
+        // 28h-bugfixes H13 (b), F29: a file the tree shows changed while the hire ran and no call recorded (a hooked brain's own editor writes
+        // without asking) is the plan's work and is committed with it, except one another running hire claims, which stays in that hire's lane (F28)
+        List<String> fromCensus = new ArrayList<>();
         for (String file : files) {
             java.util.Set<String> writers = org.jawata.mcp.execution.WrittenFiles.shared().writersOf(top, file);
             List<String> others = writers.stream().filter(writer -> !HireRegistry.shared().isOfAccount(writer, planId)).toList();
             if (writers.isEmpty()) {
-                unclaimed.add(file);
+                Optional<String> holder = HireRegistry.shared().claimantOutside(top.resolve(file), planId);
+                if (holder.isPresent()) {
+                    leftOut.put(file, "claimed by " + holder.get());
+                } else {
+                    own.add(file);
+                    fromCensus.add(file);
+                }
             } else if (others.isEmpty()) {
                 own.add(file);
             } else if (others.size() == writers.size()) {
@@ -258,8 +266,7 @@ public final class GitTool implements Tool {
         }
         if (own.isEmpty()) {
             return refused("NOTHING_PRODUCED", "no changed file is recorded as written by plan " + planId + " or a hire under it, so nothing is committed."
-                + (leftOut.isEmpty() ? "" : " Written by other hires: " + leftOut + ".")
-                + (unclaimed.isEmpty() ? "" : " Claimed by nobody (a shell, the person or the main chat wrote them, or the engine restarted): " + unclaimed));
+                + (leftOut.isEmpty() ? "" : " Written or claimed by other hires: " + leftOut + "."));
         }
         // 28h-bugfixes H27 (f), his rule: we do not commit files which do not compile, nor files that use a change another file holds uncommitted
         List<String> untracked = lines(git(top, "ls-files", "--others", "--exclude-standard"));
@@ -283,8 +290,8 @@ public final class GitTool implements Tool {
         if (!leftOut.isEmpty()) {
             data.put("leftOut", leftOut);
         }
-        if (!unclaimed.isEmpty()) {
-            data.put("unclaimed", unclaimed);
+        if (!fromCensus.isEmpty()) {
+            data.put("fromCensus", fromCensus);
         }
         return ToolResponse.success(data);
     }

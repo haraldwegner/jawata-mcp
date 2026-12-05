@@ -101,11 +101,11 @@ class GitToolTest {
     }
 
     @Test
-    @DisplayName("28h z120: a commit holds only the files recorded for the hire; another hire's file and one recorded for nobody stay out and are listed")
+    @DisplayName("28h z120, 28h-bugfixes H13 (b): another hire's file stays out and is listed; a file the tree shows changed that no call recorded is committed with the plan and listed as from the census")
     void aFileAnotherHireWroteIsLeftOut() throws Exception {
         Files.writeString(repo.resolve("a.txt"), "two\n");
         Files.writeString(repo.resolve("theirs.txt"), "another hire's work\n");
-        Files.writeString(repo.resolve("shell.txt"), "written by a shell, recorded for nobody\n");
+        Files.writeString(repo.resolve("shell.txt"), "written by a brain's own editor, recorded for nobody\n");
         String plan = hireThatReported(true, "a.txt", "theirs.txt", "shell.txt");
         org.jawata.mcp.execution.WrittenFiles.shared().record(plan, List.of(repo.resolve("a.txt").toString()));
         org.jawata.mcp.execution.WrittenFiles.shared().record("plan-z120-other", List.of(repo.resolve("theirs.txt").toString()));
@@ -113,23 +113,52 @@ class GitToolTest {
         ToolResponse answer = commit(plan, "Step 1");
 
         assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
-        assertEquals("a.txt", run(repo, "show", "--name-only", "--format=", "HEAD"), "the commit held a file the hire is not recorded for");
-        assertEquals("?? shell.txt\n?? theirs.txt", run(repo, "status", "--porcelain"), "a file left out was committed or lost");
+        assertEquals("a.txt\nshell.txt", run(repo, "show", "--name-only", "--format=", "HEAD"), "the commit did not hold the hire's and the census's files only");
+        assertEquals("?? theirs.txt", run(repo, "status", "--porcelain"), "another hire's file was committed or lost");
         String told = String.valueOf(answer.getData());
-        assertTrue(told.contains("theirs.txt") && told.contains("unclaimed=[shell.txt]"), "the answer does not list what it left out: " + told);
+        assertTrue(told.contains("theirs.txt") && told.contains("fromCensus=[shell.txt]"), "the answer does not list what it left out and what the census gave: " + told);
     }
 
     @Test
-    @DisplayName("28h z120: a plan with no file recorded for it commits nothing, and the refusal names the files nobody claims")
-    void aPlanThatWroteNothingRecordedIsRefused() throws Exception {
+    @DisplayName("28h-bugfixes H13 (b): a passed plan with no file recorded for it commits what the tree shows it changed, except a file another running hire claims, which stays in that hire's lane")
+    void aPlanThatWroteNothingRecordedCommitsItsCensus() throws Exception {
         Files.writeString(repo.resolve("a.txt"), "two\n");
-        String plan = hireThatReported(true, "a.txt");
+        Files.writeString(repo.resolve("held.txt"), "in another running hire's lane\n");
+        String plan = hireThatReported(true, "a.txt", "held.txt");
 
-        ToolResponse answer = commit(plan, "Step 1");
+        ToolResponse answer;
+        try (HireRegistry.Registration other = HireRegistry.shared().begin("developer", "h13b holds a file", "", "", Optional.empty())) {
+            HireRegistry.shared().planOpened("plan-h13b-holder");
+            assertTrue(other.claim(List.of(repo.resolve("held.txt").toAbsolutePath().normalize().toString().replace('\\', '/'))).isEmpty());
+            answer = commit(plan, "Step 1 from the census");
+        }
 
-        assertFalse(answer.isSuccess(), "a change nobody claims was committed");
-        assertTrue(answer.getError().getMessage().contains("a.txt"), answer.getError().getMessage());
-        assertEquals("start", run(repo, "log", "-1", "--format=%s"), "a commit was made");
+        assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
+        assertEquals("a.txt", run(repo, "show", "--name-only", "--format=", "HEAD"), "the commit did not hold exactly the unheld census file");
+        assertEquals("?? held.txt", run(repo, "status", "--porcelain"), "the file another running hire claims was committed or lost");
+        String told = String.valueOf(answer.getData());
+        assertTrue(told.contains("held.txt") && told.contains("plan-h13b-holder"), "the answer does not name who holds the file left out: " + told);
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes H13 (c): the passed plan of a developer is committed by main after the pm that issued it has ended")
+    void aPassedPlanIsCommittedAfterItsPmEnded() throws Exception {
+        Files.writeString(repo.resolve("a.txt"), "two\n");
+        String developer;
+        try (HireRegistry.Registration pm = HireRegistry.shared().begin("pm", "h13c pm", "", "", Optional.empty())) {
+            HireRegistry.shared().planOpened("plan-h13c-pm");
+            developer = hireThatChanged(true, "a.txt");
+            HireRegistry.shared().startedBy(developer, "plan-h13c-pm");
+        }
+        HireRegistry.shared().speaksFor("h13c-key", "h13c-chat");
+        ObjectNode arguments = JSON.createObjectNode().put("action", "commit").put("folder", repo.toString()).put("planId", developer)
+            .put("message", "Step 1 after the pm");
+
+        ToolResponse answer = CallerIdentity.supplied("h13c-key").speaking(() -> git.execute(arguments));
+
+        assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
+        assertEquals("Step 1 after the pm", run(repo, "log", "-1", "--format=%s"));
+        assertEquals("a.txt", run(repo, "show", "--name-only", "--format=", "HEAD"));
     }
 
     @Test
