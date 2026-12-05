@@ -18,6 +18,34 @@ import org.junit.jupiter.api.Test;
 class HireFactsTest {
 
     @Test
+    @DisplayName("28h-bugfixes H15, H24: a hire's facts say whether its session is new, continued, or started from a handover")
+    void theFactsSayHowTheSessionStarted() {
+        HireRegistry hires = HireRegistry.shared();
+        Map<String, Object> handed;
+        Map<String, Object> continued;
+        Map<String, Object> fresh;
+        try (HireRegistry.Registration one = hires.begin("pm", "h15 handed", "", "h15-lead", Optional.empty())) {
+            hires.planOpened("plan-h15-handed");
+            one.fromHandover(true);
+            handed = hires.factsOf("plan-h15-handed").orElseThrow();
+        }
+        try (HireRegistry.Registration two = hires.begin("pm", "h15 continued", "", "h15-lead", Optional.empty())) {
+            hires.planOpened("plan-h15-continued");
+            two.continuing(true);
+            continued = hires.factsOf("plan-h15-continued").orElseThrow();
+        }
+        try (HireRegistry.Registration three = hires.begin("pm", "h15 new", "", "h15-lead", Optional.empty())) {
+            hires.planOpened("plan-h15-new");
+            fresh = hires.factsOf("plan-h15-new").orElseThrow();
+        }
+
+        assertAll(
+            () -> assertEquals("from a handover", handed.get("session"), "THE CLAIM: a hire started from a handover is not said to be: " + handed),
+            () -> assertEquals("continued", continued.get("session"), "CONTROL: a continued hire"),
+            () -> assertEquals("new", fresh.get("session"), "CONTROL: a new hire"));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 1b H3: the facts of a running hire carry its current call and its own last sentence; a plan no hire holds has none")
     void theFactsCarryTheCurrentCallAndTheOwnLastSentence() {
         HireRegistry hires = HireRegistry.shared();

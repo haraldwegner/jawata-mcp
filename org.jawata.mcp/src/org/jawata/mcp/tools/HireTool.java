@@ -1118,6 +1118,7 @@ public class HireTool extends NeutralTool {
         Optional<String> handover = continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired))
             .isPresent() ? Optional.empty()
             : principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().takeHandover(principal, hired));
+        running.fromHandover(handover.isPresent());
         String briefForTheBrain = handover.map(text -> "HANDOVER: the earlier agent of your seat reached its context size and was closed. Its report:\n"
             + text + "\n\nYOUR BRIEF:\n" + brief).orElse(brief);
         try {

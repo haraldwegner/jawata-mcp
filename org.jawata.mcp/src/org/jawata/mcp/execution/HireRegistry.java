@@ -62,6 +62,8 @@ public final class HireRegistry {
         final HireFacts facts = new HireFacts(System.currentTimeMillis(), "", "", new java.util.concurrent.ConcurrentLinkedDeque<>());
         /** Whether this hire continues its seat's earlier session (28h-bugfixes H24); its facts say continued or new. */
         volatile boolean continued;
+        /** Whether this hire started clean from the report of an earlier hire of its seat that reached its size (28h-bugfixes H15). */
+        volatile boolean fromHandover;
         /** The packages this hire has claimed to work in (Stage 24, M13); empty when it claimed none, and emptied when the hire ends. */
         volatile java.util.Set<String> claims = java.util.Set.of();
         /** When the claims were made, in milliseconds. */
@@ -142,6 +144,11 @@ public final class HireRegistry {
         /** Says whether this hire continues its seat's earlier session, which its facts show as continued or new (28h-bugfixes H24). */
         public void continuing(boolean earlierSession) {
             hire.continued = earlierSession;
+        }
+
+        /** Says that this hire started clean from an earlier hire's report, which its facts show (28h-bugfixes H15). */
+        public void fromHandover(boolean handedOver) {
+            hire.fromHandover = handedOver;
         }
 
         /** The progress lines this hire has written for its lead (28h z85). */
@@ -1596,7 +1603,8 @@ public final class HireRegistry {
             : hire.facts.waiting || waitsInACall ? "waiting" : "working");
         facts.put("sinceSeconds", Math.max(0, now - hire.facts.stateSinceMs) / 1000);
         // 28h-bugfixes H24: whether this agent carries on its seat's earlier session or started a new one
-        facts.put("session", hire.continued ? "continued" : "new");
+        // 28h-bugfixes H15: or it started clean from the report of the earlier hire of its seat, which reached its size
+        facts.put("session", hire.fromHandover ? "from a handover" : hire.continued ? "continued" : "new");
         if (waitsInACall && !hire.closed) {
             facts.put("waitingOn", hire.facts.waitingOn);
         }
