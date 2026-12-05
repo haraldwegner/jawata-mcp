@@ -805,6 +805,19 @@ class PrincipalBrainTest {
         assertEquals(List.of(AgentFace.NO_BRAIN), none);
     }
 
+    @Test
+    @DisplayName("28h-bugfixes H35: main's brain, and its side discussion, run without a wall clock, as every hire does; a turn of main's longer than "
+        + "thirty minutes was reaped in the middle of its work (his report 2026-12-05)")
+    void mainsBrainHasNoWallClock() {
+        String setting = "{\"command\":[\"" + inJson(fake.command().get(0)) + "\",\"" + inJson(fake.command().get(1)) + "\"],\"env\":{\"FAKE_ACP_STATE\":\""
+            + inJson(dir.toString()) + "\"}}";
+        EngineApi engine = engineWith(Map.of(PrincipalBrain.SETTING, setting));
+
+        assertAll(
+            () -> assertEquals(HiredBrain.Ceilings.none(), PrincipalBrain.over(engine, dir).ceilings(), "main"),
+            () -> assertEquals(HiredBrain.Ceilings.none(), PrincipalBrain.forSide(engine, dir).ceilings(), "the side discussion"));
+    }
+
     /** A registry or setting entry for the fake brain, offering {@code models}. */
     private String fakeOffering(String models) {
         return "{\"command\":[\"" + inJson(fake.command().get(0)) + "\",\"" + inJson(fake.command().get(1)) + "\"],\"env\":{\"FAKE_ACP_STATE\":\""

@@ -167,8 +167,9 @@ public final class PrincipalBrain implements AgentBrain {
         Set<String> codeChanging = codeChangingTools(definitions);
         // D51: who hires whom is what the seat files of the seats folder declare, laid over the signed tree.
         Hirer hirer = new Hirer(SeatTree.forSetting(engine.settings().get(ScheduledHires.SEATS_SETTING), codeChanging).tree(), Map.of(), codeChanging);
+        // 28h-bugfixes H35: main runs without a wall clock, as every hire does (z132); thirty minutes reaped main in the middle of a long turn
         PrincipalBrain principal = new PrincipalBrain(HostProcesses.system(), program, HireSite.in(workingDirectory), self, tools, hirer,
-            HiredBrain.Ceilings.of(Duration.ofMinutes(30)), () -> seats.text("main"));
+            HiredBrain.Ceilings.none(), () -> seats.text("main"));
         principal.preferredModel = model;
         // 28h-bugfixes D3: the program named the way the choice above named it, and the size the Seats page chose for main
         principal.kind = stored.isPresent() ? org.jawata.mcp.execution.SeatHire.Brain.named(stored.get().brain())
@@ -782,5 +783,9 @@ public final class PrincipalBrain implements AgentBrain {
         synchronized (records) {
             return List.copyOf(records);
         }
+    }
+
+    HiredBrain.Ceilings ceilings() {
+        return this.ceilings;
     }
 }
