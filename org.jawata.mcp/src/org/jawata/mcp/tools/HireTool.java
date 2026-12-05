@@ -1109,10 +1109,17 @@ public class HireTool extends NeutralTool {
         // 28h z130: the tree before the brain runs, so a stopped hire can say what it left behind.
         org.jawata.mcp.execution.TreeAttribution census = base.workingDirectory() == null ? null
             : org.jawata.mcp.execution.TreeAttribution.before(host, base.workingDirectory());
+        // 28h-bugfixes H15: a hire that does not continue its seat's session because the earlier one reached its compaction size is handed that
+        // one's report, so it does not start blank; taken here, after every refusal, so a refused hire does not use it up
+        Optional<String> handover = continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired))
+            .isPresent() ? Optional.empty()
+            : principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().takeHandover(principal, hired));
+        String briefForTheBrain = handover.map(text -> "HANDOVER: the earlier agent of your seat reached its context size and was closed. Its report:\n"
+            + text + "\n\nYOUR BRIEF:\n" + brief).orElse(brief);
         try {
             brainProgram = acp;
             // 28h-bugfixes H27 (b): its compile check counts only the errors in the files this hire holds
-            proposal = run.issue(seat, base, brief, steps, new ToolGateRunner(registry.get(), running::claims),
+            proposal = run.issue(seat, base, briefForTheBrain, steps, new ToolGateRunner(registry.get(), running::claims),
                 hiddenTools, acp);
         } catch (IOException e) {
             return ToolResponse.error("INTERNAL_ERROR",
@@ -1144,8 +1151,10 @@ public class HireTool extends NeutralTool {
             return stoppedAnswer(running, leftChanged(census));
         }
 
-        return account(new RanHire(call, landsIn, hirer, hired, brief, seat, modelFromRegistry, declaredTree, deciding, steps, endpoint,
-            dialect, containment, base, principalSession, running, proposal, brainProgram, hiresThatEnded));
+        RanHire ran = new RanHire(call, landsIn, hirer, hired, brief, seat, modelFromRegistry, declaredTree, deciding, steps, endpoint,
+            dialect, containment, base, principalSession, running, proposal, brainProgram, hiresThatEnded);
+        ran.startedFromHandover = handover.isPresent();
+        return account(ran);
     }
 
     /** Everything admission decided and the run produced, which {@link #account} turns into the hire's answer (28h, design step 4). */
@@ -1165,6 +1174,8 @@ public class HireTool extends NeutralTool {
         public Hire hire = new Hire();
 		public Optional<Program> brainProgram;
         public List<Event> hiresThatEnded;
+        /** Whether it started from the handover of an earlier hire of its seat that reached its compaction size (28h-bugfixes H15). */
+        public boolean startedFromHandover;
 
         public RanHire(HireCall call, LearnerEventStore landsIn, String hirer, String hired, String brief,
                 SeatHire seat, boolean modelFromRegistry, Loaded declaredTree, Hirer deciding, List<GatedStep> steps,
@@ -1299,8 +1310,14 @@ public class HireTool extends NeutralTool {
         ran.principalSession.ifPresent(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().afterAHire(principal, ran.hire.getHired(),
             ran.hire.getProposal().outcome().brainSessionId(), ran.hire.getRunning().name(), ran.hire.getProposal().outcome().clean(), pastItsSize));
         if (pastItsSize) {
-            data.put("nextHireOfThisSeat", "starts a clean session: this one reached the seat's compaction size at "
+            // 28h-bugfixes H15: the next hire of the seat starts clean, from this one's report
+            ran.principalSession.ifPresent(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().handOver(principal, ran.hire.getHired(),
+                org.jawata.mcp.execution.HireReport.handoverOf(ran.hire.getProposal().outcome().text())));
+            data.put("nextHireOfThisSeat", "starts a clean session from this one's report: this one reached the seat's compaction size at "
                 + (cut.isPresent() ? cut.getAsLong() : reachedAt.getAsLong()) + " tokens");
+        }
+        if (ran.startedFromHandover) {
+            data.put("startedFrom", "the report of the earlier agent of this seat, which reached its compaction size");
         }
         // WHY it was not clean: a `false` above told a reader nothing while the exit status and the
         // last of stderr sat in a record file the run's own scratch cleanup could remove. Measured

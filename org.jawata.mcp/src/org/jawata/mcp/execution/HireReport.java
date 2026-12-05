@@ -204,6 +204,14 @@ public final class HireReport {
         }
     }
 
+    /**
+     * What a hire that reached its seat's compaction size hands to the next hire of its seat (28h-bugfixes H15): the summary under the last
+     * REPORT line of its answer, read as {@link #summaryOf} reads it for the lead.
+     */
+    public static String handoverOf(String answerText) {
+        return summaryOf(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("answer", answerText == null ? "" : answerText));
+    }
+
     /** The summary the brain wrote under its last REPORT line; without one, a line that says so, never the rest of the answer. */
     private static String summaryOf(JsonNode answer) {
         String text = textOf(answer.path("answer"));

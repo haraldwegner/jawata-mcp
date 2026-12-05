@@ -2786,6 +2786,30 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H15: the next hire of a seat whose earlier agent reached its compaction size starts from that agent's report, once, and its answer says so")
+    void aHireAfterOnePastItsSizeStartsFromItsReport() throws Exception {
+        Map<String, Object> program = theStandInAcpProgram();
+        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
+        Path seat = seatFile(CATALOGUER_SEAT);
+        Map<String, Object> without = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied("principal-h15-none"),
+            () -> hire.execute(hireWithBrief(seat, "ASKTRANSCRIPT"))));
+        String key = "principal-h15-handed";
+        org.jawata.mcp.execution.SeatBrainSessions.shared().handOver(key, String.valueOf(without.get("hired")), "EARLIERWORD: the slice is half done");
+
+        Map<String, Object> handed = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key),
+            () -> hire.execute(hireWithBrief(seat, "ASKTRANSCRIPT"))));
+        Map<String, Object> after = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key),
+            () -> hire.execute(hireWithBrief(seat, "ASKTRANSCRIPT"))));
+
+        assertAll(
+            () -> assertEquals("does not know", without.get("answer"), "CONTROL: a hire with no handover was told the earlier report: " + without),
+            () -> assertEquals("knows", handed.get("answer"), "the hire after one past its size was not given that one's report: " + handed),
+            () -> assertTrue(String.valueOf(handed.get("startedFrom")).contains("reached its compaction size"), "the answer does not say it started from a handover: " + handed),
+            () -> assertEquals("does not know", after.get("answer"), "the handover was given a second time: " + after),
+            () -> assertFalse(after.containsKey("startedFrom"), "a hire with no handover says it started from one: " + after));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes H8 (e), F14: a hire that names fixes is a new agent: it continues neither the session nor the name of the hire it corrects, and a plain later hire continues the successor")
     void aHireThatFixesAnotherIsANewAgent() throws Exception {
         Map<String, Object> program = theStandInAcpProgram();

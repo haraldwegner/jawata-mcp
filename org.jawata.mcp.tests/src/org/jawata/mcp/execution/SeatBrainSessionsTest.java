@@ -52,4 +52,18 @@ class SeatBrainSessionsTest {
             () -> assertEquals(Optional.empty(), sessions.nameOf("h12-chat", "pm"), "the next hire is shown under the name of the agent it replaces"),
             () -> assertEquals(Optional.of("dev-session-2"), sessions.recall("h12-chat", "developer"), "CONTROL: a clean run under its size is not continued"));
     }
+
+    @Test
+    @DisplayName("28h-bugfixes H15: a handover is kept per principal and seat and given once; an empty report leaves none")
+    void aHandoverIsGivenOnce() {
+        SeatBrainSessions sessions = new SeatBrainSessions(() -> 0L);
+        sessions.handOver("h15-chat", "pm", "  half done: steps 1 to 3 passed  ");
+        sessions.handOver("h15-chat", "developer", " ");
+
+        assertAll(
+            () -> assertEquals(Optional.empty(), sessions.takeHandover("h15-chat", "chief-engineer"), "another seat was handed the pm's report"),
+            () -> assertEquals(Optional.of("half done: steps 1 to 3 passed"), sessions.takeHandover("h15-chat", "pm")),
+            () -> assertEquals(Optional.empty(), sessions.takeHandover("h15-chat", "pm"), "the handover was given twice"),
+            () -> assertEquals(Optional.empty(), sessions.takeHandover("h15-chat", "developer"), "an empty report was kept as a handover"));
+    }
 }

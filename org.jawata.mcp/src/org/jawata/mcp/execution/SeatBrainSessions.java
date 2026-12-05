@@ -85,6 +85,23 @@ public final class SeatBrainSessions {
         }
     }
 
+    private final Map<String, String> handovers = new ConcurrentHashMap<>();
+
+    /**
+     * Keeps what a hire that reached its seat's compaction size hands to the next hire of its seat in this principal session (28h-bugfixes
+     * H15): that next hire starts a clean session (H12) and is given this text, the report the earlier one wrote, so it does not start blank.
+     */
+    public void handOver(String principalSession, String seat, String report) {
+        if (report != null && !report.isBlank()) {
+            handovers.put(key(principalSession, seat), report.strip());
+        }
+    }
+
+    /** The handover kept for the next hire of {@code seat} in {@code principalSession}, given once: taking it removes it. */
+    public Optional<String> takeHandover(String principalSession, String seat) {
+        return Optional.ofNullable(handovers.remove(key(principalSession, seat)));
+    }
+
     private static String key(String principalSession, String seat) {
         return principalSession + "\n" + seat;
     }
