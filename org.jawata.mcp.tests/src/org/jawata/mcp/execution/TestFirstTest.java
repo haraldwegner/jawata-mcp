@@ -45,7 +45,7 @@ class TestFirstTest {
     @Test
     @DisplayName("a test written, seen failing, then the production code, then a passing run, has nothing to say")
     void redThenGreenIsRight() {
-        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
 
         assertTrue(violations.isEmpty(), "the right order was refused: " + violations);
     }
@@ -53,7 +53,7 @@ class TestFirstTest {
     @Test
     @DisplayName("production code written before any test was seen failing is named, with the file and the call")
     void productionBeforeRedIsNamed() {
-        List<String> violations = TestFirst.violations(List.of(edit(PRODUCTION), write(TEST), runTests(), runTests()), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(edit(PRODUCTION), write(TEST), runTests(), runTests()), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
 
         assertAll(
             () -> assertEquals(1, violations.size(), violations.toString()),
@@ -65,7 +65,7 @@ class TestFirstTest {
     @Test
     @DisplayName("a run that ran no test (a compile error) is not a red, so the production code after it is named")
     void aCompileErrorIsNotARed() {
-        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(Run.NOT_RUN, Run.GREEN), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(Run.NOT_RUN, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
 
         assertTrue(violations.stream().anyMatch(v -> v.contains("before a test was seen failing")), violations.toString());
     }
@@ -73,7 +73,7 @@ class TestFirstTest {
     @Test
     @DisplayName("a test that passed before the production code was written was never seen failing, so the production code is named")
     void aTestThatPassedFirstIsNotARed() {
-        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(Run.GREEN, Run.GREEN), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(Run.GREEN, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
 
         assertTrue(violations.stream().anyMatch(v -> v.contains("before a test was seen failing")), violations.toString());
     }
@@ -81,8 +81,7 @@ class TestFirstTest {
     @Test
     @DisplayName("live (z5): a stub written after the test that makes the next run fail for the behaviour is the way to a red where no tool adds the empty method, and is not named")
     void aStubAfterTheTestThatTheNextRunFailsOnIsNotNamed() {
-        List<String> violations = TestFirst.violations(
-            List.of(write(TEST), edit(PRODUCTION), runTests(), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), edit(PRODUCTION), runTests(), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
 
         assertTrue(violations.isEmpty(), "the stub the live developer needed was refused: " + violations);
     }
@@ -90,8 +89,8 @@ class TestFirstTest {
     @Test
     @DisplayName("production code written after the test but followed by a passing run, or by no run, was never seen failing and is named")
     void productionAfterTheTestIsNamedWhenNoRedFollowsIt() {
-        List<String> passing = TestFirst.violations(List.of(write(TEST), edit(PRODUCTION), runTests()), List.of(Run.GREEN), null, path -> java.util.Optional.empty());
-        List<String> unrun = TestFirst.violations(List.of(write(TEST), edit(PRODUCTION)), List.of(), null, path -> java.util.Optional.empty());
+        List<String> passing = TestFirst.violations(List.of(write(TEST), edit(PRODUCTION), runTests()), List.of(Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
+        List<String> unrun = TestFirst.violations(List.of(write(TEST), edit(PRODUCTION)), List.of(), null, path -> java.util.Optional.empty(), command1 -> false);
 
         assertAll(
             () -> assertTrue(passing.stream().anyMatch(v -> v.contains("before a test was seen failing") && v.contains("call 2")), passing.toString()),
@@ -104,8 +103,8 @@ class TestFirstTest {
         // absolute on every platform: "/w/..." has no drive letter on Windows, so it is no absolute path there and was read as given (CI, 2026-11-20)
         java.nio.file.Path root = java.nio.file.Path.of("/w/test/proj").toAbsolutePath();
 
-        List<String> production = TestFirst.violations(List.of(edit(root.resolve("src").resolve("Foo.java").toString()), runTests()), List.of(Run.RED), root, path -> java.util.Optional.empty());
-        List<String> tests = TestFirst.violations(List.of(write(root.resolve("src").resolve("test").resolve("FooTest.java").toString()), runTests()), List.of(Run.RED), root, path -> java.util.Optional.empty());
+        List<String> production = TestFirst.violations(List.of(edit(root.resolve("src").resolve("Foo.java").toString()), runTests()), List.of(Run.RED), root, path -> java.util.Optional.empty(), command -> false);
+        List<String> tests = TestFirst.violations(List.of(write(root.resolve("src").resolve("test").resolve("FooTest.java").toString()), runTests()), List.of(Run.RED), root, path -> java.util.Optional.empty(), command1 -> false);
 
         assertAll(
             () -> assertTrue(production.stream().anyMatch(v -> v.contains("before a test was seen failing")), production.toString()),
@@ -115,12 +114,8 @@ class TestFirstTest {
     @Test
     @DisplayName("C27 audit: each new behaviour needs its own red, so production code after a second test that no new red preceded is named, and with its red it is not")
     void aSecondBehaviourNeedsItsOwnRed() {
-        List<String> noSecondRed = TestFirst.violations(
-            List.of(write(TEST), runTests(), edit(PRODUCTION), runTests(), edit(TEST), edit(PRODUCTION), runTests()),
-            List.of(Run.RED, Run.GREEN, Run.GREEN), null, path -> java.util.Optional.empty());
-        List<String> withSecondRed = TestFirst.violations(
-            List.of(write(TEST), runTests(), edit(PRODUCTION), runTests(), edit(TEST), runTests(), edit(PRODUCTION), runTests()),
-            List.of(Run.RED, Run.GREEN, Run.RED, Run.GREEN), null, path -> java.util.Optional.empty());
+        List<String> noSecondRed = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests(), edit(TEST), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
+        List<String> withSecondRed = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests(), edit(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN, Run.RED, Run.GREEN), null, path -> java.util.Optional.empty(), command1 -> false);
 
         assertAll(
             () -> assertTrue(noSecondRed.stream().anyMatch(v -> v.contains("before a test was seen failing")), noSecondRed.toString()),
@@ -130,7 +125,7 @@ class TestFirstTest {
     @Test
     @DisplayName("C27 audit: when the test run after the code showed no result at all (the tool failed, as it does on Maven and Eclipse plug-in projects), the breach says so and does not claim the test passed")
     void aRunThatShowedNoResultIsSaidSo() {
-        List<String> violations = TestFirst.violations(List.of(write(TEST), edit(PRODUCTION), runTests()), List.of(Run.NOT_RUN), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), edit(PRODUCTION), runTests()), List.of(Run.NOT_RUN), null, path -> java.util.Optional.empty(), command -> false);
 
         assertTrue(violations.stream().anyMatch(v -> v.contains("before a test was seen failing") && v.contains("showed no result")), violations.toString());
     }
@@ -138,7 +133,7 @@ class TestFirstTest {
     @Test
     @DisplayName("production code that no passing run follows is named")
     void noGreenAfterTheLastProductionChangeIsNamed() {
-        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION)), List.of(Run.RED), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION)), List.of(Run.RED), null, path -> java.util.Optional.empty(), command -> false);
 
         assertAll(
             () -> assertEquals(1, violations.size(), violations.toString()),
@@ -148,8 +143,7 @@ class TestFirstTest {
     @Test
     @DisplayName("a passing run that came before the last production change does not count for it")
     void aGreenBeforeTheLastChangeDoesNotCount() {
-        List<String> violations = TestFirst.violations(
-            List.of(write(TEST), runTests(), edit(PRODUCTION), runTests(), edit(PRODUCTION)), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests(), edit(PRODUCTION)), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
 
         assertTrue(violations.stream().anyMatch(v -> v.contains("no passing run")), violations.toString());
     }
@@ -157,8 +151,8 @@ class TestFirstTest {
     @Test
     @DisplayName("a document and a test file are never production code, and a run with no production change has nothing to order")
     void documentsAndTestsAreNotProduction() {
-        List<String> notes = TestFirst.violations(List.of(write("/w/docs/plan.md"), write(TEST), runTests()), List.of(Run.RED), null, path -> java.util.Optional.empty());
-        List<String> reading = TestFirst.violations(List.of(read(), runTests()), List.of(Run.GREEN), null, path -> java.util.Optional.empty());
+        List<String> notes = TestFirst.violations(List.of(write("/w/docs/plan.md"), write(TEST), runTests()), List.of(Run.RED), null, path -> java.util.Optional.empty(), command -> false);
+        List<String> reading = TestFirst.violations(List.of(read(), runTests()), List.of(Run.GREEN), null, path -> java.util.Optional.empty(), command1 -> false);
 
         assertAll(
             () -> assertTrue(notes.isEmpty(), notes.toString()),
@@ -168,7 +162,7 @@ class TestFirstTest {
     @Test
     @DisplayName("a run_tests call whose result was not recorded counts as no run, never as a red")
     void anUnrecordedRunIsNotARed() {
-        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(), null, path -> java.util.Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests()), List.of(), null, path -> java.util.Optional.empty(), command -> false);
 
         assertTrue(violations.stream().anyMatch(v -> v.contains("before a test was seen failing")), violations.toString());
     }
@@ -223,12 +217,10 @@ class TestFirstTest {
             : productionInAFixturesFolder.equals(path) ? Optional.of(false) : Optional.empty();
         java.util.function.Function<String, Optional<Boolean>> noModel = path -> Optional.empty();
 
-        List<String> custom = TestFirst.violations(List.of(write(testInACustomRoot), runTests(), edit(PRODUCTION), runTests()),
-            List.of(Run.RED, Run.GREEN), null, model);
-        List<String> customByPathRule = TestFirst.violations(List.of(write(testInACustomRoot), runTests(), edit(PRODUCTION), runTests()),
-            List.of(Run.RED, Run.GREEN), null, noModel);
-        List<String> fixtures = TestFirst.violations(List.of(edit(productionInAFixturesFolder), runTests()), List.of(Run.RED), null, model);
-        List<String> fixturesByPathRule = TestFirst.violations(List.of(edit(productionInAFixturesFolder), runTests()), List.of(Run.RED), null, noModel);
+        List<String> custom = TestFirst.violations(List.of(write(testInACustomRoot), runTests(), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN), null, model, command -> false);
+        List<String> customByPathRule = TestFirst.violations(List.of(write(testInACustomRoot), runTests(), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN), null, noModel, command1 -> false);
+        List<String> fixtures = TestFirst.violations(List.of(edit(productionInAFixturesFolder), runTests()), List.of(Run.RED), null, model, command2 -> false);
+        List<String> fixturesByPathRule = TestFirst.violations(List.of(edit(productionInAFixturesFolder), runTests()), List.of(Run.RED), null, noModel, command3 -> false);
 
         assertAll(
             () -> assertTrue(custom.isEmpty(), "a test the model marks was read as production code: " + custom),
@@ -281,13 +273,13 @@ class TestFirstTest {
                 "with the predicate the jawata shell call takes the first run (a green), so the run_tests calls after it are left without one"),
             () -> assertTrue(TestFirst.violations(jawataShell, List.of(Run.RED, Run.RED, Run.GREEN), null, path -> Optional.empty(),
                 org.jawata.mcp.access.TestCommands::runsTests).isEmpty(), "with the predicate the jawata shell call takes a run of its own"),
-            () -> assertTrue(TestFirst.violations(jawataShell, redGreen, null, path -> Optional.empty()).isEmpty(),
+            () -> assertTrue(TestFirst.violations(jawataShell, redGreen, null, path -> Optional.empty(), command -> false).isEmpty(),
                 "the four-argument form counts the same jawata shell call as no run"),
             () -> assertTrue(TestFirst.violations(bareShell, redGreen, null, path -> Optional.empty(), org.jawata.mcp.access.TestCommands::runsTests).isEmpty(),
                 "a bare shell call is no run with the predicate"),
             () -> assertTrue(TestFirst.violations(bash, redGreen, null, path -> Optional.empty(), org.jawata.mcp.access.TestCommands::runsTests).isEmpty(),
                 "a Bash call is no run with the predicate"),
-            () -> assertTrue(TestFirst.violations(runTestsOnly, redGreen, null, path -> Optional.empty()).isEmpty(), "a run_tests call is a run in the four-argument form"),
+            () -> assertTrue(TestFirst.violations(runTestsOnly, redGreen, null, path -> Optional.empty(), command1 -> false).isEmpty(), "a run_tests call is a run in the four-argument form"),
             () -> assertTrue(TestFirst.violations(runTestsOnly, redGreen, null, path -> Optional.empty(), org.jawata.mcp.access.TestCommands::runsTests).isEmpty(),
                 "a run_tests call is a run in the five-argument form"));
     }
@@ -295,9 +287,7 @@ class TestFirstTest {
     @Test
     @DisplayName("28h z209b T5 CONTROL: the brain's own shell call, named shell without the prefix, consumes no run, so the run_tests calls take the runs")
     void aShellCallWithoutThePrefixConsumesNoRun() {
-        List<String> violations = TestFirst.violations(
-            List.of(write(TEST), callNamed("shell", "mvn -Dtest=FooTest test"), runTests(), edit(PRODUCTION), runTests()),
-            List.of(Run.RED, Run.GREEN), null, path -> Optional.empty());
+        List<String> violations = TestFirst.violations(List.of(write(TEST), callNamed("shell", "mvn -Dtest=FooTest test"), runTests(), edit(PRODUCTION), runTests()), List.of(Run.RED, Run.GREEN), null, path -> Optional.empty(), command -> false);
 
         assertTrue(violations.isEmpty(), "the brain's own shell call consumed a run: " + violations);
     }

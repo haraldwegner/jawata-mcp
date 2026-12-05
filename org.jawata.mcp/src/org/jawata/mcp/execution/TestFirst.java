@@ -36,22 +36,10 @@ public final class TestFirst {
     }
 
     /**
-     * What is wrong with the order in which a worker wrote tests, ran them and wrote production code; empty when it is right. Each new test the
-     * worker writes asks for its own red, so a second behaviour is held to the order the first was.
+     * What is wrong with the order in which a worker wrote tests, ran them and wrote production code; empty when it is right.
      *
-     * @param root the folder the worker ran in, or null when it is not known: the folders that mark a test are read below it, so a project
-     *             that lives under a folder named {@code test} still has production code
-     * @param modelSaysTest for a file in full, whether the loaded model marks it as test code, or empty when the model does not hold the
-     *                      place: the model decides where it holds the file, and the path rule only where it does not (28h-C27-24)
-     */
-    public static List<String> violations(List<ToolCall> made, List<Run> runs, Path root, Function<String, Optional<Boolean>> modelSaysTest) {
-        return violations(made, runs, root, modelSaysTest, command -> false);
-    }
-
-    /**
-     * The same check as the four-argument form, told which shell commands run a test.
-     *
-     * @param runsATest for the command of a call of the jawata shell tool, whether it runs a test; the four-argument form says none does
+     * @param runsATest for the command of a call of the jawata shell tool, whether it runs a test; a predicate that answers false for every
+     *                  command leaves such a call without a run
      */
     public static List<String> violations(List<ToolCall> made, List<Run> runs, Path root, Function<String, Optional<Boolean>> modelSaysTest,
             java.util.function.Predicate<String> runsATest) {
