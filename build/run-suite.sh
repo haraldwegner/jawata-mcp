@@ -309,6 +309,42 @@ END {
         printf "shard %d: %ds planned\n", s, load[s] > "/dev/stderr";
 }' "$ALL_CLASSES"
 
+# 2b. THE SHORT GATES BEFORE THE SUITE (28h-bugfixes H33 (b), 2026-12-05, his words: "The suite runs as a last check and not ... ten
+# times"). The hollow-wiring gate (about two minutes) and the end-to-end gate (about four) need only the fresh dist the staleness check
+# guarantees, nothing the shards produce, and used to run after them: a failure cost a whole suite. They run here, after the /tmp
+# snapshot, so what they leave in /tmp is still swept at the end. Why each exists is told where they used to run, after the shards.
+#
+# EXIT 2 IS NOT A PASS. The hollow-wiring gate answers 2 when it could not run at all — no dist, a dead resident, an empty scan — and
+# reading that as green is how a gate becomes decoration. It is failed here, distinctly, so the reason is visible.
+# build/release-gate.sh runs both alone, before the suite, and passes JAWATA_SKIP_UNWIRED=1 and JAWATA_SKIP_E2E=1 here; the run says so.
+if [ "${JAWATA_SKIP_UNWIRED:-0}" = "1" ]; then
+    echo "note: JAWATA_SKIP_UNWIRED=1 — the hollow-wiring gate did NOT run in this suite run; the caller ran it on its own."
+else
+"$ROOT/build/unwired-gate.sh"
+UNWIRED=$?
+if [ "$UNWIRED" -eq 2 ]; then
+    echo "FAILED: the hollow-wiring gate could NOT RUN (exit 2). That is not a pass —" \
+         "no dist, no resident, or an empty scan means NOTHING was checked. No shard was started."
+    exit 2
+elif [ "$UNWIRED" -ne 0 ]; then
+    echo "FAILED: the hollow-wiring gate. No shard was started."
+    exit "$UNWIRED"
+fi
+fi
+# Opt out with JAWATA_SKIP_E2E=1 when you are iterating on something it cannot reach — and the run SAYS it skipped, because a gate that
+# can be silently skipped is a gate that reports nothing while looking green.
+if [ "${JAWATA_SKIP_E2E:-0}" = "1" ]; then
+    echo "note: JAWATA_SKIP_E2E=1 — the end-to-end gate did NOT run. This run has" \
+         "NOT exercised the product's own front door."
+else
+    "$ROOT/build/end-to-end-test.sh"
+    E2E=$?
+    if [ "$E2E" -ne 0 ]; then
+        echo "FAILED: the end-to-end gate. Read $OUT/../end-to-end.log or re-run it alone. No shard was started."
+        exit "$E2E"
+    fi
+fi
+
 # 3. Launch the shards in parallel. Each JVM is told its FAIR SHARE of the
 #    cores — otherwise every shard sizes GC/JIT/pool threads for the whole
 #    machine and they thrash each other (measured: 6 unpinned shards were
@@ -538,54 +574,11 @@ fi
 # for. Its subject is code that was BUILT AND NOT WIRED — something you want to hear
 # about while you still remember writing it, not a day later from CI.
 #
-# It needs exactly what this script has already produced: a fresh dist, which the
-# staleness check above guarantees. It costs about two minutes. CI keeps its copy as
-# the backstop; this is where it must fire FIRST.
-#
-# EXIT 2 IS NOT A PASS. The gate answers 2 when it could not run at all — no dist, a
-# dead resident, an empty scan — and reading that as green is how a gate becomes
-# decoration. It is failed here, distinctly, so the reason is visible.
-#
-# 2026-12-05 (28h-bugfixes H33): build/release-gate.sh runs this gate BEFORE the suite, alone, and passes JAWATA_SKIP_UNWIRED=1 here,
-# so a hollow member costs three minutes and not a whole suite; the run says it skipped it.
-if [ "${JAWATA_SKIP_UNWIRED:-0}" = "1" ]; then
-    echo "note: JAWATA_SKIP_UNWIRED=1 — the hollow-wiring gate did NOT run in this suite run; the caller ran it on its own."
-else
-"$ROOT/build/unwired-gate.sh"
-UNWIRED=$?
-if [ "$UNWIRED" -eq 2 ]; then
-    echo "FAILED: the hollow-wiring gate could NOT RUN (exit 2). That is not a pass —" \
-         "no dist, no resident, or an empty scan means NOTHING was checked."
-    exit 2
-elif [ "$UNWIRED" -ne 0 ]; then
-    exit "$UNWIRED"
-fi
-fi
-
-# AND THE END-TO-END GATE, for the same reason and found the same way. It was the
-# THIRD gate discovered running from exactly one line of release.yml and nowhere
-# else — and unlike the hollow-wiring one it drives the shipped jar over its own
-# JSON-RPC front door, which is the only place several promises are observable at
-# all. 104 of its assertions test code through that door.
-#
-# It costs about four minutes and it is the difference between hearing "the front
-# door stopped answering" while you are writing the change and hearing it from a
-# release job forty-five minutes in, which is where it was actually heard.
-#
-# Opt out with JAWATA_SKIP_E2E=1 when you are iterating on something it cannot
-# reach — and the run SAYS it skipped, because a gate that can be silently
-# skipped is a gate that reports nothing while looking green.
-if [ "${JAWATA_SKIP_E2E:-0}" = "1" ]; then
-    echo "note: JAWATA_SKIP_E2E=1 — the end-to-end gate did NOT run. This run has" \
-         "NOT exercised the product's own front door."
-else
-    "$ROOT/build/end-to-end-test.sh"
-    E2E=$?
-    if [ "$E2E" -ne 0 ]; then
-        echo "FAILED: the end-to-end gate. Read $OUT/../end-to-end.log or re-run it alone."
-        exit "$E2E"
-    fi
-fi
+# It needs only a fresh dist, which the staleness check guarantees. It costs about two
+# minutes. CI keeps its copy as the backstop; this is where it must fire FIRST.
+# 2026-12-05 (28h-bugfixes H33 (b), his words: "The suite runs as a last check"): it and
+# the end-to-end gate now run BEFORE the shards are launched (step 2b above), so a hollow
+# member or a broken front door costs minutes and not a whole suite.
 
 # 2026-10-22 — AND THE RUN LEFT THE SAMPLES AS GIT HAS THEM. Tests that imported a sample in place
 # let Gradle, the compiler and Maven write into the repository for months, git-ignored and so
