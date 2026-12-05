@@ -42,6 +42,37 @@ class FilesToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H21: a developer writes its figures into the sprint's evidence folder and nowhere else, and reads anywhere; a caller of another seat writes as before")
+    void aDeveloperWritesOnlyIntoTheEvidenceFolder(@TempDir Path folder) throws Exception {
+        Path figures = folder.resolve("28h-bugfixes-evidence").resolve("h21-figures.md");
+        Path elsewhere = folder.resolve("docs").resolve("notes.md");
+        Files.createDirectories(elsewhere.getParent());
+        Files.writeString(elsewhere, "the person's notes\n");
+        ToolResponse inside;
+        ToolResponse outside;
+        ToolResponse edited;
+        ToolResponse read;
+        try (org.jawata.mcp.execution.HireRegistry.Registration hire =
+                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "h21 writes figures", "", "", java.util.Optional.empty())) {
+            org.jawata.mcp.execution.HireRegistry.shared().planOpened("plan-h21-developer");
+            org.jawata.mcp.models.CallerIdentity developer = org.jawata.mcp.models.CallerIdentity.supplied("plan-h21-developer");
+            inside = developer.speaking(() -> call("write", Map.of("path", figures.toString(), "content", "red: 1 failed\n")));
+            outside = developer.speaking(() -> call("write", Map.of("path", elsewhere.toString(), "content", "overwritten\n")));
+            edited = developer.speaking(() -> call("edit", Map.of("path", elsewhere.toString(), "oldText", "notes", "newText", "edit")));
+            read = developer.speaking(() -> call("read", Map.of("path", elsewhere.toString())));
+        }
+        ToolResponse anyoneElse = call("write", Map.of("path", folder.resolve("docs").resolve("other.md").toString(), "content", "x\n"));
+
+        assertAll(
+            () -> assertTrue(inside.isSuccess(), "the developer could not write its figures file: " + inside.getError()),
+            () -> assertFalse(outside.isSuccess(), "the developer wrote a document outside the evidence folder"),
+            () -> assertFalse(edited.isSuccess(), "the developer edited a document outside the evidence folder"),
+            () -> assertEquals("the person's notes\n", Files.readString(elsewhere), "the document outside was changed"),
+            () -> assertTrue(read.isSuccess(), "the developer could not read a document"),
+            () -> assertTrue(anyoneElse.isSuccess(), "CONTROL: a caller with no developer seat could not write a document"));
+    }
+
+    @Test
     @DisplayName("28h D57 (j): a document is written, and read back as it was written")
     void aDocumentIsWrittenAndReadBack(@TempDir Path folder) throws Exception {
         Path plan = folder.resolve("docs").resolve("plan.md");

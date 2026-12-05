@@ -86,6 +86,23 @@ public final class FilesTool implements Tool {
         if (!place.isBlank() && !Path.of(place).isAbsolute()) {
             return ToolResponse.invalidParameter(named, "'" + place + "' is not an absolute path; give the whole path from the root");
         }
+        // 28h-bugfixes H21: a developer writes its figures with this tool, and only into the sprint's evidence folder (a folder whose name ends in
+        // -evidence); its code goes through the code-changing tools, and every other document is its leads'. Reading stays open to it.
+        if (List.of("write", "edit", "append_row").contains(action)) {
+            java.util.Optional<String> seat = org.jawata.mcp.models.CallerIdentity.serving()
+                .flatMap(caller -> org.jawata.mcp.execution.HireRegistry.shared().seatOfCaller(caller.id()));
+            if (seat.filter(one -> one.equals("developer") || one.equals("senior-developer")).isPresent()) {
+                boolean inEvidence = false;
+                for (Path folder = Path.of(place).normalize().getParent(); folder != null && !inEvidence; folder = folder.getParent()) {
+                    inEvidence = folder.getFileName() != null && folder.getFileName().toString().endsWith("-evidence");
+                }
+                if (!inEvidence) {
+                    return ToolResponse.invalidParameter("path", "a " + seat.get() + " writes only into the sprint's evidence folder (a folder whose"
+                        + " name ends in -evidence), not " + place + "; put your figures there, and leave other documents to your lead",
+                        "OUTSIDE_EVIDENCE_FOLDER");
+                }
+            }
+        }
         try {
             return switch (action) {
                 case "read" -> read(arguments);
