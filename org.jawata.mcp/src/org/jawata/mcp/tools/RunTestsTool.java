@@ -1910,7 +1910,25 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             // no test noticed) and the abort conversions (changes a test aborted under instead of failing,
             // which PIT itself counts as survivors). Absent on the no-result path above ON PURPOSE — a run
             // that produced nothing must read as "did not answer", never as zero.
-            data.put("errorCount", r.errorCount());
+            // 28h-bugfixes H20 (d), H8: the gate asks for no survivor in the lines the change touched; survivors elsewhere in the class are
+            // reported and not counted, and with no changed line in the classes' files the whole class is judged, as before
+            Map<String, java.util.Set<Integer>> changedLines = Map.of();
+            String unreadDiff = null;
+            try {
+                changedLines = org.jawata.mcp.coverage.GitDiff.read(Path.of(String.valueOf(tests.workingFolder(projectName))), "worktree", null)
+                    .changedLinesByFile;
+            } catch (java.io.IOException | RuntimeException diffFailed) {
+                unreadDiff = diffFailed.getMessage();
+            }
+            org.jawata.mcp.coverage.MutationVerdict verdict =
+                org.jawata.mcp.coverage.MutationVerdict.of(r.survivors, r.abortConversions, changedLines);
+            data.put("errorCount", verdict.errorCount());
+            data.put("judged", unreadDiff == null ? verdict.judged() : "whole class (the changed lines could not be read: " + unreadDiff + ")");
+            data.put("verdict", r.survived + " of " + r.mutationsConsidered() + " mutants survived, " + r.abortConverted
+                + " converted to an abort; the gate counts " + verdict.errorCount() + " of them, judged on the "
+                + (unreadDiff == null ? verdict.judged() : "whole class") + (verdict.elsewhere() > 0 ? "; " + verdict.elsewhere()
+                + " lie outside the changed lines and are listed under survivors" : ""));
+            data.put("survivorsInChangedLines", verdict.inChangedLines());
             data.put("survivors", r.survivors);
             data.put("abortConversions", r.abortConversions);
             StringBuilder note = new StringBuilder();
