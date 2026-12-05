@@ -1211,6 +1211,8 @@ public class HireTool extends NeutralTool {
         data.put("hirer", ran.hire.getHirer());
         data.put("hired", ran.hire.getHired());
         data.put("name", ran.hire.getRunning().name());
+        // 28h-bugfixes H20 (e): the engine version it ran on, the one health_check reports, so a card says which engine did the work
+        data.put("engineVersion", org.jawata.mcp.protocol.McpProtocolHandler.serverVersion());
         // 28h z85: the lines it wrote for its lead while it worked; an empty list is a hire that wrote none, not even a kick-off.
         data.put("progressLines", ran.hire.getRunning().progressLines());
         String corrects = getStringParam(ran.call.getArguments(), "fixes");

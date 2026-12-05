@@ -2786,6 +2786,17 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H20 (e): a hire's answer names the engine version it ran on, the one health_check reports, so the card can say it")
+    void aHiresAnswerNamesTheEngineVersion() throws Exception {
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
+
+        Map<String, Object> answered = dataOf(hire.execute(hireArgs(seatFile(CATALOGUER_SEAT))));
+
+        assertEquals(org.jawata.mcp.protocol.McpProtocolHandler.serverVersion(), answered.get("engineVersion"),
+            "the answer does not name the engine version: " + answered.keySet());
+    }
+
+    @Test
     @DisplayName("28h-bugfixes H15: the next hire of a seat whose earlier agent reached its compaction size starts from that agent's report, once, and its answer says so")
     void aHireAfterOnePastItsSizeStartsFromItsReport() throws Exception {
         Map<String, Object> program = theStandInAcpProgram();
