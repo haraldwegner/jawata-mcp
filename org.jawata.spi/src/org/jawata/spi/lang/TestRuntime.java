@@ -16,6 +16,15 @@ public interface TestRuntime {
     Optional<String> buildAndCheck(String projectName, IProgressMonitor monitor);
 
     /**
+     * The project's source files that do not compile after the last {@link #buildAndCheck} (28h-bugfixes H27 (a)): a test run goes ahead beside
+     * them, and only a test that reaches one is refused. Empty where the language cannot say which files they are, and then a project that does
+     * not compile is refused as a whole, as before.
+     */
+    default List<Path> filesThatDoNotCompile(String projectName) {
+        return List.of();
+    }
+
+    /**
      * The test framework the project's tests run under.
      *
      * @param projectName the project, by the name the language builds it under

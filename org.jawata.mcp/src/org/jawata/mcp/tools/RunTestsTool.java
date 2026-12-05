@@ -409,10 +409,17 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             // Evidence needs compiled classes: build, and refuse honestly on
             // compile errors instead of running tests against stale bytes.
             String buildProblem = tests.buildAndCheck(projectName, new NullProgressMonitor()).orElse(null);
+            // 28h-bugfixes H27 (a), his design of 2026-12-05: a file that does not compile blocks only the tests that reach it, so writers in
+            // parallel do not stop each other. The run goes ahead beside the broken files; a test that reaches one fails with the compiler's
+            // "Unresolved compilation problem", and then the whole answer is the refusal, naming the file (see brokenFilesReached).
+            List<Path> brokenBeside = List.of();
             if (buildProblem != null) {
-                // Every argument was valid; the project's own state declined (S19 dogfood: it was
-                // INVALID_PARAMETER, whose hint sends a caller to re-read the input schema).
-                return ToolResponse.preconditionNotMet(buildProblem, PROJECT_DOES_NOT_COMPILE);
+                brokenBeside = "start".equals(action) ? List.of() : tests.filesThatDoNotCompile(projectName);
+                if (brokenBeside.isEmpty()) {
+                    // Every argument was valid; the project's own state declined (S19 dogfood: it was
+                    // INVALID_PARAMETER, whose hint sends a caller to re-read the input schema).
+                    return ToolResponse.preconditionNotMet(buildProblem, PROJECT_DOES_NOT_COMPILE);
+                }
             }
 
             boolean testng = "testng".equalsIgnoreCase(frameworkRaw);
@@ -508,6 +515,16 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
                 data.put("coverageArtifactId", artifactId);
                 data.put("coverageHint", "Query run_tests(action=coverage_report|"
                     + "coverage_uncovered, artifactId=…) for the evidence.");
+            }
+            if (!brokenBeside.isEmpty()) {
+                List<String> reached = brokenFilesReached(r, brokenBeside);
+                if (!reached.isEmpty()) {
+                    return ToolResponse.preconditionNotMet("Project '" + projectName + "' has files with compile errors and these tests reached them: "
+                        + String.join(", ", reached) + "; tests cannot produce evidence on broken classes. Run compile_workspace for the full list.",
+                        PROJECT_DOES_NOT_COMPILE);
+                }
+                data.put("filesThatDoNotCompileIgnored", brokenBeside.stream().map(path -> path.getFileName().toString()).toList());
+                data.put("filesThatDoNotCompileNote", "these files do not compile and no test of this run reached them, so the run stands beside them");
             }
             appendResult(data, r);
 
@@ -2077,6 +2094,30 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             appendResult(data, r);
         }
         return ToolResponse.success(data, ResponseMeta.builder().build());
+    }
+
+    /**
+     * The broken files a run's tests reached (28h-bugfixes H27 (a)): a test that runs code of a file that does not compile fails with the
+     * compiler's "Unresolved compilation problem". Each such failure names the files whose type its stack trace runs through; one whose trace
+     * names none of them names them all, since the run cannot tell which it reached.
+     */
+    static List<String> brokenFilesReached(ForkedTestRunner.Result r, List<Path> broken) {
+        java.util.Set<String> reached = new java.util.LinkedHashSet<>();
+        for (ForkedTestRunner.CaseResult failure : r.failures) {
+            String text = (failure.message == null ? "" : failure.message) + "\n" + (failure.stackTrace == null ? "" : failure.stackTrace);
+            if (!text.contains("Unresolved compilation")) {
+                continue;
+            }
+            List<String> named = new ArrayList<>();
+            for (Path file : broken) {
+                String type = file.getFileName().toString().replaceFirst("\\.java$", "");
+                if (text.contains("." + type + ".") || text.contains("." + type + "$") || text.contains("." + type + "(")) {
+                    named.add(file.getFileName().toString());
+                }
+            }
+            reached.addAll(named.isEmpty() ? broken.stream().map(path -> path.getFileName().toString()).toList() : named);
+        }
+        return List.copyOf(reached);
     }
 
     /** Map a runner result onto the response shape (shared by run/status/cancel). */

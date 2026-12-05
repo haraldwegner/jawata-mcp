@@ -60,6 +60,22 @@ public final class JavaTestRuntime implements TestRuntime {
     }
 
     @Override
+    public java.util.List<Path> filesThatDoNotCompile(String projectName) {
+        IJavaProject project = projectNamed(projectName);
+        if (project == null) {
+            return java.util.List.of();
+        }
+        // the build verdict's error rows of the last build, one path per file that carries an error; a verdict that cannot be read names none,
+        // and then the project is refused as a whole, as before
+        try {
+            return JavaBuildVerdict.errorsOf(project.getProject()).stream().map(error -> error.filePath()).filter(java.util.Objects::nonNull)
+                .map(Path::of).distinct().toList();
+        } catch (org.eclipse.core.runtime.CoreException unreadable) {
+            return java.util.List.of();
+        }
+    }
+
+    @Override
     public Optional<String> frameworkFor(String projectName, String requested) {
         IJavaProject project = projectNamed(projectName);
         if (project == null) {
