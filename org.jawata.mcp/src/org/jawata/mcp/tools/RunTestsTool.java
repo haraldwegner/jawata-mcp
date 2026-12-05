@@ -1881,8 +1881,10 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
                 }
             }
 
+            // 28h-bugfixes H25 (d): by default the run is ended at 240 s, so the call answers, with what it has or with no-result and why, before
+            // a client that gives a call 300 s gives up on it in silence (seen 2026-12-04: a mutation call on AcpServer, aborted at 300 s, no answer)
             int timeout = Math.min(600, Math.max(30,
-                getIntParam(arguments, "timeoutSeconds", 300)));
+                getIntParam(arguments, "timeoutSeconds", 240)));
             org.jawata.mcp.coverage.MutationService.Result r =
                 new org.jawata.mcp.coverage.MutationService().run(projectName, tests.runtimeClasspath(projectName),
                     tests.workingFolder(projectName), targetClasses, targetTests, sourceRoots, timeout);
