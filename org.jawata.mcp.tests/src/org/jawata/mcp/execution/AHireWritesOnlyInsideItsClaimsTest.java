@@ -119,6 +119,20 @@ class AHireWritesOnlyInsideItsClaimsTest {
     }
 
     @Test
+    void aWriteTheBrainMadeWithoutAskingIsCaughtWhenTheHireEnds() throws Exception {
+        try (Held hire = new Held("plan-h27d-f", "lead-h27d-f", List.of("/ws/app/src/a"))) {
+            List<String> outside = HiredRun.writesOutsideTheClaims("plan-h27d-f", List.of(
+                new ToolCall("Edit", JSON.readTree("{\"file_path\":\"/ws/app/src/b/Theirs.java\"}")),
+                new ToolCall("Write", JSON.readTree("{\"file_path\":\"src/a/Mine.java\"}")),
+                new ToolCall("Read", JSON.readTree("{\"file_path\":\"/ws/app/src/c/Read.java\"}"))), Path.of("/ws/app"));
+
+            assertAll(
+                () -> assertTrue(outside.size() == 1 && outside.get(0).contains("/ws/app/src/b/Theirs.java"),
+                    "the edit outside the claims was not named, or a write inside them or a read was: " + outside));
+        }
+    }
+
+    @Test
     void aJawataRefactoringOutsideTheClaimsWritesNothing() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
         Path root = service.getProjectRoot().toAbsolutePath().normalize();

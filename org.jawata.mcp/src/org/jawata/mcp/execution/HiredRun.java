@@ -518,6 +518,36 @@ public final class HiredRun {
     }
 
     /**
+     * The writes a worker's own editor made outside the files its hire claimed, each as the refusal names it (28h-bugfixes H27 (d)); none for
+     * a hire that claimed no file. Read from the calls the brain made, which the engine sees whether or not the brain asked to make them.
+     *
+     * @param planId the plan id of the hire
+     * @param calls  the tool calls its brain made
+     * @param folder the folder it ran in, from which a relative path is read; null for none
+     */
+    static List<String> writesOutsideTheClaims(String planId, List<ToolCall> calls, Path folder) {
+        List<String> outside = new ArrayList<>();
+        for (ToolCall call : calls) {
+            Optional<String> written = TestFirst.writtenFile(call);
+            if (written.isEmpty()) {
+                continue;
+            }
+            try {
+                Path file = Path.of(written.get());
+                Path inFull = file.isAbsolute() || folder == null ? file : folder.resolve(file);
+                HireRegistry.shared().writeRefusal(planId, List.of(inFull)).ifPresent(why -> {
+                    if (!outside.contains(why)) {
+                        outside.add(why);
+                    }
+                });
+            } catch (java.nio.file.InvalidPathException notAPath) {
+                // a value that is no path names no file to judge
+            }
+        }
+        return outside;
+    }
+
+    /**
      * Design step 9: what a lead's declared checks still leave open between its turns. The checks not yet passed are asked in order, as at the
      * end of a run, and the first that does not pass is what the lead is told to finish; nothing when all of them pass.
      */
@@ -599,6 +629,9 @@ public final class HiredRun {
             notTestFirst.addAll(TestFirst.violations(outcome.toolCalls(), testRuns, base.workingDirectory(), testByModel, testCommandRecognizer));
             notTestFirst.addAll(TestFirst.unseenWrites(outcome.toolCalls(), changed.changed(), changesCodeOf, testByModel));
         }
+        // 28h-bugfixes H27 (d): a worker writes only inside its claims. A brain may write with its own editor without asking (Claude's adapter
+        // does), so the permission check cannot be the only one: the editor calls it made are read here and held to its claims.
+        List<String> outsideClaims = worker ? writesOutsideTheClaims(plan.value(), outcome.toolCalls(), base.workingDirectory()) : List.of();
         int alreadyPassed = plans.currentStep(plan).orElse(-1);
         PlanLedger.Advance last = alreadyPassed >= 0 ? new PlanLedger.Advance(true, alreadyPassed, null) : null;
         for (GatedStep step : planned) {
@@ -622,6 +655,11 @@ public final class HiredRun {
                     + Instructions.parse(brief).size() + " instruction(s), so no check run afterwards proves this step";
                 answerRefusals.add(nothing);
                 gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, nothing);
+            } else if (!outsideClaims.isEmpty()) {
+                String outside = "the worker wrote outside the files it claimed (" + String.join("; ", outsideClaims)
+                    + "), so no check run afterwards proves this step";
+                answerRefusals.add(outside);
+                gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, outside);
             } else if (!notTestFirst.isEmpty()) {
                 // 28h Stage 27 (z5): new behaviour is built test first. A worker whose own record shows production code before a test was seen
                 // failing, or no passing run after it, has not built what its BUILD instruction asked for the way it asked, so no check run
