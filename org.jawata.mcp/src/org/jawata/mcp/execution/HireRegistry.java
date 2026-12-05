@@ -60,6 +60,8 @@ public final class HireRegistry {
         volatile boolean reported;
         /** What the engine itself saw this hire do (Phase 1b H3, held apart at C1b R1). */
         final HireFacts facts = new HireFacts(System.currentTimeMillis(), "", "", new java.util.concurrent.ConcurrentLinkedDeque<>());
+        /** Whether this hire continues its seat's earlier session (28h-bugfixes H24); its facts say continued or new. */
+        volatile boolean continued;
         /** The packages this hire has claimed to work in (Stage 24, M13); empty when it claimed none, and emptied when the hire ends. */
         volatile java.util.Set<String> claims = java.util.Set.of();
         /** When the claims were made, in milliseconds. */
@@ -135,6 +137,11 @@ public final class HireRegistry {
         /** The files and folders this hire holds now (28h-bugfixes H27 (b)): its compile check counts only the errors inside them. */
         public java.util.Set<String> claims() {
             return hire.claims;
+        }
+
+        /** Says whether this hire continues its seat's earlier session, which its facts show as continued or new (28h-bugfixes H24). */
+        public void continuing(boolean earlierSession) {
+            hire.continued = earlierSession;
         }
 
         /** The progress lines this hire has written for its lead (28h z85). */
@@ -1005,6 +1012,35 @@ public final class HireRegistry {
     }
 
     /**
+     * What the continuation of a seat's session is kept under for this caller (28h-bugfixes H24, his decision 2026-12-05: leads reuse their hires):
+     * a principal's own id, and for a running hire its principal followed by the seats from the top down to it, such as {@code main>pm}. A lead
+     * hired again under its earlier name gets a new plan id each time; keyed by that id, its own hires never continued and came with new names
+     * each time (seen 2026-12-04 with the pm's chief engineers and developers). Keyed by the chain, they continue as main's hires do.
+     */
+    public String continuationKey(String callerId) {
+        if (callerId == null || callerId.isEmpty()) {
+            return "";
+        }
+        java.util.LinkedList<String> seats = new java.util.LinkedList<>();
+        String at = callerId;
+        for (int steps = 0; steps < 16 && !at.isEmpty(); steps++) {
+            Running hire = null;
+            for (Running candidate : running) {
+                if (at.equals(candidate.planId)) {
+                    hire = candidate;
+                }
+            }
+            if (hire == null) {
+                break;
+            }
+            seats.addFirst(hire.seat);
+            at = hire.leadId;
+        }
+        // only a chain that reaches a principal is shared: a hire nobody issued keeps its own id, so unrelated hires never share a session
+        return seats.isEmpty() || at.isEmpty() ? callerId : at + ">" + String.join(">", seats);
+    }
+
+    /**
      * Why a write of these files by the caller is refused (28h-bugfixes H27 (d), his design of 2026-12-05): a hire that claimed files writes
      * only inside them, and asks its lead to widen the claim for anything else. None for a caller that is no running hire or claimed no file.
      *
@@ -1535,6 +1571,8 @@ public final class HireRegistry {
         facts.put("state", hire.closed ? (hire.reported ? "ended, report not yet read" : "ended, report not yet kept")
             : hire.facts.waiting || waitsInACall ? "waiting" : "working");
         facts.put("sinceSeconds", Math.max(0, now - hire.facts.stateSinceMs) / 1000);
+        // 28h-bugfixes H24: whether this agent carries on its seat's earlier session or started a new one
+        facts.put("session", hire.continued ? "continued" : "new");
         if (waitsInACall && !hire.closed) {
             facts.put("waitingOn", hire.facts.waitingOn);
         }

@@ -1019,9 +1019,12 @@ public class HireTool extends NeutralTool {
         // D4: a later hire of the same seat in the same principal session continues the brain's own session. Only a caller that sent a session
         // id of its own has one: callers with none share a transport's anonymous bucket, and continuing one of them for another would hand a
         // stranger the earlier conversation.
+        // 28h-bugfixes H24, his decision 2026-12-05: a lead's hires continue as main's do, kept under the chain from the principal down to the lead,
+        // since the lead's own id is new each time it is hired
         Optional<String> principalSession = call.getServing()
             .filter(caller -> caller.origin() == org.jawata.mcp.models.CallerIdentity.Origin.CLIENT_SUPPLIED)
-            .map(org.jawata.mcp.models.CallerIdentity::id);
+            .map(org.jawata.mcp.models.CallerIdentity::id)
+            .map(HireRegistry.shared()::continuationKey);
         // 28h Stage 27 (z26): a pm runs one sprint plan, so a pm hire names it. Without a plan file there is nothing to hold a second pm to, and a pm
         // would start for a few fixes outside any sprint, which is the slicing the chief engineer does.
         String namedPlanFile = getStringParam(call.getArguments(), "boardFile");
@@ -1036,6 +1039,8 @@ public class HireTool extends NeutralTool {
         HireRegistry.Registration running = HireRegistry.shared().begin(hired, brief, getStringParam(call.getArguments(), "task"),
             call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""),
             principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().nameOf(principal, hired)));
+        // 28h-bugfixes H24: its facts say whether it carries on the seat's earlier session or starts a new one
+        running.continuing(principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)).isPresent());
         // 28h D58 (c): the context size at which this hire is told to finish and report, from its seat.
         running.replaceAt(seat.replaceAtTokens());
         // 28h-bugfixes: its card names the program and model from the start, not only once it has answered
