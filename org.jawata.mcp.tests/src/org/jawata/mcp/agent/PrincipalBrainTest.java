@@ -1085,6 +1085,30 @@ class PrincipalBrainTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H11: main's vendor is that of the agent the Seats page stores for main, not an older main setting: the consult starts when main is stored on another vendor")
+    void mainsVendorIsTheOneItsStoredChoiceRunsOn() throws Exception {
+        org.jawata.mcp.execution.SeatBrains.uninstall();
+        Path seats = Files.createDirectories(dir.resolve("h11-seats"));
+        Files.writeString(seats.resolve("main.md"), "---\nname: main\n---\nYou are main.\n");
+        Files.writeString(seats.resolve("consultant.md"), "---\nname: consultant\ncommand: consult\n---\nTHE-MAIN-STANCE of the consultant.\n");
+        String offered = fakeOffering("x=Xray,y=Yankee");
+        String main = fakeOffering("a=Alpha");
+        EngineApi engine = engineWith(Map.of(
+            Hirer.BRAINS_SETTING, "{\"cursor\":" + offered.substring(0, offered.length() - 1) + ",\"vendor\":\"xai\"},"
+                + "\"claude-code\":" + main.substring(0, main.length() - 1) + ",\"vendor\":\"anthropic\"}}",
+            PrincipalBrain.SETTING, main.substring(0, main.length() - 1) + ",\"vendor\":\"xai\"}",
+            org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING, seats.toString(),
+            org.jawata.mcp.engine.SettingKeys.SEATS_BRAINS.name(), "consultant=cursor/Yankee;main=claude-code/Alpha"));
+        PrincipalBrain consultant = PrincipalBrain.forConsult(engine, dir);
+        try {
+            String said = ask(consultant, "WHICHMODEL", new ArrayList<>());
+            assertEquals("y", said, "the consult was refused although main is stored on another vendor: " + said);
+        } finally {
+            consultant.close();
+        }
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 1a M7: the consultant on main's own company is not started, and the person is told why")
     void theConsultantOnMainsOwnVendorIsRefused() throws Exception {
         org.jawata.mcp.execution.SeatBrains.uninstall();

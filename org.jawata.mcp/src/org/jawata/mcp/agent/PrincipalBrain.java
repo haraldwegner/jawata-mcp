@@ -237,7 +237,11 @@ public final class PrincipalBrain implements AgentBrain {
     /** The consultant's rule, asked as the hire tool asks it: main's company and the consultant's must be known and differ. */
     private static Optional<String> consultantRefusal(EngineApi engine, String consultantBrain) {
         Hirer rule = new Hirer(SeatTree.forSetting(engine.settings().get(ScheduledHires.SEATS_SETTING), Set.of()).tree(), Map.of(), Set.of());
-        Optional<Hirer.Brain> main = engine.settings().get(Hirer.MAIN_BRAIN_SETTING).flatMap(Hirer::brainOf);
+        // 28h-bugfixes H11: main's vendor is that of the agent the Seats page stores for main, which the chat's main runs on; the older main setting
+        // only where nothing is stored. Seen 2026-12-04: the setting named Cursor while main ran on Claude Code, and the consult was refused.
+        Optional<Hirer.Brain> main = storedChoice(engine, "main").map(Stored::brain).filter(brain -> !brain.isBlank())
+            .flatMap(brain -> engine.settings().get(Hirer.BRAINS_SETTING).flatMap(registry -> Hirer.brainIn(registry, brain)))
+            .or(() -> engine.settings().get(Hirer.MAIN_BRAIN_SETTING).flatMap(Hirer::brainOf));
         Optional<Hirer.Brain> own = engine.settings().get(Hirer.BRAINS_SETTING).flatMap(registry -> Hirer.brainIn(registry, consultantBrain));
         if (main.isPresent()) {
             rule = rule.withBrain("main", main.get());
