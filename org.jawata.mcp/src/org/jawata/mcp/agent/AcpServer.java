@@ -67,6 +67,8 @@ public final class AcpServer {
     private final java.util.Set<String> toldNotSaved = ConcurrentHashMap.newKeySet();
     /** Ends this connection's subscription to the registry's hire events, which it holds from its start to its close (Stage 24, M8). */
     private final Runnable endSubscription;
+    /** Ends this connection's subscription to the ends of background commands (28h-bugfixes H30). */
+    private final Runnable jobSubscription;
 
     AcpServer(AgentBrain brain, Supplier<List<AdvertisedCommand>> commands, Consumer<JsonRpcMessage> out) {
         this(brain, commands, out, TurnBoundary.open(), AgentRecorder.off(), null);
@@ -80,6 +82,7 @@ public final class AcpServer {
         this.recorder = recorder;
         this.sideBrains = sideBrains;
         this.endSubscription = HireRegistry.shared().subscribe(this::registryEvent);
+        this.jobSubscription = org.jawata.mcp.tools.ShellJobs.shared().whenAJobEnds(this::jobEnded);
         org.jawata.mcp.execution.SeatBrains.installed().ifPresent(store -> store.listen(this::tellSeatChoice));
     }
 
@@ -125,6 +128,7 @@ public final class AcpServer {
     /** The host's connection ended: what the brains hold for it, a running process among them, goes now. */
     public void closed() {
         endSubscription.run();
+        jobSubscription.run();
         deliveries.shutdownNow();
         modelReads.shutdownNow();
         brain.close();
@@ -827,6 +831,29 @@ public final class AcpServer {
         aTurnOfItsOwn(session,
             quiet ? "[" + event.name() + " · " + event.seat() + " has gone quiet]" : "[report of " + event.name() + " · " + event.seat() + "]",
             () -> note + (quiet ? quietNotice(event) : reportOf(session, event)));
+    }
+
+    /**
+     * A command this session's brain started in the background has ended (28h-bugfixes H30, his requirement of 2026-12-05): its end becomes a
+     * new turn of that brain, as a hire's report does, so the brain is woken and nobody waits in {@code shell_wait}. A job of another caller is
+     * not this session's.
+     */
+    private void jobEnded(String owner, org.jawata.mcp.tools.ShellJobs.Status ended) {
+        PrincipalSession session = owner == null ? null : sessions.get(owner);
+        if (session == null) {
+            return;
+        }
+        aTurnOfItsOwn(session, "[background command " + ended.jobId() + " " + ended.state() + "]", () -> jobEndText(ended));
+    }
+
+    /** What the brain is told when its background command has ended: which, how, how long, and where its output is with its last lines. */
+    static String jobEndText(org.jawata.mcp.tools.ShellJobs.Status ended) {
+        return "[jawata] A command you started in the background has ended. This is not a message from the person.\n"
+            + "Job: " + ended.jobId() + "\n"
+            + "Command: " + ended.command() + "\n"
+            + "State: " + ended.state() + (ended.exitCode() == null ? "" : ", exit code " + ended.exitCode()) + ", after " + ended.seconds() + " s\n"
+            + "Output file: " + ended.outputFile() + (ended.truncated() ? " (cut at its size limit)" : "") + "\n"
+            + "Last lines of its output:\n" + ended.tail();
     }
 
     /** A turn the engine gives the session's brain, not typed by the person: it waits for a running turn, and the person's messages go first. */

@@ -74,6 +74,31 @@ public final class ShellJobs {
 
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
+    /** Who is told when a job ends, with its owner and how it ended (28h-bugfixes H30). */
+    private final java.util.List<java.util.function.BiConsumer<String, Status>> endListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * Tells {@code listener} the owner and the end of every job that ends from now on (28h-bugfixes H30, his requirement of 2026-12-05: a command
+     * started in the background runs in the background and its end wakes the caller, so nobody waits in {@code shell_wait}). Running the answer
+     * ends the subscription.
+     */
+    public Runnable whenAJobEnds(java.util.function.BiConsumer<String, Status> listener) {
+        endListeners.add(listener);
+        return () -> endListeners.remove(listener);
+    }
+
+    private void tellTheEnd(Job job) {
+        Status ended = statusOf(job);
+        for (java.util.function.BiConsumer<String, Status> listener : endListeners) {
+            try {
+                listener.accept(job.owner, ended);
+            } catch (RuntimeException failed) {
+                java.util.logging.Logger.getLogger(ShellJobs.class.getName()).log(java.util.logging.Level.WARNING,
+                    "a listener of the end of job " + job.id + " failed", failed);
+            }
+        }
+    }
+
     /**
      * Starts the command and answers at once.
      *
@@ -95,8 +120,11 @@ public final class ShellJobs {
         drain.setDaemon(true);
         job.drain = drain;
         drain.start();
-        process.onExit().thenRun(() -> job.endedNanos = System.nanoTime());
         jobs.put(job.id, job);
+        process.onExit().thenRun(() -> {
+            job.endedNanos = System.nanoTime();
+            tellTheEnd(job);
+        });
         CompletableFuture.delayedExecutor(Math.max(1, limit.toSeconds()), TimeUnit.SECONDS).execute(() -> {
             if (process.isAlive()) {
                 job.stopped = true;
