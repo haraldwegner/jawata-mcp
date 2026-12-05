@@ -68,6 +68,23 @@ public final class SeatBrainSessions {
             .map(Answered::brainSessionId);
     }
 
+    /**
+     * What a hire leaves for the next hire of its seat in this principal session (28h-bugfixes H12, F25, F26): a hire whose context reached
+     * its seat's compaction size, or was cut past it, leaves nothing to continue, so the next hire starts a clean session under a new name; a
+     * hire that ended cleanly under the size is continued as before; any other end changes nothing. Seen 2026-12-04: a pm continued at 545,323
+     * tokens past its size of 512,000, and the two pm hires after it continued the same session and were stopped at 654,560 and 644,790.
+     *
+     * @param clean       whether the run ended cleanly
+     * @param pastItsSize whether its context reached the seat's compaction size or was cut past it
+     */
+    public void afterAHire(String principalSession, String seat, Optional<String> brainSessionId, String name, boolean clean, boolean pastItsSize) {
+        if (pastItsSize) {
+            sessions.remove(key(principalSession, seat));
+        } else if (clean) {
+            brainSessionId.ifPresent(id -> remember(principalSession, seat, id, name));
+        }
+    }
+
     private static String key(String principalSession, String seat) {
         return principalSession + "\n" + seat;
     }

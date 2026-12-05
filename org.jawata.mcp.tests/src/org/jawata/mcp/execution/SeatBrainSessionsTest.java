@@ -36,4 +36,20 @@ class SeatBrainSessionsTest {
             () -> assertEquals(Optional.of("dev-session"), developer, "the control: another seat lost its session"),
             () -> assertEquals(Optional.of("pm-second-session"), rememberedAgain, "the hour is not counted from the last answer"));
     }
+
+    @Test
+    @DisplayName("28h-bugfixes H12: a hire that reached its seat's compaction size leaves no session to continue, also when it was cut and did not end cleanly; one under the size is continued")
+    void aSessionPastItsSizeIsNotContinued() {
+        SeatBrainSessions sessions = new SeatBrainSessions(() -> 0L);
+        sessions.remember("h12-chat", "pm", "pm-545k-session", "Ines");
+        sessions.remember("h12-chat", "developer", "dev-session", "Marek");
+
+        sessions.afterAHire("h12-chat", "pm", Optional.of("pm-545k-session"), "Ines", false, true);
+        sessions.afterAHire("h12-chat", "developer", Optional.of("dev-session-2"), "Marek", true, false);
+
+        assertAll(
+            () -> assertEquals(Optional.empty(), sessions.recall("h12-chat", "pm"), "a session cut past its size is continued by the next hire"),
+            () -> assertEquals(Optional.empty(), sessions.nameOf("h12-chat", "pm"), "the next hire is shown under the name of the agent it replaces"),
+            () -> assertEquals(Optional.of("dev-session-2"), sessions.recall("h12-chat", "developer"), "CONTROL: a clean run under its size is not continued"));
+    }
 }

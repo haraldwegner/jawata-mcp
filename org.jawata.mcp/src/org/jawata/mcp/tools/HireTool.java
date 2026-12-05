@@ -1239,10 +1239,15 @@ public class HireTool extends NeutralTool {
         // The brain's own session id, when the dialect has one (ACP does): a host's Agent Control can open the hire as the brain's session.
         ran.hire.getProposal().outcome().brainSessionId().ifPresent(id -> data.put("brainSessionId", id));
         // What the brain answered in is what the next hire of this seat in this principal session continues (D4), when the run ended cleanly.
-        if (ran.hire.getProposal().outcome().clean()) {
-            ran.principalSession.ifPresent(principal -> ran.hire.getProposal().outcome().brainSessionId()
-                .ifPresent(id -> org.jawata.mcp.execution.SeatBrainSessions.shared().remember(principal, ran.hire.getHired(), id,
-                    ran.hire.getRunning().name())));
+        // 28h-bugfixes H12: a session that reached the seat's compaction size, or was cut past it, is not continued: the next hire starts clean
+        java.util.OptionalLong reachedAt = ran.hire.getRunning().limitReachedAt();
+        java.util.OptionalLong cut = ran.hire.getRunning().cutAt();
+        boolean pastItsSize = reachedAt.isPresent() || cut.isPresent();
+        ran.principalSession.ifPresent(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().afterAHire(principal, ran.hire.getHired(),
+            ran.hire.getProposal().outcome().brainSessionId(), ran.hire.getRunning().name(), ran.hire.getProposal().outcome().clean(), pastItsSize));
+        if (pastItsSize) {
+            data.put("nextHireOfThisSeat", "starts a clean session: this one reached the seat's compaction size at "
+                + (cut.isPresent() ? cut.getAsLong() : reachedAt.getAsLong()) + " tokens");
         }
         // WHY it was not clean: a `false` above told a reader nothing while the exit status and the
         // last of stderr sat in a record file the run's own scratch cleanup could remove. Measured
