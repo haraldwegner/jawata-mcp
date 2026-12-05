@@ -102,12 +102,12 @@ class HireReportTest {
     }
 
     @Test
-    @DisplayName("z208: the text every hired brain is given tells it a background command does not wake it, so it waits in the same turn with shell_wait instead of ending its turn")
-    void theAskTellsAHireNotToEndItsTurnToWaitForABackgroundCommand() {
+    @DisplayName("28h-bugfixes H30 (replacing z208): the text every hired brain is given tells it to end its turn while its background command runs, since the command's end comes back to it as a new turn")
+    void theAskTellsAHireToEndItsTurnWhileItsBackgroundCommandRuns() {
         assertAll(
-            () -> assertTrue(HireReport.ASK.contains("shell_wait"), "the phrase `shell_wait` is missing from HireReport.ASK"),
-            () -> assertTrue(HireReport.ASK.contains("does not wake you"), "the phrase `does not wake you` is missing from HireReport.ASK"),
-            () -> assertTrue(HireReport.ASK.contains("in the same turn"), "the phrase `in the same turn` is missing from HireReport.ASK"));
+            () -> assertTrue(HireReport.ASK.contains("end your turn; the end of the command comes back to you as a new turn"), HireReport.ASK),
+            () -> assertTrue(HireReport.ASK.contains("Do not wait for it inside your turn"), HireReport.ASK),
+            () -> assertFalse(HireReport.ASK.contains("does not wake you"), "the old z208 sentence is still there: " + HireReport.ASK));
     }
 
     @Test

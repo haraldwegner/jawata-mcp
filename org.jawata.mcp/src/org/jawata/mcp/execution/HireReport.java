@@ -24,8 +24,9 @@ public final class HireReport {
     public static final String ASK = "\n\n## While you work\n\nTell the agent that hired you what you are doing in single lines that start"
         + " STEP: — one before your first tool call, saying what you understood and what you will do first, then one at each step or when"
         + " something blocks you. Only those lines reach it while you work.\n"
-        + "\n## Background commands\n\nA command you started in the background does not wake you when it ends."
-        + " Do not end your turn to wait for it: wait in the same turn with shell_wait(jobId, waitSeconds) until it has ended, and write your report only then.\n"
+        + "\n## Background commands\n\nA command you started in the background runs on when your turn ends: end your turn; the end of the"
+        + " command comes back to you as a new turn, with its exit code and the last lines of its output. Do not wait for it inside your turn."
+        + " Write your report in the turn in which you have what it needs.\n"
         + "\n## Your report\n\nEnd your answer with a line that reads REPORT: and, under it, a short summary for"
         + " the agent that hired you: what you claim you did, and what is still open. Only that summary and your STEP: lines go to the agent that"
         + " hired you; the rest of your answer is kept in the hire's record.\n";
