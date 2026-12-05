@@ -451,8 +451,8 @@ public final class AcpServer {
         if (!session.side()) {
             result.set("configOptions", configOptions(session));
             brain.workIn(cwd);
-            // The brain and the hook inside it outlive a session: they are told this one's grant, or they keep the one before's.
-            brain.autonomyChanged(session.autonomy());
+            // 28h-bugfixes H14: opening a conversation no longer tells the shared brain its grant; its first turn does (conductTurn), so a
+            // conversation opened beside another does not switch the other's hook off.
             // The brain's own models and the one it is on are known only once its session is open: the host is told then (D54 (a)).
             brain.prepare(() -> update(session.id(), configOptionUpdate(session)));
         }
@@ -593,6 +593,9 @@ public final class AcpServer {
         values.addObject().put("value", "on").put("name", "Carry on");
     }
 
+    /** What the conversation is told when the chat switched autocontinue (28h-bugfixes H14), with on or off. */
+    static final String SWITCHED_BY_THE_CHAT = "Autocontinue %s: switched by the chat (its button, the command \"Autocontinue on or off\", or its key Ctrl+Alt+A).\n\n";
+
     private JsonRpcMessage setConfigOption(Object id, JsonNode params, Channel from) {
         PrincipalSession session = sessionOf(params);
         if (session == null) {
@@ -613,6 +616,11 @@ public final class AcpServer {
         if (!grant(session, from, "on".equals(value))) {
             return JsonRpcMessage.errorResponse(id, NOT_PERMITTED,
                 "Only the person sets autonomy; a message from a hired agent does not change it.", null);
+        }
+        if (session.autonomy() != wasOn) {
+            // 28h-bugfixes H14: every switch the chat sends is said in the conversation, so one nobody remembers pressing is no ghost
+            update(session.id(), messageChunk("agent_message_chunk", SWITCHED_BY_THE_CHAT.formatted(session.autonomy() ? "on" : "off"),
+                "msg_" + UUID.randomUUID()));
         }
         if (session.autonomy() && !wasOn) {
             startATurnByItself(session);
@@ -900,8 +908,19 @@ public final class AcpServer {
             return false;
         }
         // D57 (m): the brain is told, so the jawata hook inside it obeys the button as well.
-        brain.autonomyChanged(session.autonomy());
+        tellTheBrain(session.autonomy());
         return true;
+    }
+
+    /**
+     * The grant the one brain of this connection was last told, null before any (28h-bugfixes H14): the brain and its state file serve every
+     * conversation of the connection, so it is told the grant of the conversation whose turn runs, and only when that differs.
+     */
+    private volatile Boolean brainTold;
+
+    private void tellTheBrain(boolean on) {
+        brainTold = on;
+        brain.autonomyChanged(on);
     }
 
     /**
@@ -1121,6 +1140,11 @@ public final class AcpServer {
             // The brain presents a key of its own on its tool calls, not the chat's id: tell the registry whose chat it speaks for, so a hire
             // this brain starts is shown and reported on this connection.
             brain.toolSessionKey().ifPresent(key -> HireRegistry.shared().speaksFor(key, session.id()));
+            // 28h-bugfixes H14 (root cause in 28h-bugfixes-evidence/1b-autocontinue-root-cause.md): the hook inside the one shared brain reads
+            // the grant of the conversation whose turn this is, the person's turn and the engine's alike, and not that of the last one opened
+            if (!Boolean.valueOf(session.autonomy()).equals(brainTold)) {
+                tellTheBrain(session.autonomy());
+            }
             brain.attachImages(imagesOf(params.get("prompt")));
             stopReason = answerUntilTheTurnEnds(session, text, chunks, toolCalls, stopReason);
             tellOptionsIfChanged(session);
@@ -1295,7 +1319,7 @@ public final class AcpServer {
         String cwd = textField(params, "cwd");
         PrincipalSession session = sessions.computeIfAbsent(sessionId, key -> new PrincipalSession(key, cwd == null ? "" : cwd, false));
         brain.workIn(session.cwd());
-        brain.autonomyChanged(session.autonomy());
+        // 28h-bugfixes H14: loading a conversation no longer tells the shared brain its grant; its next turn does (conductTurn)
         int turnNo = 0;
         java.util.Set<String> replayedCards = new java.util.HashSet<>();
         for (AgentRecorder.Turn turn : turns) {

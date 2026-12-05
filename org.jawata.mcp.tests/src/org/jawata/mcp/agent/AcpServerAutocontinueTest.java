@@ -147,7 +147,11 @@ class AcpServerAutocontinueTest {
         }
 
         void type(String text) {
-            ObjectNode params = JSON.createObjectNode().put("sessionId", session);
+            typeIn(session, text);
+        }
+
+        void typeIn(String conversation, String text) {
+            ObjectNode params = JSON.createObjectNode().put("sessionId", conversation);
             params.putArray("prompt").addObject().put("type", "text").put("text", text);
             send("session/prompt", params);
         }
@@ -214,6 +218,57 @@ class AcpServerAutocontinueTest {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes H14 root cause: a second conversation opened on the same connection must not tell the one shared brain its own grant while the first conversation's button stays on")
+    void aSecondConversationDoesNotSwitchTheSharedBrainOff() {
+        Wire wire = new Wire();
+        wire.plan.open = List.of(new StepLedger.Pending("plan-h14", 0, "compile_workspace"));
+        wire.setAutonomy("on");
+        wire.waitFor(() -> !wire.brain.autonomyTold.isEmpty(), 1_500);
+        Boolean afterTheButton = wire.brain.autonomyTold.get(wire.brain.autonomyTold.size() - 1);
+
+        wire.send("session/new", JSON.createObjectNode().put("cwd", "/workspace"));
+        Boolean afterASecondConversation = wire.brain.autonomyTold.get(wire.brain.autonomyTold.size() - 1);
+
+        assertEquals(Boolean.TRUE, afterTheButton, "CONTROL: the button did not reach the brain");
+        assertEquals(Boolean.TRUE, afterASecondConversation,
+            "the shared brain, and so the hook inside it, was told off by a second conversation while the first one's button reads on: "
+                + wire.brain.autonomyTold);
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes H14 fix: each turn tells the one shared brain the grant of the conversation whose turn it is, so its hook reads that conversation's switch")
+    void eachTurnTellsTheBrainTheGrantOfItsOwnConversation() {
+        Wire wire = new Wire();
+        // no plan entered: switching on keeps autonomy on and starts no turn of its own, so only the typed turns below run
+        wire.plan.known = false;
+        wire.setAutonomy("on");
+        wire.waitFor(() -> wire.agentSaid().contains(NO_PLAN_SAID), 1_500);
+        String other = wire.send("session/new", JSON.createObjectNode().put("cwd", "/workspace")).path("result").path("sessionId").asText();
+
+        wire.typeIn(other, "a question in the other conversation");
+        Boolean inTheOther = wire.brain.autonomyTold.get(wire.brain.autonomyTold.size() - 1);
+        wire.typeIn(wire.session, "back in the first conversation");
+        Boolean backInTheFirst = wire.brain.autonomyTold.get(wire.brain.autonomyTold.size() - 1);
+
+        assertEquals(Boolean.FALSE, inTheOther, "a turn of the other conversation ran with the first one's grant: " + wire.brain.autonomyTold);
+        assertEquals(Boolean.TRUE, backInTheFirst, "a turn of the first conversation ran with the other one's grant: " + wire.brain.autonomyTold);
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes H14 fix: a switch the chat sends is said in the conversation, on and off, so one nobody remembers pressing shows")
+    void aSwitchFromTheChatIsSaidInTheConversation() {
+        Wire wire = new Wire();
+        wire.plan.known = false;
+
+        wire.setAutonomy("on");
+        wire.waitFor(() -> wire.agentSaid().contains(NO_PLAN_SAID), 1_500);
+        wire.setAutonomy("off");
+
+        assertTrue(wire.agentSaid().contains(AcpServer.SWITCHED_BY_THE_CHAT.formatted("on").strip()), "the switch on was not said: " + wire.agentSaid());
+        assertTrue(wire.agentSaid().contains(AcpServer.SWITCHED_BY_THE_CHAT.formatted("off").strip()), "the switch off was not said: " + wire.agentSaid());
     }
 
     @Test

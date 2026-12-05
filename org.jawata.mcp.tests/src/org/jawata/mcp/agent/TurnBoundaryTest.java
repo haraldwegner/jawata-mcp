@@ -404,7 +404,7 @@ class TurnBoundaryTest {
     }
 
     @Test
-    @DisplayName("28h-C26-16: a session opened after another was granted autonomy tells the brain off, so the hook inside it does not go on with the earlier grant; a side thread tells it nothing")
+    @DisplayName("28h-C26-16, as 28h-bugfixes H14 moved it: the first turn of a session opened after another was granted autonomy tells the brain off, so the hook inside it does not go on with the earlier grant; opening it and a side thread tell it nothing")
     void aNewSessionTellsTheBrainItsOwnGrant() throws InterruptedException {
         List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -437,7 +437,14 @@ class TurnBoundaryTest {
         assertEquals(List.of(), told, "a side question ended the grant of the conversation beside it");
 
         server.receive(JsonRpcMessage.request(4, "session/new", JSON.createObjectNode().put("cwd", "/w")));
-        assertEquals(List.of(false), told, "the new session shows off while the brain was left on");
+        // 28h-bugfixes H14: opening a conversation tells the one shared brain nothing, so the first conversation's hook keeps its grant; the new
+        // conversation's own first turn tells it off, before the brain answers, so that turn does not go on with the earlier grant
+        assertEquals(List.of(), told, "opening a second conversation switched the first one's hook off");
+        String second = said.stream().filter(m -> m.path("id").asInt() == 4).findFirst().orElseThrow().path("result").path("sessionId").asText();
+        ObjectNode prompt = JSON.createObjectNode().put("sessionId", second);
+        prompt.putArray("prompt").addObject().put("type", "text").put("text", "a question in the new conversation");
+        server.receive(JsonRpcMessage.request(5, "session/prompt", prompt), Channel.HOST);
+        assertEquals(List.of(false), told, "the new conversation's first turn ran with the earlier grant");
     }
 
     @Test
