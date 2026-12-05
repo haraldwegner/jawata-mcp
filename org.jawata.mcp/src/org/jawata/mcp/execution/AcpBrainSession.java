@@ -687,6 +687,11 @@ public final class AcpBrainSession {
             // only an answer that names the models is kept; a resumed one that names none would replace what the brain offered with nothing
             if (conversation.modelsAnswered) {
                 OFFERED.put(program, conversation.models());
+            } else if (conversation.models.isEmpty()) {
+                // 28h-bugfixes, finding 2026-12-05: a session resumed by session/load whose answer names no models takes the ones this program
+                // offered before. Without them the chosen model was looked up in an empty list, the session silently stayed on the brain's
+                // default (main went from Opus to Sonnet) and the chat's menu listed no models.
+                conversation.models = OFFERED.getOrDefault(program, List.of());
             }
             return conversation;
         }

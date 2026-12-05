@@ -612,6 +612,32 @@ class AcpBrainSessionTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes finding 2026-12-05 (main's model switched to the default, the menu listed no models): a session resumed by session/load whose answer names no models takes the ones the same program offered before, so the chosen model is found and applied")
+    void aResumedSessionThatNamesNoModelsTakesTheOnesOfferedBefore() throws Exception {
+        AcpBrainSession.Program withModels = new AcpBrainSession.Program(agent.command(),
+            Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_MODELS", "default=Default,opus=Opus 5.5"));
+        HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
+        String earlier;
+        try (AcpBrainSession.Conversation fresh = AcpBrainSession.Conversation.start(host, withModels, HireSite.in(dir), null, List.of(),
+                Optional.empty(), ceilings, AcpBrainSession.OwnTools.KEPT)) {
+            earlier = fresh.prompt("WHICHMODEL", List.of(), ceilings, piece -> { }, null, null).brainSessionId().orElseThrow();
+        }
+        try (AcpBrainSession.Conversation resumed = AcpBrainSession.Conversation.start(host, withModels, HireSite.in(dir), null, List.of(),
+                Optional.of(earlier), ceilings, AcpBrainSession.OwnTools.KEPT)) {
+            List<AcpBrainSession.Model> offered = resumed.models();
+            AcpBrainSession.ModelChoice choice = resumed.chooseModel("Opus 5.5");
+            HiredBrain.Outcome on = resumed.prompt("WHICHMODEL", List.of(), ceilings, piece -> { }, null, null);
+
+            org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Optional.of(earlier), on.brainSessionId(), "CONTROL: the session was not the resumed one"),
+                () -> assertEquals(List.of(new AcpBrainSession.Model("default", "Default"), new AcpBrainSession.Model("opus", "Opus 5.5")), offered,
+                    "the resumed session lists no models, so the chat's menu shows none"),
+                () -> assertTrue(choice.moved(), "the chosen model was not applied after the resume: " + choice.said()),
+                () -> assertEquals("opus", on.text().strip(), "the resumed session stayed on the brain's default model"));
+        }
+    }
+
+    @Test
     @DisplayName("z38: a brain asked for \"latest:grok\" is moved to the offered model of that family with the highest version, whatever order the brain lists them in")
     void theLatestOfAFamilyIsTheOneWithTheHighestVersion() throws Exception {
         AcpBrainSession.Model newest = new AcpBrainSession.Model("grok-9.2", "Grok 9.2");
