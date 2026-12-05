@@ -24,6 +24,9 @@ final class AutonomyFile implements AutoCloseable {
     /** A new file in the temporary folder, holding {@code off}: nothing is granted until the person grants it. */
     static AutonomyFile create() throws IOException {
         AutonomyFile file = new AutonomyFile(Files.createTempFile("jawata-autonomy-", ".state"));
+        // 28h-bugfixes 1b (H14's measurement, 2026-12-05): 85 of these files were left in the temporary folder, 84 by the test runs of 2026-12-03,
+        // from brains nobody closed; whoever creates it removes it, so the engine's process takes it at its exit when no close did
+        file.path.toFile().deleteOnExit();
         file.write(false);
         return file;
     }
