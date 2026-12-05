@@ -123,6 +123,23 @@ class DescribeAreaTest {
     }
 
     @Test
+    @DisplayName("28h hollow wiring: a worked-package write the store dropped is said in the stats answer, and a store that dropped none says nothing")
+    @SuppressWarnings("unchecked")
+    void a_dropped_worked_package_write_is_said_in_stats() throws Exception {
+        ObjectNode statsArgs = json.createObjectNode();
+        statsArgs.put("kind", "stats");
+        Map<String, Object> before = (Map<String, Object>) ((Map<String, Object>) tool.execute(statsArgs).getData()).get("describing");
+        assertFalse(before.containsKey("lostWorkedPackageWrites"), "CONTROL: nothing was dropped yet: " + before);
+
+        org.jawata.mcp.knowledge.StoreTestAccess.execute(store, "DROP TABLE worked_package");
+        assertTrue(area(aJavaFile()).isSuccess(), "the area answer stands although the package could not be noted");
+
+        Map<String, Object> after = (Map<String, Object>) ((Map<String, Object>) tool.execute(statsArgs).getData()).get("describing");
+        assertTrue(after.get("lostWorkedPackageWrites") instanceof Number n && n.longValue() >= 1L,
+            "the dropped write is said beside the counts: " + after);
+    }
+
+    @Test
     @DisplayName("the area written for that package is what comes back")
     void the_area_written_for_that_package_comes_back() {
         recordArea(PKG,

@@ -1061,6 +1061,12 @@ public final class ExperienceTool implements Tool {
             // down", and the two lead to opposite next actions.
             describing.put("lostBookkeepingWrites", lost);
         }
+        long lostWorked = workedPackages().failedWrites();
+        if (lostWorked > 0) {
+            // The same sentence for the packages worked in: a store that stopped recording them is said here, not read as
+            // "nobody worked in these packages".
+            describing.put("lostWorkedPackageWrites", lostWorked);
+        }
         out.put("describing", describing);
         // Sprint 27a Stage 6 (D5's first half): embedding coverage per lane,
         // live — n of total while the backfill runs, total of total after.
