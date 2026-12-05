@@ -2786,6 +2786,29 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H8 (e), F14: a hire that names fixes is a new agent: it continues neither the session nor the name of the hire it corrects, and a plain later hire continues the successor")
+    void aHireThatFixesAnotherIsANewAgent() throws Exception {
+        Map<String, Object> program = theStandInAcpProgram();
+        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
+        org.jawata.mcp.models.CallerIdentity principal = org.jawata.mcp.models.CallerIdentity.supplied("principal-h8e-fixes");
+        Path seat = seatFile(CATALOGUER_SEAT);
+
+        Map<String, Object> first = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIREREMEMBER:bluebird"))));
+        ObjectNode successor = (ObjectNode) hireWithBrief(seat, "HIRERECALL");
+        successor.put("fixes", String.valueOf(first.get("hireId")));
+        Map<String, Object> second = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(successor)));
+        Map<String, Object> third = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
+
+        assertAll(
+            () -> assertFalse(java.util.Objects.equals(first.get("name"), second.get("name")),
+                "the successor carries the name of the agent it replaced: " + first.get("name")),
+            () -> assertFalse(java.util.Objects.equals(first.get("brainSessionId"), second.get("brainSessionId")),
+                "the successor continued the replaced agent's session"),
+            () -> assertEquals(second.get("brainSessionId"), third.get("brainSessionId"), "CONTROL: a plain later hire does not continue the successor's session"),
+            () -> assertEquals(second.get("name"), third.get("name"), "CONTROL: a plain later hire is not the successor agent"));
+    }
+
+    @Test
     @DisplayName("28h Stage 27 (d): the observer seat the engine hires for a flagged step is started over the agent protocol and continues one session for one issuer across its workers' flagged steps")
     void theObserverContinuesOneSessionForOneIssuer() throws Exception {
         Map<String, Object> program = theStandInAcpProgram();

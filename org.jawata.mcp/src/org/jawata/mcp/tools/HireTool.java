@@ -1025,6 +1025,11 @@ public class HireTool extends NeutralTool {
             .filter(caller -> caller.origin() == org.jawata.mcp.models.CallerIdentity.Origin.CLIENT_SUPPLIED)
             .map(org.jawata.mcp.models.CallerIdentity::id)
             .map(HireRegistry.shared()::continuationKey);
+        // 28h-bugfixes H8 (e), F14: a hire that names `fixes` is a new attempt by a new agent (a successor at the context limit, a retry after a
+        // useless return), so it continues neither the session nor the name of the hire it corrects; its own session is still kept for the next.
+        // Seen 2026-12-04: a successor pm was shown as "Ines", the pm it replaced, and could not tell whether the label was stale.
+        String corrects = getStringParam(call.getArguments(), "fixes");
+        Optional<String> continuable = corrects == null || corrects.isBlank() ? principalSession : Optional.empty();
         // 28h Stage 27 (z26): a pm runs one sprint plan, so a pm hire names it. Without a plan file there is nothing to hold a second pm to, and a pm
         // would start for a few fixes outside any sprint, which is the slicing the chief engineer does.
         String namedPlanFile = getStringParam(call.getArguments(), "boardFile");
@@ -1038,9 +1043,9 @@ public class HireTool extends NeutralTool {
         // 28h-bugfixes D4: the task its card shows, and a hire that continues the seat's earlier session keeps that hire's name: one agent, a new task.
         HireRegistry.Registration running = HireRegistry.shared().begin(hired, brief, getStringParam(call.getArguments(), "task"),
             call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""),
-            principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().nameOf(principal, hired)));
+            continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().nameOf(principal, hired)));
         // 28h-bugfixes H24: its facts say whether it carries on the seat's earlier session or starts a new one
-        running.continuing(principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)).isPresent());
+        running.continuing(continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)).isPresent());
         // 28h D58 (c): the context size at which this hire is told to finish and report, from its seat.
         running.replaceAt(seat.replaceAtTokens());
         // 28h-bugfixes: its card names the program and model from the start, not only once it has answered
@@ -1076,7 +1081,7 @@ public class HireTool extends NeutralTool {
             }
         }
         HiredRun run = new HiredRun(host, artifacts, plans, landsIn, endpoint, rules, area)
-            .resuming(principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)))
+            .resuming(continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)))
             // The plan this hire opens belongs to the session that issued it, whoever it is: only that session's turn waits on its step (S10).
             .ownedBy(call.getServing().map(org.jawata.mcp.models.CallerIdentity::id))
             .labelled(hired, hirer, running.name())
