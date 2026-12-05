@@ -1059,7 +1059,8 @@ public class HireTool extends NeutralTool {
             : org.jawata.mcp.execution.TreeAttribution.before(host, base.workingDirectory());
         try {
             brainProgram = acp;
-            proposal = run.issue(seat, base, brief, steps, new ToolGateRunner(registry.get()),
+            // 28h-bugfixes H27 (b): its compile check counts only the errors in the files this hire holds
+            proposal = run.issue(seat, base, brief, steps, new ToolGateRunner(registry.get(), running::claims),
                 hiddenTools, acp);
         } catch (IOException e) {
             return ToolResponse.error("INTERNAL_ERROR",

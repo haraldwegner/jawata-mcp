@@ -132,6 +132,11 @@ public final class HireRegistry {
             return HireRegistry.this.claim(hire, packages);
         }
 
+        /** The files and folders this hire holds now (28h-bugfixes H27 (b)): its compile check counts only the errors inside them. */
+        public java.util.Set<String> claims() {
+            return hire.claims;
+        }
+
         /** The progress lines this hire has written for its lead (28h z85). */
         public List<String> progressLines() {
             return hire.steps.all();
@@ -984,6 +989,19 @@ public final class HireRegistry {
         claimant.claims = java.util.Set.copyOf(wanted);
         claimant.claimedAtMs = System.currentTimeMillis();
         return Optional.empty();
+    }
+
+    /**
+     * The files and folders the running hire with this plan id holds (28h-bugfixes H27 (b)): a hired brain's own call of its compile check
+     * counts only the errors inside them. Empty when no hire with this plan id runs, or it claimed nothing.
+     */
+    public java.util.Set<String> claimsOf(String planId) {
+        for (Running hire : running) {
+            if (planId != null && !planId.isEmpty() && planId.equals(hire.planId)) {
+                return hire.claims;
+            }
+        }
+        return java.util.Set.of();
     }
 
     /** Whether the hire {@code maybe} is above {@code hire} in the chain of hires that issued it: an ancestor's claim admits what its hires claim. */

@@ -163,6 +163,7 @@ public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
             int errorCount = 0;
             int warningCount = 0;
             List<Map<String, Object>> diagnostics = new ArrayList<>();
+            Map<String, Integer> errorsByFile = new java.util.TreeMap<>();
             // Sprint 28k (E6, C1 architect F1): ONE rebuild over the selected projects; only what the host's
             // reconciler answers as built is counted, and every other selected project is named below.
             List<String> names = projects.stream().map(LoadedWorkspace.ProjectInfo::buildName).toList();
@@ -219,8 +220,15 @@ public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
                     if (row.severity().compareTo(minSeverity) < 0) continue;
                     if (!inScope(row.scope(), scope)) continue;
                     diagnostics.add(describe(row, loaded, service));
-                    if (row.severity() == Diagnostic.Severity.ERROR) errorCount++;
-                    else if (row.severity() == Diagnostic.Severity.WARNING) warningCount++;
+                    if (row.severity() == Diagnostic.Severity.ERROR) {
+                        errorCount++;
+                        // 28h-bugfixes H27 (b), (f): each file's errors by its absolute path, over every row and not only the page, so a
+                        // hire's check counts only the files it claimed and a commit names the files that do not compile
+                        if (row.filePath() != null) {
+                            errorsByFile.merge(java.nio.file.Path.of(row.filePath()).toAbsolutePath().normalize().toString().replace('\\', '/'),
+                                1, Integer::sum);
+                        }
+                    } else if (row.severity() == Diagnostic.Severity.WARNING) warningCount++;
                 }
 
                 for (Diagnostic task : taskRows.getOrDefault(buildName, List.of())) {
@@ -258,6 +266,9 @@ public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
             }
             data.put("errorCount", errorCount);
             data.put("warningCount", warningCount);
+            if (!errorsByFile.isEmpty()) {
+                data.put("errorsByFile", errorsByFile);
+            }
 
             if (getBooleanParam(arguments, "summary", false)) {
                 Map<String, Integer> byProject = new LinkedHashMap<>();

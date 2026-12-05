@@ -65,12 +65,25 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
 
     private final ToolCalls tools;
 
+    /** The files and folders the hire whose gates this runs holds, asked at each gate (28h-bugfixes H27 (b)); none for a run of no hire. */
+    private final java.util.function.Supplier<java.util.Set<String>> claims;
+
     public ToolGateRunner(ToolCalls tools) {
+        this(tools, java.util.Set::of);
+    }
+
+    /**
+     * A runner for one hire's gates: its compile check counts only the errors in the files {@code claims} answers (28h-bugfixes H27 (b)).
+     *
+     * @param claims asked at each gate, since a lead may widen a hire's claims while it runs
+     */
+    public ToolGateRunner(ToolCalls tools, java.util.function.Supplier<java.util.Set<String>> claims) {
         if (tools == null) {
             throw new IllegalArgumentException("a gate runner with no tool registry can run no"
                 + " gate, and would report every step as unanswered — which is honest and useless");
         }
         this.tools = tools;
+        this.claims = claims == null ? java.util.Set::of : claims;
     }
 
     @Override
@@ -102,7 +115,7 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         // failure and fails open, while the remainder cannot throw on any input. The property the
         // backstop stood for is pinned at its source, where a fault can be injected:
         // ToolRegistryAnswersWhateverItsOwnMachineryDoesTest, including a gate run through it.
-        return outcomeOf(step, response);
+        return outcomeOf(step, response, claims.get());
     }
 
     /**
@@ -110,6 +123,14 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
      * of its step's gate (28h z128).
      */
     public static GateOutcome outcomeOf(GatedStep step, ToolResponse response) {
+        return outcomeOf(step, response, java.util.Set.of());
+    }
+
+    /**
+     * The same reading for a hire that holds {@code claims}: its compile check counts only the errors in those files, and the files with errors
+     * outside them are named in the log as ignored (28h-bugfixes H27 (b)).
+     */
+    public static GateOutcome outcomeOf(GatedStep step, ToolResponse response, java.util.Set<String> claims) {
         if (response == null) {
             return didNotAnswer(step, "it returned nothing at all");
         }
@@ -149,6 +170,16 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
                 return new GateOutcome(step.tool(), step.gateArguments(), changed == changedStated.asBoolean() ? 0 : 1, true);
             }
             return didNotAnswer(step, "the step states whether something changed, and the answer carries no text to read that from");
+        }
+        if ("compile_workspace".equals(step.tool())) {
+            java.util.Optional<ClaimedErrors> narrowed = ClaimedErrors.of(response, claims);
+            if (narrowed.isPresent()) {
+                if (!narrowed.get().ignoredFiles().isEmpty()) {
+                    log.info(() -> "gate compile_workspace counted the hire's claimed files only; ignored errors in "
+                        + narrowed.get().ignoredFiles());
+                }
+                return new GateOutcome(step.tool(), step.gateArguments(), narrowed.get().counted(), true);
+            }
         }
         OptionalLong errors = ResponseFacts.errorCount(response);
         if (errors.isEmpty()) {

@@ -291,6 +291,14 @@ class CompileWorkspaceToolTest {
         assertNotNull(data.get("hint"), "a truncated page must carry the paging hint");
         assertTrue(((Number) data.get("errorCount")).intValue() >= 3,
             "errorCount must reflect the full set, not the page");
+        // 28h-bugfixes H27 (b), (f): each broken file by its absolute path, over the full set and not the page
+        @SuppressWarnings("unchecked")
+        Map<String, Object> byFile = (Map<String, Object>) data.get("errorsByFile");
+        assertNotNull(byFile, "the answer does not say its errors by file: " + data.keySet());
+        for (String broken : List.of("Broken1.java", "Broken2.java", "Broken3.java")) {
+            assertTrue(byFile.keySet().stream().anyMatch(file -> java.nio.file.Path.of(file).isAbsolute() && file.endsWith("/" + broken)),
+                broken + " is not named by its absolute path: " + byFile.keySet());
+        }
     }
 
     @Test
