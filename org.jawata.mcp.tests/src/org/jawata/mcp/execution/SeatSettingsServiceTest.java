@@ -104,7 +104,10 @@ class SeatSettingsServiceTest {
             ceilings, AcpBrainSession.OwnTools.KEPT).close();
         AcpBrainSession.Conversation resumed = AcpBrainSession.Conversation.start(org.jawata.core.host.HostProcesses.system(), program, HireSite.in(agentDir),
             null, List.of(), Optional.of("an-earlier-session"), ceilings, AcpBrainSession.OwnTools.KEPT);
-        assertEquals(List.of(), resumed.models(), "the resumed session named no models, which is the case this test is about");
+        // 28h-bugfixes, finding 2026-12-05 (0004cadf): a resumed session whose answer names no models takes the ones this program offered, so the
+        // chosen model can be applied; the claim below is that the resume, which named none, leaves the program's catalogue as it was
+        assertEquals(List.of(new AcpBrainSession.Model("default", "Default"), new AcpBrainSession.Model("sonnet", "Sonnet " + agentDir.getFileName())),
+            resumed.models(), "the resumed session that named no models did not take the ones the program offered");
         resumed.close();
         Files.delete(agentDir.resolve("FakeAcpAgent.java"));
 
