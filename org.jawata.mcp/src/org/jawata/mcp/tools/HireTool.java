@@ -1441,6 +1441,11 @@ public class HireTool extends NeutralTool {
         if (stepsOpen > 0) {
             toolUse.put("stepsOpen", stepsOpen);
         }
+        // 28h-bugfixes H34: a program that can start agents of its own, which jawata cannot switch off, is named on every card it runs, never
+        // left silent; a call it made to one is listed under ownAgents
+        if (ran.seat.brain().can(org.jawata.mcp.execution.SeatHire.Brain.Can.START_UNHELD_AGENTS)) {
+            toolUse.put("ownAgentsUnheld", ran.seat.brain().label());
+        }
         data.put("toolUse", toolUse);
         data.put("unclassifiedCalls", effects.unknown());
         data.put("unnamedToolSteps", effects.unnamed());

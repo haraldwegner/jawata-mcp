@@ -2794,6 +2794,8 @@ class HireToolTest {
 
         assertEquals(org.jawata.mcp.protocol.McpProtocolHandler.serverVersion(), answered.get("engineVersion"),
             "the answer does not name the engine version: " + answered.keySet());
+        // 28h-bugfixes H34, CONTROL: a Claude hire's agents are withheld, so its tool use names no program that can start agents of its own
+        assertFalse(String.valueOf(answered.get("toolUse")).contains("ownAgentsUnheld"), "a Claude hire is named as one that starts agents of its own: " + answered.get("toolUse"));
     }
 
     @Test

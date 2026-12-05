@@ -83,14 +83,14 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
             // 28h-bugfixes D3: Claude Code compacts a conversation at this many tokens, for the one process it is set in
             // (https://code.claude.com/docs/en/model-config.md#set-the-auto-compact-window); never its global settings file, which every agent reads
             List.of(), "CLAUDE_CODE_AUTO_COMPACT_WINDOW"), "claude-code", "claude"),
-        CODEX(new ProgramFacts("Codex", "codex", "codex login", Set.of(),
+        CODEX(new ProgramFacts("Codex", "codex", "codex login", Set.of(Can.START_UNHELD_AGENTS),
             List.of(new Start("codex-acp", List.of(), "npm install -g @zed-industries/codex-acp")), List.of(), ""), "codex"),
-        CURSOR(new ProgramFacts("Cursor-Grok", "cursor-agent", "cursor-agent login", Set.of(Can.TAKE_A_MODEL, Can.CHANGE_CODE, Can.WRITE_UNHELD),
+        CURSOR(new ProgramFacts("Cursor-Grok", "cursor-agent", "cursor-agent login", Set.of(Can.TAKE_A_MODEL, Can.CHANGE_CODE, Can.WRITE_UNHELD, Can.START_UNHELD_AGENTS),
             List.of(), List.of("agent"), ""), "cursor", "cursor-agent"),
-        COPILOT(new ProgramFacts("Copilot", "copilot", "copilot login", Set.of(),
+        COPILOT(new ProgramFacts("Copilot", "copilot", "copilot login", Set.of(Can.START_UNHELD_AGENTS),
             List.of(new Start("copilot", List.of("--acp"), "npm install -g @github/copilot")), List.of(), ""), "copilot"),
         /** Google's Antigravity command-line agent, started over ACP as {@code agy acp}, or in print mode through {@link AntigravityDialect} (28h z54). */
-        ANTIGRAVITY(new ProgramFacts("Antigravity", "agy", "agy acp --login", Set.of(Can.TAKE_A_MODEL, Can.WRITE_UNHELD),
+        ANTIGRAVITY(new ProgramFacts("Antigravity", "agy", "agy acp --login", Set.of(Can.TAKE_A_MODEL, Can.WRITE_UNHELD, Can.START_UNHELD_AGENTS),
             List.of(new Start("agy", List.of("acp"), "curl -fsSL https://antigravity.google/cli/install.sh | bash")), List.of(), ""), "antigravity", "agy"),
         /**
          * Any executable, named by the seat's {@code script:} line — {@link ScriptDialect}, the
@@ -107,7 +107,13 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
             /** It has a built-in file reader that can be offered alone ({@code reads_files}). */
             READ_FILES,
             /** No mechanism refuses its writes: Cursor's are held by an instruction to the model, Antigravity's by nothing usable (measured 2026-11-23). */
-            WRITE_UNHELD
+            WRITE_UNHELD,
+            /**
+             * It can start agents of its own and jawata cannot switch that off when its session opens (28h-bugfixes H34, measured 2026-12-05,
+             * evidence 1b-h34-own-agents.md): Cursor's {@code Task}, Antigravity's sub-agent and swarm tools, Copilot's {@code /fleet}, Codex's
+             * {@code multi_agent} through an adapter not measured; Claude's are withheld from every brain, so it has not this fact.
+             */
+            START_UNHELD_AGENTS
         }
 
         /** A program that speaks ACP for a brain, with its arguments and the command that installs it. */
