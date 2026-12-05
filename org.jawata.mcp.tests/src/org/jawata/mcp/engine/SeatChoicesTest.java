@@ -47,8 +47,12 @@ class SeatChoicesTest {
             assertEquals("Haiku 5.5", choice.model());
             assertTrue(Files.exists(file));
             assertSame(store, SeatBrains.installed().orElseThrow());
+            // 28h-bugfixes 2a_2 P1: the record of which program answered main's turns opens beside the store, in the same folder
+            org.jawata.mcp.agent.MainSessions.installed().orElseThrow().answered("conv", "t1", "claude-code", "sid");
+            assertTrue(Files.exists(dir.resolve("main-sessions").resolve("conv.json")), "the main sessions were not kept beside the store");
         } finally {
             SeatBrains.uninstall();
+            org.jawata.mcp.agent.MainSessions.uninstall();
         }
     }
 }

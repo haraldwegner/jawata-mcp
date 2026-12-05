@@ -570,6 +570,11 @@ public final class PrincipalBrain implements AgentBrain {
     }
 
     @Override
+    public Optional<String> programSession() {
+        return resume;
+    }
+
+    @Override
     public Optional<String> currentBrain() {
         return program.flatMap(known -> vendorOf(known.command()));
     }

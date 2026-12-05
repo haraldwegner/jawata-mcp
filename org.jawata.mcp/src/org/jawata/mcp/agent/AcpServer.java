@@ -1182,6 +1182,9 @@ public final class AcpServer {
                             + "\n\n", messageId));
                     }
                 });
+            // 28h-bugfixes 2a_2 P1: which program answered this turn, and its session for the conversation, so a reopen can reload that session
+            MainSessions.installed().ifPresent(kept -> brain.currentBrain().ifPresent(program -> brain.programSession()
+                .ifPresent(programSession -> kept.answered(session.id(), messageId, program, programSession))));
         }
         return stopReason;
     }

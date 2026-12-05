@@ -48,6 +48,14 @@ public interface AgentBrain {
     }
 
     /**
+     * The session id the agent program gave this conversation, the one it reloads the conversation from (28h-bugfixes 2a_2 P1); none before its
+     * first answer, and for an answerer that is no agent program.
+     */
+    default java.util.Optional<String> programSession() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * The name of the model this brain is on (D54 (a)), as the brain itself reports it for its session: what is running, and not what a registry
      * says the brain would start with. None when the brain has not said, which a row shows as the brain's name alone.
      */

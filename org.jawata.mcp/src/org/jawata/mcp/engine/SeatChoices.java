@@ -24,11 +24,13 @@ public final class SeatChoices {
     }
 
     /**
-     * Opens {@code file} and makes it the store this process hires from.
+     * Opens {@code file} and makes it the store this process hires from, and opens beside it the record of which agent program answered each of
+     * main's turns (28h-bugfixes 2a_2 P1), so a conversation reopened after a restart can reload that program's session.
      *
      * @param file the store file
      */
     public static void open(Path file) {
         SeatBrains.install(file);
+        org.jawata.mcp.agent.MainSessions.install(org.jawata.mcp.agent.MainSessions.folderIn(file.toAbsolutePath().getParent()));
     }
 }
