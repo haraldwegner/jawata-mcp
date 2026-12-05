@@ -62,6 +62,8 @@ public final class ShellJobs {
         volatile boolean truncated;
         volatile long written;
         volatile Thread drain;
+        /** Whether its owner has been shown its end (shell_wait, or a turn the engine gave it), so it is not given that end again (H30). */
+        volatile boolean endSeen;
 
         Job(String id, String owner, String command, Process process, Path file) {
             this.id = id;
@@ -137,7 +139,7 @@ public final class ShellJobs {
 
     /** The job as it is now, or empty when the caller has no such job. */
     public Optional<Status> status(String jobId, String caller) {
-        return ownJob(jobId, caller).map(this::statusOf);
+        return ownJob(jobId, caller).map(this::shownToItsOwner);
     }
 
     /** Waits up to {@code seconds} for the job to end, and answers how it stands; empty when the caller has no such job. */
@@ -146,7 +148,59 @@ public final class ShellJobs {
         if (job.isPresent() && job.get().process.isAlive() && seconds > 0) {
             job.get().process.waitFor(seconds, TimeUnit.SECONDS);
         }
-        return job.map(this::statusOf);
+        return job.map(this::shownToItsOwner);
+    }
+
+    /** The job as its owner is shown it; an end shown is marked seen, so the engine does not give it again. */
+    private Status shownToItsOwner(Job job) {
+        Status shown = statusOf(job);
+        if (!"running".equals(shown.state())) {
+            job.endSeen = true;
+        }
+        return shown;
+    }
+
+    /** The ids of the owner's jobs still running (28h-bugfixes H30), for a hire's card. */
+    public List<String> runningFor(String owner) {
+        List<String> running = new ArrayList<>();
+        for (Job job : jobs.values()) {
+            if (job.owner.equals(owner) && job.process.isAlive()) {
+                running.add(job.id);
+            }
+        }
+        return running;
+    }
+
+    /**
+     * The end of one of the owner's jobs that the owner has not been shown yet, marked seen as it is answered (28h-bugfixes H30): at once when
+     * one has ended, else the first to end within {@code millis} while one runs. Empty when none ended in that time, or the owner runs none.
+     */
+    public Optional<Status> nextUnseenEnd(String owner, long millis) throws InterruptedException {
+        List<Job> running = new ArrayList<>();
+        for (Job job : jobs.values()) {
+            if (!job.owner.equals(owner) || job.endSeen) {
+                continue;
+            }
+            if (!job.process.isAlive()) {
+                return Optional.of(shownToItsOwner(job));
+            }
+            running.add(job);
+        }
+        if (running.isEmpty() || millis <= 0) {
+            return Optional.empty();
+        }
+        try {
+            CompletableFuture.anyOf(running.stream().map(job -> job.process.onExit()).toArray(CompletableFuture[]::new))
+                .get(millis, TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException notYet) {
+            return Optional.empty();
+        }
+        for (Job job : running) {
+            if (!job.process.isAlive()) {
+                return Optional.of(shownToItsOwner(job));
+            }
+        }
+        return Optional.empty();
     }
 
     /** Ends the job and what it started; empty when the caller has no such job. */
@@ -252,5 +306,15 @@ public final class ShellJobs {
                 // deleteOnExit takes it at the latest
             }
         }
+    }
+
+    /** What the brain is told when its background command has ended: which, how, how long, and where its output is with its last lines. */
+    public static String jobEndText(Status ended) {
+        return "[jawata] A command you started in the background has ended. This is not a message from the person.\n"
+            + "Job: " + ended.jobId() + "\n"
+            + "Command: " + ended.command() + "\n"
+            + "State: " + ended.state() + (ended.exitCode() == null ? "" : ", exit code " + ended.exitCode()) + ", after " + ended.seconds() + " s\n"
+            + "Output file: " + ended.outputFile() + (ended.truncated() ? " (cut at its size limit)" : "") + "\n"
+            + "Last lines of its output:\n" + ended.tail();
     }
 }

@@ -303,11 +303,32 @@ public final class AcpBrainSession {
             conversation.onModel(model);
             conversation.onEffort(effort);
             conversation.turn(prompt, List.of(), ceilings, onText, onToolUpdate, onThinking);
+            // 28h-bugfixes H30, his word 2026-12-05 (*"jawata is the agent"*): a hire that ends its turn while a command it started in the
+            // background still runs is not finished. It waits, its card says on what, and the command's end comes to it as its next turn.
+            String owner = base.environment().getOrDefault(HireProcesses.VARIABLE, "");
+            while (!owner.isEmpty() && !conversation.lost()) {
+                Optional<org.jawata.mcp.tools.ShellJobs.Status> ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, 0);
+                if (ended.isEmpty()) {
+                    List<String> running = org.jawata.mcp.tools.ShellJobs.shared().runningFor(owner);
+                    if (running.isEmpty()) {
+                        break;
+                    }
+                    try (HireRegistry.Busy waiting = HireRegistry.shared().waitingOn(owner, "background command " + String.join(", ", running))) {
+                        ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, JOB_WAIT_SLICE_MS);
+                    }
+                }
+                if (ended.isPresent()) {
+                    conversation.turn(org.jawata.mcp.tools.ShellJobs.jobEndText(ended.get()), List.of(), ceilings, onText, onToolUpdate, onThinking);
+                }
+            }
         } finally {
             conversation.end();
         }
         return conversation.outcome();
     }
+
+    /** How long a hire waits for its background command at a time before it looks again whether it was lost (28h-bugfixes H30). */
+    static final long JOB_WAIT_SLICE_MS = 30_000;
 
     /**
      * Runs the brain of a hired lead (Stage 24, M12): the first prompt as {@link #run} does, and then, while hires its brain started in the

@@ -13,6 +13,7 @@ import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.execution.Hirer;
 import org.jawata.mcp.execution.SeatHire;
 import org.jawata.mcp.protocol.JsonRpcMessage;
+import org.jawata.mcp.tools.ShellJobs;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -851,17 +852,7 @@ public final class AcpServer {
         if (session == null) {
             return;
         }
-        aTurnOfItsOwn(session, "[background command " + ended.jobId() + " " + ended.state() + "]", () -> jobEndText(ended));
-    }
-
-    /** What the brain is told when its background command has ended: which, how, how long, and where its output is with its last lines. */
-    static String jobEndText(org.jawata.mcp.tools.ShellJobs.Status ended) {
-        return "[jawata] A command you started in the background has ended. This is not a message from the person.\n"
-            + "Job: " + ended.jobId() + "\n"
-            + "Command: " + ended.command() + "\n"
-            + "State: " + ended.state() + (ended.exitCode() == null ? "" : ", exit code " + ended.exitCode()) + ", after " + ended.seconds() + " s\n"
-            + "Output file: " + ended.outputFile() + (ended.truncated() ? " (cut at its size limit)" : "") + "\n"
-            + "Last lines of its output:\n" + ended.tail();
+        aTurnOfItsOwn(session, "[background command " + ended.jobId() + " " + ended.state() + "]", () -> ShellJobs.jobEndText(ended));
     }
 
     /** A turn the engine gives the session's brain, not typed by the person: it waits for a running turn, and the person's messages go first. */

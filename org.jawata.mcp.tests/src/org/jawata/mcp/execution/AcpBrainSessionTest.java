@@ -74,6 +74,31 @@ class AcpBrainSessionTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H30: a hire whose turn ends while its background command runs waits for it, and gets its end as the next turn; an end it already read is not given again")
+    void aHireIsGivenTheEndOfItsBackgroundCommandAsItsNextTurn() throws Exception {
+        String owner = "plan-h30-worker-" + System.nanoTime();
+        Files.writeString(dir.resolve("Sleep.java"),
+            "class Sleep { public static void main(String[] a) throws Exception { Thread.sleep(1500); System.out.println(\"the-command-ended\"); } }");
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        org.jawata.mcp.tools.ShellJobs.shared().start(org.jawata.core.host.HostCommand.of(List.of(java.toString(), dir.resolve("Sleep.java").toString()))
+            .in(dir), "java Sleep.java", owner, Duration.ofSeconds(60));
+        String alreadyRead = "plan-h30-read-" + System.nanoTime();
+        org.jawata.mcp.tools.ShellJobs.Status read = org.jawata.mcp.tools.ShellJobs.shared().start(org.jawata.core.host.HostCommand.of(
+            List.of(java.toString(), "-version")).in(dir), "java -version", alreadyRead, Duration.ofSeconds(60));
+        org.jawata.mcp.tools.ShellJobs.shared().await(read.jobId(), alreadyRead, 30);
+
+        HireSite site = new HireSite(dir, Map.of(HireProcesses.VARIABLE, owner), false);
+        HiredBrain.Outcome waited = AcpBrainSession.run(host, agent, site, "RECALL", null, List.of(), Optional.empty(),
+            HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, null, update -> { }, null, null);
+        HiredBrain.Outcome seen = AcpBrainSession.run(host, agent, new HireSite(dir, Map.of(HireProcesses.VARIABLE, alreadyRead), false), "RECALL",
+            null, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, null, update -> { }, null, null);
+
+        assertTrue(waited.text().contains("saw the end of the command, with its output"),
+            "the hire ended without being given the end of its background command: " + waited.text());
+        assertFalse(seen.text().contains("saw the end"), "CONTROL: an end the hire had already read was given again: " + seen.text());
+    }
+
+    @Test
     @DisplayName("28h D57 (j): a brain whose own tools are withheld is asked, when its session opens, to disallow its editors and its shell")
     void aWithheldBrainIsAskedToDisallowItsOwnWriters() throws Exception {
         String withheld = converse("WITHHELD", List.of(), AcpBrainSession.OwnTools.WITHHELD);

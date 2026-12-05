@@ -1659,7 +1659,8 @@ public final class HireRegistry {
      */
     private long effectiveIdleSeconds(Running hire, long now) {
         // 28h-bugfixes H8 (d): a hire whose jawata call the engine is still serving is acting now, however long the call runs
-        long latestActivityMs = callsServed.getOrDefault(hire.planId, 0) > 0 ? now : hire.lastActivityMs;
+        // 28h-bugfixes H30: a hire waiting on a background command of its own, between its turns, is waiting and not quiet
+        long latestActivityMs = callsServed.getOrDefault(hire.planId, 0) > 0 || !hire.facts.waitingOn.isEmpty() ? now : hire.lastActivityMs;
         java.util.Set<String> frontier = new java.util.HashSet<>();
         if (!hire.planId.isEmpty()) {
             frontier.add(hire.planId);
