@@ -25,7 +25,20 @@ import com.fasterxml.jackson.databind.JsonNode;
  * @param shellOnJava the shell calls whose command names a Java file, and the brain's own reads and searches of Java files, each with the
  *                    reason it declared
  */
-public record ToolUse(boolean observed, int jawata, int other, List<ShellOnJava> shellOnJava, java.util.List<CallOutcomes.Failed> failed) {
+public record ToolUse(boolean observed, int jawata, int other, List<ShellOnJava> shellOnJava, java.util.List<CallOutcomes.Failed> failed,
+        List<String> ownAgents) {
+
+    /**
+     * The tools with which an agent program starts agents of its own, by bare name, as measured on 2026-12-05 (28h-bugfixes H34, evidence
+     * 1b-h34-own-agents.md): Claude's and Cursor's {@code Task}, Claude's {@code Agent}, Antigravity's sub-agent and swarm tools. Claude's are
+     * withheld from every brain; Cursor and Antigravity have no option that withholds a tool, so a call of one is reported instead.
+     */
+    static final java.util.Set<String> OWN_AGENT_TOOLS = java.util.Set.of("task", "agent", "define_subagent", "invoke_subagent", "manage_subagents", "swarm");
+
+    /** A run with no call that started an agent of the program's own. */
+    public ToolUse(boolean observed, int jawata, int other, List<ShellOnJava> shellOnJava, java.util.List<CallOutcomes.Failed> failed) {
+        this(observed, jawata, other, shellOnJava, failed, List.of());
+    }
 
     /** The longest command kept on a card; the full text is in the run's own stream. */
     private static final int COMMAND_LIMIT = 300;
@@ -62,8 +75,14 @@ public record ToolUse(boolean observed, int jawata, int other, List<ShellOnJava>
         int jawata = 0;
         int other = 0;
         List<ShellOnJava> shell = new ArrayList<>();
+        List<String> ownAgents = new ArrayList<>();
         for (ToolCall call : calls) {
             String bare = call.bareName();
+            // 28h-bugfixes H34: a call that started an agent of the program's own is named, never counted as just another call
+            if (!call.name().startsWith("mcp__") && OWN_AGENT_TOOLS.contains(bare.toLowerCase(java.util.Locale.ROOT))) {
+                ownAgents.add(bare);
+                continue;
+            }
             if (!RunEffects.isCliShell(bare) && isJawata(call.name(), bare, isJawataTool)) {
                 jawata++;
             } else if (RunEffects.isCliShell(bare) && JAVA_FILE.matcher(ToolCall.commandOf(call.arguments())).find()) {
@@ -75,7 +94,7 @@ public record ToolUse(boolean observed, int jawata, int other, List<ShellOnJava>
                 other++;
             }
         }
-        return new ToolUse(true, jawata, other, List.copyOf(shell), List.copyOf(failed));
+        return new ToolUse(true, jawata, other, List.copyOf(shell), List.copyOf(failed), List.copyOf(ownAgents));
     }
 
     /** What the card carries: the three counts and the shell calls, or only {@code observed:false} for a run nobody could read. */
@@ -110,6 +129,10 @@ public record ToolUse(boolean observed, int jawata, int other, List<ShellOnJava>
             rows.add(row);
         }
         map.put("shellOnJava", rows);
+        // 28h-bugfixes H34: the agents it started of its own, outside jawata's hierarchy; absent when it started none
+        if (!ownAgents.isEmpty()) {
+            map.put("ownAgents", ownAgents);
+        }
         return map;
     }
 

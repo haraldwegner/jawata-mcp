@@ -56,6 +56,23 @@ class ToolUseTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H34: a call with which the program started an agent of its own (Task, Agent, invoke_subagent, swarm) is named on the card, never counted as an other call; a jawata tool of the same bare name is not")
+    void ownAgentsAreNamed() {
+        ToolUse use = of(5,
+            call("Task", "{\"prompt\":\"audit it\"}"),
+            call("invoke_subagent", "{}"),
+            call("swarm", "{}"),
+            call("mcp__jawata-javata-dev__task", "{}"),
+            call("Bash", "{\"command\":\"ls\"}"));
+        ToolUse none = of(1, call("Bash", "{\"command\":\"ls\"}"));
+        assertAll(
+            () -> assertEquals(List.of("Task", "invoke_subagent", "swarm"), use.ownAgents(), "THE CLAIM: the agents it started of its own are not named"),
+            () -> assertEquals(List.of("Task", "invoke_subagent", "swarm"), use.asMap().get("ownAgents"), "the card does not carry them"),
+            () -> assertEquals(2, use.other(), "CONTROL: an MCP tool named task and the shell call stay other calls"),
+            () -> assertFalse(none.asMap().containsKey("ownAgents"), "CONTROL: a run that started none carries the field"));
+    }
+
+    @Test
     @DisplayName("28h z129: the brain program's own Read, Grep and Glob on Java are listed beside the shell calls, each with what it looked at")
     void theBrainsOwnReadsOfJavaAreMarked() {
         ToolUse use = of(5,
