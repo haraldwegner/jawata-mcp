@@ -82,4 +82,55 @@ class ConsultPanelTest {
             server.closed();
         }
     }
+
+    @Test
+    @DisplayName("28h-bugfixes H11 (B): the consult's agent is picked in its panel: the pick is stored for the consultant seat, and the open consult "
+        + "moves to that agent and model from its next question")
+    void theConsultsAgentIsPickedInItsPanel(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        List<String> moved = new ArrayList<>();
+        AcpServer server = new AcpServer(answering(mainAsked, "x"), List::of, message -> said.add(JSON.valueToTree(message)), TurnBoundary.open(),
+            AgentRecorder.off(), () -> answering(btwAsked, "btw"));
+        server.offerBrains(() -> "{\"claude-code\":{\"command\":[\"claude-agent-acp\"],\"vendor\":\"anthropic\",\"model\":\"opus\"},"
+            + "\"codex\":{\"command\":[\"codex-acp\"],\"vendor\":\"openai\",\"model\":\"gpt-5\"}}");
+        server.offerConsultBrains(() -> new AgentBrain() {
+            @Override
+            public void answer(String prompt, Consumer<String> chunks) {
+                consultAsked.add(prompt);
+                chunks.accept("It does not.");
+            }
+
+            @Override
+            public boolean useBrain(String registry, String name) {
+                moved.add("brain " + name);
+                return true;
+            }
+
+            @Override
+            public boolean useModel(String model) {
+                moved.add("model " + model);
+                return true;
+            }
+        });
+        java.nio.file.Path storeFile = dir.resolve("seats-brains");
+        org.jawata.mcp.execution.SeatBrains.install(storeFile);
+        try {
+            String consult = open(server, 1, "consult");
+            ObjectNode prompt = JSON.createObjectNode().put("sessionId", consult);
+            prompt.putArray("prompt").addObject().put("type", "text").put("text", "Does Foo close its stream?");
+            server.receive(JsonRpcMessage.request(2, "session/prompt", prompt));
+            server.receive(JsonRpcMessage.request(3, "_jawata/hire/brain", JSON.createObjectNode().put("seat", "consultant").put("brain", "codex").put("model", "gpt-5")));
+
+            JsonNode picked = said.stream().filter(m -> m.path("id").asInt() == 3).findFirst().orElseThrow();
+            assertAll(
+                () -> assertTrue(picked.path("error").isMissingNode(), "THE CLAIM: the pick for the consultant was refused: " + picked),
+                () -> assertEquals("consultant", picked.path("result").path("seat").asText(), picked.toString()),
+                () -> assertEquals("codex", picked.path("result").path("brain").asText(), picked.toString()),
+                () -> assertEquals("gpt-5", picked.path("result").path("model").asText(), picked.toString()),
+                () -> assertTrue(java.nio.file.Files.readString(storeFile).contains("consultant=codex/gpt-5"), "the pick was not stored for the consultant seat"),
+                () -> assertEquals(List.of("brain codex", "model gpt-5"), moved, "the open consult was not moved to the picked agent and model"));
+        } finally {
+            org.jawata.mcp.execution.SeatBrains.uninstall();
+            server.closed();
+        }
+    }
 }

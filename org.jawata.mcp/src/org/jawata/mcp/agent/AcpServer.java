@@ -57,6 +57,8 @@ public final class AcpServer {
     private final Supplier<AgentBrain> sideBrains;
     /** The brain of each side thread, made when its first question arrives and kept so the thread has a conversation of its own. */
     private final Map<String, AgentBrain> sideBrainOf = new ConcurrentHashMap<>();
+    /** The seat whose agent answers the consult, picked in the consult's own panel (28h-bugfixes H11 (B)). */
+    private static final String CONSULTANT_SEAT = "consultant";
     /** The hires the brain has made through this connection, read from its tool calls as they stream. */
     private final HireWatch hires = new HireWatch(System::currentTimeMillis, () -> this.brainRegistry.get());
     private final Map<String, PrincipalSession> sessions = new ConcurrentHashMap<>();
@@ -328,10 +330,13 @@ public final class AcpServer {
      */
     private JsonRpcMessage hireBrain(Object id, JsonNode params) {
         String planId = textField(params, "planId");
+        // 28h-bugfixes H11 (B): the consult's panel names its seat, since its agent is no hire on a card
+        String named = textField(params, "seat");
         java.util.Optional<HireEntry> entry = planId == null ? java.util.Optional.empty() : hires.entry(planId);
-        if (entry.isEmpty()) {
+        if (entry.isEmpty() && !(planId == null && CONSULTANT_SEAT.equals(named))) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "no hire " + planId + " was seen by this agent", null);
         }
+        String seat = entry.isPresent() ? entry.get().seat() : CONSULTANT_SEAT;
         java.util.Optional<SeatHire.Brain> brain = SeatHire.Brain.named(textField(params, "brain"));
         if (brain.isEmpty() || brain.get() == SeatHire.Brain.SCRIPT) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS,
@@ -345,17 +350,29 @@ public final class AcpServer {
         }
         org.jawata.mcp.execution.SeatBrains.Notice notice;
         try {
-            notice = store.save(entry.get().seat(), brain.get().label(), model == null ? "" : model.strip(), brainRegistry.get());
+            notice = store.save(seat, brain.get().label(), model == null ? "" : model.strip(), brainRegistry.get());
         } catch (IllegalArgumentException refused) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, refused.getMessage(), null);
         }
         tellSeatChoice(notice);
+        boolean consultant = CONSULTANT_SEAT.equals(notice.seat());
+        if (consultant) {
+            // an open consult goes on with the picked agent and model from its next question, the discussion kept (D53 (i))
+            for (PrincipalSession open : sessions.values()) {
+                AgentBrain answering = open.consult() ? sideBrainOf.get(open.id()) : null;
+                if (answering != null && answering.useBrain(brainRegistry.get(), notice.brain()) && !notice.model().isEmpty()) {
+                    answering.useModel(notice.model());
+                }
+            }
+        }
         ObjectNode result = JSON.createObjectNode();
         result.put("seat", notice.seat());
         result.put("brain", notice.brain());
         result.put("model", notice.model());
-        result.put("planId", planId);
-        result.put("applies", "applies from the next hire of this seat");
+        if (planId != null) {
+            result.put("planId", planId);
+        }
+        result.put("applies", consultant && planId == null ? "applies from the consult's next question" : "applies from the next hire of this seat");
         return JsonRpcMessage.successResponse(id, result);
     }
 
