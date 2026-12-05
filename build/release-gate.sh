@@ -8,6 +8,10 @@
 # things a push cannot afford to discover. This runs, before the push, what CI runs that a plain
 # `run-suite.sh --full` does not:
 #
+#   0. the samples hold only what git tracks         a second  (build/test-resources-clean-gate.sh: any ignored
+#                                                              leftover, such as a sample's .gradle/, fails it; it ran
+#                                                              last of the suite until 2026-12-05 and cost a second
+#                                                              gate run of 37 minutes)
 #   1. the skip-wording gate and its own test        seconds   (CI: static-gates)
 #   2. a clean install of the version being released minutes   (a version bump needs it: the
 #                                                              hollow-wiring gate loads the project
@@ -44,6 +48,7 @@ step() {
     echo "--- passed: $name"
 }
 
+step "the samples hold only what git tracks" build/test-resources-clean-gate.sh
 step "skip wording" python3 build/skip-wording-gate.py
 step "skip wording, its own test" bash build/skip-wording-gate-test.sh
 step "clean install of this version" mvn -B -q -f build/pom.xml clean install -DskipTests

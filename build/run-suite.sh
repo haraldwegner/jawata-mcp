@@ -42,6 +42,11 @@ OUT="$DIST/suite-shards-$$"
 
 [ -f "$DIST/jawata.jar" ] || { echo "FATAL: dist not built ($DIST/jawata.jar)"; exit 2; }
 
+# 2026-12-05 — THE SAMPLES MUST BE CLEAN BEFORE ANY SHARD STARTS. This is one `git status`, a second of work; it ran only
+# after the last shard (below), so a leftover from days before the run cost a full suite to find. It also stays at the end, for
+# what a test writes during the run.
+"$ROOT/build/test-resources-clean-gate.sh" || exit $?
+
 # issue #1: refuse a contaminated dist BEFORE partitioning — a stale
 # prior-version org.jawata jar beside the current one silently shadows fresh
 # code (the shards run in classlist mode, which skips the boot's discovery
