@@ -144,3 +144,9 @@ links need a privilege on Windows
 # Linux only (StopAllTest, the detached-script case). The cost, stated: here a program that detached itself survives stop-all,
 # which the 4.6.20 release notes say under known limits. Linux runs it.
 the marks are read on Linux
+
+# 28h z209b: TestRunsShellTest runs a hire's jawata shell call through a POSIX stub script and through `ls`, and reads whether the engine
+# kept a red or a green run. Windows has neither, so the three cells are not posed there. The rule that decides which command counts as a
+# test run is TestCommands.runsTests, which TestCommandsTest runs on every system; Linux and macOS run the three cells.
+the stub is a POSIX script
+ls is a POSIX command
