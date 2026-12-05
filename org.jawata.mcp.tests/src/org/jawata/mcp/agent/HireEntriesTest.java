@@ -187,6 +187,25 @@ class HireEntriesTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes H9 (F21): a failed hire's card says why it failed and which check did not pass; a done card says nothing of the kind")
+    void aFailedCardSaysWhyAndWhichCheck() {
+        watch.observe(withInput(hireCall("tool_call", "f1", "pending"), "pm", "developer", "fix it"));
+        HireEntry failed = watch.observe(answered(hireCall("tool_call_update", "f1", "completed"),
+            "{\"cleanExit\":false,\"timedOut\":true,\"gates\":[{\"tool\":\"compile_workspace\",\"answered\":true,\"errorCount\":0},"
+                + "{\"tool\":\"run_tests\",\"answered\":true,\"errorCount\":2}]}")).orElseThrow();
+        watch.observe(withInput(hireCall("tool_call", "f2", "pending"), "pm", "developer", "fix the other"));
+        HireEntry done = watch.observe(answered(hireCall("tool_call_update", "f2", "completed"),
+            "{\"cleanExit\":true,\"gates\":[{\"tool\":\"run_tests\",\"answered\":true,\"errorCount\":0}]}")).orElseThrow();
+
+        String why = failed.toMeta().path("endedBecause").asText("");
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(HireEntry.FAILED, failed.state(), "PROOF OF LIFE: the hire is not failed"),
+            () -> assertTrue(why.contains("check run_tests reported 2 error(s)"), "the card does not name the check that failed: " + failed.toMeta()),
+            () -> assertTrue(why.contains("time"), "the card does not say why it ended: " + why),
+            () -> assertFalse(done.toMeta().has("endedBecause"), "CONTROL: a done card carries a failure reason: " + done.toMeta()));
+    }
+
+    @Test
     @DisplayName("D53 (i): after a Replace the card and its line name the brain that answered, not the one the seat file named")
     void theCardNamesTheBrainThatAnswered(@TempDir java.nio.file.Path dir) throws Exception {
         java.nio.file.Path plain = Files.writeString(dir.resolve("plain.md"), "---\nname: pm\nbrain: cursor\n---\n\nbody\n");
