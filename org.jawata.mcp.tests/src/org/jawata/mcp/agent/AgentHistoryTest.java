@@ -130,6 +130,66 @@ class AgentHistoryTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2a_2 P2: a conversation loaded on a later connection, as after a restart, is handed to the brain with its recorded turns, so "
+        + "the brain reloads its own session or is given them")
+    void aLoadedConversationIsHandedToTheBrain() {
+        Connection first = new Connection("pong", AgentRecorder.Depth.ALL);
+        first.open();
+        first.prompt("Reply with exactly the one word: pong");
+        List<String> handed = new ArrayList<>();
+        AgentBrain later = new AgentBrain() {
+            @Override
+            public void answer(String prompt, java.util.function.Consumer<String> chunks) {
+                chunks.accept("x");
+            }
+
+            @Override
+            public void reopen(String conversation, List<AgentRecorder.Turn> turns) {
+                handed.add(conversation + ": " + turns.stream().map(turn -> String.join(" ", turn.his()) + " / " + String.join(" ", turn.agent())).toList());
+            }
+        };
+        Connection reopened = new Connection(later, AgentRecorder.Depth.ALL);
+
+        reopened.call(3, "session/load", JSON.createObjectNode().put("sessionId", first.session).put("cwd", "/w"));
+
+        assertEquals(List.of(first.session + ": [Reply with exactly the one word: pong / pong]"), handed,
+            "THE CLAIM: the loaded conversation was not handed to the brain with its turns");
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2a_2 P2: the person's pick of another program in a running conversation hands the brain the conversation with its turns, "
+        + "the same way as a reopen; a pick of a model on the same program does not")
+    void aSwitchOfProgramIsHandedOverTheSameWay() {
+        List<String> handed = new ArrayList<>();
+        AgentBrain brain = new AgentBrain() {
+            @Override
+            public void answer(String prompt, java.util.function.Consumer<String> chunks) {
+                chunks.accept("pong");
+            }
+
+            @Override
+            public boolean useBrain(String registry, String name) {
+                return true;
+            }
+
+            @Override
+            public void reopen(String conversation, List<AgentRecorder.Turn> turns) {
+                handed.add(conversation + ": " + turns.size() + " turn(s)");
+            }
+        };
+        Connection chat = new Connection(brain, AgentRecorder.Depth.ALL);
+        chat.server.offerBrains(() -> "{\"claude-code\":{\"command\":[\"claude-agent-acp\"],\"vendor\":\"anthropic\"},"
+            + "\"codex\":{\"command\":[\"codex-acp\"],\"vendor\":\"openai\"}}");
+        chat.open();
+        chat.prompt("Reply with exactly the one word: pong");
+
+        chat.call(5, "session/set_config_option", JSON.createObjectNode().put("sessionId", chat.session)
+            .put("configId", AcpServer.PRINCIPAL_BRAIN).put("value", "codex"));
+
+        assertEquals(List.of(chat.session + ": 1 turn(s)"), handed, "THE CLAIM: the switch did not hand the conversation to the brain");
+    }
+
+    @Test
     @DisplayName("28h D57 (h): a session opened again on a later connection, as the chat does after a restart or from History, is sent the same commands as a new one")
     void aReloadedSessionIsSentTheCommandsToo() {
         Connection first = new Connection("pong", AgentRecorder.Depth.ALL);

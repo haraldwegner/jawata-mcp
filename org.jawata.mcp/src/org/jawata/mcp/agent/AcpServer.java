@@ -684,6 +684,14 @@ public final class AcpServer {
         if (!model.isEmpty() && !brain.useModel(model)) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, picked + " does not offer the model " + model, null);
         }
+        if (!running) {
+            // 28h-bugfixes 2a_2 P2: another program takes the conversation over the same way as a reopen: its own kept session of it, or its most
+            // recent turns; a conversation with nothing recorded keeps the in-memory copy it had
+            List<AgentRecorder.Turn> said = recorder.turns(session.id());
+            if (!said.isEmpty()) {
+                brain.reopen(session.id(), said);
+            }
+        }
         org.jawata.mcp.execution.SeatBrains.installed().filter(store -> !restoring).ifPresent(store -> {
             try {
                 // 28h z78: a pick that names no model is kept too, or the next conversation starts the agent chosen before it.
@@ -1352,6 +1360,9 @@ public final class AcpServer {
         String cwd = textField(params, "cwd");
         PrincipalSession session = sessions.computeIfAbsent(sessionId, key -> new PrincipalSession(key, cwd == null ? "" : cwd, false));
         brain.workIn(session.cwd());
+        // 28h-bugfixes 2a_2 P2: the brain comes into this conversation at its next prompt: it reloads its program's own session of it where one
+        // was kept, and is otherwise given its most recent turns; the window is shown the turns as before
+        brain.reopen(sessionId, turns);
         // 28h-bugfixes H14: loading a conversation no longer tells the shared brain its grant; its next turn does (conductTurn)
         int turnNo = 0;
         java.util.Set<String> replayedCards = new java.util.HashSet<>();
