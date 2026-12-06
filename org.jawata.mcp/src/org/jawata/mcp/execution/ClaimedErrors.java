@@ -27,7 +27,7 @@ public record ClaimedErrors(long counted, List<String> ignoredFiles) {
      */
     public static Optional<ClaimedErrors> of(ToolResponse response, Set<String> claims) {
         List<String> held = claims == null ? List.of()
-            : claims.stream().filter(claim -> claim.startsWith("/") || claim.matches("^[A-Za-z]:/.*")).toList();
+            : claims.stream().filter(claim -> claim.startsWith("/") || claim.matches("^[A-Za-z]:/.*")).map(HireRegistry::comparable).toList();
         if (held.isEmpty() || !(response.getData() instanceof Map<?, ?> data) || !(data.get("errorCount") instanceof Number total)) {
             return Optional.empty();
         }
@@ -43,13 +43,15 @@ public record ClaimedErrors(long counted, List<String> ignoredFiles) {
         long claimed = 0;
         List<String> ignored = new ArrayList<>();
         for (Map.Entry<?, ?> entry : files.entrySet()) {
-            String file = String.valueOf(entry.getKey());
+            String named = String.valueOf(entry.getKey());
+            // the file and the claims in one form (drive letter, links, slashes), as the write check compares them
+            String file = HireRegistry.comparable(named);
             long errors = entry.getValue() instanceof Number number ? number.longValue() : 0;
             inFiles += errors;
             if (held.stream().anyMatch(claim -> file.equals(claim) || file.startsWith(claim + "/"))) {
                 claimed += errors;
             } else {
-                ignored.add(file);
+                ignored.add(named);
             }
         }
         return Optional.of(new ClaimedErrors(claimed + Math.max(0, total.longValue() - inFiles), List.copyOf(ignored)));

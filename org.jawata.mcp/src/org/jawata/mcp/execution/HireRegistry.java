@@ -988,7 +988,9 @@ public final class HireRegistry {
             for (String held : holder.claims) {
                 for (String asked : wanted) {
                     // 28h Stage 28 item 10 rule 5: claims are paths; the same file, or a folder over a file, overlaps
-                    if (held.equals(asked) || held.startsWith(asked + "/") || asked.startsWith(held + "/")) {
+                    String heldForm = comparable(held);
+                    String askedForm = comparable(asked);
+                    if (heldForm.equals(askedForm) || heldForm.startsWith(askedForm + "/") || askedForm.startsWith(heldForm + "/")) {
                         return Optional.of("claim " + asked + " overlaps " + held + ", which is held by " + holder.name + " · " + holder.seat
                             + (holder.planId.isEmpty() ? "" : " (hire " + holder.planId + ")") + " since "
                             + java.time.LocalTime.ofInstant(java.time.Instant.ofEpochMilli(holder.claimedAtMs), java.time.ZoneId.systemDefault())
@@ -1057,18 +1059,42 @@ public final class HireRegistry {
      * @return the holder as first name, seat and plan id
      */
     public Optional<String> claimantOutside(java.nio.file.Path file, String accountPlan) {
-        String path = file.toAbsolutePath().normalize().toString().replace('\\', '/');
+        String path = comparable(file.toString());
         for (Running holder : running) {
             if (holder.planId.isEmpty() || isOfAccount(holder.planId, accountPlan) || isOfAccount(accountPlan, holder.planId)) {
                 continue;
             }
-            for (String held : holder.claims) {
+            for (String claimed : holder.claims) {
+                String held = comparable(claimed);
                 if (path.equals(held) || path.startsWith(held + "/")) {
                     return Optional.of(holder.name + " · " + holder.seat + " (hire " + holder.planId + ")");
                 }
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * A claimed path or a written file in the one form they are compared in: absolute, with {@code .} and {@code ..} removed, its links resolved
+     * as far as the path exists, and forward slashes. Without it the v4.6.29 CI run refused, on Windows, a write inside the claim because the
+     * written file carried a drive letter the claim did not, and committed, on macOS and Windows, a file another hire held because git names the
+     * repository by its resolved path ({@code /private/var} for {@code /var} on macOS). A {@code sprint:} claim is no path and stays as it is.
+     */
+    static String comparable(String path) {
+        if (path == null || path.startsWith("sprint:")) {
+            return path;
+        }
+        try {
+            java.nio.file.Path absolute = java.nio.file.Path.of(path.strip()).toAbsolutePath().normalize();
+            java.nio.file.Path existing = absolute;
+            while (existing != null && !java.nio.file.Files.exists(existing)) {
+                existing = existing.getParent();
+            }
+            java.nio.file.Path resolved = existing == null ? absolute : existing.toRealPath().resolve(existing.relativize(absolute)).normalize();
+            return resolved.toString().replace('\\', '/');
+        } catch (java.nio.file.InvalidPathException | java.io.IOException | SecurityException unreadable) {
+            return path.strip().replace('\\', '/');
+        }
     }
 
     /**
@@ -1083,9 +1109,10 @@ public final class HireRegistry {
         if (held.isEmpty()) {
             return Optional.empty();
         }
+        java.util.List<String> heldForms = held.stream().map(HireRegistry::comparable).toList();
         for (java.nio.file.Path file : files) {
-            String path = file.toAbsolutePath().normalize().toString().replace('\\', '/');
-            if (held.stream().noneMatch(claim -> path.equals(claim) || path.startsWith(claim + "/"))) {
+            String path = comparable(file.toString());
+            if (heldForms.stream().noneMatch(claim -> path.equals(claim) || path.startsWith(claim + "/"))) {
                 return Optional.of(path + " is outside the files this hire claimed (" + String.join(", ", held) + "). Ask your lead to widen "
                     + "your claim with hire(action=\"widen\", hireId=\"" + callerId + "\", claims=[...]); it can do so only while no other "
                     + "running hire holds that file");
