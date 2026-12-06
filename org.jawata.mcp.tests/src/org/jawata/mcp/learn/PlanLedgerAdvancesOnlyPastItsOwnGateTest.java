@@ -266,7 +266,10 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
                 // 28h Stage 28 (i) slice 2: standingOf(String) is a READ of where the sprint plan an owner entered stands, returned as a copy; it moves no step.
                 "standingOf(String)",
                 // 28h-bugfixes 1a M3: standingWhere is the same READ for a caller's own plans and its project manager's; it moves no step.
-                "standingWhere(Predicate)")),
+                "standingWhere(Predicate)",
+                // 28h-bugfixes 28hb-13: noteReturn(String) counts a pm's return to its current step (returns, returnsAtStep) and reads the
+                // step only to know where the count belongs; it never moves a step, so the one-member rule for the step still holds.
+                "noteReturn(String)")),
             published,
             "a member ARRIVING here is how an external write gets in, so the set is pinned"
                 + " rather than merely counted — and pinned by SIGNATURE, so an overload"
