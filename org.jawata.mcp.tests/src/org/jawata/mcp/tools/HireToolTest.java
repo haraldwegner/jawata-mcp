@@ -2258,6 +2258,36 @@ class HireToolTest {
             () -> assertTrue(said.contains("Foo.java") && said.contains("Made.java") && !said.contains("plan.md"), "the answer does not say what was put back: " + said));
     }
 
+    @Test
+    @DisplayName("28h-bugfixes K24: code a reviewer (the architect) wrote is put back at its end like a lead's, and the document it wrote is left")
+    @SuppressWarnings("unchecked")
+    void aReviewersCodeIsPutBackLikeALeads() throws Exception {
+        Files.writeString(dir.resolve("observer.md"), CATALOGUER_SEAT);
+        Path work = Files.createDirectories(dir.resolve("work"));
+        Path tracked = work.resolve("Foo.java");
+        Files.writeString(tracked, "class Foo {}\n");
+        gitIn(work, "init", "-q");
+        gitIn(work, "add", "Foo.java");
+        gitIn(work, "commit", "-q", "-m", "base");
+        Path report = work.resolve("review.md");
+        Files.writeString(dir.resolve("lead-writes"), tracked + "|class Foo { int reviewed; }\n" + report + "|# review\n");
+        Files.writeString(dir.resolve("lead-edit"), "{\"file_path\":\"/w/docs/review.md\",\"old_string\":\"a\",\"new_string\":\"b\"}");
+        HireTool hire = hireOnABrainThatTakesTurns(host);
+        com.fasterxml.jackson.databind.node.ObjectNode args =
+            (com.fasterxml.jackson.databind.node.ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT), "architect");
+        args.put("hirer", "main");
+        args.put("brief", "Review the change; write your findings to review.md and change no code.");
+        args.put("workingDirectory", work.toString());
+
+        Map<String, Object> reviewer = dataOf(hire.execute(args));
+
+        String said = String.valueOf(reviewer.get("ownCodePutBack"));
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals("class Foo {}\n", Files.readString(tracked), "the reviewer's change of a code file was left on disk"),
+            () -> assertTrue(Files.exists(report), "the review the reviewer wrote was taken away"),
+            () -> assertTrue(said.contains("Foo.java") && !said.contains("review.md"), "the answer does not say what was put back: " + said));
+    }
+
     /** A lead whose brain writes one code file by shell while a hire it started, if the test stands one in, names that file as changed (28h z53). */
     private Map<String, Object> aLeadWhoWrote(String codeFile, boolean developerNamesIt) throws Exception {
         Files.writeString(dir.resolve("observer.md"), CATALOGUER_SEAT);

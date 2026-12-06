@@ -1425,7 +1425,9 @@ public class HireTool extends NeutralTool {
         // Stage 27 (z2): a lead edits no code. Its brain may keep an editor of its own (Cursor's agent runs in its normal mode, which is what
         // keeps `hire` for it), so what it wrote outside the documents is read from its own stream and goes to the observer, once, and to the
         // hirer in this answer.
-        if (ran.declaredTree.tree().isLead(ran.hire.getHired())) {
+        // 28h-bugfixes K24: and a reviewer. The architect and the consultant run on brains (cursor-agent) whose write bound is only an
+        // instruction, breached in 5 of 15 measured runs, so a review that wrote code had it put back no more than a lead's did: not at all.
+        if (ran.declaredTree.tree().roleOf(ran.hire.getHired()).filter(role -> role != SeatTree.Role.WORKER).isPresent()) {
             List<Observer.Flag> ownWrites = org.jawata.mcp.execution.OwnWrites.flags(ran.hire.getProposal().outcome().toolCalls());
             if (!ownWrites.isEmpty()) {
                 data.put("ownWrites", observedOf(Observer.observe(List.of(), ran.hire.getProposal().outcome().toolCalls(),
