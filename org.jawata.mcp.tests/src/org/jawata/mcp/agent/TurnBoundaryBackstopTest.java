@@ -162,7 +162,7 @@ class TurnBoundaryBackstopTest {
 
         assertAll(
             () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind()),
-            () -> assertTrue(verdict.text().contains("still waiting"), verdict.text()),
+            () -> assertTrue(verdict.text().contains("still open"), verdict.text()),
             () -> assertTrue(!verdict.text().contains("Plan standing:"), verdict.text()));
     }
 

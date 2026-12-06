@@ -155,6 +155,9 @@ class TurnBoundaryTest {
 
         assertEquals(TurnBoundary.Kind.REPORT, verdict.kind());
         assertTrue(verdict.text().contains("step 0") && verdict.text().contains("compile_workspace"), verdict.text());
+        assertTrue(verdict.text().contains("tell it to go on"), "the line does not say how the agent goes on: " + verdict.text());
+        org.junit.jupiter.api.Assertions.assertFalse(verdict.text().contains("yourself"),
+            "the person is told to do the agent's work: " + verdict.text());
     }
 
     @Test
