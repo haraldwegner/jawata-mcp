@@ -116,6 +116,17 @@ public final class PrincipalBrain implements AgentBrain {
 
     /** The correction for an own write of the main seat, owed to its brain at its next prompt (28h Stage 27 (z2)); empty when none is owed. */
     private volatile String owedCorrection = "";
+    /** The conversation the brain comes into at its next prompt, after a reopen or a switch (28h-bugfixes 2a_2 P2); null while it carries on. */
+    private volatile Reopen reopening;
+    /** What the next prompt opens with about the conversation the brain came into, by his rule's case; empty when nothing is owed. */
+    private volatile String owedNote = "";
+    /** Whether that note goes into the brain's own reloaded session, which already holds the seat's text, or into a new one. */
+    private volatile boolean noteOnOwnSession;
+
+    /** A conversation to come into, and the turns it holds, oldest first. */
+    private record Reopen(String conversation, List<AgentRecorder.Turn> turns) {
+    }
+
     /** What has been said, so a brain the person moves the principal onto knows the conversation (D53 (i)). */
     private final StringBuilder transcript = new StringBuilder();
     private static final int TRANSCRIPT_LIMIT = 60_000;
@@ -513,6 +524,12 @@ public final class PrincipalBrain implements AgentBrain {
                 conversation = null;
             }
             toolsChanged = false;
+            // 28h-bugfixes 2a_2 P2: a conversation reopened or switched to another program chooses its program's own kept session first
+            Reopen comingIn = reopening;
+            reopening = null;
+            if (comingIn != null) {
+                comeInto(comingIn);
+            }
             if (conversation == null || !conversation.alive()) {
                 boolean on = autonomy;
                 if (consult) {
@@ -529,6 +546,11 @@ public final class PrincipalBrain implements AgentBrain {
                 // The model the person or the studio chose, applied through the brain's own model option once its session is open (D54 (a)).
                 modelFailure = "";
                 preferredModel.ifPresent(model -> choose(started, model));
+                if (comingIn != null && resume.isPresent() && !started.reloaded()) {
+                    // 2a_2 P2 (d): its own session was asked for and not reloaded: a new session, given the conversation, and told the reload failed
+                    owedNote = Handover.note(Handover.Case.RELOAD_FAILED, Handover.recent(comingIn.turns(), Handover.BUDGET), "");
+                    noteOnOwnSession = false;
+                }
                 // Published only now: the model lookups read this field without the lock (28h z48), and must never see a session half set up.
                 conversation = started;
             }
@@ -541,8 +563,11 @@ public final class PrincipalBrain implements AgentBrain {
      * way through, and the prompt. A later prompt is the prompt alone, because the brain's session already holds the rest (D53 (h)).
      */
     private String opening(String prompt) {
-        if (resume.isPresent()) {
-            return prompt;
+        // 28h-bugfixes 2a_2 P2: after a reopen or a switch the prompt opens with which case the brain came in under, and what it is given
+        String note = owedNote;
+        owedNote = "";
+        if (resume.isPresent() && (note.isEmpty() || noteOnOwnSession)) {
+            return note + prompt;
         }
         StringBuilder opening = new StringBuilder();
         if (consult) {
@@ -552,9 +577,13 @@ public final class PrincipalBrain implements AgentBrain {
             stance.get().ifPresent(text -> opening.append("You are jawata, the principal agent the person is talking to in this conversation.\n\n").append(text).append("\n\n")
                 .append("Those rules are for work. A greeting or a plain question is answered at once, in a sentence or two, without calling a tool.\n\n"));
         }
-        synchronized (transcript) {
-            if (transcript.length() > 0) {
-                opening.append("What has been said in this conversation so far:\n\n").append(transcript).append("\n");
+        if (!note.isEmpty()) {
+            opening.append(note);
+        } else {
+            synchronized (transcript) {
+                if (transcript.length() > 0) {
+                    opening.append("What has been said in this conversation so far:\n\n").append(transcript).append("\n");
+                }
             }
         }
         return opening.append(prompt).toString();
@@ -572,6 +601,46 @@ public final class PrincipalBrain implements AgentBrain {
     @Override
     public Optional<String> programSession() {
         return resume;
+    }
+
+    @Override
+    public void reopen(String conversationId, List<AgentRecorder.Turn> turns) {
+        synchronized (starting) {
+            reopening = new Reopen(conversationId, List.copyOf(turns));
+            // the program session to come is chosen at the next prompt, from what was kept for this conversation
+            if (conversation != null) {
+                conversation.close();
+                conversation = null;
+            }
+            resume = Optional.empty();
+        }
+    }
+
+    /**
+     * Chooses, for the conversation the brain comes into, the session its program kept of it, and what the next prompt says (28h-bugfixes 2a_2 P2,
+     * his rule): the same program reloads its own session; one that answered before a detour through another reloads it and is given the turns
+     * since; a program with none kept is given the most recent turns. Called under {@link #starting}, before the brain is started.
+     */
+    private void comeInto(Reopen comingIn) {
+        Optional<String> program = currentBrain();
+        Optional<MainSessions> kept = MainSessions.installed();
+        Optional<String> own = program.flatMap(name -> kept.flatMap(sessions -> sessions.sessionOf(comingIn.conversation(), name)));
+        resume = own;
+        if (own.isEmpty()) {
+            owedNote = Handover.note(Handover.Case.GIVEN, Handover.recent(comingIn.turns(), Handover.BUDGET), "");
+            noteOnOwnSession = false;
+            return;
+        }
+        List<MainSessions.Answered> answered = kept.get().turns(comingIn.conversation());
+        int since = 0;
+        for (int i = answered.size() - 1; i >= 0 && !answered.get(i).program().equals(program.get()); i--) {
+            since++;
+        }
+        List<AgentRecorder.Turn> turns = comingIn.turns();
+        owedNote = since == 0 ? Handover.note(Handover.Case.RELOADED, Handover.recent(List.of(), Handover.BUDGET), "")
+            : Handover.note(Handover.Case.RELOADED_AFTER_DETOUR, Handover.recent(turns.subList(Math.max(0, turns.size() - since), turns.size()),
+                Handover.BUDGET), "");
+        noteOnOwnSession = true;
     }
 
     @Override
@@ -684,6 +753,8 @@ public final class PrincipalBrain implements AgentBrain {
     /** A new conversation owes nothing to the last one: the brain that answered it goes, and what was said there is not carried over (D53 (g)). */
     private void forgetTheLastConversation() {
         synchronized (starting) {
+            reopening = null;
+            owedNote = "";
             if (resume.isEmpty()) {
                 return;
             }

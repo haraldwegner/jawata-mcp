@@ -609,6 +609,8 @@ public final class AcpBrainSession {
         private final StringBuilder stderrTail;
         private Thread watchdog;
         private volatile boolean reaped;
+        /** Whether the session asked for at the start was reloaded (28h-bugfixes 2a_2 P2); a brain that refused the load opened a new one. */
+        private volatile boolean reloaded;
         private boolean endedByUs;
         private boolean takesImages;
         private String sessionId;
@@ -773,6 +775,7 @@ public final class AcpBrainSession {
                 });
                 if (opened != null) {
                     sessionId = earlier;
+                    reloaded = true;
                     readModels(opened, false);
                 }
             }
@@ -981,6 +984,14 @@ public final class AcpBrainSession {
             String said = wire.lastError == null ? "" : wire.lastError.path("message").asText("");
             // A login that failed in its own words ("the account is locked") is still a login the person has to make.
             return wire.loginFailed && !asksForLogin(said) ? "Authentication required, and the login failed: " + said : said;
+        }
+
+        /**
+         * Whether the earlier session this conversation was started with was reloaded (28h-bugfixes 2a_2 P2): false when none was asked for, and
+         * when the brain refused the load and a new session was opened in its place, which the brain would otherwise start without knowing.
+         */
+        public boolean reloaded() {
+            return reloaded;
         }
 
         /** Whether the brain is still there to be prompted: a process that died between two messages is started again by whoever holds this. */

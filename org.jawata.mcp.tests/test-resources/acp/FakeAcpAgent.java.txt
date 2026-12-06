@@ -143,6 +143,11 @@ public class FakeAcpAgent {
                 }
                 case "session/load" -> {
                     String session = field(line, "sessionId");
+                    if (System.getenv("FAKE_ACP_REFUSE_LOAD") != null) {
+                        // a program that cannot reload the session it is given (28h-bugfixes 2a_2 P2 (d))
+                        send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":-32603,\"message\":\"no such session\"}}");
+                        continue;
+                    }
                     servers.put(session, between(line, "\"mcpServers\":"));
                     withheld.put(session, between(line, "\"disallowedTools\":"));
                     only.put(session, line.contains("\"strictMcpConfig\":true") ? "only the named servers" : "every server it can find");
@@ -201,6 +206,11 @@ public class FakeAcpAgent {
         } else if (text.startsWith("[jawata] A command you started in the background has ended")) {
             // 28h-bugfixes H30: the engine gives a hire the end of its background command as a turn; it answers what it was told
             chunk(session, "saw the end of " + (text.contains("the-command-ended") ? "the command, with its output" : "a command"));
+        } else if (text.contains("WHICHSESSION")) {
+            // the session this prompt arrived in, and the jawata note it opened with (28h-bugfixes 2a_2 P2)
+            int note = text.indexOf("[jawata]");
+            String opened = note < 0 ? "no note" : text.substring(note, Math.min(text.length(), note + 120)).split("\\\\n")[0];
+            chunk(session, "session " + session + "; " + opened);
         } else if (text.startsWith("NEEDLEAD")) {
             // a lead that needs its own lead before it can go on (28h-bugfixes H10): its turn ends with an upward message
             chunk(session, "**Upward.**\n**Fact.** the hold stops my next hire.\n**Cause:** the duplicate gate holds the test.\n**Cost:** no hire until it is cleared.");

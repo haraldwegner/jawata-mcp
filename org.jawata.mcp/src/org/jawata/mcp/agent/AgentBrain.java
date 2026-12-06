@@ -56,6 +56,13 @@ public interface AgentBrain {
     }
 
     /**
+     * The conversation this brain comes into at its next prompt, after a reopen or a switch of agent program, and the turns that conversation
+     * holds (28h-bugfixes 2a_2 P2): it reloads its own program's session of it where one was kept, and is otherwise given the most recent turns.
+     */
+    default void reopen(String conversation, java.util.List<AgentRecorder.Turn> turns) {
+    }
+
+    /**
      * The name of the model this brain is on (D54 (a)), as the brain itself reports it for its session: what is running, and not what a registry
      * says the brain would start with. None when the brain has not said, which a row shows as the brain's name alone.
      */
