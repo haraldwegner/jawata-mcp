@@ -35,6 +35,15 @@ public final class WrittenFiles {
         }
     }
 
+    /** A copy of the paths recorded as written by the hire of this plan; empty for a null, blank or unknown plan id. */
+    public Set<String> writtenBy(String planId) {
+        if (planId == null || planId.isBlank()) {
+            return Set.of();
+        }
+        Set<String> written = byPlan.get(planId);
+        return written == null ? Set.of() : Set.copyOf(written);
+    }
+
     /** The plans recorded as writing this file of the repository at {@code top}; none when no hire is recorded for it. */
     public Set<String> writersOf(Path top, String changed) {
         Path file = top.resolve(changed).normalize();

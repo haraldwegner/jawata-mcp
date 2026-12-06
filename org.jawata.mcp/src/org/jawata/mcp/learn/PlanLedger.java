@@ -160,6 +160,12 @@ public final class PlanLedger {
         /** The number openSprint gave the plan when it was entered, counting up; a plan restored from the plan file keeps the number it was stored with, and has 0 only when the file stores no number (the older format). Entry order is never read off the access-ordered map. */
         private long sequence;
 
+        /** How many times the plan was sent back to its pm at the step {@link #returnsAtStep} (28hb-13); 0 when it never was. */
+        private int returns;
+
+        /** The step the plan stood at when the last return was counted; a plan whose step moved on since has no returns at its current step. */
+        private int returnsAtStep = -1;
+
         /** The tools the hired seat may call, or null when no list was given (S13): the choke refuses a call outside it. */
         private java.util.Set<String> allowed;
 
@@ -677,6 +683,8 @@ public final class PlanLedger {
                 stored.put("closed", entry.closed);
                 stored.put("owner", entry.owner);
                 stored.put("sequence", entry.sequence);
+                stored.put("returns", entry.returns);
+                stored.put("returnsAtStep", entry.returnsAtStep);
                 ArrayNode steps = stored.putArray("steps");
                 for (GatedStep step : entry.steps) {
                     ObjectNode storedStep = steps.addObject();
@@ -760,6 +768,8 @@ public final class PlanLedger {
             JsonNode storedOwner = stored.path("owner");
             entry.owner = storedOwner.isTextual() ? storedOwner.asText() : "";
             entry.sequence = stored.path("sequence").asLong(0);
+            entry.returns = stored.path("returns").asInt(0);
+            entry.returnsAtStep = stored.path("returnsAtStep").asInt(-1);
             entered = Math.max(entered, entry.sequence);
             plans.put(new PlanId(stored.path("id").asText()), entry);
         }
@@ -784,19 +794,13 @@ public final class PlanLedger {
      * answer as one (28h-bugfixes 1a, M3).
      */
     public synchronized Optional<Standing> standingWhere(java.util.function.Predicate<String> mine) {
-        Entry newest = null;
-        for (Entry candidate : plans.values()) {
-            if (candidate.marks != null && !candidate.owner.isEmpty() && mine.test(candidate.owner)
-                    && (newest == null || candidate.sequence > newest.sequence)) {
-                newest = candidate;
-            }
-        }
+        Entry newest = newestOwnedBy(mine);
         if (newest == null) {
             return Optional.empty();
         }
         int passed = newest.currentStep + 1;
         int total = newest.steps.size();
-        boolean open = passed < total;
+        boolean open = !newest.closed && passed < total;
         Optional<Standing.Next> next = open
             ? Optional.of(new Standing.Next(passed, newest.marks.titles().get(passed), newest.steps.get(passed).tool()))
             : Optional.empty();
@@ -820,6 +824,38 @@ public final class PlanLedger {
         }
         Optional<String> reachedCheckpoint = checkpointReached ? Optional.of(newest.marks.titles().get(newest.currentStep)) : Optional.empty();
         return Optional.of(new Standing(passed, total, next, nextCheckpoint, List.copyOf(forPerson), checkpointReached, personNext, open,
-            reachedCheckpoint, personStep));
+            reachedCheckpoint, personStep, newest.returnsAtStep == newest.currentStep ? newest.returns : 0));
+    }
+
+    /**
+     * Counts one return of the pm that owns {@code ownerPlanId} to its plan: the plan was sent back to it at its current step. The count belongs
+     * to the plan and its current step, and starts again at 1 when the step has passed since the last return. It blocks nothing.
+     *
+     * @param ownerPlanId the owner id the plan was recorded under by {@link #ownedBy}
+     * @return the standing after the return was counted, or empty where {@link #standingOf} is empty
+     */
+    public synchronized Optional<Standing> noteReturn(String ownerPlanId) {
+        if (ownerPlanId == null || ownerPlanId.isBlank()) {
+            return Optional.empty();
+        }
+        Entry newest = newestOwnedBy(ownerPlanId::equals);
+        if (newest == null) {
+            return Optional.empty();
+        }
+        newest.returns = newest.returnsAtStep == newest.currentStep ? newest.returns + 1 : 1;
+        newest.returnsAtStep = newest.currentStep;
+        persist();
+        return standingWhere(ownerPlanId::equals);
+    }
+
+    private Entry newestOwnedBy(java.util.function.Predicate<String> mine) {
+        Entry newest = null;
+        for (Entry candidate : plans.values()) {
+            if (candidate.marks != null && !candidate.owner.isEmpty() && mine.test(candidate.owner)
+                    && (newest == null || candidate.sequence > newest.sequence)) {
+                newest = candidate;
+            }
+        }
+        return newest;
     }
 }

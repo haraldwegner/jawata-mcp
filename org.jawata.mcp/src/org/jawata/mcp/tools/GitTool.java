@@ -224,11 +224,18 @@ public final class GitTool implements Tool {
                 }
             }
         }
-        if (answer.isEmpty() || !answer.get().path("changedFiles").isArray()) {
+        List<String> files = new ArrayList<>();
+        if (answer.isEmpty() && plan.isPresent()) {
+            // 28hb-55: a pm that still runs has no answer yet; the files its own calls wrote and that differ from HEAD stand in for changedFiles
+            files.addAll(writtenAndChanged(folder, planId));
+        } else if (answer.isPresent() && answer.get().path("changedFiles").isArray()) {
+            answer.get().path("changedFiles").forEach(file -> files.add(file.asText()));
+        } else {
             return refused("CHANGES_UNKNOWN", "the files plan " + planId + " produced are not known to this engine, so nothing is committed");
         }
-        List<String> files = new ArrayList<>();
-        answer.get().path("changedFiles").forEach(file -> files.add(file.asText()));
+        if (files.isEmpty() && answer.isEmpty()) {
+            return refused("CHANGES_UNKNOWN", "no file plan " + planId + " is recorded as writing differs from HEAD inside the repository, so nothing is committed");
+        }
         if (files.isEmpty()) {
             return refused("NOTHING_PRODUCED", "plan " + planId + " changed no file, so there is nothing to commit");
         }
@@ -294,6 +301,25 @@ public final class GitTool implements Tool {
             data.put("fromCensus", fromCensus);
         }
         return ToolResponse.success(data);
+    }
+
+    /**
+     * The files a running pm is recorded as writing (28hb-55), as paths from the repository's top folder: only those that lie inside the
+     * repository and differ from HEAD, whether modified or not yet tracked. A path outside the repository is dropped.
+     */
+    private static List<String> writtenAndChanged(Path folder, String planId) throws IOException, InterruptedException {
+        Path top = Path.of(git(folder, "rev-parse", "--show-toplevel"));
+        Path root = org.jawata.mcp.execution.OwnWrites.placeOf(top.toString());
+        List<String> differing = new ArrayList<>(lines(git(top, "diff", "--name-only", "HEAD")));
+        differing.addAll(lines(git(top, "ls-files", "--others", "--exclude-standard")));
+        java.util.Set<String> changed = new java.util.LinkedHashSet<>();
+        for (String written : org.jawata.mcp.execution.WrittenFiles.shared().writtenBy(planId)) {
+            Path place = org.jawata.mcp.execution.OwnWrites.placeOf(top.resolve(written).toString());
+            if (place.startsWith(root) && differing.contains(root.relativize(place).toString().replace('\\', '/'))) {
+                changed.add(root.relativize(place).toString().replace('\\', '/'));
+            }
+        }
+        return new ArrayList<>(changed);
     }
 
     /** Why the gates a hire recorded do not show that a plan the ledger no longer holds passed its checks; empty when every recorded gate passed. */

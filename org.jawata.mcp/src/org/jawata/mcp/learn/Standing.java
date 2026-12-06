@@ -18,9 +18,10 @@ import java.util.Optional;
  * @param open              whether a chain step remains to pass
  * @param reachedCheckpoint the title of the chain step that just passed when it is marked a checkpoint; empty otherwise
  * @param personStep        the title of the person's step that stands immediately before the next chain step; empty when none does
+ * @param returns           how many times the plan was sent back to its pm at its current step; 0 when it never was
  */
 public record Standing(int passed, int total, Optional<Next> next, Optional<NextCheckpoint> nextCheckpoint, List<String> forPerson,
-        boolean checkpointReached, boolean personNext, boolean open, Optional<String> reachedCheckpoint, Optional<String> personStep) {
+        boolean checkpointReached, boolean personNext, boolean open, Optional<String> reachedCheckpoint, Optional<String> personStep, int returns) {
 
     /**
      * Whether a lead may go on with the plan on its own: a chain step is open, no checkpoint was just reached and no step of the person stands next.
@@ -50,7 +51,7 @@ public record Standing(int passed, int total, Optional<Next> next, Optional<Next
     public record NextCheckpoint(int index, String title) {
     }
 
-    /** This standing as a map for an answer: passed, total, next, nextCheckpoint, forPerson, open, checkpointReached, personNext, reachedCheckpoint, personStep, in that order. */
+    /** This standing as a map for an answer: passed, total, next, nextCheckpoint, forPerson, open, checkpointReached, personNext, reachedCheckpoint, personStep, in that order, and returns after them only when the plan was sent back to its pm two or more times at its current step. */
     public Map<String, Object> asMap() {
         Map<String, Object> map = new java.util.LinkedHashMap<>();
         map.put("passed", passed);
@@ -74,6 +75,9 @@ public record Standing(int passed, int total, Optional<Next> next, Optional<Next
         map.put("personNext", personNext);
         map.put("reachedCheckpoint", reachedCheckpoint.orElse(null));
         map.put("personStep", personStep.orElse(null));
+        if (returns >= 2) {
+            map.put("returns", returns);
+        }
         return map;
     }
 }

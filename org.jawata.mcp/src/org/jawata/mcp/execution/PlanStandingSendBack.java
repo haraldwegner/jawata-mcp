@@ -32,6 +32,7 @@ public final class PlanStandingSendBack {
             .filter(org.jawata.mcp.learn.Standing::canGoOn)
             .filter(standing -> hires.runningNamesFor(leadPlanId).isEmpty())
             .filter(standing -> hires.replacementNotice(leadPlanId).isEmpty())
+            .flatMap(standing -> plans.noteReturn(leadPlanId))
             .map(standing -> new AcpBrainSession.OpenCheck(standing.passed(),
                 HireReport.standingLine(JSON.valueToTree(standing.asMap())) + "\n" + DO_IT, true));
     }
