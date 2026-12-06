@@ -132,6 +132,26 @@ class GitToolPmCommitTest {
     }
 
     @Test
+    @DisplayName("28hb-65: a running pm commits the file an ended hire under it wrote, and leaves another lead's hire's file out")
+    void aRunningPmCommitsWhatAHireUnderItWrote() throws Exception {
+        String plan = runningPm(true);
+        String underIt = "plan-under-" + System.nanoTime();
+        String elsewhere = "plan-elsewhere-" + System.nanoTime();
+        org.jawata.mcp.execution.HireRegistry.shared().startedBy(underIt, plan);
+        org.jawata.mcp.execution.HireRegistry.shared().startedBy(elsewhere, "plan-another-lead-" + System.nanoTime());
+        Files.writeString(repo.resolve("fix.md"), "the hire's fix\n");
+        Files.writeString(repo.resolve("theirs.md"), "another lead's note\n");
+        WrittenFiles.shared().record(underIt, List.of(repo.resolve("fix.md").toString()));
+        WrittenFiles.shared().record(elsewhere, List.of(repo.resolve("theirs.md").toString()));
+
+        ToolResponse answer = commitOf(plan);
+
+        assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
+        assertEquals("fix.md", gitIn("show", "--name-only", "--format=", "HEAD"), "the commit did not hold the hire's file alone");
+        assertTrue(gitIn("status", "--porcelain").contains("theirs.md"), "another lead's hire's file was committed or lost");
+    }
+
+    @Test
     @DisplayName("28hb-55: a running pm with no recorded write is refused with CHANGES_UNKNOWN")
     void aRunningPmWithNothingRecordedIsRefused() throws Exception {
         String plan = runningPm(true);

@@ -319,6 +319,18 @@ public final class GitTool implements Tool {
                 changed.add(root.relativize(place).toString().replace('\\', '/'));
             }
         }
+        // 28h-bugfixes 28hb-65: and the files a hire under it wrote, ended or running. Its chief engineers' accepted pieces sat uncommitted
+        // because only the pm's own writes were read here, and only the pm commits; the loop in commit still leaves out a file another
+        // account wrote, and refuses one a hire still running also wrote.
+        // A file a hire under it is still writing waits for that hire's end, so a pm never commits work in progress.
+        for (String file : differing) {
+            java.util.Set<String> writers = org.jawata.mcp.execution.WrittenFiles.shared().writersOf(top, file);
+            boolean ours = writers.stream().anyMatch(writer -> HireRegistry.shared().isOfAccount(writer, planId));
+            boolean inProgress = writers.stream().anyMatch(writer -> !writer.equals(planId) && HireRegistry.shared().isRunningPlan(writer));
+            if (ours && !inProgress) {
+                changed.add(file);
+            }
+        }
         return new ArrayList<>(changed);
     }
 

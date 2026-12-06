@@ -1270,13 +1270,23 @@ public class HireTool extends NeutralTool {
         // than sent as an empty list: a caller reading [] would be told the brain touched nothing
         // when in truth nobody looked, which is the one fact they most need right before deciding
         // whether to accept a proposal. `changedFilesBasis` is always present and says which.
+        String workingDirectory = getStringParam(ran.call.getArguments(), "workingDirectory");
         ran.hire.getProposal().changed().changed().ifPresent(files -> {
-            data.put("changedFiles", files);
-            data.put("changedFileCount", files.size());
+            // 28h-bugfixes K23: the census is what changed in the folder while the hire ran, which holds what hires beside it wrote. A file
+            // whose only recorded writers are hires outside this one's account is theirs: it is named under changedByOthers, never credited here.
+            org.jawata.mcp.execution.CensusCredit.Split split = workingDirectory == null || workingDirectory.isBlank()
+                ? new org.jawata.mcp.execution.CensusCredit.Split(files, Map.of())
+                : org.jawata.mcp.execution.CensusCredit.split(files, ran.hire.getProposal().plan().value(),
+                    org.jawata.mcp.execution.TreeAttribution.repositoryRoot(org.jawata.core.host.HostProcesses.system(), java.nio.file.Path.of(workingDirectory)),
+                    org.jawata.mcp.execution.WrittenFiles.shared()::writersOf, HireRegistry.shared()::isOfAccount);
+            data.put("changedFiles", split.credited());
+            data.put("changedFileCount", split.credited().size());
+            if (!split.others().isEmpty()) {
+                data.put("changedByOthers", split.others());
+            }
         });
         data.put("changedFilesBasis", ran.hire.getProposal().changed().basis());
         // 28h-bugfixes 1a M4a: what the hire wrote in other folders is counted too; changedFiles stays the census, which a commit reads
-        String workingDirectory = getStringParam(ran.call.getArguments(), "workingDirectory");
         if (workingDirectory != null && !workingDirectory.isBlank()) {
             java.nio.file.Path top = org.jawata.mcp.execution.TreeAttribution.repositoryRoot(org.jawata.core.host.HostProcesses.system(),
                 java.nio.file.Path.of(workingDirectory));
