@@ -47,19 +47,28 @@ class WorkspaceResolveBehaviourTest {
     @Test
     @DisplayName("a worst-case-order load performs at most the derived 6 classpath sets")
     void resolveStormStaysBounded() throws Exception {
-        AtomicInteger classpathChanges = new AtomicInteger();
+        // 4.6.31 CI on macOS counted 7: the listener is JVM-wide, and the projects earlier test classes left in the shared test workspace
+        // (tag-simple-gradle, plain-eclipse, ...) can change their classpath while this load runs. The bound below is derived from THESE
+        // three projects, so only their deltas are counted; each delta is kept with the project it belongs to and filtered after the load.
+        java.util.Queue<String> classpathChangedIn = new java.util.concurrent.ConcurrentLinkedQueue<>();
         org.eclipse.jdt.core.IElementChangedListener listener = event ->
-            countClasspathChanges(event.getDelta(), classpathChanges);
+            collectClasspathChanges(event.getDelta(), classpathChangedIn);
         org.eclipse.jdt.core.JavaCore.addElementChangedListener(listener);
+        java.util.Set<String> loaded = new java.util.HashSet<>();
         try {
             JdtServiceImpl service = helper.loadWorkspaceCopy(
                 "pde-reexport-a", "pde-reexport-b", "pde-reexport-c");
             LoadedProject a = byFixture(service, "pde-reexport-a");
             assertEquals(2, projectEntries(a.javaProject()).size(),
                 "the worst-case order still wires the full closure");
+            for (String fixture : List.of("pde-reexport-a", "pde-reexport-b", "pde-reexport-c")) {
+                loaded.add(byFixture(service, fixture).javaProject().getElementName());
+            }
         } finally {
             org.eclipse.jdt.core.JavaCore.removeElementChangedListener(listener);
         }
+        AtomicInteger classpathChanges = new AtomicInteger(
+            (int) classpathChangedIn.stream().filter(loaded::contains).count());
         // THE DERIVED BOUND (audit N1 — a constant from the fixture's own
         // shape, never from the run): 3 initial classpath sets, one per
         // configureJavaProject; then add(a) rewires nothing (b, c absent),
@@ -70,17 +79,19 @@ class WorkspaceResolveBehaviourTest {
                 + "is storming (R2/R10)");
     }
 
-    private static void countClasspathChanges(org.eclipse.jdt.core.IJavaElementDelta delta,
-            AtomicInteger counter) {
+    /** Each classpath-change delta in the tree, as the name of the Java project it belongs to (empty for one with none). */
+    private static void collectClasspathChanges(org.eclipse.jdt.core.IJavaElementDelta delta,
+            java.util.Queue<String> projects) {
         if (delta == null) {
             return;
         }
         if ((delta.getFlags() & (org.eclipse.jdt.core.IJavaElementDelta.F_CLASSPATH_CHANGED
                 | org.eclipse.jdt.core.IJavaElementDelta.F_RESOLVED_CLASSPATH_CHANGED)) != 0) {
-            counter.incrementAndGet();
+            IJavaProject owner = delta.getElement() == null ? null : delta.getElement().getJavaProject();
+            projects.add(owner == null ? "" : owner.getElementName());
         }
         for (org.eclipse.jdt.core.IJavaElementDelta child : delta.getAffectedChildren()) {
-            countClasspathChanges(child, counter);
+            collectClasspathChanges(child, projects);
         }
     }
 
