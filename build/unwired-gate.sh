@@ -17,9 +17,11 @@
 #         2 = DID NOT RUN (no dist, resident died, empty scan) — not a pass
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAR="$ROOT/build/dist/target/dist/jawata.jar"
-BASELINE="$ROOT/build/unwired-baseline.txt"
+SCRIPT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# C26-12: the tree scanned and its baseline can be named by the environment (the test of this gate names stand-in ones); unset, they are this repository and its own baseline.
+ROOT="${UNWIRED_ROOT:-$SCRIPT_ROOT}"
+JAR="$SCRIPT_ROOT/build/dist/target/dist/jawata.jar"
+BASELINE="${UNWIRED_BASELINE:-$SCRIPT_ROOT/build/unwired-baseline.txt}"
 UPDATE=0
 [ "${1:-}" = "--update-baseline" ] && UPDATE=1
 
@@ -74,11 +76,40 @@ call() {   # call <tool> <json-args>
 # every future failure a fresh investigation.
 # S13 (D20): a fresh resident refuses a place nobody listed, and loading this repository is naming one. Add it to the resident's access
 # policy the way a person would; the resident reads the file again on the next call.
-python3 "$ROOT/build/seed-access-policy.py" "$WORK/ws" "$ROOT" || { echo "gate: RESULT=policy-not-seeded"; exit 2; }
+# C26-12: the other repositories scanned beside this one. UNWIRED_EXTRA_REPOS (colon-separated, empty = none) names them; unset, the default is the sibling jawata-eclipse, and its absence is said.
+EXTRA_LIST=()
+if [ "${UNWIRED_EXTRA_REPOS+set}" = "set" ]; then
+    IFS=':' read -r -a EXTRA_LIST <<< "$UNWIRED_EXTRA_REPOS"
+elif [ -d "$ROOT/../jawata-eclipse" ]; then
+    EXTRA_LIST=("$(cd "$ROOT/../jawata-eclipse" && pwd)")
+else
+    echo "gate: jawata-eclipse not checked out next to jawata-mcp — NOT scanned"
+fi
+SCANNED="$(basename "$ROOT")"
+for p in ${EXTRA_LIST[@]+"${EXTRA_LIST[@]}"}; do SCANNED="$SCANNED $(basename "$p")"; done
+echo "gate: repositories scanned: $SCANNED"
+python3 "$SCRIPT_ROOT/build/seed-access-policy.py" "$WORK/ws" "$ROOT" ${EXTRA_LIST[@]+"${EXTRA_LIST[@]}"} || { echo "gate: RESULT=policy-not-seeded"; exit 2; }
 call load_project "{\"projectPath\":\"$ROOT\"}" > "$WORK/load.json"
-python3 "$ROOT/build/unwired-gate-load-check.py" "$WORK/load.json"
+python3 "$SCRIPT_ROOT/build/unwired-gate-load-check.py" "$WORK/load.json"
 rc=$?
 [ $rc -ne 0 ] && exit $rc
+# C26-12: each other repository is added to the workspace and its reply checked; a refused add is a gate that did not run (exit 2), never a pass over less code.
+N=0
+for p in ${EXTRA_LIST[@]+"${EXTRA_LIST[@]}"}; do
+    N=$((N+1))
+    call project "{\"action\":\"add\",\"projectPath\":\"$p\"}" > "$WORK/add-$N.json"
+    python3 - "$WORK/add-$N.json" "$p" <<'PY'
+import json, sys
+try:
+    payload = json.loads(json.load(open(sys.argv[1]))["result"]["content"][0]["text"])
+except Exception as e:
+    print("gate: RESULT=extra-repo-not-added —", sys.argv[2], "— the reply could not be read:", e); sys.exit(2)
+if not payload.get("success"):
+    print("gate: RESULT=extra-repo-not-added —", sys.argv[2], "—", json.dumps(payload.get("error"))[:400]); sys.exit(2)
+PY
+    rc=$?
+    [ $rc -ne 0 ] && exit $rc
+done
 # family="quality", NOT kind="called_only_by_tests". Naming the kind would keep
 # this gate green even if the detector were dropped from the standard sweep —
 # the gate would be reaching it by a route no ordinary user takes. Sweeping the
@@ -182,6 +213,7 @@ PY
 rc=$?
 [ $rc -ne 0 ] && exit $rc
 
+if [ -z "${UNWIRED_ROOT:-}" ]; then   # C26-12: the invariant is about this repository's own classifier; a tree named by UNWIRED_ROOT has none
 # THE ONE-CLASSIFIER INVARIANT. Both consumers of main-vs-test must go through
 # SourceRootClassifier; a second place to know test-ness is how mcp#9 was born.
 call get_call_hierarchy \
@@ -224,6 +256,7 @@ if unknown:
 PY
 rc=$?
 [ $rc -ne 0 ] && exit $rc
+fi
 
 if [ "$UPDATE" = "1" ]; then
     # Carry the WHY across. The gate tells the caller to re-baseline "with the

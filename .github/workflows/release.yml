@@ -148,8 +148,18 @@ jobs:
     # the shipped jar over this repository through its own front door and fails
     # on any finding not in build/unwired-baseline.txt. It also asserts the
     # one-classifier invariant and a 30s time budget.
+    # C26-12: the production callers of some public members are in jawata-eclipse, so the gate scans it too. actions/checkout cannot place a path
+    # outside the workspace, so 'next to jawata-mcp' is the variable below (same owner and pattern as the jawata-studio checkout above).
+    - name: Checkout jawata-eclipse
+      uses: actions/checkout@v5
+      with:
+        repository: ${{ github.repository_owner }}/jawata-eclipse
+        path: _eclipse
+
     - name: Hollow-wiring gate (called_only_by_tests)
       timeout-minutes: 20
+      env:
+        UNWIRED_EXTRA_REPOS: ${{ github.workspace }}/_eclipse
       run: ./build/unwired-gate.sh
 
     # Sprint 28 D-E2E. This script has existed since Sprint 27a and ran only
