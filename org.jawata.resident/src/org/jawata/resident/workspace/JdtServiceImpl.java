@@ -1239,19 +1239,38 @@ public class JdtServiceImpl implements IJdtService {
         if (jp.getProject() != null && !jp.getProject().isOpen()) {
             return;
         }
-        try {
-            for (IPackageFragmentRoot root : jp.getPackageFragmentRoots()) {
-                if (root.getKind() == IPackageFragmentRoot.K_SOURCE) {
-                    collectJavaFiles(root, files);
+        // 4.6.32 release gate (embedder off): a sweep started 1 ms after a project's load read the roots of the classpath JDT held a moment
+        // before the load set its own, and "<project root> is not on its build path" failed the whole sweep. A root that left the classpath
+        // while it was read is that race, so the listing starts again from the roots the project holds now, a few times, and only a whole
+        // list is kept.
+        for (int attempt = 1;; attempt++) {
+            List<Path> listed = new ArrayList<>();
+            try {
+                for (IPackageFragmentRoot root : jp.getPackageFragmentRoots()) {
+                    if (root.getKind() == IPackageFragmentRoot.K_SOURCE) {
+                        collectJavaFiles(root, listed);
+                    }
                 }
+                files.addAll(listed);
+                return;
+            } catch (JavaModelException e) {
+                boolean rootLeftTheClasspath = e.getJavaModelStatus() != null
+                    && e.getJavaModelStatus().getCode() == org.eclipse.jdt.core.IJavaModelStatusConstants.ELEMENT_NOT_ON_CLASSPATH;
+                if (rootLeftTheClasspath && attempt < 5 && !Thread.currentThread().isInterrupted()) {
+                    try {
+                        Thread.sleep(100L * attempt);
+                        continue;
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                // Do NOT return the partial list — a partial listing is
+                // indistinguishable from a complete one at the call site, and it
+                // has already produced a "0 findings" verdict over files that were
+                // never enumerated (the LazyClassDetector flake). Fail LOUDLY.
+                log.warn("Listing Java files of {} failed: {}", jp.getElementName(), e.getMessage());
+                throw new SourceListingException(jp.getElementName(), e);
             }
-        } catch (JavaModelException e) {
-            // Do NOT return the partial list — a partial listing is
-            // indistinguishable from a complete one at the call site, and it
-            // has already produced a "0 findings" verdict over files that were
-            // never enumerated (the LazyClassDetector flake). Fail LOUDLY.
-            log.warn("Listing Java files of {} failed: {}", jp.getElementName(), e.getMessage());
-            throw new SourceListingException(jp.getElementName(), e);
         }
     }
 
