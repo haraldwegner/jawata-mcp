@@ -3538,6 +3538,10 @@
      },
      "type": "array"
     },
+    "session": {
+     "description": "transcript_append: the conversation the turn belongs to. recall, lane=transcript alone: the conversation read by full, turns and recent.",
+     "type": "string"
+    },
     "sessions": {
      "description": "recall, lane=transcript alone: N most recent sessions.",
      "type": "integer"
@@ -3590,6 +3594,10 @@
     "ts": {
      "description": "transcript_append: ISO-8601 (default now).",
      "type": "string"
+    },
+    "turns": {
+     "description": "recall, lane=transcript alone with a session: that conversation's last N turns, both sides; an unknown session is refused.",
+     "type": "integer"
     },
     "type": {
      "description": "record: domain_fact, lesson, failure_mode, api_contract, naming_convention, ...",

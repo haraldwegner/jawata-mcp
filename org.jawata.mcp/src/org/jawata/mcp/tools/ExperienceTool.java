@@ -592,6 +592,11 @@ public final class ExperienceTool implements Tool {
             "recall, lane=transcript alone: N most recent sessions."));
         props.put("full", Map.of("type", "boolean", "description",
             "recall, lane=transcript alone with a session: every turn in full."));
+        // 28h-bugfixes 2a_2 P3: the session was taken but never declared, so agents guessed its name (`id`) and read the wrong conversation
+        props.put("session", Map.of("type", "string", "description",
+            "transcript_append: the conversation the turn belongs to. recall, lane=transcript alone: the conversation read by full, turns and recent."));
+        props.put("turns", Map.of("type", "integer", "description",
+            "recall, lane=transcript alone with a session: that conversation's last N turns, both sides; an unknown session is refused."));
         props.put(BUDGET_MILLIS, Map.of("type", "integer",
             "description", "recall/primer: your deadline in ms (default 15s; can only shorten)."));
 
@@ -3575,6 +3580,27 @@ public final class ExperienceTool implements Tool {
             scope);
         // Sprint 28h S9 — a host listing and reloading the agent's sessions: the sessions the lane holds, or one session's turns in
         // full. Like `recent` these carry no cue, so they are the transcript lane ALONE.
+        // 28h-bugfixes 2a_2 P3 (his "Yes, add it to P3"): one conversation's last N turns, both sides; a session the lane does not hold is refused
+        // by name, never answered with the turns of another
+        if (args != null && args.has("turns") && args.get("turns").canConvertToInt()) {
+            if (!scope.contains(org.jawata.mcp.knowledge.KnowledgeLane.TRANSCRIPT) || scope.lanes().size() != 1) {
+                return ToolResponse.invalidParameter("turns", "turns reads one conversation: name lane=transcript, and no other lane.");
+            }
+            String conversation = text(args, "session");
+            if (conversation == null || conversation.isBlank()) {
+                return ToolResponse.invalidParameter("session", "turns reads one conversation: name it with session.");
+            }
+            Map<String, Object> all = org.jawata.mcp.knowledge.TranscriptAnswer.turns(transcript, conversation);
+            List<?> rows = (List<?>) all.get("turns");
+            if (rows.isEmpty() && !all.containsKey("transcript_note")) {
+                return ToolResponse.invalidParameter("session", "No conversation is recorded under session " + conversation
+                    + "; nothing of another conversation is given in its place.");
+            }
+            Map<String, Object> last = new java.util.LinkedHashMap<>(all);
+            last.put("turns", rows.subList(Math.max(0, rows.size() - Math.max(1, args.get("turns").asInt())), rows.size()));
+            last.put("of", rows.size());
+            return ToolResponse.success(last);
+        }
         boolean listSessions = args != null && args.has("sessions") && args.get("sessions").canConvertToInt();
         boolean fullTurns = args != null && args.path("full").asBoolean(false) && text(args, "session") != null;
         if (listSessions || fullTurns) {
