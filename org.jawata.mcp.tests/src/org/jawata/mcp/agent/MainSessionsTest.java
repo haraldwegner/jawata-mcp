@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -43,12 +42,12 @@ class MainSessionsTest {
 
         MainSessions afterARestart = MainSessions.install(folder);
         assertAll(
-            () -> assertEquals(Optional.of(new MainSessions.Answered("cursor", "cursor-sid")), afterARestart.turn("conv-1", "t2")),
-            () -> assertEquals(Optional.empty(), afterARestart.turn("conv-1", "t0"), "a turn never kept reads as not known, never as a guess"),
-            () -> assertEquals(Optional.empty(), afterARestart.turn("conv-1", "t4"), "a turn without a session is not kept"),
+            () -> assertEquals(List.of(new MainSessions.Answered("claude-code", "claude-sid"), new MainSessions.Answered("cursor", "cursor-sid"),
+                new MainSessions.Answered("claude-code", "claude-sid")), afterARestart.turns("conv-1"),
+                "the three kept turns in order, and the turn without a session (t4) not kept, never a guess"),
             () -> assertEquals(Optional.of("claude-sid"), afterARestart.sessionOf("conv-1", "claude-code"), "the Claude session is held after the detour"),
-            () -> assertEquals(Map.of("claude-code", "claude-sid", "cursor", "cursor-sid"), afterARestart.sessions("conv-1")),
-            () -> assertEquals(List.of("t1", "t2", "t3"), afterARestart.turnKeys("conv-1")),
+            () -> assertEquals(Optional.of("cursor-sid"), afterARestart.sessionOf("conv-1", "cursor")),
+            () -> assertEquals(Optional.empty(), afterARestart.sessionOf("conv-1", "gemini"), "a program that never answered has no session"),
             () -> assertEquals(Optional.empty(), afterARestart.sessionOf("conv-2", "claude-code"), "another conversation shares nothing"));
     }
 

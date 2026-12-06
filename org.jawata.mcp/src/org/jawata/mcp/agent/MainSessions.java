@@ -5,9 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -83,16 +81,6 @@ public final class MainSessions {
         write(conversation, file);
     }
 
-    /** Which program answered the turn and under which session; none when the turn was not kept, as for one recorded before 2a_2. */
-    public synchronized Optional<Answered> turn(String conversation, String turnKey) {
-        for (JsonNode turn : read(conversation).path("turns")) {
-            if (turnKey.equals(turn.path("turn").asText())) {
-                return Optional.of(new Answered(turn.path("program").asText(), turn.path("session").asText()));
-            }
-        }
-        return Optional.empty();
-    }
-
     /** The session id {@code program} has for the conversation; none when it never answered a turn of it. */
     public synchronized Optional<String> sessionOf(String conversation, String program) {
         return Optional.ofNullable(read(conversation).path("programs").path(program).textValue()).filter(id -> !id.isBlank());
@@ -102,20 +90,6 @@ public final class MainSessions {
     public synchronized List<Answered> turns(String conversation) {
         List<Answered> all = new ArrayList<>();
         read(conversation).path("turns").forEach(turn -> all.add(new Answered(turn.path("program").asText(), turn.path("session").asText())));
-        return all;
-    }
-
-    /** The keys of the conversation's kept turns, oldest first, beside {@link #turns}. */
-    public synchronized List<String> turnKeys(String conversation) {
-        List<String> keys = new ArrayList<>();
-        read(conversation).path("turns").forEach(turn -> keys.add(turn.path("turn").asText()));
-        return keys;
-    }
-
-    /** Every program's session id for the conversation, by program. */
-    public synchronized Map<String, String> sessions(String conversation) {
-        Map<String, String> all = new LinkedHashMap<>();
-        read(conversation).path("programs").fields().forEachRemaining(entry -> all.put(entry.getKey(), entry.getValue().asText()));
         return all;
     }
 
