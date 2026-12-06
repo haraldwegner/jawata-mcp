@@ -38,7 +38,8 @@ class AClaimAndAFileCompareInOneFormTest {
         + "commit leaves it to its holder")
     void aClaimUnderALinkHoldsTheResolvedFile(@TempDir Path dir) throws Exception {
         Path tree = linkedTree(dir);
-        Assumptions.assumeTrue(tree != null, "links cannot be made on this machine");
+        // the budgeted wording (build/expected-aborts.windows); on Windows AHireWritesOnlyInsideItsClaimsTest poses the drive-letter case
+        Assumptions.assumeTrue(tree != null, "links need a privilege on Windows");
         Path resolvedFile = tree.resolve("real/a/Mine.java").toRealPath();
         String claim = tree.resolve("link/a").toAbsolutePath().toString().replace('\\', '/');
 
@@ -60,7 +61,7 @@ class AClaimAndAFileCompareInOneFormTest {
     @DisplayName("v4.6.29 CI: a file outside the claim is still refused when the claim is named under a link")
     void aFileOutsideIsStillRefused(@TempDir Path dir) throws Exception {
         Path tree = linkedTree(dir);
-        Assumptions.assumeTrue(tree != null, "links cannot be made on this machine");
+        Assumptions.assumeTrue(tree != null, "links need a privilege on Windows");
         Files.createDirectories(tree.resolve("real/b"));
         Path outside = Files.writeString(tree.resolve("real/b/Theirs.java"), "class Theirs {}\n").toRealPath();
 
