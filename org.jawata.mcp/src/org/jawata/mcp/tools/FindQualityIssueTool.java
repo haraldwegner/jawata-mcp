@@ -38,6 +38,8 @@ public class FindQualityIssueTool extends AbstractTool {
 
     /** Sprint 22a 2.6.1 (#1) — default cap on a family sweep's findings; the full total stays in `count`. */
     private static final int DEFAULT_FINDINGS_LIMIT = 100;
+    private static final int DEFAULT_TOP_FINDINGS = 10;
+    private static final Map<String, Integer> SEVERITY_RANK = Map.of("error", 3, "warning", 2, "info", 1);
 
     private final DetectorCatalog catalog;
 
@@ -210,7 +212,9 @@ public class FindQualityIssueTool extends AbstractTool {
         properties.put("offset", Map.of("type", "integer",
             "description", "Skip N findings."));
         properties.put("limit", Map.of("type", "integer",
-            "description", "Max findings (family default " + DEFAULT_FINDINGS_LIMIT + "; single kind all)."));
+            "description", "Max findings (family default " + DEFAULT_TOP_FINDINGS + ", highest severity first, with byKind counts; single kind all)."));
+        properties.put("full", Map.of("type", "boolean",
+            "description", "Family sweeps: return every finding instead of the top " + DEFAULT_TOP_FINDINGS + "."));
 
         schema.put("properties", properties);
         // kind OR family — validated in executeWithService (a static `required` can't express "one of").
@@ -949,6 +953,21 @@ public class FindQualityIssueTool extends AbstractTool {
             response, kind, resultListKeyOf((Map<String, Object>) data));
     }
 
+    private static int severityOf(Object finding) {
+        return finding instanceof Map<?, ?> f
+            ? SEVERITY_RANK.getOrDefault(String.valueOf(f.get("severity")), 0) : 0;
+    }
+
+    private static Map<String, Integer> countsByKind(List<Object> findings) {
+        Map<String, Integer> byKind = new LinkedHashMap<>();
+        for (Object o : findings) {
+            if (o instanceof Map<?, ?> f && f.get("kind") != null) {
+                byKind.merge(String.valueOf(f.get("kind")), 1, Integer::sum);
+            }
+        }
+        return byKind;
+    }
+
     @SuppressWarnings("unchecked")
     private ToolResponse boundResponse(ToolResponse full, JsonNode args, boolean capByDefault) {
         if (!(full.getData() instanceof Map<?, ?> raw)) {
@@ -997,8 +1016,17 @@ public class FindQualityIssueTool extends AbstractTool {
 
         // A single kind returned every finding before this existed; keep that unless the
         // caller opted into paging. Only a family sweep caps by default.
+        boolean wantsFull = args.path("full").asBoolean(false);
         if (!capByDefault && !callerGaveLimit && offset == 0) {
             return full;
+        }
+        if (capByDefault && wantsFull && !callerGaveLimit && offset == 0) {
+            return full;
+        }
+        boolean digest = capByDefault && !callerGaveLimit && offset == 0;
+        if (digest) {
+            limit = DEFAULT_TOP_FINDINGS;
+            findings.sort((a, b) -> Integer.compare(severityOf(b), severityOf(a)));
         }
         if (limit <= 0) {
             limit = DEFAULT_FINDINGS_LIMIT;
@@ -1008,6 +1036,7 @@ public class FindQualityIssueTool extends AbstractTool {
         List<Object> page = new ArrayList<>(findings.subList(from, to));
         boolean truncated = to < total || from > 0;
         data.put("count", total);
+        data.put("byKind", countsByKind(findings));
         data.put("offset", offset);
         data.put("limit", limit);
         data.put("returnedCount", page.size());
@@ -1015,7 +1044,7 @@ public class FindQualityIssueTool extends AbstractTool {
         data.put(listKey, page);
         if (truncated) {
             data.put("hint", "showing " + listKey + " " + from + "–" + to + " of " + total
-                + " — use summary:true for counts+conflicts only, or offset/limit to page");
+                + " — use summary:true for counts+conflicts only, full:true for every finding, or offset/limit to page");
         }
         return ToolResponse.success(data, ResponseMeta.builder()
             .totalCount(total).returnedCount(page.size()).build());
