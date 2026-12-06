@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import org.jawata.mcp.knowledge.StoreCorpus.Snapshot;
 import org.jawata.spi.lang.SymbolAnchors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -293,7 +294,10 @@ public final class ExperienceRetrieval {
         // few says that it searched few, not that the store knows nothing. The figure means the
         // same here as in a nomination: the rows that answer for this workspace, not the rows held.
         Map<String, Integer> scanned = new LinkedHashMap<>();
-        q.scope().byLane(lane -> StoreCorpus.of(store).lane(lane).liveFor(ownWorkspace).size())
+        // one snapshot for every lane: a store with no change stamp is read whole on each snapshot, so a snapshot per lane read it once per
+        // lane, and a slow read took ten times its time (the macOS CI runs of 4.6.27 to 4.6.29 went past the 10 s default budget)
+        StoreCorpus.Snapshot corpus = StoreCorpus.of(store);
+        q.scope().byLane(lane -> corpus.lane(lane).liveFor(ownWorkspace).size())
             .forEach((lane, chosenFrom) -> scanned.put(lane.wire(), chosenFrom));
         out.put("scanned", scanned);
 
@@ -350,7 +354,7 @@ public final class ExperienceRetrieval {
         meaningByLane.values().forEach(meaning::putAll);
 
         List<ExperienceAnalogies.Analogy> analogies =
-            analogies(q, fitting, turnedAwayExperience, meaning, meaningByLane);
+            analogies(q, fitting, turnedAwayExperience, meaning, meaningByLane, corpus);
 
         if (fitting.isEmpty()) {
             if (analogies.isEmpty()) {
@@ -694,8 +698,9 @@ public final class ExperienceRetrieval {
      * is among the lessons when the lessons are what is searched.</p>
      *
      * @param knowledgeLane the one lane whose rows are scored
+     * @param corpus        the store's snapshot the caller took once for all its lanes, so a store with no change stamp is not read whole per lane
      */
-    private LexicalIndex.Scores lexicalScores(RecallQuery q, KnowledgeLane knowledgeLane) {
+    private LexicalIndex.Scores lexicalScores(RecallQuery q, KnowledgeLane knowledgeLane, Snapshot corpus) {
         String cue = cueText(q);
         if (cue.isBlank()) {
             return LexicalIndex.Scores.NONE;
@@ -707,7 +712,7 @@ public final class ExperienceRetrieval {
         // the suite missed it because the guarding test's fixture holds one row
         // whose words the cue does not contain. The snapshot's word index is built
         // over its LIVE rows only, so the rule holds there.
-        return LexicalIndex.scoredIn(cue, StoreCorpus.of(store).lane(knowledgeLane).words());
+        return LexicalIndex.scoredIn(cue, corpus.lane(knowledgeLane).words());
     }
 
     /**
@@ -775,11 +780,12 @@ public final class ExperienceRetrieval {
      *
      * @param meaning every scored id across the lanes, for the final ranking's tie-break
      * @param meaningByLane the meaning scores of each lane in the scope, keyed by lane
+     * @param snapshot the store's snapshot the recall took once, so its lanes are scored without reading the store again
      */
     private List<ExperienceAnalogies.Analogy> analogies(RecallQuery q,
                                                        List<StoredEntry> alreadyReturned,
                                                        List<StoredEntry> turnedAway,
-                                                       Map<String, Double> meaning, Map<KnowledgeLane, Map<String, Double>> meaningByLane) {
+                                                       Map<String, Double> meaning, Map<KnowledgeLane, Map<String, Double>> meaningByLane, Snapshot snapshot) {
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (StoredEntry e : alreadyReturned) {
             seen.add(e.id());                 // never say the same thing twice
@@ -818,7 +824,7 @@ public final class ExperienceRetrieval {
         // assert an invariant three lines above the call site that breaks it.
         Map<String, Double> lexical = new LinkedHashMap<>();
         Map<KnowledgeLane, Map<String, Double>> lexicalByLane =
-            q.scope().byLane(lane -> lexicalScores(q, lane).byId());
+            q.scope().byLane(lane -> lexicalScores(q, lane, snapshot).byId());
         lexicalByLane.values().forEach(lexical::putAll);
         List<List<String>> nominatedByLane = new ArrayList<>(
             q.scope().byLane(lane -> AnalogyPolicy.nominate(
@@ -1144,8 +1150,9 @@ public final class ExperienceRetrieval {
 
     /** Scores, ranks and cuts ONE lane on its own, for the nomination's per-lane walk. */
     private LaneRanking rankLane(RecallQuery q, String question, KnowledgeLane knowledgeLane) {
-        StoreCorpus.LaneCorpus corpus = StoreCorpus.of(store).lane(knowledgeLane);
-        LexicalIndex.Scores words = lexicalScores(q, knowledgeLane);
+        Snapshot snapshot = StoreCorpus.of(store);
+        StoreCorpus.LaneCorpus corpus = snapshot.lane(knowledgeLane);
+        LexicalIndex.Scores words = lexicalScores(q, knowledgeLane, snapshot);
 
         // D13: three cosines against three FIELDS, plus the word lane. The old
         // ranking here added one cosine to one raw BM25 weight — 0..1 plus an
