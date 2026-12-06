@@ -209,6 +209,7 @@ public final class ShellTool implements Tool {
             data.put("output", end(completed.output(), LARGEST_ANSWER));
             data.put("truncated", completed.output().length() > LARGEST_ANSWER);
             data.put("seconds", Duration.ofNanos(System.nanoTime() - started).toSeconds());
+            data.put("errorCount", completed.exitCode() == 0 ? 0 : 1);
             return ToolResponse.success(data);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
