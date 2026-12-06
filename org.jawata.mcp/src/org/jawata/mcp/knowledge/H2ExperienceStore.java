@@ -1533,13 +1533,17 @@ public final class H2ExperienceStore implements ExperienceStore {
                         ResultSet rs = s.executeQuery(
                             "SELECT COUNT(*), MAX(updated_at),"
                                 + " SUM(EXTRACT(EPOCH FROM updated_at)),"
-                                + " (SELECT COUNT(*) FROM experience_symptom)"
+                                + " (SELECT COUNT(*) FROM experience_symptom),"
+                                // 4.6.31 CI on Windows: a retire in the same clock tick as the write before it left updated_at, and so
+                                // the stamp, unchanged, and the cached rules kept the retired one. The retired count moves on every
+                                // retire, whatever the clock says.
+                                + " COUNT(retired_at)"
                                 + " FROM experience_entry")) {
                     if (!rs.next()) {
                         return null;
                     }
                     return rs.getLong(1) + "|" + rs.getString(2) + "|" + rs.getString(3)
-                        + "|" + rs.getLong(4);
+                        + "|" + rs.getLong(4) + "|" + rs.getLong(5);
                 }
             });
         } catch (RuntimeException e) {
