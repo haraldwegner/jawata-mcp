@@ -300,4 +300,63 @@ class FindReferencesToolTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("z145 (4): a file the engine failed on is named in the answer, its other uses stay, and a clean search adds no key")
+    @SuppressWarnings("unchecked")
+    void theFailingFileIsNamedInTheAnswer() throws Exception {
+        Path copy = helper.copyFixture("simple-maven");
+        Path dir = copy.resolve("src/main/java/com/example");
+        java.nio.file.Files.writeString(dir.resolve("Target.java"),
+            "package com.example;\npublic class Target {\n    public static int m() {\n        return 1;\n    }\n}\n");
+        for (String name : List.of("A", "B", "Bad")) {
+            java.nio.file.Files.writeString(dir.resolve(name + ".java"),
+                "package com.example;\npublic class " + name + " {\n    public int use() {\n        return Target.m();\n    }\n}\n");
+        }
+        final org.jawata.core.search.SearchService[] standIn = new org.jawata.core.search.SearchService[1];
+        JdtServiceImpl plain = helper.disposeAfter(new JdtServiceImpl());
+        plain.loadProject(copy);
+        String badPath = plain.getJavaProject().findType("com.example.Bad").getCompilationUnit().getPath().toString();
+        org.eclipse.jdt.core.search.SearchEngine failing = new org.eclipse.jdt.core.search.SearchEngine() {
+            @Override
+            public void search(org.eclipse.jdt.core.search.SearchPattern pattern,
+                    org.eclipse.jdt.core.search.SearchParticipant[] participants,
+                    org.eclipse.jdt.core.search.IJavaSearchScope scope,
+                    org.eclipse.jdt.core.search.SearchRequestor requestor,
+                    org.eclipse.core.runtime.IProgressMonitor monitor) throws org.eclipse.core.runtime.CoreException {
+                if (scope.encloses(badPath)) {
+                    throw new UnsupportedOperationException("stand-in: the engine fails on Bad.java");
+                }
+                super.search(pattern, participants, scope, requestor, monitor);
+            }
+        };
+        standIn[0] = new org.jawata.core.search.SearchService(plain.getJavaProject(), failing);
+        org.jawata.core.IJdtService failingService = (org.jawata.core.IJdtService) java.lang.reflect.Proxy.newProxyInstance(
+            org.jawata.core.IJdtService.class.getClassLoader(), new Class<?>[] { org.jawata.core.IJdtService.class },
+            (proxy, method, methodArgs) -> {
+                if (method.getName().equals("getSearchService") && method.getParameterCount() == 0) {
+                    return standIn[0];
+                }
+                try {
+                    return method.invoke(plain, methodArgs);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            });
+        ObjectNode args = objectMapper.createObjectNode();
+        args.put("symbol", "com.example.Target#m");
+
+        Map<String, Object> data = getData(new FindReferencesTool(() -> failingService).execute(args));
+
+        assertEquals(List.of(badPath), data.get("skippedFiles"), "the failing file is named: " + data);
+        assertEquals("The compiler library failed on 1 file(s); their uses are not in this answer: " + badPath + ".",
+            data.get("skippedNote"));
+        List<String> files = getReferences(data).stream().map(ref -> String.valueOf(ref.get("filePath"))).sorted().toList();
+        assertEquals(2, files.size(), "the uses in A and B: " + files);
+        assertTrue(files.get(0).endsWith("A.java") && files.get(1).endsWith("B.java"), files.toString());
+
+        Map<String, Object> clean = getData(new FindReferencesTool(() -> plain).execute(args));
+        assertFalse(clean.containsKey("skippedFiles"), "a search that skipped nothing adds no key: " + clean.keySet());
+        assertFalse(clean.containsKey("skippedNote"), "a search that skipped nothing adds no key: " + clean.keySet());
+    }
 }

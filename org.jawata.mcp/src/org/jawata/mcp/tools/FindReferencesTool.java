@@ -179,6 +179,8 @@ public class FindReferencesTool extends AbstractTool {
             List<SearchMatch> matches = new ArrayList<>();
             int totalMatched = 0;
             boolean truncated = false;
+            // z145: the files JDT's engine failed on; their uses are not in the matches, so the answer names them.
+            List<String> skippedFiles = new ArrayList<>();
             for (IJavaElement target : targets) {
                 org.jawata.core.search.ReferenceSearch perTarget = service.getSearchService()
                     .searchReferences(target,
@@ -186,6 +188,7 @@ public class FindReferencesTool extends AbstractTool {
                 matches.addAll(perTarget.matches());
                 totalMatched += perTarget.totalMatched();
                 truncated |= perTarget.truncated();
+                skippedFiles.addAll(perTarget.skippedFiles());
             }
 
             // Convert matches to reference info
@@ -230,6 +233,13 @@ public class FindReferencesTool extends AbstractTool {
             }
             data.put("references",
                 org.jawata.mcp.tools.shared.FieldsProjection.project(references, fields));
+            // z145: present only when the engine failed on a file, so a search that skipped nothing answers exactly as before.
+            if (!skippedFiles.isEmpty()) {
+                data.put("skippedFiles", skippedFiles);
+                data.put("skippedNote", "The compiler library failed on " + skippedFiles.size()
+                    + " file(s); their uses are not in this answer: "
+                    + String.join(", ", skippedFiles.subList(0, Math.min(5, skippedFiles.size()))) + ".");
+            }
 
             return ToolResponse.success(data, ResponseMeta.builder()
                 .totalCount(totalMatched)

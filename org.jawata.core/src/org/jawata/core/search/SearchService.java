@@ -1,10 +1,14 @@
 package org.jawata.core.search;
 
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IMethod;
+import org.eclipse.jdt.core.IPackageFragment;
+import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.ITypeHierarchy;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
@@ -36,14 +40,22 @@ public class SearchService {
 
     private static final Logger log = LoggerFactory.getLogger(SearchService.class);
 
+    /** The most searches the guard runs to find the file the engine fails on, once a reference search has thrown. */
+    private static final int BISECTION_SEARCHES = 400;
+
     private final IJavaProject project;
     private final SearchEngine engine;
     private final IJavaSearchScope scope;
     private final IJavaSearchScope sourceScope;
 
     public SearchService(IJavaProject project) {
+        this(project, new SearchEngine());
+    }
+
+    /** A service over one project that runs its searches on the given engine (the seam a test replaces to make one file fail). */
+    public SearchService(IJavaProject project, SearchEngine engine) {
         this.project = project;
-        this.engine = new SearchEngine();
+        this.engine = engine;
         this.scope = SearchEngine.createJavaSearchScope(new IJavaElement[]{ project });
         this.sourceScope = SearchEngine.createJavaSearchScope(
             new IJavaElement[]{ project }, IJavaSearchScope.SOURCES);
@@ -169,17 +181,108 @@ public class SearchService {
 
         CollectingSearchRequestor requestor = new CollectingSearchRequestor(maxResults);
 
-        engine.search(
-            pattern,
-            new SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() },
-            in,
-            requestor,
-            new NullProgressMonitor()
-        );
+        try {
+            engine.search(
+                pattern,
+                new SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() },
+                in,
+                requestor,
+                new NullProgressMonitor()
+            );
+        } catch (RuntimeException failure) {
+            // z145: JDT's engine can throw on ONE file (an intersection type in a call's inferred type); find that file and keep the rest.
+            List<ICompilationUnit> units = sourceUnitsIn(in);
+            if (units.isEmpty()) {
+                throw failure;
+            }
+            log.warn("Reference search for {} failed in the engine ({}); searching the source files in halves to find the failing one",
+                element.getElementName(), failure.toString());
+            return bisect(pattern, units, maxResults, new int[] { BISECTION_SEARCHES });
+        }
 
         log.debug("Reference search for {} found {} results ({} kept)",
             element.getElementName(), requestor.getTotalSeen(), requestor.getMatches().size());
         return new ReferenceSearch(requestor.getMatches(), requestor.getTotalSeen());
+    }
+
+    /** Searches the units in two halves, each half on its own, and adds up what the halves answer, so a failing half is narrowed down to the file. */
+    private ReferenceSearch bisect(SearchPattern pattern, List<ICompilationUnit> units, int maxResults, int[] searchesLeft)
+            throws CoreException {
+        ReferenceSearch answer = new ReferenceSearch(List.of(), 0);
+        int middle = units.size() / 2;
+        for (List<ICompilationUnit> half : List.of(units.subList(0, middle), units.subList(middle, units.size()))) {
+            if (!half.isEmpty()) {
+                answer = merged(answer, searchHalf(pattern, half, maxResults, searchesLeft), maxResults);
+            }
+        }
+        return answer;
+    }
+
+    /** One search over some units: a half that answers is kept, a single unit that fails is named, a larger half that fails is halved again. */
+    private ReferenceSearch searchHalf(SearchPattern pattern, List<ICompilationUnit> half, int maxResults, int[] searchesLeft)
+            throws CoreException {
+        if (searchesLeft[0] == 0) {
+            return new ReferenceSearch(List.of(), 0, unsearchedGroups(half));
+        }
+        searchesLeft[0]--;
+        CollectingSearchRequestor requestor = new CollectingSearchRequestor(maxResults);
+        try {
+            engine.search(
+                pattern,
+                new SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() },
+                SearchEngine.createJavaSearchScope(half.toArray(new IJavaElement[0])),
+                requestor,
+                new NullProgressMonitor()
+            );
+            return new ReferenceSearch(requestor.getMatches(), requestor.getTotalSeen());
+        } catch (RuntimeException failure) {
+            if (half.size() > 1) {
+                return bisect(pattern, half, maxResults, searchesLeft);
+            }
+            String path = half.get(0).getPath().toString();
+            log.warn("The engine failed on {}; its uses are left out of the answer: {}", path, failure.toString());
+            return new ReferenceSearch(List.of(), 0, List.of(path));
+        }
+    }
+
+    /** The source compilation units of the projects the scope names that the scope encloses; jar classes are not among them. */
+    private List<ICompilationUnit> sourceUnitsIn(IJavaSearchScope in) throws CoreException {
+        List<ICompilationUnit> units = new ArrayList<>();
+        for (IPath path : in.enclosingProjectsAndJars()) {
+            IJavaProject named = project.getJavaModel().getJavaProject(path.lastSegment());
+            if (path.segmentCount() != 1 || !named.exists()) {
+                continue;
+            }
+            for (IPackageFragmentRoot root : named.getPackageFragmentRoots()) {
+                if (root.getKind() != IPackageFragmentRoot.K_SOURCE) {
+                    continue;
+                }
+                for (IJavaElement child : root.getChildren()) {
+                    for (ICompilationUnit unit : ((IPackageFragment) child).getCompilationUnits()) {
+                        if (in.encloses(unit.getPath().toString())) {
+                            units.add(unit);
+                        }
+                    }
+                }
+            }
+        }
+        return units;
+    }
+
+    /** The two answers as one: the matches kept up to the cap, the totals added, the skipped files joined. */
+    private static ReferenceSearch merged(ReferenceSearch first, ReferenceSearch second, int maxResults) {
+        List<SearchMatch> kept = new ArrayList<>(first.matches());
+        second.matches().stream().limit(Math.max(0, maxResults - kept.size())).forEach(kept::add);
+        List<String> skipped = new ArrayList<>(first.skippedFiles());
+        skipped.addAll(second.skippedFiles());
+        return new ReferenceSearch(kept, first.totalMatched() + second.totalMatched(), skipped);
+    }
+
+    /** One entry per package the units sit in, saying that they were not searched because the bound was reached. */
+    private static List<String> unsearchedGroups(List<ICompilationUnit> units) {
+        return units.stream().map(unit -> unit.getParent().getElementName()).distinct()
+            .map(name -> (name.isEmpty() ? "(default package)" : name) + " (not searched: bound of " + BISECTION_SEARCHES + " searches reached)")
+            .toList();
     }
 
     /**

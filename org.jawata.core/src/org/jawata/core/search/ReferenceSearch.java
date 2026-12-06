@@ -30,8 +30,19 @@ import org.eclipse.jdt.core.search.SearchMatch;
  *
  * @param matches the matches kept, at most the caller's cap
  * @param totalMatched how many matches the search actually found
+ * @param skippedFiles the files JDT's engine failed on, whose uses are not in the matches (empty when nothing was skipped)
  */
-public record ReferenceSearch(List<SearchMatch> matches, int totalMatched) {
+public record ReferenceSearch(List<SearchMatch> matches, int totalMatched, List<String> skippedFiles) {
+
+    /** The canonical form: the skipped files are copied, and none given means none skipped. */
+    public ReferenceSearch {
+        skippedFiles = skippedFiles == null ? List.of() : List.copyOf(skippedFiles);
+    }
+
+    /** A search that skipped no file. */
+    public ReferenceSearch(List<SearchMatch> matches, int totalMatched) {
+        this(matches, totalMatched, List.of());
+    }
 
     /** Were matches dropped to honour the cap? */
     public boolean truncated() {
