@@ -128,8 +128,12 @@ public final class AcpServer {
         }
     }
 
+    /** Set once the host's connection has ended: a turn that autonomy keeps resuming ends there, since no one is left to show it to. */
+    private volatile boolean connectionClosed;
+
     /** The host's connection ended: what the brains hold for it, a running process among them, goes now. */
     public void closed() {
+        connectionClosed = true;
         endSubscription.run();
         jobSubscription.run();
         deliveries.shutdownNow();
@@ -1186,7 +1190,9 @@ public final class AcpServer {
             Consumer<JsonNode> toolCalls, String stopReason) {
         while (true) {
             brain.answer(text, chunks, toolCalls, thought -> update(session.id(), ((ObjectNode) thought).deepCopy()));
-            if (cancelled.contains(session.id())) {
+            // v4.6.28's release run: a step whose gate never passes resumed the turn without end after the connection had closed, until the
+            // test JVM ran out of memory; a closed connection ends the turn as Stop does
+            if (cancelled.contains(session.id()) || connectionClosed) {
                 stopReason = "cancelled";
                 break;
             }

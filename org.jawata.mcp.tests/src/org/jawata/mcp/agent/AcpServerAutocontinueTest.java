@@ -224,7 +224,8 @@ class AcpServerAutocontinueTest {
     @DisplayName("28h-bugfixes H14 root cause: a second conversation opened on the same connection must not tell the one shared brain its own grant while the first conversation's button stays on")
     void aSecondConversationDoesNotSwitchTheSharedBrainOff() {
         Wire wire = new Wire();
-        wire.plan.open = List.of(new StepLedger.Pending("plan-h14", 0, "compile_workspace"));
+        // the answer passes the step's gate: a step that never passes resumes the turn without end (v4.6.28's release run ran out of memory)
+        wire.plan.oneStepThatAnswerClears(wire.brain);
         wire.setAutonomy("on");
         wire.waitFor(() -> !wire.brain.autonomyTold.isEmpty(), 1_500);
         Boolean afterTheButton = wire.brain.autonomyTold.get(wire.brain.autonomyTold.size() - 1);
@@ -236,6 +237,22 @@ class AcpServerAutocontinueTest {
         assertEquals(Boolean.TRUE, afterASecondConversation,
             "the shared brain, and so the hook inside it, was told off by a second conversation while the first one's button reads on: "
                 + wire.brain.autonomyTold);
+    }
+
+    @Test
+    @DisplayName("v4.6.28 release run: a turn that autonomy keeps resuming on a step whose gate never passes ends when the connection closes")
+    void aClosedConnectionEndsTheTurnAutonomyResumes() {
+        Wire wire = new Wire();
+        wire.plan.open = List.of(new StepLedger.Pending("plan-endless", 0, "compile_workspace"));
+        wire.setAutonomy("on");
+        assertTrue(wire.waitFor(() -> wire.brain.prompts.size() >= 3, 3_000), "CONTROL: the turn was not resumed: " + wire.brain.prompts.size());
+
+        wire.server.closed();
+        pause(300);
+        int afterTheClose = wire.brain.prompts.size();
+        pause(700);
+
+        assertEquals(afterTheClose, wire.brain.prompts.size(), "THE CLAIM: the brain was still prompted after the connection had closed");
     }
 
     @Test
