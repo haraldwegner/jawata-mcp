@@ -53,7 +53,7 @@ class SessionFoldersTest {
     }
 
     private String refusalFor(String session, Path place) throws IOException {
-        AccessCheck check = new AccessCheck(policy, s -> folders.workspaceOf(s, List.of(alpha, beta), List.of(docs)), root.resolve("home"),
+        AccessCheck check = new AccessCheck(policy, s -> folders.workspaceOf(s, List.of(alpha, beta), List.of(), List.of(docs)), root.resolve("home"),
             root.resolve("scratch"));
         return check.refuse(session, OM.readTree("{\"file_path\":" + OM.writeValueAsString(place.toString()) + "}")).orElse("");
     }
@@ -79,6 +79,6 @@ class SessionFoldersTest {
     @DisplayName("(p): a folder the projects and the editor both hold is listed once, projects first")
     void eachFolderIsListedOnce() {
         assertEquals(List.of(PlaceNames.normalise(alpha), PlaceNames.normalise(beta), PlaceNames.normalise(docs)),
-            folders.workspaceOf("nobody", List.of(alpha, beta), List.of(docs, alpha)));
+            folders.workspaceOf("nobody", List.of(alpha, beta), List.of(), List.of(docs, alpha)));
     }
 }

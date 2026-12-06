@@ -141,7 +141,7 @@ class ToolRegistryAccessTest {
         Path outside = Files.createDirectories(root.resolve("home").resolve("outside"));
         ToolRegistry registry = registry(null);
         registry.setAccessCheck(new AccessCheck(policy,
-            session -> registry.sessionFolders().workspaceOf(session, List.of(project, sibling), List.of()), root.resolve("home"), root.resolve("scratch")));
+            session -> registry.sessionFolders().workspaceOf(session, List.of(project, sibling), List.of(), List.of()), root.resolve("home"), root.resolve("scratch")));
 
         ToolResponse persons = registry.callTool("read_something", file(sibling.resolve("S.java")), CallerIdentity.supplied("a-persons-client"));
         ToolResponse reachesSibling = registry.callTool("read_something", file(sibling.resolve("S.java")), CallerIdentity.supplied("hire-1"));
@@ -155,6 +155,39 @@ class ToolRegistryAccessTest {
             () -> assertEquals("ACCESS_DENIED", refused.getError().getCode()),
             () -> assertTrue(own.isSuccess(), "CONTROL: a hire was refused a loaded project"),
             () -> assertEquals(3, executed.get(), "the refused call must not have run the tool"));
+    }
+
+    @Test
+    @DisplayName("mcp#99: a project the workspace is configured with can be named by load_project after its auto-load failed, and a path outside it is still refused")
+    void aConfiguredProjectWhoseLoadFailedCanBeLoaded() throws Exception {
+        Path outside = Files.createDirectories(root.resolve("home").resolve("outside"));
+        ToolRegistry registry = registry(null);
+        registry.register(new Tool() {
+            @Override public String getName() {
+                return "load_project";
+            }
+            @Override public String getDescription() {
+                return "a counting stand-in for load_project";
+            }
+            @Override public Map<String, Object> getInputSchema() {
+                return Map.of();
+            }
+            @Override public ToolResponse execute(JsonNode arguments) {
+                executed.incrementAndGet();
+                return ToolResponse.success(Map.of("loaded", true));
+            }
+        });
+        registry.setAccessCheck(new AccessCheck(policy,
+            session -> registry.sessionFolders().workspaceOf(session, List.of(), List.of(project), List.of()), root.resolve("home"), root.resolve("scratch")));
+
+        ToolResponse configured = registry.callTool("load_project", OM.createObjectNode().put("path", project.toString()), CallerIdentity.supplied("s"));
+        ToolResponse refused = registry.callTool("load_project", OM.createObjectNode().put("path", outside.toString()), CallerIdentity.supplied("s"));
+
+        assertAll(
+            () -> assertTrue(configured.isSuccess(), "THE CLAIM: load_project of a configured project was refused: " + configured.getError()),
+            () -> assertFalse(refused.isSuccess(), "CONTROL: a path outside the workspace was let through"),
+            () -> assertEquals("ACCESS_DENIED", refused.getError() == null ? null : refused.getError().getCode()),
+            () -> assertEquals(1, executed.get(), "the refused call must not have run the tool"));
     }
 
     @Test
