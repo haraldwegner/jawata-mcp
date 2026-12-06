@@ -1486,10 +1486,13 @@ public final class H2ExperienceStore implements ExperienceStore {
      * over a socket, for every engine that is not the host of the shared store — and a
      * profile put 61% of a 1.5 s recall under this method. The rows are unchanged; only
      * the number of round trips is.</p>
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
      */
     @Override
     public List<StoredEntry> all() {
-        return withRead("list entries", c -> {
+        return StoreReadLimit.run(() -> withRead("list entries", c -> {
             java.util.Map<String, List<String>> symptoms = new java.util.HashMap<>();
             try (Statement s = c.createStatement();
                     ResultSet rs = s.executeQuery(
@@ -1509,7 +1512,7 @@ public final class H2ExperienceStore implements ExperienceStore {
                 }
             }
             return out;
-        });
+        }));
     }
 
     /**
@@ -1550,7 +1553,10 @@ public final class H2ExperienceStore implements ExperienceStore {
      * One mark per entry, in the order {@link #all()} reads them: the time it was last written, who
      * it came from, and how many symptoms it carries. Every write path stamps {@code updated_at},
      * and the other two cover the two changes that do not, so a row whose mark is unchanged is a row
-     * whose copy in memory is still current. {@code null} when the read fails.
+     * whose copy in memory is still current. {@code null} when the read fails; a read that does
+     * not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException} instead, so the caller does not go on to a
+     * second full read of a store that is not answering.
      *
      * <p>Two plain statements, laid out as {@link #all()} lays out its own (rows, then symptoms
      * counted apart), so the rows come back in the same order and the corpus assembled from these
@@ -1559,7 +1565,7 @@ public final class H2ExperienceStore implements ExperienceStore {
     @Override
     public java.util.LinkedHashMap<String, String> rowMarks() {
         try {
-            return withRead("read the row marks", c -> {
+            return StoreReadLimit.run(() -> withRead("read the row marks", c -> {
                 java.util.Map<String, Long> symptoms = new java.util.HashMap<>();
                 try (Statement s = c.createStatement();
                         ResultSet rs = s.executeQuery(
@@ -1579,7 +1585,9 @@ public final class H2ExperienceStore implements ExperienceStore {
                     }
                 }
                 return marks;
-            });
+            }));
+        } catch (StoreReadLimit.StoreNotAnsweringException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.warn("could not read the row marks; the corpus reads every row this time", e);
             return null;
@@ -1823,6 +1831,10 @@ public final class H2ExperienceStore implements ExperienceStore {
         }));
     }
 
+    /**
+     * The entries a recall cue reaches. A read that does not answer within
+     * {@link StoreReadLimit#SECONDS} throws {@link StoreReadLimit.StoreNotAnsweringException}.
+     */
     @Override
     @SuppressWarnings("unchecked")
     public List<StoredEntry> query(RecallQuery q) {
@@ -1905,7 +1917,7 @@ public final class H2ExperienceStore implements ExperienceStore {
             + " ORDER BY created_at DESC";
 
         List<StoredEntry> out = new ArrayList<>();
-        return withRead("query entries", c -> {
+        return StoreReadLimit.run(() -> withRead("query entries", c -> {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 for (int i = 0; i < params.size(); i++) {
                     ps.setObject(i + 1, params.get(i));
@@ -1917,7 +1929,7 @@ public final class H2ExperienceStore implements ExperienceStore {
                 }
             }
             return out;
-        });
+        }));
     }
 
     /** Map a row (selecting the projection columns below) to a {@link StoredEntry}. */
@@ -2117,6 +2129,10 @@ public final class H2ExperienceStore implements ExperienceStore {
         // stamp comes BACK failed while the control asserting its absence passed.
         + ",reviewed_at";
 
+    /**
+     * Every entry matching the filters, as export rows. A read that does not answer within
+     * {@link StoreReadLimit#SECONDS} throws {@link StoreReadLimit.StoreNotAnsweringException}.
+     */
     @Override
     public List<Map<String, Object>> exportEntries(String status, String type) {
         List<String> clauses = new ArrayList<>();
@@ -2129,7 +2145,8 @@ public final class H2ExperienceStore implements ExperienceStore {
             clauses.add("type = ?");
             params.add(type);
         }
-        return exportWhere(clauses.isEmpty() ? null : String.join(" AND ", clauses), params);
+        return StoreReadLimit.run(
+            () -> exportWhere(clauses.isEmpty() ? null : String.join(" AND ", clauses), params));
     }
 
     /**
@@ -2404,6 +2421,10 @@ public final class H2ExperienceStore implements ExperienceStore {
         return existingId;
     }
 
+    /**
+     * The newest entries matching the filters, at most {@code limit}. A read that does not answer
+     * within {@link StoreReadLimit#SECONDS} throws {@link StoreReadLimit.StoreNotAnsweringException}.
+     */
     @Override
     public List<StoredEntry> listEntries(String type, String status, String scope,
             String language, int limit) {
@@ -2418,6 +2439,9 @@ public final class H2ExperienceStore implements ExperienceStore {
      * {@link KnowledgeLane#answersFor}: a row answers when its stamp EQUALS this store's identity,
      * so an unstamped row (NULL) never matches. A test compares this with the in-memory rule row
      * by row, so the two cannot drift apart unseen.</p>
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
      */
     @Override
     public List<StoredEntry> listEntriesHere(String type, int limit) {
@@ -2458,7 +2482,7 @@ public final class H2ExperienceStore implements ExperienceStore {
             + (clauses.isEmpty() ? "" : " WHERE " + String.join(" AND ", clauses))
             + " ORDER BY created_at DESC LIMIT " + Math.max(1, limit);
         List<StoredEntry> out = new ArrayList<>();
-        return withRead("list entries", c -> {
+        return StoreReadLimit.run(() -> withRead("list entries", c -> {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 for (int i = 0; i < params.size(); i++) {
                     ps.setObject(i + 1, params.get(i));
@@ -2470,7 +2494,7 @@ public final class H2ExperienceStore implements ExperienceStore {
                 }
             }
             return out;
-        });
+        }));
     }
 
     /**
@@ -2498,6 +2522,9 @@ public final class H2ExperienceStore implements ExperienceStore {
      * {@code listEntries} already relied on, and it decides which row a caller takes when an
      * anchor wrongly carries several. The limit is what turned an absence into a maybe. Keeping
      * one without the other is the entire change.</p>
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
      */
     @Override
     public Map<String, List<StoredEntry>> anchoredAt(String type, Anchor anchor,
@@ -2525,7 +2552,7 @@ public final class H2ExperienceStore implements ExperienceStore {
         String sql = "SELECT " + ALL_COLUMNS + " FROM experience_entry WHERE type = ? AND "
             + column + " IN (" + "?,".repeat(wanted.size() - 1) + "?)"
             + " ORDER BY created_at DESC";
-        return withRead("read entries anchored at " + wanted.size() + " " + column, c -> {
+        return StoreReadLimit.run(() -> withRead("read entries anchored at " + wanted.size() + " " + column, c -> {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setObject(1, type);
                 for (int i = 0; i < wanted.size(); i++) {
@@ -2542,7 +2569,7 @@ public final class H2ExperienceStore implements ExperienceStore {
                 }
             }
             return out;
-        });
+        }));
     }
 
     // --- Sprint 21a (item G): hygiene — prune / compact ---------------------------------
@@ -2828,22 +2855,27 @@ public final class H2ExperienceStore implements ExperienceStore {
      * <p>Zero is a real answer and the commonest one — most of the catalogue has
      * never been reached for here — so a caller must not read it as a pattern
      * that failed. It means nobody has recorded using it yet.</p>
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
      */
     public int appliedSampleCount(String patternTarget) {
         if (patternTarget == null || patternTarget.isBlank()) return 0;
-        try (PreparedStatement ps = live().prepareStatement(
-                "SELECT COUNT(*) FROM experience_link WHERE rel = 'applied' AND target = ?")) {
-            ps.setString(1, patternTarget);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt(1) : 0;
+        return StoreReadLimit.run(() -> {
+            try (PreparedStatement ps = live().prepareStatement(
+                    "SELECT COUNT(*) FROM experience_link WHERE rel = 'applied' AND target = ?")) {
+                ps.setString(1, patternTarget);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? rs.getInt(1) : 0;
+                }
+            } catch (SQLException e) {
+                // An unreadable store is not a pattern with no samples. Saying so
+                // here rather than returning 0 keeps a storage fault from arriving
+                // at a reader as evidence about the catalogue.
+                throw new IllegalStateException(
+                    "could not count applied samples for '" + patternTarget + "'", e);
             }
-        } catch (SQLException e) {
-            // An unreadable store is not a pattern with no samples. Saying so
-            // here rather than returning 0 keeps a storage fault from arriving
-            // at a reader as evidence about the catalogue.
-            throw new IllegalStateException(
-                "could not count applied samples for '" + patternTarget + "'", e);
-        }
+        });
     }
 
     private List<Map<String, Object>> loadLinks(String id, Connection c) throws SQLException {
