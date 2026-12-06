@@ -25,13 +25,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 public final class AccessCheck {
 
     /** The policy of the tool call served on this thread, for the files the tool finds itself; none outside a call a check guards. */
-    private static final ThreadLocal<Supplier<AccessPolicy>> SERVING = new ThreadLocal<>();
+    private static final ThreadLocal<Serving> SERVING = new ThreadLocal<>();
+
+    /** What the tool call served on this thread is judged by: the policy it reads, and the runtime folder of the check that serves it (28hb-56). */
+    private record Serving(Supplier<AccessPolicy> policy, Supplier<Optional<Path>> runtimeFolder) {
+    }
 
     private final Path policyFile;
     private final Function<String, List<Path>> workspaceOf;
     private final Path home;
     private final Path temp;
     private final Supplier<Optional<Path>> seatsFolder;
+    private final Supplier<Optional<Path>> runtimeFolder;
 
     /**
      * @param policyFile  the one declared policy file
@@ -49,11 +54,21 @@ public final class AccessCheck {
      */
     public AccessCheck(Path policyFile, Function<String, List<Path>> workspaceOf, Path home, Path temp,
         Supplier<Optional<Path>> seatsFolder) {
+        this(policyFile, workspaceOf, home, temp, seatsFolder, Optional::empty);
+    }
+
+    /**
+     * @param runtimeFolder the engine's runtime folder, where a hire's record is kept, as the host set it, read at each call; a read or a search
+     *                      of a file in it is allowed though the policy file does not list it (28hb-56), and nothing else is
+     */
+    public AccessCheck(Path policyFile, Function<String, List<Path>> workspaceOf, Path home, Path temp,
+        Supplier<Optional<Path>> seatsFolder, Supplier<Optional<Path>> runtimeFolder) {
         this.policyFile = policyFile;
         this.workspaceOf = workspaceOf;
         this.home = home;
         this.temp = temp;
         this.seatsFolder = seatsFolder;
+        this.runtimeFolder = runtimeFolder;
     }
 
     /** The sentence to refuse the call with, or nothing when every place it names is allowed or it names none. */
@@ -73,7 +88,8 @@ public final class AccessCheck {
         }
         for (Path place : named.places()) {
             AccessPolicy.Decision decision = policy.check(place);
-            if (!decision.allowed() && !(named.seatFiles().contains(place) && inSeatsFolder(place) && !policy.denies(place))) {
+            if (!decision.allowed() && !(named.seatFiles().contains(place) && inSeatsFolder(place) && !policy.denies(place))
+                && !(readsOnly(arguments) && inRuntimeFolder(place) && !policy.denies(place))) {
                 return Optional.of(refusal(decision.reason(), policy));
             }
         }
@@ -86,14 +102,14 @@ public final class AccessCheck {
      * policy is read only if the tool asks, and once for the call.
      */
     public <T> T whileServing(String sessionId, Supplier<T> call) {
-        Supplier<AccessPolicy> before = SERVING.get();
+        Serving before = SERVING.get();
         AccessPolicy[] read = new AccessPolicy[1];
-        SERVING.set(() -> {
+        SERVING.set(new Serving(() -> {
             if (read[0] == null) {
                 read[0] = policyFor(workspaceOf.apply(sessionId));
             }
             return read[0];
-        });
+        }, runtimeFolder));
         try {
             return call.get();
         } finally {
@@ -110,14 +126,16 @@ public final class AccessCheck {
      * the shipped one when no check guards the call, so a shell never runs with the list missing.
      */
     public static List<String> environmentToRemove() {
-        Supplier<AccessPolicy> serving = SERVING.get();
-        return serving == null ? AccessPolicy.shippedEnvironment() : serving.get().environment();
+        Serving serving = SERVING.get();
+        return serving == null ? AccessPolicy.shippedEnvironment() : serving.policy().get().environment();
     }
 
     /** Whether the tool call served on this thread may open a file it found; every file when no check guards the call. */
     public static Predicate<Path> openable() {
-        Supplier<AccessPolicy> serving = SERVING.get();
-        return serving == null ? place -> true : place -> serving.get().check(place).allowed();
+        Serving serving = SERVING.get();
+        return serving == null ? place -> true : place -> serving.policy().get().check(place).allowed()
+            || (serving.runtimeFolder().get().map(folder -> PlaceNames.normalise(place).startsWith(PlaceNames.normalise(folder))).orElse(false)
+                && !serving.policy().get().denies(place));
     }
 
     /**
@@ -125,12 +143,22 @@ public final class AccessCheck {
      * allow by itself, such as the memory folders a load is given, and a denied file in them stays denied.
      */
     public static Predicate<Path> denied() {
-        Supplier<AccessPolicy> serving = SERVING.get();
-        return serving == null ? place -> false : place -> serving.get().denies(place);
+        Serving serving = SERVING.get();
+        return serving == null ? place -> false : place -> serving.policy().get().denies(place);
     }
 
     private boolean inSeatsFolder(Path place) {
         return seatsFolder.get().map(folder -> PlaceNames.normalise(place).startsWith(PlaceNames.normalise(folder))).orElse(false);
+    }
+
+    private boolean inRuntimeFolder(Path place) {
+        return runtimeFolder.get().map(folder -> PlaceNames.normalise(place).startsWith(PlaceNames.normalise(folder))).orElse(false);
+    }
+
+    /** Whether a call only reads: its action is read or search and it carries no command (28hb-56). */
+    private static boolean readsOnly(JsonNode arguments) {
+        String action = arguments.path("action").asText("");
+        return ("read".equals(action) || "search".equals(action)) && !arguments.has("command");
     }
 
     private AccessPolicy policyFor(List<Path> workspace) {
