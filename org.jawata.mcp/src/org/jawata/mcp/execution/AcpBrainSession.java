@@ -390,67 +390,23 @@ public final class AcpBrainSession {
             // Phase 1b H4: the answer-only turns this lead was given, counted into its steps, calls and tokens; and why one ended the run, if one did
             List<HiredBrain.Outcome> answering = new ArrayList<>();
             Optional<String> answerStopped = Optional.empty();
-            // 28h-bugfixes H10: the upward message this lead put to the lead above it, until its answer has been given to it as a turn
-            Optional<HireRegistry.Question> upward = Optional.empty();
-            // the last upward message that went up: the same one again is not sent, so two leads do not trade one question and its answer (C1b-2 audit)
-            String sentUpward = "";
+            // 28h-bugfixes Stage 2b, piece B, row 2: the waiting phase keeps the upward message this lead put to the lead above it and the last one sent
+            LeadWaitingPhase phase = new LeadWaitingPhase(brain, inbox, ceilings, leadId, onText, toolUpdates, onThinking, answering, System::currentTimeMillis);
             // A turn the wall-clock watchdog reaped sets no stoppedBy (only the tool-step and cost ceilings do), and lost() cannot tell a reaped brain
             // from a living one until the JDK marks its process dead; the outcome's timedOut() says the clock ended the turn, so no further turn is sent.
             while (last.stoppedBy().isEmpty() && !last.timedOut() && !conversation.lost()) {
                 List<HireRegistry.Event> reports = List.of();
                 String next;
                 if (inbox.outstanding() > 0 || !inbox.isEmpty()) {
-                    // waits only while the lead's brain lives: a brain that died (an exit 137) is never prompted again, so waiting on would leave
-                    // the lead running with nobody to read the reports (28h-C27-15). The wait is cut in slices of a second, after each of which it
-                    // asks again whether the brain lives, so a brain that dies with a long hire out ends the lead within a second.
-                    // Phase 1b H3: the engine keeps that this lead waits, and for whom, until its next turn begins
-                    // 28h-bugfixes H10: a turn that ends with an upward message while the lead waits puts it to the lead that hired this one, so
-                    // a lead that needs its own lead is not left waiting for its hires while its lead waits for it (the 2026-12-04 standoff)
-                    Optional<String> message = UpwardMessageGate.messageIn(last.text());
-                    if (message.isPresent() && !message.get().equals(sentUpward)) {
-                        Optional<HireRegistry.Question> asked = HireRegistry.shared().askLeadAbove(leadId, message.get());
-                        if (asked.isPresent()) {
-                            upward = asked;
-                            sentUpward = message.get();
-                        }
-                    }
-                    Optional<HireRegistry.Question> open = upward;
-                    HireRegistry.shared().nowWaiting();
-                    inbox.pausing(true);
-                    try {
-                        while (true) {
-                            // Phase 1b H4: a question put to the waiting lead is given an answer-only turn; the lead answers in its own words and
-                            // goes on waiting, its plan, its hires and their reports untouched
-                            answerStopped = answerQuestions(brain, inbox, ceilings, steps + stepsOf(answering), answering, onText, toolUpdates, onThinking);
-                            if (answerStopped.isPresent()) {
-                                break;
-                            }
-                            reports = inbox.awaitWhileOut(
-                                ceilings.wallClock() == null ? DEATH_CHECK_MILLIS : Math.min(ceilings.wallClock().toMillis(), DEATH_CHECK_MILLIS),
-                                () -> !brain.lost() && !HireRegistry.shared().runningNamesFor(leadId).isEmpty() && !inbox.hasQuestion()
-                                    && open.map(question -> !question.settled()).orElse(true));
-                            if (!reports.isEmpty() || brain.lost() || !inbox.hasQuestion()) {
-                                break;
-                            }
-                        }
-                    } finally {
-                        inbox.pausing(false);
-                        HireRegistry.shared().nowWorking();
-                    }
-                    // the answer of the lead above, once there is one, goes to this lead with its next turn, ahead of any report that came with it
-                    String fromAbove = "";
-                    if (upward.isPresent() && upward.get().settled()) {
-                        fromAbove = "[jawata] Your lead answered your Upward message: \""
-                            + upward.get().answerGiven().orElse("(it ended without an answer)") + "\"";
-                        upward = Optional.empty();
-                    }
+                    // the wait for the reports of the lead's hires, its upward message and the answer of the lead above are the phase's
+                    LeadWaitingPhase.Result waited = phase.await(last.text(), steps);
+                    answerStopped = waited.answerStopped();
+                    reports = waited.reports();
                     // a report that came for a brain that has died is never put into it: closing the inbox hands it up (28h-C27-18)
-                    if (answerStopped.isPresent() || (reports.isEmpty() && fromAbove.isEmpty()) || conversation.lost()) {
+                    if (answerStopped.isPresent() || (reports.isEmpty() && waited.fromAbove().isEmpty() && waited.interim().isEmpty()) || conversation.lost()) {
                         break;
                     }
-                    next = reports.isEmpty() ? fromAbove
-                        : fromAbove.isEmpty() ? HireReport.ofAll(reports, HireRegistry.shared().runningNamesFor(leadId))
-                        : fromAbove + "\n\n" + HireReport.ofAll(reports, HireRegistry.shared().runningNamesFor(leadId));
+                    next = waited.nextPrompt(HireRegistry.shared().runningNamesFor(leadId));
                 } else {
                     // Design step 9: with nothing out and nothing unread, a lead whose declared check is still open gets another turn that says
                     // so, as long as the turn before moved a check; a lead that moves nothing ends, and its checks say what is left open.
@@ -543,7 +499,7 @@ public final class AcpBrainSession {
     }
 
     /** The tool steps these turns took. */
-    private static int stepsOf(List<HiredBrain.Outcome> turns) {
+    static int stepsOf(List<HiredBrain.Outcome> turns) {
         return turns.stream().mapToInt(HiredBrain.Outcome::toolSteps).sum();
     }
 
@@ -1074,10 +1030,14 @@ public final class AcpBrainSession {
             tokens = TokenUsage.read(stop == null ? null : stop.path("usage"), "inputTokens", false, "cachedReadTokens", new String[] {"cachedWriteTokens"}, "outputTokens", null, "acp: inputTokens counted without the cached parts, which are added; read from Claude's adapter, other " + "adapters' figures not checked");
             Map<String, Integer> callAt = new HashMap<>();
             java.util.Set<Integer> edits = new java.util.HashSet<>();
+            // 28h-bugfixes 2b-B row 3 (z210): chunks that follow each other directly are one message; a chunk after a tool call, a tool
+            // call update, a thought or a plan starts a new one, which is kept apart from the one before by a blank line.
+            boolean startsMessage = false;
             for (JsonNode update : wire.events) {
                 switch (update.path("sessionUpdate").asText()) {
-                    case "agent_message_chunk" -> said.append(update.path("content").path("text").asText(""));
+                    case "agent_message_chunk" -> startsMessage = appendMessageChunk(update.path("content").path("text").asText(""), startsMessage);
                     case "tool_call" -> {
+                        startsMessage = true;
                         String name = update.path("title").asText(update.path("kind").asText("tool"));
                         if ("edit".equals(update.path("kind").asText())) {
                             edits.add(toolNames.size());
@@ -1106,6 +1066,7 @@ public final class AcpBrainSession {
                         toolCalls.add(new ToolCall(name, update.has("rawInput") ? update.get("rawInput") : JSON.createObjectNode()));
                     }
                     case "tool_call_update" -> {
+                        startsMessage = true;
                         // Cursor's agent opens a tool call as "MCP: tool" with no input and names it in a later update (measured
                         // 2026-11-03): the server and the tool arrive in rawInput, and the call is known from then on by the form the
                         // classification reads, mcp__<server>__<tool>.
@@ -1150,6 +1111,7 @@ public final class AcpBrainSession {
                             cost = OptionalDouble.of(amount.asDouble());
                         }
                     }
+                    case "agent_thought_chunk", "plan" -> startsMessage = true;
                     default -> { }
                 }
             }
@@ -1179,6 +1141,23 @@ public final class AcpBrainSession {
             if (endedUnanswered) {
                 said.append(said.length() == 0 ? "" : "\n").append("(the brain ended before it answered the prompt)");
             }
+        }
+
+        /**
+         * Adds one chunk of the brain's answer text to what it said. An empty text changes nothing and neither starts nor ends a message; a
+         * chunk that starts a new message after text already said gets a blank line before it, unless the text already ends with one.
+         *
+         * @return whether the next chunk still starts a new message: false after a chunk with text, as it was given after an empty one
+         */
+        private boolean appendMessageChunk(String text, boolean startsMessage) {
+            if (text.isEmpty()) {
+                return startsMessage;
+            }
+            if (startsMessage && said.length() > 0 && !said.toString().endsWith("\n\n")) {
+                said.append("\n\n");
+            }
+            said.append(text);
+            return false;
         }
 
         private void end() throws InterruptedException {

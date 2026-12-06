@@ -271,6 +271,23 @@ class LeadLoopTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2b-B row 1: with a brain that is slow to open its session, a lead's upward message still reaches its lead, the answer comes back to the lead below as its next turn, and the lead below still reads its hire's report")
+    void anUpwardMessageComesBackWhenTheBrainsAreSlowToStart() throws Exception {
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        agent = new AcpBrainSession.Program(List.of(java.toString(), dir.resolve("FakeAcpAgent.java").toString()),
+            Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_SLOW_NEW", "9000"));
+        UpwardRun run = upwardRun();
+
+        assertAll(
+            () -> assertTrue(run.pmSaid().contains("cleared: bluebird"), "the lead above never got a turn with the Upward message: " + run.pmSaid()),
+            () -> assertTrue(run.ceSaid().contains("got the lead's answer: cleared"), "the answer of the lead above never came back as a turn: " + run.ceSaid()),
+            () -> assertTrue(run.ceSaid().contains("report read: Hire: Joe"), "after its lead's answer the lead below no longer read its hire's report: " + run.ceSaid()),
+            () -> assertFalse(run.ceWaitedFor().isEmpty() || run.ceWaitedFor().contains(""), "while its Upward message was open the lead below never read as waiting for its lead: " + run.ceWaitedFor()),
+            () -> assertTrue(run.pmOutcome().text().contains("report read: Hire: Henrik"), "the lead above never read the report of the lead below: " + run.pmOutcome().text()),
+            () -> assertTrue(run.pmOutcome().clean(), "the lead above did not end cleanly: " + run.pmOutcome().stderrTail()));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes C1b-2 audit: a lead that writes the same Upward message again after its lead answered does not send it up again, "
         + "so the two leads do not trade the same question and answer for as long as its hire works")
     void theSameUpwardMessageGoesUpOnlyOnce() throws Exception {
@@ -289,19 +306,31 @@ class LeadLoopTest {
 
     /**
      * Runs a stand-in pm that hired a stand-in chief engineer; the chief engineer ends its first turn with an Upward message while a developer of
-     * its own works for 8 s, and reports to the pm when it is done.
+     * its own works, and reports to the pm when it is done. Nothing in the run depends on how long anything takes (28h-bugfixes 2b-B row 1): the
+     * pm's answer is held until the engine has shown the open question to this test, and the developer's report comes only after the chief
+     * engineer has been given its lead's answer, so the order of the turns is fixed whatever a slow machine or a slow brain takes.
      */
     private UpwardRun upwardRun() throws Exception {
         String pm = "h10-pm";
         String ce = "h10-ce";
         HireRegistry.Registration pmRun = HireRegistry.shared().begin("pm", "h10 the lead above", "", "h10-main", Optional.empty());
         StringBuilder pmSaid = new StringBuilder();
-        StringBuilder ceSaid = new StringBuilder();
+        // a buffer, since the chief engineer's turns stream on another thread that the developer's latch reads
+        StringBuffer ceSaid = new StringBuffer();
+        CountDownLatch answerGiven = new CountDownLatch(1);
         java.util.Set<String> ceWaitedFor = java.util.concurrent.ConcurrentHashMap.newKeySet();
         java.util.concurrent.atomic.AtomicBoolean looking = new java.util.concurrent.atomic.AtomicBoolean(true);
         Thread looker = new Thread(() -> {
             while (looking.get()) {
-                HireRegistry.shared().factsOf(ce).map(facts -> facts.get("waitingForLead")).ifPresent(whom -> ceWaitedFor.add(String.valueOf(whom)));
+                HireRegistry.shared().factsOf(ce).map(facts -> facts.get("waitingForLead")).ifPresent(whom -> {
+                    ceWaitedFor.add(String.valueOf(whom));
+                    // the question is seen open, so the pm's answer may now be given
+                    try {
+                        Files.deleteIfExists(dir.resolve("hold-answer"));
+                    } catch (IOException ignored) {
+                        // the answer is then held until the run's end, which fails the run instead of hanging it
+                    }
+                });
                 try {
                     Thread.sleep(20);
                 } catch (InterruptedException ended) {
@@ -317,9 +346,14 @@ class LeadLoopTest {
                     HireRegistry.shared().planOpened(ce);
                     HireRegistry.Inbox ceInbox = HireRegistry.shared().inboxFor(ce);
                     ceStarted.countDown();
-                    aHireIsOut(ce, "h10-dev", "the code is written", 8_000, null);
+                    aHireIsOut(ce, "h10-dev", "the code is written", 500, answerGiven);
                     HiredBrain.Outcome ceOutcome = AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "NEEDLEAD", null, List.of(), Optional.empty(),
-                        HiredBrain.Ceilings.of(Duration.ofSeconds(60)), ceSaid::append, null, update -> { }, ceInbox, ce, null, text -> Optional.empty(), null);
+                        HiredBrain.Ceilings.of(Duration.ofSeconds(60)), text -> {
+                            ceSaid.append(text);
+                            if (ceSaid.indexOf("got the lead's answer") >= 0) {
+                                answerGiven.countDown();
+                            }
+                        }, null, update -> { }, ceInbox, ce, null, text -> Optional.empty(), null);
                     ObjectNode kept = JSON.createObjectNode().put("plan", ce).put("name", "Henrik").put("cleanExit", true).put("answer", ceOutcome.text());
                     HireRegistry.shared().record("chief-engineer", "h10 the lead below", kept);
                 }
@@ -331,6 +365,8 @@ class LeadLoopTest {
         });
         chiefEngineer.setDaemon(true);
         HiredBrain.Outcome pmOutcome;
+        // the pm's answer is held until the looker has seen the open question (the stand-in removes this file then)
+        Files.writeString(dir.resolve("hold-answer"), "held");
         try {
             HireRegistry.shared().planOpened(pm);
             HireRegistry.Inbox pmInbox = HireRegistry.shared().inboxFor(pm);
@@ -340,6 +376,8 @@ class LeadLoopTest {
             pmOutcome = AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "REMEMBER:bluebird", null, List.of(), Optional.empty(),
                 HiredBrain.Ceilings.of(Duration.ofSeconds(60)), pmSaid::append, null, update -> { }, pmInbox, pm, null, text -> Optional.empty(), null);
         } finally {
+            // a run that failed before the answer came must not leave the developer waiting for it
+            answerGiven.countDown();
             chiefEngineer.join(30_000);
             looking.set(false);
             looker.join(5_000);

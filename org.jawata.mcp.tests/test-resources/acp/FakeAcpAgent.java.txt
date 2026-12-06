@@ -221,6 +221,11 @@ public class FakeAcpAgent {
             chunk(session, "**Upward.**\n**Fact.** the hold stops my next hire.\n**Cause:** the duplicate gate holds the test.\n**Cost:** no hire until it is cleared.");
         } else if (text.startsWith("FROM BELOW.")) {
             // a lead asked by the lead it hired for what that one needs (28h-bugfixes H10): it answers from what this session holds
+            // with $FAKE_ACP_STATE/hold-answer present the answer waits until a test removes the file (at most 30 s), so a test can observe
+            // the asker while its question is open (28h-bugfixes 2b-B row 1)
+            for (int held = 0; Files.exists(state.resolve("hold-answer")) && held < 600; held++) {
+                Thread.sleep(50);
+            }
             chunk(session, "cleared: " + (Files.exists(memory) ? Files.readString(memory) : "nothing"));
         } else if (text.startsWith("[jawata] Your lead")) {
             // the answer of its own lead comes back to a lead as a turn (28h-bugfixes H10)
@@ -231,6 +236,19 @@ public class FakeAcpAgent {
         } else if (text.startsWith("ANSWER ONLY.")) {
             // a question put to a waiting lead (28h-bugfixes 1b H4): it answers in its own words, from what this session holds, and does nothing else
             chunk(session, "answer: " + (Files.exists(memory) ? Files.readString(memory) : "nothing") + "; tests green");
+        } else if (text.contains("TWOMESSAGES")) {
+            // two separate messages with a tool call between them, the second sent in two chunks (28h-bugfixes 2b-B row 3, z210)
+            chunk(session, "first message");
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"m1\",\"title\":\"Edit\",\"kind\":\"edit\",\"status\":\"pending\",\"rawInput\":{}}}}");
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"m1\",\"status\":\"completed\"}}}");
+            chunk(session, "second ");
+            chunk(session, "message");
+        } else if (text.contains("EMPTYFIRST")) {
+            // an empty chunk first and then the one message (28h-bugfixes 2b-B row 3)
+            chunk(session, "");
+            chunk(session, "only message");
         } else if (text.contains("SAYSTEPS")) {
             // a hired seat that tells its lead what it is doing (28h z85), in pieces as a real brain streams its text
             chunk(session, "STEP: I will look at");
