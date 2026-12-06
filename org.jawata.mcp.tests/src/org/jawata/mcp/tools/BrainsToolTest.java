@@ -139,7 +139,7 @@ class BrainsToolTest {
 
     @Test
     @DisplayName("28h z93: a timed probe runs the prompt as often as asked and reports each run's first text, answer and tokens; kept running, only the first start is paid")
-    void aTimedProbeReportsEveryRun(@TempDir Path seats, @TempDir Path agent) throws IOException {
+    void everyRunIsReportedAndTheStartCountsOnlyWhereTheRunStartedTheProgram(@TempDir Path seats, @TempDir Path agent) throws IOException {
         ObjectNode registry = (ObjectNode) JSON.readTree(fakeAgent(agent, "default=Default,haiku=Haiku"));
         ((ObjectNode) registry.path("fake").path("env")).put("FAKE_ACP_SLOW_NEW", "600");
         stored.put("jawata.agent.hireBrains", registry.toString());
