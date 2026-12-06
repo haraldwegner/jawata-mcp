@@ -36,7 +36,7 @@ class ShellAsAGateTest {
 
     /** The outcome of a gate step that names the shell with these arguments, given the shell's answer. */
     private static GateOutcome gate(ObjectNode arguments, ToolResponse response) {
-        return ToolGateRunner.outcomeOf(new GatedStep(0, "shell", arguments), response);
+        return ToolGateRunner.outcomeOf(new GatedStep(0, "shell", arguments), response, java.util.Set.of());
     }
 
     private static Object field(ToolResponse response, String name) {

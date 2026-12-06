@@ -119,14 +119,6 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
     }
 
     /**
-     * What a gate call's answer means for its step: the one reading of an answer, for the gate the engine runs and for a hired brain's own call
-     * of its step's gate (28h z128).
-     */
-    public static GateOutcome outcomeOf(GatedStep step, ToolResponse response) {
-        return outcomeOf(step, response, java.util.Set.of());
-    }
-
-    /**
      * The same reading for a hire that holds {@code claims}: its compile check counts only the errors in those files, and the files with errors
      * outside them are named in the log as ignored (28h-bugfixes H27 (b)).
      */
