@@ -884,6 +884,17 @@ public final class HireRegistry {
         return false;
     }
 
+    /**
+     * The plan ids of the running hires that have one and are not in the given lead's tree, so a lead's take-back leaves the files that
+     * hires of another lead wrote alone (row 28hb-60).
+     */
+    public List<String> runningOutside(String leadPlan) {
+        return running.stream()
+            .map(hire -> hire.planId)
+            .filter(planId -> !planId.isEmpty() && !isOfAccount(planId, leadPlan))
+            .toList();
+    }
+
     /** Whether this caller is a principal brain's own key, so a hire it issued has no lead above it but the chat. */
     public boolean isRoot(String callerId) {
         return callerId != null && speakingKeys.contains(callerId);
