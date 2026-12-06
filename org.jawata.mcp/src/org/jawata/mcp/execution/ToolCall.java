@@ -40,9 +40,21 @@ public record ToolCall(String name, JsonNode arguments) {
      * {@value #LINE_LIMIT} characters (28h z129).
      */
     public String line(String shown) {
-        String target = target();
-        String line = target.isEmpty() || shown.contains(target) ? shown : shown + " " + target;
-        return line.length() > LINE_LIMIT ? line.substring(0, LINE_LIMIT) + "…" : line;
+        StringBuilder line = new StringBuilder(shown);
+        for (String part : targetParts()) {
+            if (!shown.contains(part)) {
+                line.append(' ').append(part);
+            }
+        }
+        String text = line.toString();
+        return text.length() > LINE_LIMIT ? text.substring(0, LINE_LIMIT) + "…" : text;
+    }
+
+    /** The non-empty values of the keys {@link #target()} reads, each on its own and in the same order. */
+    private List<String> targetParts() {
+        JsonNode input = arguments.has("toolName") && arguments.path("args").isObject() ? arguments.get("args") : arguments;
+        return java.util.stream.Stream.of("pattern", "file_path", "filePath", "path", "glob", "include")
+            .map(key -> input.path(key).asText("")).filter(value -> !value.isEmpty()).toList();
     }
 
     /**
