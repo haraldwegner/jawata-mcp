@@ -1426,7 +1426,10 @@ public class HireTool extends NeutralTool {
             // 28h Stage 27 (z53): only what the lead itself wrote. A file a hire it started changed is that hire's code and stays.
             String putBack = ran.base.workingDirectory() == null ? ""
                 : org.jawata.mcp.agent.OwnCodeTakeBack.of(host, ran.base.workingDirectory().toString(),
-                    withoutPaths(ran.hire.getProposal().changed(), pathsChangedByHiresOf(ran.hire.getProposal().plan().value(), ran.hiresThatEnded)));
+                    org.jawata.mcp.execution.LeadTakeBack.seen(
+                        withoutPaths(ran.hire.getProposal().changed(), pathsChangedByHiresOf(ran.hire.getProposal().plan().value(), ran.hiresThatEnded)),
+                        org.jawata.mcp.execution.LeadTakeBack.othersWorked(ran.hire.getProposal().plan().value(), HireRegistry.shared().runningOutside(ran.hire.getProposal().plan().value()), ran.hiresThatEnded),
+                        org.jawata.mcp.execution.OwnWrites.pathsWritten(ran.hire.getProposal().outcome().toolCalls())));
             if (!putBack.isEmpty()) {
                 data.put("ownCodePutBack", putBack);
             }
