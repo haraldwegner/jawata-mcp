@@ -690,6 +690,7 @@ public final class AcpServer {
             List<AgentRecorder.Turn> said = recorder.turns(session.id());
             if (!said.isEmpty()) {
                 brain.reopen(session.id(), said);
+                brainsConversation = session.id();
             }
         }
         org.jawata.mcp.execution.SeatBrains.installed().filter(store -> !restoring).ifPresent(store -> {
@@ -946,6 +947,25 @@ public final class AcpServer {
      */
     private volatile Boolean brainTold;
 
+    /**
+     * The conversation whose turn the one brain of this connection last answered, null before any (28h-bugfixes 2a_2 P2): a turn of another
+     * conversation hands the brain that conversation first, so it reloads that conversation's own session or is given its turns, and a prompt is
+     * never answered in another conversation's session.
+     */
+    private volatile String brainsConversation;
+
+    /** Hands the brain the conversation whose turn starts, when it is not the one it last answered and there is something to hand over. */
+    private void comeIntoTheConversationOf(PrincipalSession session) {
+        if (session.id().equals(brainsConversation)) {
+            return;
+        }
+        List<AgentRecorder.Turn> said = recorder.turns(session.id());
+        if (!said.isEmpty() || brainsConversation != null) {
+            brain.reopen(session.id(), said);
+        }
+        brainsConversation = session.id();
+    }
+
     private void tellTheBrain(boolean on) {
         brainTold = on;
         brain.autonomyChanged(on);
@@ -1174,6 +1194,7 @@ public final class AcpServer {
                 tellTheBrain(session.autonomy());
             }
             brain.attachImages(imagesOf(params.get("prompt")));
+            comeIntoTheConversationOf(session);
             stopReason = answerUntilTheTurnEnds(session, text, chunks, toolCalls, stopReason);
             tellOptionsIfChanged(session);
             tellLoadFailure(session.id(), "main", brain.loadFailure().orElse(""));
@@ -1360,9 +1381,8 @@ public final class AcpServer {
         String cwd = textField(params, "cwd");
         PrincipalSession session = sessions.computeIfAbsent(sessionId, key -> new PrincipalSession(key, cwd == null ? "" : cwd, false));
         brain.workIn(session.cwd());
-        // 28h-bugfixes 2a_2 P2: the brain comes into this conversation at its next prompt: it reloads its program's own session of it where one
-        // was kept, and is otherwise given its most recent turns; the window is shown the turns as before
-        brain.reopen(sessionId, turns);
+        // 28h-bugfixes 2a_2 P2: the brain comes into this conversation at its first turn (comeIntoTheConversationOf), where it reloads its
+        // program's own session of it or is given its most recent turns; the window is shown the turns here, as before
         // 28h-bugfixes H14: loading a conversation no longer tells the shared brain its grant; its next turn does (conductTurn)
         int turnNo = 0;
         java.util.Set<String> replayedCards = new java.util.HashSet<>();

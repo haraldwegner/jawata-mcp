@@ -206,6 +206,11 @@ public class FakeAcpAgent {
         } else if (text.startsWith("[jawata] A command you started in the background has ended")) {
             // 28h-bugfixes H30: the engine gives a hire the end of its background command as a turn; it answers what it was told
             chunk(session, "saw the end of " + (text.contains("the-command-ended") ? "the command, with its output" : "a command"));
+        } else if (text.startsWith("SLOWSTREAM")) {
+            // a turn longer than the five seconds a closed process is given to finish (28h-bugfixes 2a_2, audit)
+            chunk(session, "first");
+            Thread.sleep(8_000);
+            chunk(session, "second");
         } else if (text.contains("WHICHSESSION")) {
             // the session this prompt arrived in, and the jawata note it opened with (28h-bugfixes 2a_2 P2)
             int note = text.indexOf("[jawata]");

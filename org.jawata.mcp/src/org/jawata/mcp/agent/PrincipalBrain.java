@@ -591,6 +591,10 @@ public final class PrincipalBrain implements AgentBrain {
             Reopen comingIn = reopening;
             reopening = null;
             if (comingIn != null) {
+                if (conversation != null) {
+                    conversation.close();
+                    conversation = null;
+                }
                 comeInto(comingIn);
             }
             if (conversation == null || !conversation.alive()) {
@@ -668,15 +672,9 @@ public final class PrincipalBrain implements AgentBrain {
 
     @Override
     public void reopen(String conversationId, List<AgentRecorder.Turn> turns) {
-        synchronized (starting) {
-            reopening = new Reopen(conversationId, List.copyOf(turns));
-            // the program session to come is chosen at the next prompt, from what was kept for this conversation
-            if (conversation != null) {
-                conversation.close();
-                conversation = null;
-            }
-            resume = Optional.empty();
-        }
+        // only noted: the process is left alone, since a turn of another conversation on this connection may be running in it (audit: a close
+        // here cut a running turn after five seconds); the next prompt closes it and chooses the session kept for this conversation
+        reopening = new Reopen(conversationId, List.copyOf(turns));
     }
 
     /**

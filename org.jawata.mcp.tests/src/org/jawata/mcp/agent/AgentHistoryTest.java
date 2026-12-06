@@ -151,9 +151,41 @@ class AgentHistoryTest {
         Connection reopened = new Connection(later, AgentRecorder.Depth.ALL);
 
         reopened.call(3, "session/load", JSON.createObjectNode().put("sessionId", first.session).put("cwd", "/w"));
+        reopened.session = first.session;
+        reopened.prompt("and what did I ask before?");
 
         assertEquals(List.of(first.session + ": [Reply with exactly the one word: pong / pong]"), handed,
-            "THE CLAIM: the loaded conversation was not handed to the brain with its turns");
+            "THE CLAIM: the loaded conversation was not handed to the brain with its turns at its first turn");
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2a_2 P2, audit: on one connection the brain is handed a conversation each time a turn of another one starts, so a "
+        + "prompt is never answered in another conversation's session; turns of the same conversation hand nothing")
+    void eachConversationOnAConnectionIsHandedItsOwn() {
+        List<String> handed = new ArrayList<>();
+        AgentBrain brain = new AgentBrain() {
+            @Override
+            public void answer(String prompt, java.util.function.Consumer<String> chunks) {
+                chunks.accept("ok");
+            }
+
+            @Override
+            public void reopen(String conversation, List<AgentRecorder.Turn> turns) {
+                handed.add(conversation + ":" + turns.size());
+            }
+        };
+        Connection chat = new Connection(brain, AgentRecorder.Depth.ALL);
+        chat.open();
+        String a = chat.session;
+        chat.prompt("first in a");
+        chat.prompt("second in a");
+        chat.open();
+        String b = chat.session;
+        chat.prompt("first in b");
+        chat.session = a;
+        chat.prompt("third in a");
+
+        assertEquals(List.of(b + ":0", a + ":2"), handed, "THE CLAIM: the brain was not handed the conversation whose turn started");
     }
 
     @Test
