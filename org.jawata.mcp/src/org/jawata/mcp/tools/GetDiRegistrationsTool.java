@@ -46,6 +46,25 @@ public class GetDiRegistrationsTool extends AbstractTool {
         {"jakarta.inject.Inject", "Inject"},
     };
 
+    public static java.util.Set<String> stereotypeAnnotationNames() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (String[] row : COMPONENT_ANNOTATIONS) {
+            names.add(row[0]);
+        }
+        for (String[] row : CONFIG_ANNOTATIONS) {
+            names.add(row[0]);
+        }
+        return names;
+    }
+
+    public static java.util.Set<String> injectionAnnotationNames() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (String[] row : INJECTION_ANNOTATIONS) {
+            names.add(row[0]);
+        }
+        return names;
+    }
+
     public GetDiRegistrationsTool(Supplier<IJdtService> serviceSupplier) {
         super(serviceSupplier);
     }

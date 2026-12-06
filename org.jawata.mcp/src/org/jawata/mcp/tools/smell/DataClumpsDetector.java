@@ -117,7 +117,9 @@ public final class DataClumpsDetector implements Detector {
             @SuppressWarnings("unchecked")
             public boolean visit(MethodDeclaration node) {
                 List<SingleVariableDeclaration> params =
-                    (List<SingleVariableDeclaration>) node.parameters();
+                    ((List<SingleVariableDeclaration>) node.parameters()).stream()
+                        .filter(p -> !FrameworkTypes.isInjected(p))
+                        .toList();
                 if (params.size() >= MIN_TUPLE) {
                     String tuple = params.stream()
                         .map(p -> p.getType().toString() + " " + p.getName().getIdentifier())

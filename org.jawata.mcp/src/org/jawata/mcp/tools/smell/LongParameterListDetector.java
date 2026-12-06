@@ -3,6 +3,7 @@ package org.jawata.mcp.tools.smell;
 import org.eclipse.jdt.core.dom.ASTVisitor;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.MethodDeclaration;
+import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.jawata.core.IJdtService;
 import org.jawata.mcp.domain.Finding;
 
@@ -28,7 +29,13 @@ public final class LongParameterListDetector extends AbstractAstDetector {
         ast.accept(new ASTVisitor() {
             @Override
             public boolean visit(MethodDeclaration node) {
-                int count = node.parameters().size();
+                int count = 0;
+                for (Object parameter : node.parameters()) {
+                    if (!(parameter instanceof SingleVariableDeclaration declared)
+                        || !FrameworkTypes.isInjected(declared)) {
+                        count++;
+                    }
+                }
                 if (count > threshold) {
                     int line = ast.getLineNumber(node.getStartPosition());
                     String name = node.getName().getIdentifier();
