@@ -1283,8 +1283,31 @@ public final class HireRegistry {
         if (takenAbove(report)) {
             return;
         }
+        // 28h-bugfixes K22: this telling is the one the chat takes the report by, so the telling of its finish that record() still owes is dropped
+        untoldFinish.remove(report.planId());
         keepForItsChat(report);
         tell(report);
+    }
+
+    /**
+     * The plan ids of the background hires whose finish {@link #record} has routed and not yet told (28h-bugfixes K22). A lead that ends between
+     * the routing and the telling hands the report up, and {@link #retell} tells it for the chat at once; the finish told after it would be a
+     * second telling of the same report to the chat, so retell takes the plan off and record then tells nothing more.
+     */
+    private final Set<String> untoldFinish = ConcurrentHashMap.newKeySet();
+
+    /** Tells the finish of a background hire to each subscriber while {@link #retell} has not told it for the chat (28h-bugfixes K22); the plan is off the list when this ends. */
+    private void tellWhileOwed(Event ended) {
+        try {
+            for (java.util.function.Consumer<Event> subscriber : subscribers) {
+                if (!untoldFinish.contains(ended.planId())) {
+                    return;
+                }
+                subscriber.accept(ended);
+            }
+        } finally {
+            untoldFinish.remove(ended.planId());
+        }
     }
 
     /** The first name and seat of the hire with this plan id, running or ended; the id itself when it is no hire's. */
@@ -1501,6 +1524,9 @@ public final class HireRegistry {
                 }
             }
             if (ended.background()) {
+                if (!plan.isEmpty()) {
+                    untoldFinish.add(plan);
+                }
                 route(inboxes.get(ended.leadId()), ended);
             }
             // Phase 1b H1: the report is in its lead's hands (or held for it); only now does a hire that closed its registration stop counting as running
@@ -1525,8 +1551,13 @@ public final class HireRegistry {
         // brain is not started over ACP) has the report held and told again the moment it ends, for its chat (28h-C27-18). A background hire whose
         // lead does not run, a chat or a hire that has ended, has its report kept until a connection takes it, so a chat closed while it worked is
         // told when it is opened again (ND4).
-        // Told whoever holds the report: the hire has finished, so its card ends now, while its lead still runs too.
-        tell(ended);
+        // Told whoever holds the report: the hire has finished, so its card ends now, while its lead still runs too. Not told when its lead ended
+        // meanwhile and retell() told it already (28h-bugfixes K22): the chat would take the same report twice.
+        if (!ended.background() || plan.isEmpty()) {
+            tell(ended);
+        } else {
+            tellWhileOwed(ended);
+        }
     }
 
     /** Keeps a finished hire's report for the chat its lead traces back to, until a connection takes it; the newest hundred are kept. */
@@ -1781,7 +1812,7 @@ public final class HireRegistry {
             java.util.Set<String> next = new java.util.HashSet<>();
             for (Running below : running) {
                 if (frontier.contains(below.leadId)) {
-                    latestActivityMs = Math.max(latestActivityMs, callsServed.getOrDefault(below.planId, 0) > 0 ? now : below.lastActivityMs);
+                    latestActivityMs = Math.max(latestActivityMs, callsServed.getOrDefault(below.planId, 0) > 0 || !below.facts.waitingOn.isEmpty() ? now : below.lastActivityMs);
                     if (!below.planId.isEmpty()) {
                         next.add(below.planId);
                     }
