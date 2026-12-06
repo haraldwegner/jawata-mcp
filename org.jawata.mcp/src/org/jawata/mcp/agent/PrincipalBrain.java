@@ -141,20 +141,85 @@ public final class PrincipalBrain implements AgentBrain {
         summaries = made;
     }
 
+    /** How long the summary of the left-out turns may take, in seconds, whoever makes it (28h-bugfixes K1): it holds up the person's prompt. */
+    static final int SUMMARY_SECONDS = 120;
+
+    private volatile int summarySeconds = SUMMARY_SECONDS;
+
+    /** Sets the seconds the summary may take instead of {@value #SUMMARY_SECONDS} (tests, which must not wait two minutes). */
+    void summaryClock(int seconds) {
+        summarySeconds = seconds;
+    }
+
     /**
      * The handover a brain that is not in its own session gets: the most recent turns, and the summary of those left out, which is asked for only
      * when some are left out; when it cannot be made, the note says no summary was made.
      */
-    private String given(Handover.Case how, List<AgentRecorder.Turn> turns) {
+    private String given(Handover.Case how, List<AgentRecorder.Turn> turns, String summary) {
         Handover.Recent whole = Handover.recent(turns, Handover.BUDGET);
         if (whole.given() == whole.total() && !whole.clipped()) {
             return Handover.note(how, whole, "");
         }
-        Handover.Recent recent = Handover.recent(turns, Handover.BUDGET - SUMMARY_LIMIT);
-        List<AgentRecorder.Turn> leftOut = turns.subList(0, turns.size() - recent.given());
-        String summary = leftOut.isEmpty() ? "" : summaries.apply(leftOut).map(String::strip)
-            .map(text -> text.length() > SUMMARY_LIMIT ? text.substring(0, SUMMARY_LIMIT) : text).orElse("");
-        return Handover.note(how, recent, summary);
+        return Handover.note(how, Handover.recent(turns, Handover.BUDGET - SUMMARY_LIMIT), summary);
+    }
+
+    /** The turns a handover leaves out of these, oldest first; none when the whole conversation fits the budget. */
+    private static List<AgentRecorder.Turn> leftOutOf(List<AgentRecorder.Turn> turns) {
+        Handover.Recent whole = Handover.recent(turns, Handover.BUDGET);
+        if (whole.given() == whole.total() && !whole.clipped()) {
+            return List.of();
+        }
+        return turns.subList(0, turns.size() - Handover.recent(turns, Handover.BUDGET - SUMMARY_LIMIT).given());
+    }
+
+    /** The summary made for one reopen outside the lock (28h-bugfixes K1), kept for that reopen only; its text is empty when none was made. */
+    private record Summarised(Reopen reopen, String text) {
+    }
+
+    private volatile Summarised summarised;
+
+    /** The summary made for this reopen before the lock was taken; empty when none was made, so the note says so. */
+    private String summaryMadeFor(Reopen comingIn) {
+        Summarised made = summarised;
+        return made != null && made.reopen() == comingIn ? made.text() : "";
+    }
+
+    /**
+     * Makes the summary of the turns a reopen leaves out, once, before {@link #starting} is taken (28h-bugfixes K1), so a summary that is slow
+     * never holds another start. Only a reopen that will be given the turns is summarised: one whose program kept its own session of the
+     * conversation is reloaded, and a reload that fails is told without a summary.
+     */
+    private void summariseOutsideTheLock(Reopen pending) {
+        if (pending == null || summarised != null && summarised.reopen() == pending) {
+            return;
+        }
+        boolean keepsItsOwn = currentBrain().flatMap(name -> MainSessions.installed().flatMap(sessions -> sessions.sessionOf(pending.conversation(), name)))
+            .isPresent();
+        List<AgentRecorder.Turn> leftOut = keepsItsOwn ? List.of() : leftOutOf(pending.turns());
+        if (leftOut.isEmpty()) {
+            return;
+        }
+        String text = madeWithinTheClock(leftOut).map(String::strip).map(said -> said.length() > SUMMARY_LIMIT ? said.substring(0, SUMMARY_LIMIT) : said)
+            .orElse("");
+        summarised = new Summarised(pending, text);
+    }
+
+    /** Asks the summary maker, whoever it is, on a thread of its own and gives up after {@link #summarySeconds}, interrupting it. */
+    private Optional<String> madeWithinTheClock(List<AgentRecorder.Turn> leftOut) {
+        java.util.concurrent.FutureTask<Optional<String>> task = new java.util.concurrent.FutureTask<>(() -> summaries.apply(leftOut));
+        Thread maker = new Thread(task, "jawata-principal-summary");
+        maker.setDaemon(true);
+        maker.start();
+        try {
+            return task.get(summarySeconds, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException unanswered) {
+            task.cancel(true);
+            return Optional.empty();
+        } catch (InterruptedException interrupted) {
+            task.cancel(true);
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        }
     }
 
     /** The summary of the left-out turns, written once by the brain's own program in a session of its own, in an empty folder and with no tool. */
@@ -172,7 +237,7 @@ public final class PrincipalBrain implements AgentBrain {
             HiredBrain.Outcome made = AcpBrainSession.run(host, program.get(), HireSite.in(folder),
                 "Summarise this earlier part of a conversation between a person and their agent, in at most 3,000 characters: what was asked, what was"
                     + " decided, what was done, and what is still open. Answer with the summary only, and call no tool.\n\n" + text,
-                null, List.of(), Optional.empty(), HiredBrain.Ceilings.none(), null, null, null, null, null);
+                null, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(summarySeconds)), null, null, null, null, null);
             return made.clean() && !made.text().isBlank() ? Optional.of(made.text()) : Optional.empty();
         } catch (IOException failed) {
             return Optional.empty();
@@ -189,10 +254,6 @@ public final class PrincipalBrain implements AgentBrain {
             }
         }
     }
-
-    /** What has been said, so a brain the person moves the principal onto knows the conversation (D53 (i)). */
-    private final StringBuilder transcript = new StringBuilder();
-    private static final int TRANSCRIPT_LIMIT = 60_000;
 
     /**
      * The session id this brain presents to the resident on every tool call (Sprint 28h, S3, D30), so the resident keeps its calls in a
@@ -489,7 +550,6 @@ public final class PrincipalBrain implements AgentBrain {
             sessionFailure = noSession(vendorOf(program.get().command()).map(BrainRoster::labelOf), refusal);
             chunks.accept(sessionFailure);
         }
-        remember(prompt, outcome.text());
         // 28h Stage 27 (z2): the main seat edits no code. Its brain keeps an editor of its own (Cursor's agent runs in its normal mode, which keeps
         // `hire` for it), so what it wrote outside the documents is read from its stream: the person sees the correction in the chat, and the
         // brain is told it at its next turn. Nothing is put back, because a revert cannot tell the brain's edit from the person's own.
@@ -572,6 +632,8 @@ public final class PrincipalBrain implements AgentBrain {
 
     /** The brain process of this conversation, started if there is none, it has died, or the person has chosen another brain. */
     private AcpBrainSession.Conversation conversation() throws IOException {
+        // 28h-bugfixes K1: the summary of a reopened conversation is made here, under its clock and outside the lock, never inside it
+        summariseOutsideTheLock(reopening);
         synchronized (starting) {
             if (brainChanged && conversation != null) {
                 conversation.close();
@@ -615,7 +677,7 @@ public final class PrincipalBrain implements AgentBrain {
                 preferredModel.ifPresent(model -> choose(started, model));
                 if (comingIn != null && resume.isPresent() && !started.reloaded()) {
                     // 2a_2 P2 (d): its own session was asked for and not reloaded: a new session, given the conversation, and told the reload failed
-                    owedNote = given(Handover.Case.RELOAD_FAILED, comingIn.turns());
+                    owedNote = given(Handover.Case.RELOAD_FAILED, comingIn.turns(), summaryMadeFor(comingIn));
                     noteOnOwnSession = false;
                 }
                 // Published only now: the model lookups read this field without the lock (28h z48), and must never see a session half set up.
@@ -646,23 +708,8 @@ public final class PrincipalBrain implements AgentBrain {
         }
         if (!note.isEmpty()) {
             opening.append(note);
-        } else {
-            synchronized (transcript) {
-                if (transcript.length() > 0) {
-                    opening.append("What has been said in this conversation so far:\n\n").append(transcript).append("\n");
-                }
-            }
         }
         return opening.append(prompt).toString();
-    }
-
-    private void remember(String prompt, String answer) {
-        synchronized (transcript) {
-            transcript.append("The person: ").append(prompt).append("\n\nThe principal: ").append(answer).append("\n\n");
-            if (transcript.length() > TRANSCRIPT_LIMIT) {
-                transcript.delete(0, transcript.length() - TRANSCRIPT_LIMIT);
-            }
-        }
     }
 
     @Override
@@ -688,7 +735,7 @@ public final class PrincipalBrain implements AgentBrain {
         Optional<String> own = program.flatMap(name -> kept.flatMap(sessions -> sessions.sessionOf(comingIn.conversation(), name)));
         resume = own;
         if (own.isEmpty()) {
-            owedNote = given(Handover.Case.GIVEN, comingIn.turns());
+            owedNote = given(Handover.Case.GIVEN, comingIn.turns(), summaryMadeFor(comingIn));
             noteOnOwnSession = false;
             return;
         }
@@ -699,7 +746,7 @@ public final class PrincipalBrain implements AgentBrain {
         }
         List<AgentRecorder.Turn> turns = comingIn.turns();
         owedNote = since == 0 ? Handover.note(Handover.Case.RELOADED, Handover.recent(List.of(), Handover.BUDGET), "")
-            : given(Handover.Case.RELOADED_AFTER_DETOUR, turns.subList(Math.max(0, turns.size() - since), turns.size()));
+            : given(Handover.Case.RELOADED_AFTER_DETOUR, turns.subList(Math.max(0, turns.size() - since), turns.size()), "");
         noteOnOwnSession = true;
     }
 
@@ -823,9 +870,6 @@ public final class PrincipalBrain implements AgentBrain {
                 conversation = null;
             }
             resume = Optional.empty();
-        }
-        synchronized (transcript) {
-            transcript.setLength(0);
         }
     }
 

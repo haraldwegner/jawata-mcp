@@ -279,6 +279,9 @@ public class FakeAcpAgent {
             chunk(session, "noted");
         } else if (text.contains("HIRERECALL")) {
             chunk(session, Files.exists(memory) ? Files.readString(memory) : "nothing");
+        } else if (text.contains("Summarise this earlier part of a conversation")) {
+            // the summary of the left-out turns that the principal asks its program for (28h-bugfixes K3)
+            chunk(session, "THE REAL SUMMARY K3");
         } else if (text.contains("ASKTRANSCRIPT")) {
             chunk(session, text.contains("EARLIERWORD") ? "knows" : "does not know");
         } else if (text.contains("WHICHMODE") && !text.contains("WHICHMODEL")) {

@@ -377,7 +377,7 @@ class PrincipalBrainTest {
     }
 
     @Test
-    @DisplayName("D53 (i): the principal moved to another brain takes effect at the next message, with the seat's instructions and what was said")
+    @DisplayName("D53 (i): the principal moved to another brain takes effect at the next message, with what was said given through the recorded handover")
     void anotherBrainTakesOverAtTheNextMessageWithTheConversation() throws Exception {
         PrincipalBrain brain = brainWithStance(fake);
         String registry = "{\"other\":" + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of("command", fake.command(), "env", fake.environment())) + "}";
@@ -385,6 +385,8 @@ class PrincipalBrainTest {
             String before = asked(brain, "WHICHPROCESS EARLIERWORD");
             assertTrue(brain.useBrain(registry, "other"));
             assertTrue(ProcessHandle.of(Long.parseLong(before)).orElseThrow().isAlive(), "the choice ended the running process at once");
+            // the server hands the new brain the recorded conversation at the pick (AcpServer#setPrincipalBrain), as a reopen does
+            brain.reopen("conv-switch", List.of(new AgentRecorder.Turn(List.of("remember EARLIERWORD"), List.of("noted"), List.of())));
             assertEquals("knows", asked(brain, "ASKTRANSCRIPT"));
             assertFalse(before.equals(asked(brain, "WHICHPROCESS")), "the message after the choice still went to the old process");
             assertFalse(brain.useBrain(registry, "not-offered"), "a brain the registry does not name was accepted");

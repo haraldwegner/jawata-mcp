@@ -92,4 +92,32 @@ class ConversationTurnsReadTest {
         assertEquals(List.of(true, true), List.of(full.path("data").path("turns").get(0).toString().contains("first question"),
             full.path("data").path("turns").get(1).toString().contains("second question")), "full did not answer the turns in their order: " + full);
     }
+
+    @Test
+    @DisplayName("2a_2 P3 (d), CONTROL: the chat's history load (AgentRecorder#turns) reads the whole conversation unchanged with a session")
+    void theChatsHistoryLoadReadsWholeConversationUnchangedWithASession() {
+        said("conv-a", "a1", "first question", "first answer");
+        said("conv-a", "a2", "second question", "second answer");
+
+        org.jawata.mcp.engine.ToolCalls over = new org.jawata.mcp.engine.ToolCalls() {
+            @Override
+            public ToolResponse callTool(String name, JsonNode arguments, org.jawata.mcp.models.CallerIdentity caller) {
+                return "experience".equals(name) ? experience.execute((ObjectNode) arguments) : null;
+            }
+
+            @Override
+            public List<java.util.Map<String, Object>> getToolDefinitions() {
+                return List.of();
+            }
+        };
+        AgentRecorder recorder = new AgentRecorder(over, AgentRecorder.Depth.OFF);
+
+        List<AgentRecorder.Turn> turns = recorder.turns("conv-a");
+        assertEquals(2, turns.size(), "the history load did not return every turn of the conversation: " + turns);
+        assertEquals(List.of("first question"), turns.get(0).his(), "turn 1: what the person typed");
+        assertEquals(List.of("first answer"), turns.get(0).agent(), "turn 1: what the agent said");
+        assertEquals(List.of("second question"), turns.get(1).his(), "turn 2: what the person typed");
+        assertEquals(List.of("second answer"), turns.get(1).agent(), "turn 2: what the agent said");
+        assertTrue(recorder.turns("conv-nobody").isEmpty(), "a session with no turns gave some back");
+    }
 }
