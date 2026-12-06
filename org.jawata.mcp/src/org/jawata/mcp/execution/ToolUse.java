@@ -88,8 +88,9 @@ public record ToolUse(boolean observed, int jawata, int other, List<ShellOnJava>
             } else if (RunEffects.isCliShell(bare) && JAVA_FILE.matcher(ToolCall.commandOf(call.arguments())).find()) {
                 shell.add(shellOnJava(ToolCall.commandOf(call.arguments())));
             } else if (RunEffects.isCliFileReader(bare) && readsJava(bare, call.arguments())) {
-                shell.add(shellOnJava(java.util.stream.Stream.of(bare, call.target(), call.arguments().path("type").asText(""))
-                    .filter(part -> !part.isEmpty()).collect(java.util.stream.Collectors.joining(" "))));
+                String line = call.line(bare);
+                String type = call.arguments().path("type").asText("");
+                shell.add(shellOnJava(type.isEmpty() || line.contains(type) ? line : line + " " + type));
             } else {
                 other++;
             }

@@ -88,6 +88,17 @@ class ToolUseTest {
     }
 
     @Test
+    @DisplayName("28h z168: a native read's spelling names the type only when the line does not already say it")
+    void theTypeIsSpelledOnlyWhenTheLineDoesNotSayIt() {
+        ToolUse use = of(2,
+            call("Grep", "{\"pattern\":\"foo\",\"path\":\"/x/src/A.java\",\"type\":\"java\"}"),
+            call("Grep", "{\"pattern\":\"foo\",\"path\":\"/x/src\",\"type\":\"java\"}"));
+        assertAll(
+            () -> assertEquals("Grep foo /x/src/A.java", use.shellOnJava().get(0).command(), "THE CLAIM: the type is already in the line, so it is not spelled again"),
+            () -> assertEquals("Grep foo /x/src java", use.shellOnJava().get(1).command(), "CONTROL: the type is not in the line, so it is spelled once"));
+    }
+
+    @Test
     @DisplayName("a shell call on Java carries the reason it declared, and none when it declared none")
     void aDeclaredReasonIsKeptWithTheCall() {
         ToolUse use = of(2,
