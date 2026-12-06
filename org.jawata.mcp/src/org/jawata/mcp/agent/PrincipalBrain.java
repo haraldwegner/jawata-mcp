@@ -127,6 +127,69 @@ public final class PrincipalBrain implements AgentBrain {
     private record Reopen(String conversation, List<AgentRecorder.Turn> turns) {
     }
 
+    /** At most how long a summary of the left-out turns may be, in characters; the recent turns get the rest of the budget (2a_2 P3). */
+    static final int SUMMARY_LIMIT = 6_000;
+
+    /**
+     * Writes the summary of the turns a handover leaves out, or none when it could not be made (2a_2 P3): asked once per reopen or switch, and
+     * only when the conversation is longer than the handover allows.
+     */
+    private volatile java.util.function.Function<List<AgentRecorder.Turn>, Optional<String>> summaries = this::summarizeOnce;
+
+    /** Makes the summaries with {@code made} instead of the brain's own program (tests, a stand-in that counts or fails). */
+    void summarizeWith(java.util.function.Function<List<AgentRecorder.Turn>, Optional<String>> made) {
+        summaries = made;
+    }
+
+    /**
+     * The handover a brain that is not in its own session gets: the most recent turns, and the summary of those left out, which is asked for only
+     * when some are left out; when it cannot be made, the note says no summary was made.
+     */
+    private String given(Handover.Case how, List<AgentRecorder.Turn> turns) {
+        Handover.Recent whole = Handover.recent(turns, Handover.BUDGET);
+        if (whole.given() == whole.total() && !whole.clipped()) {
+            return Handover.note(how, whole, "");
+        }
+        Handover.Recent recent = Handover.recent(turns, Handover.BUDGET - SUMMARY_LIMIT);
+        List<AgentRecorder.Turn> leftOut = turns.subList(0, turns.size() - recent.given());
+        String summary = leftOut.isEmpty() ? "" : summaries.apply(leftOut).map(String::strip)
+            .map(text -> text.length() > SUMMARY_LIMIT ? text.substring(0, SUMMARY_LIMIT) : text).orElse("");
+        return Handover.note(how, recent, summary);
+    }
+
+    /** The summary of the left-out turns, written once by the brain's own program in a session of its own, in an empty folder and with no tool. */
+    private Optional<String> summarizeOnce(List<AgentRecorder.Turn> leftOut) {
+        if (program.isEmpty()) {
+            return Optional.empty();
+        }
+        StringBuilder said = new StringBuilder();
+        leftOut.forEach(turn -> said.append(Handover.rendered(turn)));
+        // the newest part when even the left-out turns are longer than one prompt should carry
+        String text = said.length() > 400_000 ? said.substring(said.length() - 400_000) : said.toString();
+        Path folder = null;
+        try {
+            folder = java.nio.file.Files.createTempDirectory("jawata-summary-");
+            HiredBrain.Outcome made = AcpBrainSession.run(host, program.get(), HireSite.in(folder),
+                "Summarise this earlier part of a conversation between a person and their agent, in at most 3,000 characters: what was asked, what was"
+                    + " decided, what was done, and what is still open. Answer with the summary only, and call no tool.\n\n" + text,
+                null, List.of(), Optional.empty(), HiredBrain.Ceilings.none(), null, null, null, null, null);
+            return made.clean() && !made.text().isBlank() ? Optional.of(made.text()) : Optional.empty();
+        } catch (IOException failed) {
+            return Optional.empty();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } finally {
+            if (folder != null) {
+                try (var walk = java.nio.file.Files.walk(folder)) {
+                    walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+                } catch (IOException ignored) {
+                    // whoever creates it removes it; a folder that could not be walked is left to the system's temp sweep
+                }
+            }
+        }
+    }
+
     /** What has been said, so a brain the person moves the principal onto knows the conversation (D53 (i)). */
     private final StringBuilder transcript = new StringBuilder();
     private static final int TRANSCRIPT_LIMIT = 60_000;
@@ -548,7 +611,7 @@ public final class PrincipalBrain implements AgentBrain {
                 preferredModel.ifPresent(model -> choose(started, model));
                 if (comingIn != null && resume.isPresent() && !started.reloaded()) {
                     // 2a_2 P2 (d): its own session was asked for and not reloaded: a new session, given the conversation, and told the reload failed
-                    owedNote = Handover.note(Handover.Case.RELOAD_FAILED, Handover.recent(comingIn.turns(), Handover.BUDGET), "");
+                    owedNote = given(Handover.Case.RELOAD_FAILED, comingIn.turns());
                     noteOnOwnSession = false;
                 }
                 // Published only now: the model lookups read this field without the lock (28h z48), and must never see a session half set up.
@@ -627,7 +690,7 @@ public final class PrincipalBrain implements AgentBrain {
         Optional<String> own = program.flatMap(name -> kept.flatMap(sessions -> sessions.sessionOf(comingIn.conversation(), name)));
         resume = own;
         if (own.isEmpty()) {
-            owedNote = Handover.note(Handover.Case.GIVEN, Handover.recent(comingIn.turns(), Handover.BUDGET), "");
+            owedNote = given(Handover.Case.GIVEN, comingIn.turns());
             noteOnOwnSession = false;
             return;
         }
@@ -638,8 +701,7 @@ public final class PrincipalBrain implements AgentBrain {
         }
         List<AgentRecorder.Turn> turns = comingIn.turns();
         owedNote = since == 0 ? Handover.note(Handover.Case.RELOADED, Handover.recent(List.of(), Handover.BUDGET), "")
-            : Handover.note(Handover.Case.RELOADED_AFTER_DETOUR, Handover.recent(turns.subList(Math.max(0, turns.size() - since), turns.size()),
-                Handover.BUDGET), "");
+            : given(Handover.Case.RELOADED_AFTER_DETOUR, turns.subList(Math.max(0, turns.size() - since), turns.size()));
         noteOnOwnSession = true;
     }
 

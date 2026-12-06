@@ -75,7 +75,9 @@ final class Handover {
 
     /** What the agent's first prompt says of the conversation, by case, ahead of the person's message. */
     static String note(Case how, Recent recent, String summary) {
-        String given = (summary.isBlank() ? "" : "A summary of the conversation before these turns:\n" + summary.strip() + "\n\n")
+        int older = recent.total() - recent.given();
+        String given = (summary.isBlank() ? (older > 0 ? "The " + older + " earlier turn(s) of this conversation are not given here, and no summary of them"
+                + " was made.\n\n" : "") : "A summary of the conversation before these turns:\n" + summary.strip() + "\n\n")
             + (recent.given() == 0 ? "" : "The most recent turns of this conversation (" + recent.given() + " of " + recent.total() + ")"
                 + (recent.clipped() ? ", the last one cut because it was longer than the handover allows" : "") + ":\n\n" + recent.text());
         return switch (how) {

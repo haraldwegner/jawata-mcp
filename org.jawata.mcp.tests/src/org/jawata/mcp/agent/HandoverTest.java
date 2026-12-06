@@ -51,6 +51,24 @@ class HandoverTest {
     }
 
     @Test
+    @DisplayName("2a_2 P3 (b): turns left out of the handover come with their summary, or with the word that no summary of them was made")
+    void leftOutTurnsComeWithASummaryOrTheWordThatNoneWasMade() {
+        List<AgentRecorder.Turn> turns = new ArrayList<>();
+        for (int i = 1; i <= 50; i++) {
+            turns.add(turn("question " + i + " " + "x".repeat(80), "answer " + i + " " + "y".repeat(80)));
+        }
+        Handover.Recent recent = Handover.recent(turns, 2_000);
+        int older = recent.total() - recent.given();
+
+        assertAll(
+            () -> assertTrue(Handover.note(Handover.Case.GIVEN, recent, "").contains("The " + older + " earlier turn(s) of this conversation are not given here, and no summary"),
+                "THE CLAIM: the left-out turns were not said"),
+            () -> assertTrue(Handover.note(Handover.Case.GIVEN, recent, "they spoke of the stream").contains("A summary of the conversation before these turns:\nthey spoke of the stream")),
+            () -> assertFalse(Handover.note(Handover.Case.GIVEN, Handover.recent(turns.subList(0, 2), 2_000), "").contains("no summary"),
+                "CONTROL: a conversation given whole needs no summary and says nothing of one"));
+    }
+
+    @Test
     @DisplayName("2a_2 P2: the agent's first prompt says which of the three cases it got, and for a failed reload that the reload failed")
     void theOpeningSaysWhichCase() {
         Handover.Recent recent = Handover.recent(List.of(turn("hello", "hi")), Handover.BUDGET);
