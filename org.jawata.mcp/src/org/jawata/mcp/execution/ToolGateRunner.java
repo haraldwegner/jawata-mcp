@@ -184,7 +184,7 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         OptionalLong errors = ResponseFacts.errorCount(response);
         if (errors.isEmpty()) {
             // Case 4. The one that would otherwise pass silently.
-            return didNotAnswer(step, "it succeeded but published no error count this runner reads");
+            return didNotAnswer(step, "it succeeded but published no error count this runner reads" + unansweredReason(response));
         }
         // Passed through as a long, which is what GateOutcome stores. An earlier version saturated
         // it to Integer.MAX_VALUE on the belief the record held an int; reading the record is what
@@ -197,6 +197,30 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
 
     /** The most failing tests a gate names. */
     static final int FAILING_SHOWN = 10;
+
+    /**
+     * Why a run_tests answer that published no error count did not answer, read from the run's own summary: a leading ": " and the reason.
+     * Cancelled, timed out, ended abnormally (evidence not finalized), found no test; otherwise the reason is unknown.
+     */
+    private static String unansweredReason(ToolResponse response) {
+        if (!(response.getData() instanceof java.util.Map<?, ?> data)
+            || !(data.get("summary") instanceof java.util.Map<?, ?> summary)) {
+            return ": the reason is unknown";
+        }
+        if (Boolean.TRUE.equals(summary.get("cancelled"))) {
+            return ": the run was cancelled";
+        }
+        if (Boolean.TRUE.equals(summary.get("timedOut"))) {
+            return ": the run timed out";
+        }
+        if (Boolean.FALSE.equals(summary.get("evidenceFinalized"))) {
+            return ": the run ended abnormally";
+        }
+        if (summary.get("total") instanceof Number total && total.longValue() == 0) {
+            return ": the run found no test";
+        }
+        return ": the reason is unknown";
+    }
 
     /** The first failing tests of a run_tests answer, one line each (class#method: the first line of its message); null when it names none. */
     static String failingTests(ToolResponse response) {
