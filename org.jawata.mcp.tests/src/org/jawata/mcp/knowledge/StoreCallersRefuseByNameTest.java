@@ -185,6 +185,21 @@ class StoreCallersRefuseByNameTest {
     }
 
     @Test
+    @DisplayName("2b_0 S2 (b) review_sweep: the sweep over a real store whose reads do not answer is refused by name, and no report of zero findings")
+    void sweepingForReview() {
+        // The whole kind, over the real database with every pooled read held: the usage ledger it reads first is served by the same
+        // store, which a stand-in store cannot do (scanningTheQuality above).
+        CountDownLatch release = new CountDownLatch(1);
+        H2StoreTestHooks.holdPooledReads(real, release);
+        try {
+            assertRefusedByName(ask(real, "review_sweep", args -> { }));
+        } finally {
+            release.countDown();
+            H2StoreTestHooks.answerAgain(real);
+        }
+    }
+
+    @Test
     @DisplayName("K10 ExperienceTool#wipeAndImport: wipe_and_import over a store that does not answer is refused by name and removes nothing")
     void wipingAndImporting(@TempDir Path stories) {
         real.put(ExperienceEntry.of(SymbolFact.of("lesson", "a recorded lesson no file can restore", Confidence.MEDIUM).build())
