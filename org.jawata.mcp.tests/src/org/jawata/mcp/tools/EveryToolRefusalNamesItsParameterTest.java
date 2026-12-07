@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.jawata.mcp.ShippedTools;
 import org.jawata.mcp.change.RefactoringChangeCache;
@@ -41,8 +40,6 @@ class EveryToolRefusalNamesItsParameterTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String WRONG = "zzNoSuchParameter";
     private static final int ANSWER_CUT = 200;
-    // 28hb-20 finding, open: refactoring answers 'No project loaded' although a project is loaded; remove from this set when fixed
-    private static final Set<String> KNOWN_REFUSAL_FINDINGS = Set.of("refactoring");
 
     @RegisterExtension
     TestProjectHelper helper = new TestProjectHelper();
@@ -61,15 +58,10 @@ class EveryToolRefusalNamesItsParameterTest {
         List<String> failures = new ArrayList<>();
         int called = 0;
         int skipped = 0;
-        int known = 0;
         for (Tool tool : tools) {
             List<String> required = namesIn(tool, "required");
             if (required.isEmpty()) {
                 skipped++;
-                continue;
-            }
-            if (KNOWN_REFUSAL_FINDINGS.contains(tool.getName())) {
-                known++;
                 continue;
             }
             called++;
@@ -82,13 +74,14 @@ class EveryToolRefusalNamesItsParameterTest {
             wrongNamed.addAll(properties);
             check(tool, "call {\"" + WRONG + "\":\"x\"}", JSON.createObjectNode().put(WRONG, "x"), wrongNamed, failures);
         }
+        String counts = "tools in the set: " + tools.size() + "; called: " + called + "; skipped (nothing required): " + skipped
+            + "; failing: " + failures.size();
+        // Printed on a green run too (K14): a pass that called nothing, or fewer tools than the product ships, is then seen in the output.
+        System.out.println("28hb-20: " + counts);
         assertTrue(called > 0, "no tool was called: the check has nothing to judge");
-        for (String name : KNOWN_REFUSAL_FINDINGS) {
-            assertTrue(tools.stream().anyMatch(t -> t.getName().equals(name)),
-                "known finding " + name + " is not a registered tool; remove it from KNOWN_REFUSAL_FINDINGS");
-        }
-        assertTrue(failures.isEmpty(), "tools in the set: " + tools.size() + "; called: " + called + "; skipped (nothing required): " + skipped
-            + "; known findings (not called): " + known + "; failing: " + failures.size() + "\n" + String.join("\n", failures));
+        assertTrue(tools.stream().anyMatch(tool -> tool.getName().equals("refactoring") && !namesIn(tool, "required").isEmpty()),
+            "refactoring is not among the tools called, so the defect this test once exempted is no longer judged");
+        assertTrue(failures.isEmpty(), counts + "\n" + String.join("\n", failures));
     }
 
     /**
@@ -123,9 +116,12 @@ class EveryToolRefusalNamesItsParameterTest {
                 new org.jawata.mcp.coverage.CoverageStore(tmp.resolve("jawata-coverage"))),
             org.jawata.spi.host.DebugTurn.FREE);
         JavaProvider javaProvider = new JavaProvider(model, new ResidentHostWorkspace(model));
+        // 28hb-20 (K14): the tools that name no language are given the workspace of the language that is bound, as the engine gives it
+        // (ProviderPorts#over). They were given the empty workspace here, so refactoring, the one of them that needs a project, answered
+        // "No project loaded" over a loaded project and was exempted by name; the product was never at fault.
         ShippedTools.Built neutral = ShippedTools.neutral(wiring, new ProviderPorts(javaProvider.memoryAnchors(),
-            javaProvider::testRuntime, List::of, () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null,
-            () -> null));
+            javaProvider::testRuntime, List::of, () -> javaProvider.workspace(null).orElse(org.jawata.spi.lang.LoadedWorkspace.NONE),
+            () -> null, () -> null, () -> null, () -> null));
         List<Tool> all = new ArrayList<>(neutral.tools());
         all.addAll(javaProvider.tools(neutral.needs()));
         return ShippedTools.published(neutral, all).tools();
