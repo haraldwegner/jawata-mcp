@@ -178,7 +178,8 @@ public final class FeatureEnvyDetector extends AbstractAstDetector {
         }
         if (type.equals(ownType)) {
             ownCount[0]++;
-        } else if (!type.startsWith("java.") && !type.startsWith("javax.")) {
+        } else if (!type.startsWith("java.") && !type.startsWith("javax.")
+                   && !FrameworkTypes.isFrameworkType(type)) {
             foreign.merge(type, 1, Integer::sum);
         }
     }

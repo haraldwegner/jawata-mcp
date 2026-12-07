@@ -166,6 +166,9 @@ public final class CompositionOverInheritanceDetector extends AbstractAstDetecto
             || Modifier.isAbstract(parent.getModifiers()) || isThrowable(parent)) {
             return null;
         }
+        if (FrameworkTypes.isPersistenceModel(parent)) {
+            return null;
+        }
         if (refusesABequest(node)) {
             return null;   // refused_bequest owns this class — see the class javadoc
         }

@@ -115,7 +115,7 @@ public final class LazyClassDetector extends AbstractAstDetector {
                         + ") skipped: its type binding did not resolve");
                     return true;
                 }
-                if (binding.isEnum()) {
+                if (binding.isEnum() || FrameworkTypes.isContainerManaged(binding)) {
                     return true;
                 }
                 // -1 = search failed → do not flag; the failure is in `degraded`.

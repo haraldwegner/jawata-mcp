@@ -99,6 +99,9 @@ public final class EncapsulationDetector extends AbstractAstDetector {
                         + ") skipped: its type binding did not resolve");
                     return true;
                 }
+                if (FrameworkTypes.isPersistenceModel(binding)) {
+                    return true;
+                }
                 if (!(binding.getJavaElement() instanceof IType type)) {
                     degraded.report("encapsulation candidate '" + binding.getQualifiedName()
                         + "' skipped: the binding has no IType in the Java model, so the "
