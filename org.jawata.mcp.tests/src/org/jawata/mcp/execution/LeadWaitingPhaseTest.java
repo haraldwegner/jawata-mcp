@@ -165,7 +165,8 @@ class LeadWaitingPhaseTest {
         conversation = AcpBrainSession.Conversation.start(host, agent, HireSite.in(dir), null, List.of(), Optional.empty(), ceilings,
             AcpBrainSession.OwnTools.WITHHELD);
         HiredBrain.Outcome first = conversation.prompt("REMEMBER:bluebird", List.of(), ceilings, null, update -> { }, null);
-        LeadWaitingPhase phase = new LeadWaitingPhase(conversation, inbox, ceilings, lead, null, update -> { }, null, new ArrayList<>(), System::currentTimeMillis);
+        LeadWaitingPhase phase = AcpBrainSession.waitingPhaseOf(conversation, inbox, ceilings, lead, null, update -> { }, null, new ArrayList<>(),
+            System::currentTimeMillis);
 
         mayWork.countDown();
         LeadWaitingPhase.Result waited = phase.await(first.text(), first.toolSteps());

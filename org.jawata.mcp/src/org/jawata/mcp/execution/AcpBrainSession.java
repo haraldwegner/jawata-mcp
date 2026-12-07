@@ -391,7 +391,7 @@ public final class AcpBrainSession {
             List<HiredBrain.Outcome> answering = new ArrayList<>();
             Optional<String> answerStopped = Optional.empty();
             // 28h-bugfixes Stage 2b, piece B, row 2: the waiting phase keeps the upward message this lead put to the lead above it and the last one sent
-            LeadWaitingPhase phase = new LeadWaitingPhase(brain, inbox, ceilings, leadId, onText, toolUpdates, onThinking, answering, System::currentTimeMillis);
+            LeadWaitingPhase phase = waitingPhaseOf(brain, inbox, ceilings, leadId, onText, toolUpdates, onThinking, answering, System::currentTimeMillis);
             // A turn the wall-clock watchdog reaped sets no stoppedBy (only the tool-step and cost ceilings do), and lost() cannot tell a reaped brain
             // from a living one until the JDK marks its process dead; the outcome's timedOut() says the clock ended the turn, so no further turn is sent.
             while (last.stoppedBy().isEmpty() && !last.timedOut() && !conversation.lost()) {
@@ -501,6 +501,19 @@ public final class AcpBrainSession {
     /** The tool steps these turns took. */
     static int stepsOf(List<HiredBrain.Outcome> turns) {
         return turns.stream().mapToInt(HiredBrain.Outcome::toolSteps).sum();
+    }
+
+    /**
+     * The waiting phase of one lead's run over this brain (28hb-69): it is handed the engine's registry, the answer-only turn of this session,
+     * whether the brain is gone, and the slice after which a wait asks that again, so the phase itself knows nothing of the session.
+     */
+    static LeadWaitingPhase waitingPhaseOf(Conversation brain, HireRegistry.Inbox inbox, HiredBrain.Ceilings ceilings, String leadId,
+            Consumer<String> onText, Consumer<JsonNode> toolUpdates, Consumer<JsonNode> onThinking, List<HiredBrain.Outcome> answering,
+            java.util.function.LongSupplier clock) {
+        long slice = ceilings.wallClock() == null ? DEATH_CHECK_MILLIS : Math.min(ceilings.wallClock().toMillis(), DEATH_CHECK_MILLIS);
+        return new LeadWaitingPhase(HireRegistry.shared(), inbox, leadId,
+            stepsSoFar -> answerQuestions(brain, inbox, ceilings, stepsSoFar + stepsOf(answering), answering, onText, toolUpdates, onThinking),
+            brain::lost, slice, clock);
     }
 
     /**

@@ -1369,10 +1369,22 @@ public final class HireRegistry {
 
     /** The running hires this caller issued, each as "first name · seat (plan id)": what a lead that stopped hands to whoever hired it (28h z109). */
     public List<String> runningWithPlansFor(String callerId) {
-        List<String> listed = new java.util.ArrayList<>();
+        return runningHiresOf(callerId).stream().map(RunningHire::line).toList();
+    }
+
+    /** A running hire as its lead is told of it: the line a person reads, "first name · seat (plan id)", and the plan id as a value of its own. */
+    public record RunningHire(String line, String planId) {
+    }
+
+    /**
+     * The running hires this caller issued, in the order they began, each with its plan id beside its line (28hb-69): whoever needs the plan id,
+     * to ask for the hire's facts, takes it from here and does not read it back out of the line.
+     */
+    public List<RunningHire> runningHiresOf(String callerId) {
+        List<RunningHire> listed = new java.util.ArrayList<>();
         for (Running hire : running) {
             if (hire.leadId.equals(callerId) && !hire.leadId.isEmpty()) {
-                listed.add(hire.name + " · " + hire.seat + " (" + hire.planId + ")");
+                listed.add(new RunningHire(hire.name + " · " + hire.seat + " (" + hire.planId + ")", hire.planId));
             }
         }
         return listed;

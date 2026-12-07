@@ -128,7 +128,7 @@ class LeadInterimReportTest {
         conversation = AcpBrainSession.Conversation.start(host, agent, HireSite.in(dir), null, List.of(), Optional.empty(), ceilings,
             AcpBrainSession.OwnTools.WITHHELD);
         first = conversation.prompt("REMEMBER:bluebird", List.of(), ceilings, null, update -> { }, null);
-        return new LeadWaitingPhase(conversation, inbox, ceilings, lead, null, update -> { }, null, new ArrayList<>(), clock);
+        return AcpBrainSession.waitingPhaseOf(conversation, inbox, ceilings, lead, null, update -> { }, null, new ArrayList<>(), clock);
     }
 
     /** Begins one wait on a thread of its own and answers only once the wait has read the clock for its start. */
@@ -259,6 +259,28 @@ class LeadInterimReportTest {
             () -> assertEquals(1, waited.reports().size(), "the report of the hire that finished did not come"),
             () -> assertEquals("2b-B-4-child-d1", waited.reports().get(0).planId(), "the report is not the finished hire's"),
             () -> assertEquals("", waited.interim(), "an interim report came with a report"));
+    }
+
+    @Test
+    @DisplayName("28hb-69 (K17): the wait runs with no brain behind it, and a running hire's facts are found by the plan id the registry gives, not by reading its line")
+    void theWaitRunsWithNoBrainAndThePlanIdIsTheRegistrysOwnValue() throws Exception {
+        String lead = "k17-lead";
+        String planId = "k17 (child) plan";
+        HireRegistry.Inbox inbox = HireRegistry.shared().inboxFor(lead);
+        hireWorkingUntil(lead, planId, new CountDownLatch(1));
+        AtomicBoolean firstRead = new AtomicBoolean(true);
+        LeadWaitingPhase phase = new LeadWaitingPhase(HireRegistry.shared(), inbox, lead, stepsSoFar -> Optional.empty(), () -> false, 50L,
+            () -> firstRead.getAndSet(false) ? START : START + 10 * MINUTE);
+
+        LeadWaitingPhase.Result waited = phase.await("", 0);
+
+        List<HireRegistry.RunningHire> running = HireRegistry.shared().runningHiresOf(lead);
+        assertAll(
+            () -> assertEquals(1, running.size(), "the running hires of the lead: " + running),
+            () -> assertEquals(planId, running.get(0).planId(), "the plan id is not the registry's own value"),
+            () -> assertTrue(running.get(0).line().endsWith("(" + planId + ")"), "the line a person reads: " + running.get(0).line()),
+            () -> assertTrue(waited.interim().contains("state: working"),
+                "the facts of the hire were not found by its plan id, which holds a bracket: " + waited.interim()));
     }
 
     @Test

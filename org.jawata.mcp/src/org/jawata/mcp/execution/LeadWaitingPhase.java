@@ -3,30 +3,45 @@ package org.jawata.mcp.execution;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
-import com.fasterxml.jackson.databind.JsonNode;
-
 /**
- * The waiting phase of a hired lead's run (28h-bugfixes Stage 2b, piece B, row 2): what {@link AcpBrainSession#runAsLead} does between two of its
+ * The waiting phase of a hired lead's run (28h-bugfixes Stage 2b, piece B, row 2): what a lead's run does between two of its
  * turns while hires of the lead are still out or a report is unread. It puts the lead's upward message to the lead above, gives each question put
  * to the waiting lead an answer-only turn, waits for the reports of its hires, and turns the answer of the lead above into text for the lead's next turn.
  * One instance serves one run: it keeps the upward question that is open and the last message that went up, from one wait to the next.
+ *
+ * <p>28hb-69 (K17): it is handed what it works with, and knows neither the brain's session nor the engine's one registry. The registry it asks,
+ * the answer-only turn, whether the brain is gone and how long one slice of the wait lasts are given by whoever runs the lead, so the wait is
+ * run in a test with no brain behind it.</p>
  */
 final class LeadWaitingPhase {
 
     /** 28h-bugfixes Stage 2b, piece B, row 4 (28hb-15): how long a lead may wait with a hire still working and nothing sent before it is given an interim report; fixed, no setting. */
     static final long INTERIM_AFTER_MILLIS = 600_000L;
 
-    private final AcpBrainSession.Conversation brain;
+    /** The answer-only turns a waiting lead gives the questions put to it (Phase 1b H4), as the lead's run gives them. */
+    @FunctionalInterface
+    interface Answering {
+
+        /**
+         * Answers every question that waits, each in a turn of its own.
+         *
+         * @param stepsSoFar the tool steps the run has taken, without those of the answer-only turns
+         * @return why the run must end, when an answer reached a ceiling or the clock; empty otherwise
+         */
+        Optional<String> answerWaiting(int stepsSoFar) throws IOException, InterruptedException;
+    }
+
+    private final HireRegistry registry;
     private final HireRegistry.Inbox inbox;
-    private final HiredBrain.Ceilings ceilings;
     private final String leadId;
-    private final Consumer<String> onText;
-    private final Consumer<JsonNode> toolUpdates;
-    private final Consumer<JsonNode> onThinking;
-    private final List<HiredBrain.Outcome> answering;
+    private final Answering answering;
+    /** Whether the lead's brain is gone: a brain that died is never prompted again, so nothing is waited for on its behalf. */
+    private final BooleanSupplier brainLost;
+    /** How long one slice of the wait lasts, in milliseconds; after each the wait asks again whether the brain lives. */
+    private final long sliceMillis;
     /** The time in milliseconds: a stand-in in tests, so the ten quiet minutes of the interim report are moved and not waited for. */
     private final LongSupplier clock;
     /** The upward message this lead put to the lead above it, until its answer has been given to it as a turn. */
@@ -34,16 +49,14 @@ final class LeadWaitingPhase {
     /** The last upward message that went up: the same one again is not sent, so two leads do not trade one question and its answer. */
     private String sentUpward = "";
 
-    LeadWaitingPhase(AcpBrainSession.Conversation brain, HireRegistry.Inbox inbox, HiredBrain.Ceilings ceilings, String leadId,
-            Consumer<String> onText, Consumer<JsonNode> toolUpdates, Consumer<JsonNode> onThinking, List<HiredBrain.Outcome> answering, LongSupplier clock) {
-        this.brain = brain;
+    LeadWaitingPhase(HireRegistry registry, HireRegistry.Inbox inbox, String leadId, Answering answering, BooleanSupplier brainLost, long sliceMillis,
+            LongSupplier clock) {
+        this.registry = registry;
         this.inbox = inbox;
-        this.ceilings = ceilings;
         this.leadId = leadId;
-        this.onText = onText;
-        this.toolUpdates = toolUpdates;
-        this.onThinking = onThinking;
         this.answering = answering;
+        this.brainLost = brainLost;
+        this.sliceMillis = sliceMillis;
         this.clock = clock;
     }
 
@@ -92,7 +105,7 @@ final class LeadWaitingPhase {
     Result await(String lastText, int stepsSoFar) throws IOException, InterruptedException {
         Optional<String> message = UpwardMessageGate.messageIn(lastText);
         if (message.isPresent() && sendsUp(message.get(), sentUpward)) {
-            Optional<HireRegistry.Question> asked = HireRegistry.shared().askLeadAbove(leadId, message.get());
+            Optional<HireRegistry.Question> asked = registry.askLeadAbove(leadId, message.get());
             if (asked.isPresent()) {
                 upward = asked;
                 sentUpward = message.get();
@@ -103,36 +116,33 @@ final class LeadWaitingPhase {
         long waitStart = clock.getAsLong();
         List<HireRegistry.Event> reports = List.of();
         Optional<String> answerStopped;
-        HireRegistry.shared().nowWaiting();
+        registry.nowWaiting();
         inbox.pausing(true);
         try {
             while (true) {
                 // Phase 1b H4: a question put to the waiting lead is given an answer-only turn; the lead answers in its own words and
                 // goes on waiting, its plan, its hires and their reports untouched
-                answerStopped = AcpBrainSession.answerQuestions(brain, inbox, ceilings, stepsSoFar + AcpBrainSession.stepsOf(answering), answering,
-                    onText, toolUpdates, onThinking);
+                answerStopped = answering.answerWaiting(stepsSoFar);
                 if (answerStopped.isPresent()) {
                     break;
                 }
-                reports = inbox.awaitWhileOut(
-                    ceilings.wallClock() == null ? AcpBrainSession.DEATH_CHECK_MILLIS
-                        : Math.min(ceilings.wallClock().toMillis(), AcpBrainSession.DEATH_CHECK_MILLIS),
-                    () -> !brain.lost() && !HireRegistry.shared().runningNamesFor(leadId).isEmpty() && !inbox.hasQuestion()
+                reports = inbox.awaitWhileOut(sliceMillis,
+                    () -> !brainLost.getAsBoolean() && !registry.runningNamesFor(leadId).isEmpty() && !inbox.hasQuestion()
                         && open.map(question -> !question.settled()).orElse(true) && clock.getAsLong() - waitStart < INTERIM_AFTER_MILLIS);
-                if (!reports.isEmpty() || brain.lost() || !inbox.hasQuestion()) {
+                if (!reports.isEmpty() || brainLost.getAsBoolean() || !inbox.hasQuestion()) {
                     break;
                 }
             }
         } finally {
             inbox.pausing(false);
-            HireRegistry.shared().nowWorking();
+            registry.nowWorking();
         }
         // the answer of the lead above, once there is one, goes to this lead with its next turn, ahead of any report that came with it
         String fromAbove = fromAbove(upward);
         if (!fromAbove.isEmpty()) {
             upward = Optional.empty();
         }
-        boolean nothingCame = reports.isEmpty() && fromAbove.isEmpty() && answerStopped.isEmpty() && !brain.lost();
+        boolean nothingCame = reports.isEmpty() && fromAbove.isEmpty() && answerStopped.isEmpty() && !brainLost.getAsBoolean();
         return new Result(reports, fromAbove, answerStopped, nothingCame ? interimSince(waitStart) : "");
     }
 
@@ -142,17 +152,16 @@ final class LeadWaitingPhase {
      */
     private String interimSince(long waitStart) {
         long quietMillis = clock.getAsLong() - waitStart;
-        List<String> running = HireRegistry.shared().runningWithPlansFor(leadId);
+        List<HireRegistry.RunningHire> running = registry.runningHiresOf(leadId);
         if (quietMillis < INTERIM_AFTER_MILLIS || running.isEmpty()) {
             return "";
         }
         List<String> lines = new java.util.ArrayList<>();
-        for (String hire : running) {
-            // runningWithPlansFor gives "name · seat (plan id)"; the plan id is the key of the hire's facts
-            String planId = hire.substring(hire.lastIndexOf('(') + 1, hire.lastIndexOf(')'));
+        for (HireRegistry.RunningHire hire : running) {
+            // the plan id is the key of the hire's facts; the registry gives it as a value, beside the line a person reads
             java.util.StringJoiner facts = new java.util.StringJoiner("; ");
-            HireRegistry.shared().factsOf(planId).ifPresent(held -> held.forEach((key, value) -> facts.add(key + ": " + value)));
-            lines.add(hire + " — " + facts);
+            registry.factsOf(hire.planId()).ifPresent(held -> held.forEach((key, value) -> facts.add(key + ": " + value)));
+            lines.add(hire.line() + " — " + facts);
         }
         return interimText(lines, quietMillis / 60_000L);
     }
