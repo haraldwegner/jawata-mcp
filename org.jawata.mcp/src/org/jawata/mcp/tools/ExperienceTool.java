@@ -3590,15 +3590,13 @@ public final class ExperienceTool implements Tool {
             if (conversation == null || conversation.isBlank()) {
                 return ToolResponse.invalidParameter("session", "turns reads one conversation: name it with session.");
             }
-            Map<String, Object> all = org.jawata.mcp.knowledge.TranscriptAnswer.turns(transcript, conversation);
-            List<?> rows = (List<?>) all.get("turns");
-            if (rows.isEmpty() && !all.containsKey("transcript_note")) {
+            // 28h-bugfixes K7: only the turns asked for are read. The whole conversation was read and decoded here to keep its last few.
+            Map<String, Object> last = org.jawata.mcp.knowledge.TranscriptAnswer.lastTurns(transcript, conversation,
+                Math.max(1, args.get("turns").asInt()));
+            if (((List<?>) last.get("turns")).isEmpty() && !last.containsKey("transcript_note")) {
                 return ToolResponse.invalidParameter("session", "No conversation is recorded under session " + conversation
                     + "; nothing of another conversation is given in its place.");
             }
-            Map<String, Object> last = new java.util.LinkedHashMap<>(all);
-            last.put("turns", rows.subList(Math.max(0, rows.size() - Math.max(1, args.get("turns").asInt())), rows.size()));
-            last.put("of", rows.size());
             return ToolResponse.success(last);
         }
         boolean listSessions = args != null && args.has("sessions") && args.get("sessions").canConvertToInt();

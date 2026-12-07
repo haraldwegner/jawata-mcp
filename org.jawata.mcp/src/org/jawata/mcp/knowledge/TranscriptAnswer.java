@@ -158,18 +158,51 @@ public final class TranscriptAnswer {
             out.put("transcript_note", "The transcript lane is switched OFF on this deployment.");
         } else {
             for (TranscriptStore.TurnText t : transcript.turnsOf(sessionId)) {
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("turnNo", t.turnNo());
-                row.put("ts", t.ts().toString());
-                row.put("his", t.his());
-                row.put("agent", t.agent());
-                row.put("tools", t.tools());
+                Map<String, Object> row = turnRow(t);
                 rows.add(row);
             }
         }
         out.put("session", sessionId);
         out.put("turns", rows);
         return out;
+    }
+
+    /**
+     * The last {@code last} turns of one session in full, read without the turns before them (28h-bugfixes K7).
+     *
+     * @return what {@link #turns} returns for those turns, and {@code of}: how many turns the session holds, 0 for one the lane does
+     *     not hold
+     */
+    public static Map<String, Object> lastTurns(TranscriptStore transcript, String sessionId, int last) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        int of = 0;
+        if (transcript == null) {
+            out.put("transcript_note", "The transcript lane is NOT INSTALLED on this resident.");
+        } else if (!TranscriptStore.enabled()) {
+            out.put("transcript_note", "The transcript lane is switched OFF on this deployment.");
+        } else {
+            TranscriptStore.LastTurns read = transcript.lastTurnsOf(sessionId, last);
+            of = read.of();
+            for (TranscriptStore.TurnText t : read.turns()) {
+                rows.add(turnRow(t));
+            }
+        }
+        out.put("session", sessionId);
+        out.put("turns", rows);
+        out.put("of", of);
+        return out;
+    }
+
+    /** One stored turn as a row of an answer: its number, when it ended, and what he, the agent and the tools said in it. */
+    private static Map<String, Object> turnRow(TranscriptStore.TurnText t) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("turnNo", t.turnNo());
+        row.put("ts", t.ts().toString());
+        row.put("his", t.his());
+        row.put("agent", t.agent());
+        row.put("tools", t.tools());
+        return row;
     }
 
     /**

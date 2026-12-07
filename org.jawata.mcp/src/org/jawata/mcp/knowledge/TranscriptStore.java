@@ -727,10 +727,61 @@ public final class TranscriptStore {
         });
     }
 
+    /**
+     * The last turns of one session and the count of all of them.
+     *
+     * @param turns the last turns asked for, the oldest of them first
+     * @param of how many turns the session holds; 0 for a session the lane does not hold
+     */
+    public record LastTurns(List<TurnText> turns, int of) {
+    }
+
+    /**
+     * The last {@code last} turns of {@code sessionId} in order, in full, and how many turns it holds (28h-bugfixes K7). Only the turns
+     * asked for are read and decoded: a summary asks for the last few turns of a conversation, and reading the whole of a long one each
+     * time to keep those few cost the whole of it. No turns and a count of 0 when the lane holds none, is off or cannot be read.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or 'could not check'
+     * answer.</p>
+     */
+    public LastTurns lastTurnsOf(String sessionId, int last) {
+        if (!enabled()) {
+            return new LastTurns(List.of(), 0);
+        }
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    int of = 0;
+                    try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM transcript_turn WHERE session_id = ?")) {
+                        ps.setString(1, sessionId);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (rs.next()) {
+                                of = rs.getInt(1);
+                            }
+                        }
+                    }
+                    List<TurnText> inOrder = new ArrayList<>(turnsOf(conn, sessionId, Math.max(1, last), true));
+                    java.util.Collections.reverse(inOrder);
+                    return new LastTurns(inOrder, of);
+                } catch (Exception e) {
+                    log.error("transcript last turns failed", e);
+                    return new LastTurns(List.of(), 0);
+                }
+            }
+        });
+    }
+
     private static List<TurnText> turnsOf(Connection conn, String sessionId, int limit) throws Exception {
+        return turnsOf(conn, sessionId, limit, false);
+    }
+
+    /** The first {@code limit} turns of a session in order, or its last ones, the newest first: the one place a stored turn is decoded in full. */
+    private static List<TurnText> turnsOf(Connection conn, String sessionId, int limit, boolean newestFirst) throws Exception {
         List<TurnText> turns = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(
-                "SELECT turn_no, ts, body FROM transcript_turn WHERE session_id = ? ORDER BY turn_no LIMIT ?")) {
+                "SELECT turn_no, ts, body FROM transcript_turn WHERE session_id = ? ORDER BY turn_no" + (newestFirst ? " DESC" : "") + " LIMIT ?")) {
             ps.setString(1, sessionId);
             ps.setInt(2, limit);
             try (ResultSet rs = ps.executeQuery()) {
