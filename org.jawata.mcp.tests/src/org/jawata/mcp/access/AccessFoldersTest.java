@@ -133,6 +133,41 @@ class AccessFoldersTest {
             () -> assertTrue(covers(covered, root.resolve("chat")), "CONTROL: the workspace file in the folder above was not read: " + covered));
     }
 
+    @Test
+    @DisplayName("C27-29 z4 (his word 2026-12-07): of two workspace files above the repositories that both list a loaded one, only the file that holds more of the loaded repositories is read")
+    void onlyTheWorkspacesOwnFileIsRead(@TempDir Path root) throws Exception {
+        Path core = projectIn(folder(root, "engine"), "core");
+        Path view = projectIn(folder(root, "chat"), "view");
+        folder(root, "plans");
+        folder(root, "elsewhere");
+        workspaceFile(root.resolve("mine.code-workspace"), "{\"path\": \"engine\"}, {\"path\": \"chat\"}, {\"path\": \"plans\"}");
+        workspaceFile(root.resolve("another.code-workspace"), "{\"path\": \"engine\"}, {\"path\": \"elsewhere\"}");
+
+        List<Path> covered = new AccessFolders().of(List.of(core, view));
+
+        assertAll(
+            () -> assertTrue(covers(covered, root.resolve("plans")), "CONTROL: the folders of the file that holds both loaded repositories are not covered: " + covered),
+            () -> assertFalse(covers(covered, root.resolve("elsewhere")),
+                "a folder of a second workspace file, which holds one of the two loaded repositories, was covered: " + covered));
+    }
+
+    @Test
+    @DisplayName("C27-29 z4: when two workspace files hold the same number of the loaded repositories, none can be called the workspace's own, so neither is read; the repositories stay covered")
+    void twoFilesThatHoldTheSameAreNeitherRead(@TempDir Path root) throws Exception {
+        Path core = projectIn(folder(root, "engine"), "core");
+        folder(root, "left");
+        folder(root, "right");
+        workspaceFile(root.resolve("left.code-workspace"), "{\"path\": \"engine\"}, {\"path\": \"left\"}");
+        workspaceFile(root.resolve("right.code-workspace"), "{\"path\": \"engine\"}, {\"path\": \"right\"}");
+
+        List<Path> covered = new AccessFolders().of(List.of(core));
+
+        assertAll(
+            () -> assertFalse(covers(covered, root.resolve("left")), "a folder of one of two equal workspace files was covered: " + covered),
+            () -> assertFalse(covers(covered, root.resolve("right")), "a folder of the other of two equal workspace files was covered: " + covered),
+            () -> assertTrue(covers(covered, root.resolve("engine")), "CONTROL: the loaded project's repository lost its cover: " + covered));
+    }
+
     /** One editor window's list as the studio writes it: `<window>.txt` in the folder of lists, one folder to a line. */
     private static Path editorList(Path lists, String window, Path... folders) throws IOException {
         Files.createDirectories(lists);

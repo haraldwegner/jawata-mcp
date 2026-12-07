@@ -24,9 +24,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  *
  * <p>The editor windows' folders are the lists the studio writes, one per window, every time a window starts or its folders change and
  * removes when it closes, whether the engine is already running or not; they are covered as they are. The workspace file is found in the folder
- * above a repository, where a window of several repositories keeps it. It belongs to the workspace when one of its folders is a loaded
- * project's repository or a folder above one; a file that lists none of them is not read for its folders, one inside a repository (it may have
- * come with a clone) is not read, and a file that cannot be read is skipped without costing the other sources their cover.</p>
+ * above a repository, where a window of several repositories keeps it. One file is the workspace's own and only that one is read (C27-29 z4,
+ * his word 2026-12-07): the file whose folders hold the most of the loaded projects' repositories, a folder holding a repository when it is
+ * the repository or a folder above it. A file that holds none of them is not read for its folders, two files that hold the same number are
+ * neither read, one inside a repository (it may have come with a clone) is not read, and a file that cannot be read is skipped without
+ * costing the other sources their cover.</p>
  */
 public final class AccessFolders {
 
@@ -97,15 +99,29 @@ public final class AccessFolders {
                 beside.add(repository.getParent());
             }
         }
+        // C27-29 z4 (his word 2026-12-07): one workspace file is read, the workspace's own, which is the one that holds the most of the
+        // loaded repositories. Every file that listed one of them was read before, so a second file beside the repositories widened access
+        // by its own folders. Two files that hold the same number cannot be told apart, and then neither is read.
+        List<Path> own = List.of();
+        int most = 0;
+        boolean shared = false;
         for (Path folder : beside) {
             for (Path file : workspaceFilesIn(folder)) {
                 List<Path> listed = foldersOf(file);
-                if (repositories.stream().anyMatch(repository -> listed.stream().anyMatch(repository::startsWith))) {
-                    // A file that came with a cloned repository may list anything: the person's home and everything above it is never taken from it.
-                    Path home = PlaceNames.normalise(Path.of(System.getProperty("user.home")));
-                    listed.stream().filter(place -> !home.startsWith(place)).forEach(covered::add);
+                int held = (int) repositories.stream().filter(repository -> listed.stream().anyMatch(repository::startsWith)).count();
+                if (held > most) {
+                    most = held;
+                    own = listed;
+                    shared = false;
+                } else if (held == most && held > 0) {
+                    shared = true;
                 }
             }
+        }
+        if (most > 0 && !shared) {
+            // A workspace file may list anything: the person's home and everything above it is never taken from it.
+            Path home = PlaceNames.normalise(Path.of(System.getProperty("user.home")));
+            own.stream().filter(place -> !home.startsWith(place)).forEach(covered::add);
         }
         return List.copyOf(covered);
     }
