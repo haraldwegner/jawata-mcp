@@ -209,7 +209,7 @@ class DegradationStampMarkingTest {
      * THE MARKING. Every shape lands in a family with a verdict, or is named.
      */
     @Test
-    @DisplayName("every one of the 81 shapes is marked, and an unmarkable one is named")
+    @DisplayName("every one of the 82 shapes is marked, and an unmarkable one is named")
     void everyShapeIsMarked() {
         Map<String, String> byShape = familyByShape();
 
@@ -236,12 +236,13 @@ class DegradationStampMarkingTest {
                 + "several names. In use: " + verdictsInUse);
 
         // 80 since Sprint 28g D9 change 3 published `inline kind=unreferenced_member`; 81 since
-        // 28h-C27-20 published `generate kind=add_method`.
+        // 28h-C27-20 published `generate kind=add_method`; 82 since 28h z150 published
+        // `data kind=class_to_record`.
         // The message deliberately does NOT repeat the number: it used to say "the census
         // population of 78" beside an assertion expecting 79, so the sentence meant to
         // justify the figure disagreed with it — and the assertion already prints both
         // sides. ResponseShapeCensusTest is the one place the population is written down.
-        assertEquals(81, byShape.size(),
+        assertEquals(82, byShape.size(),
             "the marked count must EQUAL the census population ResponseShapeCensusTest "
                 + "derives — C2b's exit clause. Per family: " + countByFamily(byShape));
     }

@@ -115,7 +115,8 @@ class ResponseShapeCensusTest {
         EXPECTED_KINDS_PER_DOOR.put("generate", 8);
         EXPECTED_KINDS_PER_DOOR.put("refactor_to_pattern", 11);
         EXPECTED_KINDS_PER_DOOR.put("change_method_signature", 11);
-        EXPECTED_KINDS_PER_DOOR.put("data", 11);
+        // TWELVE since 28h z150 published `data kind=class_to_record`.
+        EXPECTED_KINDS_PER_DOOR.put("data", 12);
         EXPECTED_KINDS_PER_DOOR.put("apply_cleanup", 10);
     }
 
