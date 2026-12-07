@@ -86,6 +86,22 @@ class H2ExperienceStoreReadIsBoundedTest {
     }
 
     @Test
+    @DisplayName("2b_0, the architect's C2b finding 3: a byIds lookup the store fails is said as a failure, never as 'no such entry'")
+    void byIdsOnAFailedStoreSaysSoAndAnswersNoEmptyList() {
+        // amend_rule and retire_rule read an empty answer as "no entry with id X", so an agent recorded a second rule beside the one that existed
+        String id = store.put(sampleEntry());
+        store.close();
+        try {
+            List<StoredEntry> answered = store.byIds(List.of(id));
+            fail("a lookup on a store that failed answered " + answered + ", which its callers read as 'the entry does not exist'");
+        } catch (IllegalStateException failed) {
+            assertTrue(failed.getMessage().contains("could not look entries up by id"), failed.getMessage());
+        } finally {
+            store = null;
+        }
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 2b_0 S2 (28hb-61): on a healthy store byIds and exportByIds still answer")
     void byIdReadsAnswerOnAHealthyStore() {
         String id = store.put(sampleEntry());

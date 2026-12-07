@@ -145,8 +145,8 @@ public final class StoreCorpus {
      * order), unchanged rows are the objects the previous snapshot held, and changed rows are fetched
      * fresh, so the result is what a full read would give. Any doubt answers null: no previous
      * marks, more than {@link #maxIncremental()} changed rows, a lookup that returned fewer rows than
-     * were asked for (the store's lookup swallows its own failure and answers an empty list, which
-     * here would silently drop rows), or a mark with no row behind it.</p>
+     * were asked for, a lookup that failed (other than a store that does not answer, which is said), or
+     * a mark with no row behind it.</p>
      */
     private static List<StoredEntry> refreshed(ExperienceStore store, Map<String, String> marks,
             Snapshot previous) {
@@ -166,7 +166,15 @@ public final class StoreCorpus {
         for (int from = 0; from < changed.size(); from += FETCH_BATCH) {
             List<String> batch = new ArrayList<>(
                 changed.subList(from, Math.min(changed.size(), from + FETCH_BATCH)));
-            List<StoredEntry> fetched = store.byIds(batch);
+            List<StoredEntry> fetched;
+            try {
+                fetched = store.byIds(batch);
+            } catch (StoreReadLimit.StoreNotAnsweringException notAnswering) {
+                throw notAnswering;
+            } catch (RuntimeException failed) {
+                // a lookup that failed is a doubt like any other here: the caller then reads every row (2b_0, C2b finding 3)
+                return null;
+            }
             if (fetched.size() != batch.size()) {
                 return null;
             }

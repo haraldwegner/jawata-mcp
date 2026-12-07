@@ -2042,7 +2042,8 @@ public final class H2ExperienceStore implements ExperienceStore {
      * set, never a wrong answer.</p>
      *
      * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
-     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty list (28h-bugfixes 2b_0 S2).</p>
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty list (28h-bugfixes 2b_0 S2); any other failure of the lookup throws
+     * {@link IllegalStateException} naming it, never an empty list either (2b_0, the architect's C2b finding 3).</p>
      */
     @Override
     public List<StoredEntry> byIds(List<String> ids) {
@@ -2071,9 +2072,9 @@ public final class H2ExperienceStore implements ExperienceStore {
         } catch (StoreReadLimit.StoreNotAnsweringException notAnswering) {
             throw notAnswering;
         } catch (RuntimeException e) {
-            log.error("byIds lookup FAILED; semantic nomination contributes nothing"
-                + " for this cue rather than a partial list", e);
-            return List.of();
+            // 2b_0, the architect's C2b finding 3: an empty list here read as "no entry with id X" to amend_rule and retire_rule, so an agent
+            // recorded a second rule beside the one that existed. A failed lookup is said as a failure; a caller with a fallback catches it.
+            throw new IllegalStateException("the store could not look entries up by id: " + e.getMessage(), e);
         }
         List<StoredEntry> ordered = new ArrayList<>();
         for (String id : ids) {
