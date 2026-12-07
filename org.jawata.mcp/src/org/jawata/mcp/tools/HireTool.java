@@ -932,6 +932,22 @@ public class HireTool extends NeutralTool {
                 "turn it on in studio's Seats view, or hire a seat that is on");
         }
 
+        // 28hb-19 (his word 2026-12-07): the observer judges a worker against the numbered instructions of its brief. A worker briefed in
+        // prose could not be judged and was marked "not checked", while the observer's role text says jawata puts it on every worker; such a
+        // brief is refused here, before any brain starts, so that sentence is true.
+        if (declaredTree.tree().roleOf(hired).filter(SeatTree.Role.WORKER::equals).isPresent()) {
+            String briefed = getStringParam(call.getArguments(), "brief");
+            String from = getStringParam(call.getArguments(), "instructionsFrom");
+            boolean numbered = (from != null && !from.isBlank()) || !Instructions.parse(briefed).isEmpty() || !Instructions.builds(briefed).isEmpty();
+            if (!numbered) {
+                return ToolResponse.error("BRIEF_NOT_NUMBERED",
+                    "the brief of the worker '" + hired + "' carries no numbered instruction, so the observer could not check a step of it",
+                    "write each step as a block of its own: a line 'INSTRUCTION 1', then 'TOOL: <the tool>' and 'ARGUMENTS: <one JSON object>' for a call"
+                        + " the worker makes as written, or 'BUILD: <what is built and where>' and 'TESTS:' with one line per behaviour for new"
+                        + " behaviour; number them 1, 2, 3");
+            }
+        }
+
         List<GatedStep> steps;
         try {
             steps = gatedSteps(call.getArguments());
@@ -1425,10 +1441,9 @@ public class HireTool extends NeutralTool {
                 ? instructionScore(ran.landsIn, instructionsFrom.trim(), ran.hire.getProposal().outcome(), engine, effects.notOffered(), judge, notTestFirst, !briefedBuilds.isEmpty())
                 : briefScore(ran.call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""), briefed, ran.hire.getProposal().outcome(), engine,
                     effects.notOffered(), judge, notTestFirst, !briefedBuilds.isEmpty()));
-        } else if (ran.declaredTree.tree().roleOf(ran.hire.getHired()).filter(SeatTree.Role.WORKER::equals).isPresent()) {
-            // 28h-C26-11: a worker briefed in prose is not scored, and says so, so the lead's report does not read as "nothing to report".
-            data.put("instructionScore", org.jawata.mcp.execution.HireReport.notChecked());
         }
+        // 28hb-19: a worker briefed in prose never comes here. Its brief is refused before it starts (BRIEF_NOT_NUMBERED), which replaces the
+        // "not checked" score of 28h-C26-11.
         // Stage 27 (z2): a lead edits no code. Its brain may keep an editor of its own (Cursor's agent runs in its normal mode, which is what
         // keeps `hire` for it), so what it wrote outside the documents is read from its own stream and goes to the observer, once, and to the
         // hirer in this answer.

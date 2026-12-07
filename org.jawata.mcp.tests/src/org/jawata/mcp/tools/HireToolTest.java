@@ -293,12 +293,16 @@ class HireToolTest {
         return hireArgs(seat, "cataloguer");
     }
 
+    /** The worker seats of the signed tree: the engine refuses a worker's brief that carries no numbered instruction (28hb-19). */
+    private static final java.util.Set<String> WORKER_SEATS = java.util.Set.of("developer", "senior-developer", "javadoc-writer", "test-writer", "tester");
+
     private JsonNode hireArgs(Path seat, String seatName) {
         return JSON.createObjectNode()
             .put("hirer", "chief-engineer")
             .put("seat", seatName)
             .put("seatFile", seat.toString())
-            .put("brief", "Describe every member of org.jawata.mcp.execution.")
+            .put("brief", "Describe every member of org.jawata.mcp.execution." + (WORKER_SEATS.contains(seatName)
+                ? "\n\nINSTRUCTION 1\nBUILD: a description of every member of org.jawata.mcp.execution\nTESTS: none; the stand-in writes nothing\n" : ""))
             .put("task", "describing the execution package")
             .put("workingDirectory", dir.toString())
             .set("steps", JSON.createArrayNode().add(
@@ -956,9 +960,8 @@ class HireToolTest {
     }
 
     private ObjectNode hiringAs(String seatName, Path seatFile) {
-        ObjectNode args = (ObjectNode) hireArgs(seatFile);
-        args.put("seat", seatName);
-        return args;
+        // through the helper that knows the seat, so a worker's brief carries its numbered instruction (28hb-19)
+        return (ObjectNode) hireArgs(seatFile, seatName);
     }
 
     @Test
@@ -2045,24 +2048,6 @@ class HireToolTest {
         Map<String, Object> reviewer = workerBriefedWith("cataloguer", "{\"symbol\":\"a.B#c\",\"newName\":\"SOMETHING ELSE\"}", CATALOGUER_SEAT);
 
         org.junit.jupiter.api.Assertions.assertFalse(reviewer.containsKey("instructionScore"), String.valueOf(reviewer.get("instructionScore")));
-    }
-
-    @Test
-    @DisplayName("28h-C26-11: a worker briefed in prose carries a score that says it was not checked and why, so its lead's report does not read as nothing to report")
-    @SuppressWarnings("unchecked")
-    void aWorkerBriefedInProseIsMarkedNotChecked() throws Exception {
-        HireTool hire = toolWith(new StandsIn(host, aWorkerThenAnObserverWhoHalts("{\"symbol\":\"a.B#c\",\"newName\":\"d\"}").withSeparateStderr()),
-            events, aRegistryWithACleanGate());
-        com.fasterxml.jackson.databind.node.ObjectNode args =
-            (com.fasterxml.jackson.databind.node.ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT), "developer");
-        args.put("brief", "Please rename c to d in B, and tell me when it is done.");
-        Map<String, Object> worker = dataOf(hire.execute(args));
-
-        Map<String, Object> score = (Map<String, Object>) worker.get("instructionScore");
-        org.junit.jupiter.api.Assertions.assertNotNull(score, "a worker briefed in prose said nothing about being checked: " + worker.keySet());
-        assertAll(
-            () -> assertEquals(false, score.get("computable"), String.valueOf(score)),
-            () -> assertTrue(String.valueOf(score.get("because")).contains("INSTRUCTION"), String.valueOf(score)));
     }
 
     @Test
@@ -3446,6 +3431,8 @@ class HireToolTest {
         ToolResponse byOldParent = toolWithSettings(aHostThatMustNotSpawn(), moved).execute(sealedHireArgs("cataloguer"));
         ObjectNode byNewParent = sealedHireArgs("cataloguer");
         byNewParent.put("hirer", "pm");
+        // the stored workflow makes the cataloguer a worker here, and a worker's brief carries a numbered instruction (28hb-19)
+        byNewParent.put("brief", byNewParent.path("brief").asText() + "\n\nINSTRUCTION 1\nBUILD: a description of every member of the package\nTESTS: none; the stand-in writes nothing\n");
         StandsIn processes = new StandsIn(host, aBrainThatAnswers());
         ToolResponse moves = toolWithSettings(processes, moved).execute(byNewParent);
 
@@ -4158,6 +4145,30 @@ class HireToolTest {
             () -> assertFalse(started.get(0).equals(program.get("command")), "the ACP program was started with no setting naming it: " + started));
     }
 
+
+    @Test
+    @DisplayName("28hb-19: a worker's brief with no numbered instruction is refused by name; with one it is not refused for that; a reviewer briefed in prose is not refused for it either")
+    void aWorkersBriefWithNoNumberedInstructionIsRefused() throws Exception {
+        HireTool hire = hireOnABrainThatTakesTurns(host);
+        ObjectNode prose = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT.replace("name: cataloguer", "name: developer")), "developer");
+        prose.put("brief", "Please rename c to d in B, and tell me when it is done.");
+        ObjectNode numbered = prose.deepCopy();
+        numbered.put("brief", "INSTRUCTION 1\nTOOL: organize_imports\nARGUMENTS: {\"filePath\":\"src/A.java\"}\n");
+        try {
+            ToolResponse refused = hire.execute(prose);
+            ToolResponse notForThat = hire.execute(numbered);
+            untilThatHireHasLeft();
+            ToolResponse reviewer = hireOnABrainThatTakesTurns(host).execute(hireArgs(seatFile(CATALOGUER_SEAT)));
+            assertAll(
+                () -> assertEquals("BRIEF_NOT_NUMBERED", refused.isSuccess() ? "" : refused.getError().getCode(), "a worker briefed in prose was hired"),
+                () -> assertTrue(notForThat.isSuccess() || !"BRIEF_NOT_NUMBERED".equals(notForThat.getError().getCode()),
+                    "a brief with a numbered instruction was refused as not numbered"),
+                () -> assertTrue(reviewer.isSuccess() || !"BRIEF_NOT_NUMBERED".equals(reviewer.getError().getCode()),
+                    "CONTROL: a reviewer, which the observer does not judge, was refused for a prose brief"));
+        } finally {
+            untilThatHireHasLeft();
+        }
+    }
 
     @Test
     @DisplayName("28h-bugfixes 1a M2: main's hire is refused by name while autocontinue is off, and is not refused for the switch while it is on")
