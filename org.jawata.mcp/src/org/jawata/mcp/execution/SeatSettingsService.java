@@ -221,7 +221,32 @@ public final class SeatSettingsService implements SeatSettings {
     @Override
     public Probe probe(String brain, String model) {
         BrainRoster.Probe run = BrainRoster.onThisMachine().probe(brain, commandLineModel(brain, model));
-        return new Probe(run.brain(), run.ok(), run.answer(), run.modelsUsed(), run.costUsd(), run.seconds(), run.error(), run.loginCommand());
+        // 2b_0 S6: a run on another model than the chosen one is not a passed test of the seat
+        Optional<String> other = modelMismatch(model, run.modelsUsed());
+        return new Probe(run.brain(), run.ok() && other.isEmpty(), run.answer(), run.modelsUsed(), run.costUsd(), run.seconds(),
+            other.isPresent() ? other.map(why -> run.error().map(said -> why + " " + said).orElse(why)) : run.error(), run.loginCommand());
+    }
+
+    /**
+     * Why a test run did not run on the model the seat names, or empty when it did or that cannot be told (28h-bugfixes 2b_0 S6, ledger 28hb-100):
+     * his Seats page showed a test of a seat set to Fable 5.2 as passed while the run reported claude-fable-5-1. A model is matched when a
+     * reported model holds the chosen one's letters and digits in order (Fable 5.2 in claude-fable-5-2). No model chosen (the brain's own
+     * default) and a brain that reports none cannot be told apart and are left to the run.
+     *
+     * @param chosen the model the seat names, null or blank for the brain's own
+     * @param used   the models the run reported using
+     * @return the sentence that names both, or empty
+     */
+    static Optional<String> modelMismatch(String chosen, List<String> used) {
+        String wanted = lettersAndDigits(chosen);
+        if (wanted.isEmpty() || wanted.startsWith("default") || used.isEmpty() || used.stream().anyMatch(one -> lettersAndDigits(one).contains(wanted))) {
+            return Optional.empty();
+        }
+        return Optional.of("The run did not use the chosen model: the seat names " + chosen.strip() + ", the run reported " + String.join(", ", used) + ".");
+    }
+
+    private static String lettersAndDigits(String text) {
+        return text == null ? "" : text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
     /**

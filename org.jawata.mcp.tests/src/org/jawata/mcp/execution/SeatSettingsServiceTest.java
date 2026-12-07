@@ -60,6 +60,24 @@ class SeatSettingsServiceTest {
         return registry.toString();
     }
 
+    /**
+     * 28h-bugfixes 2b_0 S6 (28hb-100): his Seats page showed a test of a seat set to Fable 5.2 as passed while the run reported Fable 5.1.
+     * A test run whose reported model is not the chosen one is not passed and names both; one on the chosen model, one on the brain's own
+     * default, and one whose brain reports no model are judged by the run alone.
+     */
+    @Test
+    void aTestRunOnAnotherModelThanTheChosenOneIsNotPassedAndNamesBoth() {
+        Optional<String> other = SeatSettingsService.modelMismatch("Fable 5.2", List.of("claude-fable-5-1"));
+
+        assertTrue(other.isPresent(), "a run on claude-fable-5-1 for a seat set to Fable 5.2 was not caught");
+        assertTrue(other.get().contains("Fable 5.2") && other.get().contains("claude-fable-5-1"), "the mismatch does not name both models: " + other.get());
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("Fable 5.2", List.of("claude-fable-5-2")), "CONTROL: the chosen model was caught");
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("claude-fable-5-2", List.of("claude-fable-5-2", "claude-haiku-5-5")),
+            "CONTROL: the chosen model beside a helper model was caught");
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch(null, List.of("claude-fable-5-1")), "CONTROL: the brain's own default was caught");
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("Fable 5.2", List.of()), "CONTROL: a brain that reports no model was caught");
+    }
+
     /** Stage 25m: the models a conversation brain offers come from its own session, opened once; the answer is kept, so asking again starts nothing. */
     @Test
     void aConversationBrainsModelsAreReadFromItsOwnSessionOnceAndKept(@TempDir Path agentDir) throws IOException {
