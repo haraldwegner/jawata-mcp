@@ -707,6 +707,18 @@ public final class CureCatalog {
         "no detector reports a record missing a component, and none could drive this if it"
             + " did: the operation's input is a type, a name and a default value, none of"
             + " which a finding carries. What a record should hold is a design decision.",
+        // 28h z150. NOT ROUTED YET, and the reason is its finder, not the operation: `data_class`
+        // takes its findings from find_modernization(class_to_record), which names the FILE's
+        // top-level type and a line, and reports every class that is only fields and accessors,
+        // final or not. So a finding does not always address the class it is about, and JDT
+        // declines the mutable ones. Routed, the instruction would be one the product often
+        // declines on its own finding.
+        "data kind=class_to_record",
+        "its finder (find_modernization kind=class_to_record, reported as data_class) names the"
+            + " file's top-level type and a line, and reports mutable data classes too, which"
+            + " JDT's conversion declines. Until the finder names the class itself and tells"
+            + " final fields from mutable ones, a finding cannot drive this door reliably; a"
+            + " caller names the class.",
         // The two OLDER than stage 3, found by the guard rather than by the review that
         // prompted it. They have shipped unrouted since Sprint 15 and nobody had said why.
         "apply_cleanup kind=add_final",

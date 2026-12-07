@@ -323,8 +323,9 @@ class PerformedRefactoringCountTest {
         assigned.put("change_method_signature", 11);
         assigned.put("hierarchy", 7);
         // ELEVEN since mcp#63: Stage 5's ten plus add_record_component, the operation
-        // change_method_signature refuses and points here.
-        assigned.put("data", 11);
+        // change_method_signature refuses and points here. TWELVE since 28h z150: class_to_record,
+        // JDT's Convert to Record, which jawata found candidates for and had no tool to apply.
+        assigned.put("data", 12);
         assigned.put("refactor_to_pattern", 11);
 
         Map<String, Integer> published = new LinkedHashMap<>();

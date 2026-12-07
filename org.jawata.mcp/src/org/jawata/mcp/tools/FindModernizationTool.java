@@ -72,7 +72,7 @@ public class FindModernizationTool extends AbstractTool {
             - switch_to_pattern: switch statements that could be switch expressions/patterns.
             - loop_to_stream: accumulating for-each loops.
             - optional: methods returning null.
-            - class_to_record: immutable data classes.
+            - class_to_record: data classes (data kind=class_to_record).
             - sealed: abstract bases with a possibly closed subclass set.
             - lombok_to_record: @Data/@Value data carriers.
             - delombok: any Lombok use.

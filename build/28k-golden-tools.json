@@ -2058,7 +2058,8 @@
       "remove_setting_method",
       "encapsulate_record",
       "reference_to_value",
-      "add_record_component"
+      "add_record_component",
+      "class_to_record"
      ],
      "type": "string"
     },

@@ -59,10 +59,14 @@ public class DataTool extends AbstractRefactoringTool implements KindedTool {
     private final EncapsulateRecordTool encapsulateRecord;
     private final ChangeReferenceToValueTool referenceToValue;
     private final org.jawata.mcp.tools.data.AddRecordComponentTool addRecordComponent;
+    private final org.jawata.mcp.tools.data.ClassToRecordTool classToRecord;
 
     public DataTool(Supplier<IJdtService> serviceSupplier, RefactoringChangeCache changeCache) {
         super(serviceSupplier, changeCache);
         this.encapsulateField = new EncapsulateFieldTool(serviceSupplier, changeCache);
+        // 28h z150 (his word 2026-12-07: "a bug"): jawata found the classes that could be records and had nothing that converts one.
+        // JDT ships the conversion; this is the door to it.
+        this.classToRecord = new org.jawata.mcp.tools.data.ClassToRecordTool(serviceSupplier, changeCache);
         // mcp#63. The operation change_method_signature REFUSES and points here: a
         // record's canonical constructor takes exactly the components, so a component is
         // added by editing the HEADER and the constructor follows.
@@ -123,8 +127,8 @@ public class DataTool extends AbstractRefactoringTool implements KindedTool {
     /**
      * Built from the typed fields, keyed by what each delegate calls itself.
      *
-     * <p>ELEVEN entries — ten from Stage 5 plus mcp#63's add_record_component, reached when Stage 5's last three
-     * rows landed. The list is a {@code List.of(...)} of fields for the same reason
+     * <p>Ten entries from Stage 5, mcp#63's add_record_component and 28h z150's class_to_record. The list is a
+     * {@code List.of(...)} of fields for the same reason
      * {@code inline} and {@code generate} hold theirs that way: the delegates are typed fields
      * rather than a map. (It said "one entry today" until 2026-09-05, nine rows after that
      * stopped being true — a count in a comment, which nothing derives and nothing checks.)</p>
@@ -135,7 +139,7 @@ public class DataTool extends AbstractRefactoringTool implements KindedTool {
         for (KindDelegate delegate : List.of(encapsulateField, hideDelegate, specialCase,
                 replacePrimitive, encapsulateCollection, splitVariable, replaceDerived,
                 removeSettingMethod, encapsulateRecord, referenceToValue,
-                addRecordComponent)) {
+                addRecordComponent, classToRecord)) {
             published.put(delegate.kindName(), delegate);
         }
         return java.util.Collections.unmodifiableMap(published);

@@ -179,14 +179,16 @@ class Stage5PerRowContractTest {
      * <p>{@code encapsulate_field} is the operation the door was renamed FROM in Stage 1 — the
      * "1" in the door's 1 to 10. {@code add_record_component} arrived with mcp#63, AFTER this
      * stage closed, which is why it is an exemption rather than a row: the table above is the
-     * record of what Stage 5 shipped and must not be rewritten to absorb later work.</p>
+     * record of what Stage 5 shipped and must not be rewritten to absorb later work.
+     * {@code class_to_record} arrived with 28h z150 for the same reason, and it is no Fowler
+     * row at all: it is JDT's Convert to Record behind this door.</p>
      *
      * <p>Naming them here is what lets the assertion below be an EQUALITY rather than a
      * containment, so a kind arriving on this door with no row and no exemption fails this
      * test instead of passing quietly through a subset check.</p>
      */
     private static final java.util.Set<String> NOT_STAGE_5_ROWS =
-        java.util.Set.of("encapsulate_field", "add_record_component");
+        java.util.Set.of("encapsulate_field", "add_record_component", "class_to_record");
 
     @Test
     @DisplayName("the table accounts for every row Stage 5 shipped, and for the whole door")
