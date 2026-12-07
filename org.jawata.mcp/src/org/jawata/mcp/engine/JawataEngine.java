@@ -574,7 +574,10 @@ public class JawataEngine {
 					() -> this.host().settings().get(org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING).filter(folder -> !folder.isBlank())
 							.map(java.nio.file.Path::of),
 						// 28hb-56: a hire's record is kept in the engine's runtime folder, which the host set; a lead may read it there
-						() -> java.util.Optional.of(this.host().directories().runtimeDir())));
+						() -> java.util.Optional.of(this.host().directories().runtimeDir()),
+						// 28hb-56 (K8): and only its own lead: a running hire reads its own record and those of the hires under it
+						(caller, place) -> org.jawata.mcp.execution.HireRecords.readableBy(org.jawata.mcp.execution.HireRegistry.shared(),
+								java.util.Optional.of(this.host().directories().runtimeDir()), caller, place)));
 			// 28h-C27-31: every brain the engine starts is told where to read what this check allows, so the guard in its own client allows the
 			// same; it reads the windows' folders from their lists, never from a picture taken at its start (second audit 2026-11-20, finding 1)
 			org.jawata.mcp.access.BrainAccess.publish(

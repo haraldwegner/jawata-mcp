@@ -95,6 +95,25 @@ class AccessCheckRuntimeFolderTest {
     }
 
     @Test
+    @DisplayName("28hb-56 (K8): a caller that may not read a hire's record is refused it, by a read, by a search of the folder and for a file a search finds; the caller that may is not")
+    void onlyACallerThatMayReadsARecord() {
+        AccessCheck check = new AccessCheck(policyFile, session -> List.of(workspace), home, temp, Optional::empty, () -> Optional.of(runtime),
+            (caller, place) -> "the-lead".equals(caller));
+
+        Optional<String> leadReads = check.refuse("the-lead", filesCall("read", proposal));
+        Optional<String> siblingReads = check.refuse("a-sibling-hire", filesCall("read", proposal));
+        Optional<String> siblingSearches = check.refuse("a-sibling-hire", JSON.createObjectNode().put("action", "search").put("folder", slash(runtime)));
+        boolean leadOpensAFoundFile = check.whileServing("the-lead", () -> AccessCheck.openable().test(proposal));
+        boolean siblingOpensAFoundFile = check.whileServing("a-sibling-hire", () -> AccessCheck.openable().test(proposal));
+
+        assertTrue(leadReads.isEmpty(), "the lead of the hire was refused its record: " + leadReads.orElse(""));
+        assertTrue(siblingReads.isPresent(), "another hire read a record that is not its to read");
+        assertTrue(siblingSearches.isPresent(), "another hire searched the folder of the records");
+        assertTrue(leadOpensAFoundFile, "the lead's search could not open the record it found");
+        assertTrue(!siblingOpensAFoundFile, "another hire's search opened a record it found");
+    }
+
+    @Test
     @DisplayName("28hb-56 (1): a read of a hire's record in the runtime folder is allowed, although the policy file does not list that folder")
     void aLeadMayReadTheRecordOfItsHire() {
         Optional<String> refusal = withRuntime().refuse("session-1", filesCall("read", proposal));

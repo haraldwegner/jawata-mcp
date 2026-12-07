@@ -27,8 +27,11 @@ public final class AccessCheck {
     /** The policy of the tool call served on this thread, for the files the tool finds itself; none outside a call a check guards. */
     private static final ThreadLocal<Serving> SERVING = new ThreadLocal<>();
 
-    /** What the tool call served on this thread is judged by: the policy it reads, and the runtime folder of the check that serves it (28hb-56). */
-    private record Serving(Supplier<AccessPolicy> policy, Supplier<Optional<Path>> runtimeFolder) {
+    /**
+     * What the tool call served on this thread is judged by: the policy it reads, the runtime folder of the check that serves it (28hb-56), and
+     * whether the caller it is served for may read a given file of that folder.
+     */
+    private record Serving(Supplier<AccessPolicy> policy, Supplier<Optional<Path>> runtimeFolder, Predicate<Path> recordReadable) {
     }
 
     private final Path policyFile;
@@ -37,6 +40,8 @@ public final class AccessCheck {
     private final Path temp;
     private final Supplier<Optional<Path>> seatsFolder;
     private final Supplier<Optional<Path>> runtimeFolder;
+    /** Whether a caller may read a file of the runtime folder (28hb-56, K8): a hire's record is its own and its leads' to read, not every hire's. */
+    private final java.util.function.BiPredicate<String, Path> recordReadableBy;
 
     /**
      * @param policyFile  the one declared policy file
@@ -63,12 +68,22 @@ public final class AccessCheck {
      */
     public AccessCheck(Path policyFile, Function<String, List<Path>> workspaceOf, Path home, Path temp,
         Supplier<Optional<Path>> seatsFolder, Supplier<Optional<Path>> runtimeFolder) {
+        this(policyFile, workspaceOf, home, temp, seatsFolder, runtimeFolder, (caller, place) -> true);
+    }
+
+    /**
+     * @param recordReadableBy whether the caller with this id may read this file of the runtime folder (28hb-56, K8): the engine answers it from
+     *                         who hired whom, so a hire reads its own record and those of the hires under it, and not a sibling's
+     */
+    public AccessCheck(Path policyFile, Function<String, List<Path>> workspaceOf, Path home, Path temp,
+        Supplier<Optional<Path>> seatsFolder, Supplier<Optional<Path>> runtimeFolder, java.util.function.BiPredicate<String, Path> recordReadableBy) {
         this.policyFile = policyFile;
         this.workspaceOf = workspaceOf;
         this.home = home;
         this.temp = temp;
         this.seatsFolder = seatsFolder;
         this.runtimeFolder = runtimeFolder;
+        this.recordReadableBy = recordReadableBy;
     }
 
     /** The sentence to refuse the call with, or nothing when every place it names is allowed or it names none. */
@@ -89,7 +104,7 @@ public final class AccessCheck {
         for (Path place : named.places()) {
             AccessPolicy.Decision decision = policy.check(place);
             if (!decision.allowed() && !(named.seatFiles().contains(place) && inSeatsFolder(place) && !policy.denies(place))
-                && !(readsOnly(arguments) && inRuntimeFolder(place) && !policy.denies(place))) {
+                && !(readsOnly(arguments) && inRuntimeFolder(place) && !policy.denies(place) && recordReadableBy.test(sessionId, place))) {
                 return Optional.of(refusal(decision.reason(), policy));
             }
         }
@@ -109,7 +124,7 @@ public final class AccessCheck {
                 read[0] = policyFor(workspaceOf.apply(sessionId));
             }
             return read[0];
-        }, runtimeFolder));
+        }, runtimeFolder, place -> recordReadableBy.test(sessionId, place)));
         try {
             return call.get();
         } finally {
@@ -135,7 +150,7 @@ public final class AccessCheck {
         Serving serving = SERVING.get();
         return serving == null ? place -> true : place -> serving.policy().get().check(place).allowed()
             || (serving.runtimeFolder().get().map(folder -> PlaceNames.normalise(place).startsWith(PlaceNames.normalise(folder))).orElse(false)
-                && !serving.policy().get().denies(place));
+                && !serving.policy().get().denies(place) && serving.recordReadable().test(place));
     }
 
     /**
