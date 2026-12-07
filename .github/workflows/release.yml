@@ -156,6 +156,12 @@ jobs:
         repository: ${{ github.repository_owner }}/jawata-eclipse
         path: _eclipse
 
+    # 4.6.32's release run: jawata-eclipse resolves the engine's bundles from its .work/engine folder, which only its fetch-engine.sh fills,
+    # so the engine could not add it ("Cannot resolve dependencies of project org.jawata.eclipse") and the gate stopped as not run. The
+    # bundles are taken from the dist this job has just built, as on a developer's machine between an engine release and its main.
+    - name: Give jawata-eclipse this build's engine bundles
+      run: JAWATA_ENGINE_DIST="$PWD/build/dist/target/dist" bash _eclipse/scripts/fetch-engine.sh
+
     - name: Hollow-wiring gate (called_only_by_tests)
       timeout-minutes: 20
       env:
