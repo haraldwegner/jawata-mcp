@@ -85,6 +85,12 @@ class FindModernizationToolTest {
     void classToRecord() {
         List<Map<String, Object>> c = run("class_to_record");
         assertTrue(hitsRecordSealedTargets(c), "PointData must be a class_to_record candidate: " + c);
+        // 28h z150: the candidate names the class ITSELF, a second class in RecordSealedTargets.java, and says that nothing
+        // can write its fields from outside. Both are what the tool that makes it a record is pointed with.
+        Map<String, Object> pointData = c.stream()
+            .filter(candidate -> String.valueOf(candidate.get("filePath")).endsWith("RecordSealedTargets.java")).findFirst().orElseThrow();
+        assertEquals("com.example.PointData", pointData.get("typeName"), "the candidate does not name the class it is about: " + pointData);
+        assertEquals(List.of(), pointData.get("writableFields"), "PointData's fields are private and final, so none is writable: " + pointData);
     }
 
     @Test

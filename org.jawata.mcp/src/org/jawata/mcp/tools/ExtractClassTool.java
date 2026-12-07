@@ -207,10 +207,7 @@ public class ExtractClassTool extends AbstractRecordEndingTool
 
         HeadlessJdtConfig.ensureInitialized();
 
-        String refName = getStringParam(arguments, "fieldName");
-        if (refName == null || refName.isBlank()) {
-            refName = Character.toLowerCase(newTypeName.charAt(0)) + newTypeName.substring(1);
-        }
+        String refName = referenceFieldOf(arguments, newTypeName);
         boolean topLevel = getBooleanParam(arguments, "createTopLevel", true);
         boolean accessors = getBooleanParam(arguments, "createGetterSetter", true);
 
@@ -272,6 +269,15 @@ public class ExtractClassTool extends AbstractRecordEndingTool
         return Preparation.of(checked.change(), summary, extras);
     }
 
+    /** The name of the old class's field that holds the new object: the caller's, or the new type's name with a small first letter. */
+    private String referenceFieldOf(JsonNode arguments, String newTypeName) {
+        String refName = getStringParam(arguments, "fieldName");
+        if (refName == null || refName.isBlank()) {
+            refName = Character.toLowerCase(newTypeName.charAt(0)) + newTypeName.substring(1);
+        }
+        return refName;
+    }
+
     /**
      * 28h z150: moved fields that are all FINAL end in a record.
      *
@@ -288,9 +294,7 @@ public class ExtractClassTool extends AbstractRecordEndingTool
         IType holder = service.getTypeAtPosition(java.nio.file.Path.of(getStringParam(arguments, "filePath")),
             getIntParam(arguments, "line", -1), getIntParam(arguments, "column", -1));
         String newTypeName = getStringParam(arguments, "newTypeName");
-        String named = getStringParam(arguments, "fieldName");
-        String referenceField = named == null || named.isBlank()
-            ? Character.toLowerCase(newTypeName.charAt(0)) + newTypeName.substring(1) : named;
+        String referenceField = referenceFieldOf(arguments, newTypeName);
         boolean topLevel = getBooleanParam(arguments, "createTopLevel", true);
         List<RecipeEngine.Step> afterTheExtraction = List.of(
             () -> {

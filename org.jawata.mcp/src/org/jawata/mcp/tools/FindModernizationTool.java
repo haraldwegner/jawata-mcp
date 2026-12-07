@@ -21,6 +21,7 @@ import org.eclipse.jdt.core.dom.Modifier;
 import org.eclipse.jdt.core.dom.SwitchStatement;
 import org.eclipse.jdt.core.dom.Type;
 import org.eclipse.jdt.core.dom.TypeDeclaration;
+import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
 import org.jawata.core.IJdtService;
 import org.jawata.mcp.models.ResponseMeta;
 import org.jawata.mcp.models.ToolResponse;
@@ -272,9 +273,28 @@ public class FindModernizationTool extends AbstractTool {
                     if (!dataOnly) {
                         return true;
                     }
+                    // 28h z150: the candidate names the class ITSELF and says whether its values can change. The tool that makes
+                    // it a record (data kind=class_to_record) is pointed at a class and not at a file, and a record cannot hold a
+                    // field somebody may write. With no method but constructors and accessors, a field can only be written from
+                    // outside, and only when it is neither final nor private.
+                    List<String> writable = new ArrayList<>();
+                    for (FieldDeclaration field : fields) {
+                        int modifiers = field.getModifiers();
+                        if (!Modifier.isStatic(modifiers) && !Modifier.isFinal(modifiers) && !Modifier.isPrivate(modifiers)) {
+                            for (Object fragment : field.fragments()) {
+                                writable.add(((VariableDeclarationFragment) fragment).getName().getIdentifier());
+                            }
+                        }
+                    }
                     add(out, rel, ast.getLineNumber(node.getStartPosition()),
                         "class " + node.getName().getIdentifier(),
-                        "consider a record (immutable accessors + equals/hashCode/toString for free)");
+                        writable.isEmpty()
+                            ? "consider a record (immutable accessors + equals/hashCode/toString for free): data kind=class_to_record"
+                            : "no record yet: its fields " + writable + " can be written from outside (not final, not private)."
+                                + " Make them final or private first");
+                    Map<String, Object> candidate = out.get(out.size() - 1);
+                    candidate.put("typeName", qualifiedNameOf(node));
+                    candidate.put("writableFields", writable);
                     return true;
                 }
             });
@@ -328,6 +348,16 @@ public class FindModernizationTool extends AbstractTool {
             });
             default -> { /* validated earlier */ }
         }
+    }
+
+    /**
+     * The name a tool can be pointed at: package, enclosing types and the type, as the compiler binds it. Null where the compiler
+     * gives none (a class declared inside a method), so the caller falls back to the file rather than to a name nothing resolves.
+     */
+    private static String qualifiedNameOf(TypeDeclaration node) {
+        ITypeBinding binding = node.resolveBinding();
+        String name = binding == null ? null : binding.getQualifiedName();
+        return name == null || name.isBlank() ? null : name;
     }
 
     private static void add(List<Map<String, Object>> out, String rel, int line,

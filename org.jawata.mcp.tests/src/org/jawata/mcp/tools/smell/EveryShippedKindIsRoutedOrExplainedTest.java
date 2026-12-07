@@ -212,8 +212,10 @@ class EveryShippedKindIsRoutedOrExplainedTest {
         // published member.
         // 81 since 28h-C27-20 published `generate kind=add_method`, which carries a written reason
         // in CureCatalog.SHIPPED_BUT_UNROUTED: no detector reports a method that does not exist yet.
-        // 82 since 28h z150 published `data kind=class_to_record`, also with a written reason there:
-        // its finder names the file's top-level type and reports mutable data classes too.
+        // 82 since 28h z150 published `data kind=class_to_record`. It stood in SHIPPED_BUT_UNROUTED for one commit, because
+        // its finder named the file's top-level type and did not tell a class somebody may write from one nobody can; the
+        // finder was changed, the kind is ROUTED on `data_class`, and its reason went in the same change (the `contradicted`
+        // check below refuses a kind that is both routed and explained).
         org.junit.jupiter.api.Assertions.assertEquals(82, examined,
             "PROOF OF LIFE: the nine doors must publish their kinds here, or this loop runs"
                 + " over nothing and passes. A door removed from RefactoringDoors.all, or a"

@@ -41,7 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *       family sweep hands one arguments node to every detector in turn;</li>
  *   <li>it RESHAPES {@code candidates} into {@code findings}, which is what makes
  *       {@code summary=true}, paging and the baseline work for these kinds at all;</li>
- *   <li>it derives {@code symbol} from the FILE NAME, a claim no finder makes;</li>
+ *   <li>it gives the finding its {@code symbol}: the type the sweep names where it names one (28h z150), else the file's
+ *       top-level type, a claim no finder makes;</li>
  *   <li>it reports a full page as {@code truncated} rather than as a count.</li>
  * </ul>
  *
@@ -132,16 +133,20 @@ class ModernizationSmellsTest {
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("the symbol is the top-level type, derived from the file rather than guessed")
-    void symbolIsDerivedFromTheFileName() {
-        assertEquals("com.example.RecordSealedTargets", findingIn("data_class",
-            "RecordSealedTargets.java").get("symbol"),
-            "A candidate carries a file and a line and NO symbol, so the adapter derives one"
-                + " from the file name — which Java guarantees matches the public top-level"
-                + " type. It is deliberately the COARSER answer: the class actually reported"
-                + " inside this file is PointData, and the line beside the symbol is what"
-                + " narrows it. Asserting the enclosing name rather than PointData is"
-                + " therefore the assertion that matches the shipped claim.");
+    @DisplayName("a data_class finding's symbol is the class it is about, and a loops finding's is still the file's type")
+    void theSymbolIsTheClassTheFindingIsAbout() {
+        // CHANGED AT 28h z150, and the old assertion is kept in words because it was the shipped claim: this test asserted
+        // "com.example.RecordSealedTargets", the file's top-level type, and said so on purpose ("deliberately the COARSER
+        // answer"). The class reported in that file is PointData, a second class beside the file's own. Coarse was harmless
+        // while nothing was pointed at the symbol; it became wrong the day data_class got a runnable cure, because a cure
+        // called with the file's type converts a class the finding was not about.
+        assertEquals("com.example.PointData", findingIn("data_class", "RecordSealedTargets.java").get("symbol"),
+            "the class_to_record sweep names the class its candidate IS, and the finding must carry that name: the conversion"
+                + " this smell is routed to is pointed at a class, not at a file");
+        // THE FALLBACK STAYS for the sweep that names no type: a loop is not a class, so its finding still carries the
+        // file's top-level type, qualified by the package the compilation unit knows.
+        assertEquals("com.example.ModernizationTargets", findingIn("loops", "ModernizationTargets.java").get("symbol"),
+            "a sweep that names no type falls back to the file's top-level type, as before");
     }
 
     @Test

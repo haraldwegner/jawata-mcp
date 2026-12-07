@@ -98,29 +98,29 @@ public final class ClassToRecordTool extends AbstractRefactoringTool implements 
     @Override
     public ToolResponse executeWithService(IJdtService service, JsonNode arguments) {
         try {
-            IType type;
-            String typeName = getStringParam(arguments, "typeName");
-            if (typeName != null && !typeName.isBlank()) {
-                type = service.findType(typeName);
-                if (type == null) {
-                    return ToolResponse.symbolNotFound("No type named " + typeName + " is loaded.", typeName);
-                }
-            } else {
-                String filePathStr = getStringParam(arguments, "filePath");
-                int line = getIntParam(arguments, "line", -1);
-                int column = getIntParam(arguments, "column", -1);
-                if (filePathStr == null || filePathStr.isBlank()) {
-                    return ToolResponse.invalidParameter("typeName", "give typeName, or filePath with line and column on the class");
-                }
-                if (line < 0 || column < 0) {
-                    return ToolResponse.invalidCoordinates(line, column, "line and column are required with filePath and are zero-based");
-                }
-                Path filePath = service.getPathUtils().resolve(filePathStr);
-                IJavaElement element = service.getElementAtPosition(filePath, line, column);
-                type = element instanceof IType named ? named : element == null ? null : (IType) element.getAncestor(IJavaElement.TYPE);
-                if (type == null) {
-                    return ToolResponse.invalidParameter("position", "the position names no class: " + filePathStr + ":" + line + ":" + column);
-                }
+            // A NAME BECOMES A POSITION FIRST, by the resolver every door uses, and the class is then taken from the position
+            // alone (28h z150). A caller writes typeName; a data_class finding hands over symbol together with the file and no
+            // column. The data door has resolved either before it calls this (measured: skipping the call below changes nothing
+            // through the door), so the call is for whoever asks this class directly. What changed here is that typeName no
+            // longer has a lookup of its own beside the resolver's: one way to find the class, whichever word named it.
+            java.util.Optional<ToolResponse> unresolvedName = org.jawata.mcp.tools.shared.FqnTarget.materializePosition(service, arguments);
+            if (unresolvedName.isPresent()) {
+                return unresolvedName.get();
+            }
+            String filePathStr = getStringParam(arguments, "filePath");
+            int line = getIntParam(arguments, "line", -1);
+            int column = getIntParam(arguments, "column", -1);
+            if (filePathStr == null || filePathStr.isBlank()) {
+                return ToolResponse.invalidParameter("typeName", "give typeName, or filePath with line and column on the class");
+            }
+            if (line < 0 || column < 0) {
+                return ToolResponse.invalidCoordinates(line, column, "line and column are required with filePath and are zero-based");
+            }
+            Path filePath = service.getPathUtils().resolve(filePathStr);
+            IJavaElement element = service.getElementAtPosition(filePath, line, column);
+            IType type = element instanceof IType named ? named : element == null ? null : (IType) element.getAncestor(IJavaElement.TYPE);
+            if (type == null) {
+                return ToolResponse.invalidParameter("position", "the position names no class: " + filePathStr + ":" + line + ":" + column);
             }
             if (type.isRecord()) {
                 return ToolResponse.preconditionNotMet(type.getFullyQualifiedName('.') + " is a record already, so there is nothing to convert.",

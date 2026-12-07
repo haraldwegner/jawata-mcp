@@ -143,6 +143,11 @@ class ClassToRecordToolTest {
         assertAll(
             () -> assertFalse(response.isSuccess(), "a mutable class with behaviour was converted: " + detail(response)),
             () -> assertFalse(response.getError() == null || response.getError().getMessage().isBlank(), "the refusal gives no reason: " + detail(response)),
+            // THE REFUSAL MUST BE ABOUT THE CLASS. A door that did not find the class refuses as well, so asking only for a refusal
+            // would pass when the name was never resolved.
+            () -> assertFalse(java.util.Set.of("SYMBOL_NOT_FOUND", "INVALID_COORDINATES", "FILE_NOT_FOUND")
+                    .contains(String.valueOf(response.getError().getCode())) || response.getError().getMessage().contains("'typeName'"),
+                "the door refused the NAME it was given and never judged the class: " + detail(response)),
             () -> assertEquals(before, read("Counter.java"), "a refused conversion changed the file"));
     }
 

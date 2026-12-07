@@ -180,7 +180,11 @@ public final class ModernizationSmells {
                 Object suggestion = candidate.get("suggestion");
                 finding.put("message",
                     (suggestion == null ? "" : suggestion + " ") + cure);
-                finding.put("symbol", qualifiedTypeOf(service, path));
+                // 28h z150: where the sweep names the type its candidate IS, that is the symbol. The file's top-level type is the
+                // fallback for the sweeps that name none: it is the wrong class for every candidate that is a second class in a
+                // file or a nested one, and a cure pointed at it converts something the finding was not about.
+                finding.put("symbol", candidate.get("typeName") instanceof String itself && itself.contains(".")
+                    ? itself : qualifiedTypeOf(service, path));
                 // The sketch of what it would become — the half a reader judges the
                 // suggestion by, and dropping it would make the finding weaker than the
                 // sweep it came from.

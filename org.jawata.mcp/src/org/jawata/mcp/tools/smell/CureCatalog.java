@@ -468,8 +468,20 @@ public final class CureCatalog {
         // is the cure that returns a read-only view and puts the mutators on the class.
         m.put("mutable_data", List.of(
             new Cure("data kind=encapsulate_collection", "design:private-class-data")));
+        // ROUTED at 28h z150, and the route waited for its finder rather than for the operation. `data kind=class_to_record`
+        // shipped first and stood in the unrouted table, because a data_class finding named the FILE's top-level type (the wrong
+        // class for every candidate that is a second class in a file or a nested one) and did not say whether the values can
+        // change. The finder now names the class itself and lists the fields that can be written from outside, so the finding
+        // carries what the door needs and what the reader needs to pick.
+        //
+        // ONE runnable cure, so the invariant asks for no discriminator; it carries one all the same, because the finding comes
+        // in two kinds and this cure is for one of them. JDT's conversion is the judge of the rest (a class with no constructor
+        // for its fields, say) and declines in its own words.
         m.put("data_class", List.of(
-            new Cure(null, "design:value-object")));
+            new Cure("data kind=class_to_record", "design:value-object",
+                "when the finding names NO field that can be written from outside — the class is a record in all but name. Where"
+                    + " it names such fields the conversion declines: make them final or private first, or move the behaviour"
+                    + " that works on them into the class")));
         // QUALIFIED, because `apply_cleanup` publishes many kinds and a bare front-door
         // name leaves a reader to guess which. No catalogue design: a pipeline is a
         // rewrite, not a pattern, and inventing an address for it is the failure the
@@ -707,18 +719,9 @@ public final class CureCatalog {
         "no detector reports a record missing a component, and none could drive this if it"
             + " did: the operation's input is a type, a name and a default value, none of"
             + " which a finding carries. What a record should hold is a design decision.",
-        // 28h z150. NOT ROUTED YET, and the reason is its finder, not the operation: `data_class`
-        // takes its findings from find_modernization(class_to_record), which names the FILE's
-        // top-level type and a line, and reports every class that is only fields and accessors,
-        // final or not. So a finding does not always address the class it is about, and JDT
-        // declines the mutable ones. Routed, the instruction would be one the product often
-        // declines on its own finding.
-        "data kind=class_to_record",
-        "its finder (find_modernization kind=class_to_record, reported as data_class) names the"
-            + " file's top-level type and a line, and reports mutable data classes too, which"
-            + " JDT's conversion declines. Until the finder names the class itself and tells"
-            + " final fields from mutable ones, a finding cannot drive this door reliably; a"
-            + " caller names the class.",
+        // `data kind=class_to_record` WAS HERE for one commit (28h z150) and is routed now, on `data_class`: the reason it
+        // stood here was its finder, which named the file's top-level type and did not tell a class somebody may write from
+        // one nobody can. The finder was changed, so the reason stopped being true and went with the route's arrival.
         // The two OLDER than stage 3, found by the guard rather than by the review that
         // prompted it. They have shipped unrouted since Sprint 15 and nobody had said why.
         "apply_cleanup kind=add_final",
