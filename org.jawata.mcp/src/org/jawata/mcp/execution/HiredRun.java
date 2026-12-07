@@ -215,6 +215,9 @@ public final class HiredRun {
         if (acp.isPresent() || !seat.tools().isEmpty()) {
             plans.allowTools(plan, listForTheChoke(seat.tools()));
         }
+        // 28hb-121: a hired spec auditor, a seat that may not change code, wrote a file with its program's own Write tool, since every hire
+        // that is no lead kept its program's editors; the seat's own word on editing now decides
+        editsCode = seat.changesCode();
         // Sprint 28h-bugfixes D1: where the role text came from, so a refused tool names it.
         if (roleText != null) {
             plans.readFrom(plan, roleText);
@@ -266,6 +269,11 @@ public final class HiredRun {
      * brain's own name for a tool or the bare one, while the choke sees only the bare name the registry knows, so a seat that wrote
      * {@code mcp__server__inspect} would be allowed by one and refused by the other.
      */
+    /** The own tools a hired brain over ACP keeps: its editors only when its seat may change code (28hb-121). */
+    static AcpBrainSession.OwnTools ownToolsFor(boolean editsCode) {
+        return editsCode ? AcpBrainSession.OwnTools.KEPT : AcpBrainSession.OwnTools.WITHHELD;
+    }
+
     static List<String> listForTheChoke(List<String> seatTools) {
         List<String> widened = new ArrayList<>();
         for (String name : seatTools) {
@@ -387,6 +395,9 @@ public final class HiredRun {
     private String hireName = "";
 
     private boolean lead;
+
+    /** Whether the seat of this run may change code; a run whose seat may not has its program's own editors withheld (28hb-121). */
+    private boolean editsCode = true;
 
     /**
      * Says whether the seat of this run may hire others (Stage 24, M12). A seat that may is run as a lead: its brain stays alive while the hires
@@ -602,7 +613,7 @@ public final class HiredRun {
                     resume, ceilings, null, live, update -> { }, HireRegistry.shared().inboxFor(plan.value()), plan.value(), model,
                     answer -> openCheck(plan, declaredGates, planned, answer), effort)
                 : AcpBrainSession.run(host, acp.get(), base, brief, self == null ? null : self.forSession(plan.value()), tools,
-                    resume, ceilings, null, live, update -> { }, model, effort);
+                    resume, ceilings, null, live, update -> { }, model, effort, ownToolsFor(editsCode));
 
         final long brainRanMs = System.currentTimeMillis() - brainStartedMs;
 

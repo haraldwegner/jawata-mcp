@@ -296,13 +296,15 @@ public final class AcpBrainSession {
      *                     moment it is read, so a host sees them as they happen; null when nobody is listening
      * @param model        the model the seat names, by the value or the name its session offers; null or blank for the brain's own default
      * @param effort       the seat's reasoning effort, set on the session where the brain takes it; null for the brain's own default
+     * @param ownTools     whether the brain keeps its own editors: a hire whose seat may not change code has them withheld, as a lead's are
+     *                     (28hb-121: a hired spec auditor wrote a file with its program's own Write tool)
      * @throws IOException when the brain cannot be started, or offers models and none is the one named
      */
     public static HiredBrain.Outcome run(HostProcesses host, Program program, HireSite base, String prompt, SelfEndpoint mcp,
-            List<String> allowedTools, Optional<String> resume, HiredBrain.Ceilings ceilings, Consumer<String> onText, Consumer<JsonNode> onToolUpdate, Consumer<JsonNode> onThinking, String model, String effort) throws IOException, InterruptedException {
+            List<String> allowedTools, Optional<String> resume, HiredBrain.Ceilings ceilings, Consumer<String> onText, Consumer<JsonNode> onToolUpdate, Consumer<JsonNode> onThinking, String model, String effort, OwnTools ownTools) throws IOException, InterruptedException {
         Conversation conversation;
         try {
-            conversation = Conversation.open(host, program, base, mcp, allowedTools, resume, ceilings, OwnTools.KEPT);
+            conversation = Conversation.open(host, program, base, mcp, allowedTools, resume, ceilings, ownTools);
         } catch (IOException e) {
             throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
         }
@@ -1487,7 +1489,9 @@ public final class AcpBrainSession {
             String kind = tool.path("kind").asText("");
             String title = tool.path("title").asText("");
             if (ownTools == OwnTools.WITHHELD) {
-                return WRITING_KINDS.contains(kind) || OWN_WRITERS.contains(RunEffects.bareName(title));
+                // a jawata call is not the brain's own tool: what a hire may call of jawata's is its seat's list, held at the call (28hb-121:
+                // a hire that may not edit, such as a tester running jawata's shell, now has its own tools withheld)
+                return WRITING_KINDS.contains(kind) && !title.startsWith("mcp__") || OWN_WRITERS.contains(RunEffects.bareName(title));
             }
             // a worker keeps its editors; a command of its own is refused, a jawata call is not one
             return "execute".equals(kind) && !title.startsWith("mcp__") || OWN_SHELL.contains(RunEffects.bareName(title));

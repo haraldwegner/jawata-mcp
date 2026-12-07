@@ -237,7 +237,7 @@ public final class PrincipalBrain implements AgentBrain {
             HiredBrain.Outcome made = AcpBrainSession.run(host, program.get(), HireSite.in(folder),
                 "Summarise this earlier part of a conversation between a person and their agent, in at most 3,000 characters: what was asked, what was"
                     + " decided, what was done, and what is still open. Answer with the summary only, and call no tool.\n\n" + text,
-                null, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(summarySeconds)), null, null, null, null, null);
+                null, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(summarySeconds)), null, null, null, null, null, AcpBrainSession.OwnTools.KEPT);
             return made.clean() && !made.text().isBlank() ? Optional.of(made.text()) : Optional.empty();
         } catch (IOException failed) {
             return Optional.empty();

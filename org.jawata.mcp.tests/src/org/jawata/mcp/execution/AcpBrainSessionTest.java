@@ -58,7 +58,7 @@ class AcpBrainSessionTest {
 
     private HiredBrain.Outcome hire(String prompt, List<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings,
             SelfEndpoint mcp) throws Exception {
-        return AcpBrainSession.run(host, agent, HireSite.in(dir), prompt, mcp, allowed, resume, ceilings, null, null, update -> { }, null, null);
+        return AcpBrainSession.run(host, agent, HireSite.in(dir), prompt, mcp, allowed, resume, ceilings, null, null, update -> { }, null, null, AcpBrainSession.OwnTools.KEPT);
     }
 
     private HiredBrain.Outcome hire(String prompt) throws Exception {
@@ -89,9 +89,9 @@ class AcpBrainSessionTest {
 
         HireSite site = new HireSite(dir, Map.of(HireProcesses.VARIABLE, owner), false);
         HiredBrain.Outcome waited = AcpBrainSession.run(host, agent, site, "RECALL", null, List.of(), Optional.empty(),
-            HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, null, update -> { }, null, null);
+            HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, null, update -> { }, null, null, AcpBrainSession.OwnTools.KEPT);
         HiredBrain.Outcome seen = AcpBrainSession.run(host, agent, new HireSite(dir, Map.of(HireProcesses.VARIABLE, alreadyRead), false), "RECALL",
-            null, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, null, update -> { }, null, null);
+            null, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, null, update -> { }, null, null, AcpBrainSession.OwnTools.KEPT);
 
         assertTrue(waited.text().contains("saw the end of the command, with its output"),
             "the hire ended without being given the end of its background command: " + waited.text());
@@ -112,6 +112,21 @@ class AcpBrainSessionTest {
         // 28h-bugfixes, his order 2026-12-05 ("Then we need to fucking switch that off"): a brain never starts the agent program's own background
         // agents, whose work and whose report jawata never sees; with its editors kept too
         assertTrue(kept.contains("\"Agent\"") && kept.contains("\"Task\""), "a brain that keeps its editors was left its own agents: " + kept);
+    }
+
+    @Test
+    @DisplayName("28hb-121: a hire whose seat may not change code runs with its program's own editors withheld; a hire whose seat may keeps them")
+    void aHireThatMayNotEditRunsWithItsOwnEditorsWithheld() throws Exception {
+        // A hired spec auditor, a seat that may not change code, wrote a file with its program's own Write tool: every hire that is no lead
+        // was run with its editors kept.
+        HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
+        String reviewer = AcpBrainSession.run(host, agent, HireSite.in(dir), "WITHHELD", null, List.of(), Optional.empty(), ceilings, null, null,
+            update -> { }, null, null, HiredRun.ownToolsFor(false)).text();
+        String developer = AcpBrainSession.run(host, agent, HireSite.in(dir), "WITHHELD", null, List.of(), Optional.empty(), ceilings, null, null,
+            update -> { }, null, null, HiredRun.ownToolsFor(true)).text();
+
+        assertTrue(reviewer.contains("\"Write\"") && reviewer.contains("\"Edit\""), "a hire that may not edit kept its program's editors: " + reviewer);
+        assertFalse(developer.contains("\"Write\""), "CONTROL: a hire that may edit had its editors withheld: " + developer);
     }
 
     @Test
@@ -383,10 +398,10 @@ class AcpBrainSessionTest {
     @DisplayName("28h z96: a hire over ACP sets the session's effort option to the seat's effort; without one it sets none")
     void aSeatsEffortReachesTheAcpSession() throws Exception {
         AcpBrainSession.run(host, agent, HireSite.in(dir), "RECALL", null, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)),
-            null, null, update -> { }, null, null);
+            null, null, update -> { }, null, null, AcpBrainSession.OwnTools.KEPT);
         boolean setWithout = Files.exists(dir.resolve("effort-set"));
         AcpBrainSession.run(host, agent, HireSite.in(dir), "RECALL", null, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)),
-            null, null, update -> { }, null, "low");
+            null, null, update -> { }, null, "low", AcpBrainSession.OwnTools.KEPT);
 
         assertFalse(setWithout, "CONTROL: a seat with no effort set one");
         assertTrue(Files.exists(dir.resolve("effort-set")), "the effort did not reach the session");
@@ -412,7 +427,7 @@ class AcpBrainSessionTest {
                 HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, update -> {
                     HireRegistry.Progress now = HireRegistry.shared().progress("developer", "SPEND").orElseThrow();
                     seen.add(now.toolSteps() + " calls, context " + now.contextTokens() + ", cost " + now.costUsd());
-                }, update -> { }, null, null);
+                }, update -> { }, null, null, AcpBrainSession.OwnTools.KEPT);
 
             assertEquals(List.of(
                 "1 calls, context OptionalLong.empty, cost OptionalDouble.empty",
@@ -447,7 +462,7 @@ class AcpBrainSessionTest {
         HiredBrain.Outcome outcome = AcpBrainSession.run(host, agent, HireSite.in(dir), "THINK", null, List.of(), Optional.empty(),
             HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null, null,
             update -> seen.add(update.path("sessionUpdate").asText() + ":"
-                + update.path("content").path("text").asText(update.path("entries").size() + " entries")), null, null);
+                + update.path("content").path("text").asText(update.path("entries").size() + " entries")), null, null, AcpBrainSession.OwnTools.KEPT);
 
         assertEquals(List.of("agent_thought_chunk:Checking divisibility ", "plan:2 entries", "agent_thought_chunk:by 7 and 13."), seen);
         assertEquals("thought", outcome.text(), "the thinking was taken for the answer");
@@ -571,11 +586,11 @@ class AcpBrainSessionTest {
         HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
 
         HiredBrain.Outcome onHaiku = AcpBrainSession.run(host, withModels, HireSite.in(dir), "WHICHMODEL", null, List.of(), Optional.empty(), ceilings,
-            null, null, update -> { }, "Haiku 5.5", null);
+            null, null, update -> { }, "Haiku 5.5", null, AcpBrainSession.OwnTools.KEPT);
         assertEquals("haiku", onHaiku.text().strip(), "the session was moved to the value the brain offers Haiku 5.5 under");
 
         IOException refused = org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> AcpBrainSession.run(host, withModels,
-            HireSite.in(dir), "WHICHMODEL", null, List.of(), Optional.empty(), ceilings, null, null, update -> { }, "Sonnet 9", null));
+            HireSite.in(dir), "WHICHMODEL", null, List.of(), Optional.empty(), ceilings, null, null, update -> { }, "Sonnet 9", null, AcpBrainSession.OwnTools.KEPT));
         assertTrue(refused.getMessage().contains("Sonnet 9") && refused.getMessage().contains("Haiku 5.5"),
             "the refusal names the model asked for and the ones offered: " + refused.getMessage());
     }
