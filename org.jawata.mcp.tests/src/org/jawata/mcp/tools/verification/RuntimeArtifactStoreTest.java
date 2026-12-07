@@ -75,6 +75,44 @@ class RuntimeArtifactStoreTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2b_0 S3 (28hb-111): hires that make their records at the same moment sweep the same expired record, and none of them fails")
+    void recordsMadeAtOnceSweepTheSameExpiredOneAndNoneFails() throws Exception {
+        // Every new artifact sweeps the expired ones first. When all hires were stopped at once, each made its record at the same moment,
+        // so several sweeps deleted one expired record together, and the engine failed while it ran three of the hires with an
+        // UncheckedIOException(NoSuchFileException) on that record's proposal.md or manifest.json.
+        RuntimeArtifactStore store = new RuntimeArtifactStore(root);
+        int makers = 6;
+        List<String> failures = new java.util.concurrent.CopyOnWriteArrayList<>();
+        for (int round = 0; round < 20; round++) {
+            String expired = "proposal-" + (System.currentTimeMillis() - RuntimeArtifactStore.DEFAULT_TTL_MILLIS - 1000) + "-r" + round;
+            Path dir = Files.createDirectories(root.resolve(expired));
+            for (int file = 0; file < 300; file++) {
+                Files.writeString(dir.resolve("part-" + file + ".md"), "a record of a week ago");
+            }
+            store.writeManifest(expired, Map.of("kind", "proposal", "expiresMillis", System.currentTimeMillis() - 1000));
+            java.util.concurrent.CyclicBarrier together = new java.util.concurrent.CyclicBarrier(makers);
+            List<Thread> threads = new java.util.ArrayList<>();
+            for (int maker = 0; maker < makers; maker++) {
+                Thread thread = new Thread(() -> {
+                    try {
+                        together.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                        store.createArtifactDir(store.newArtifactId("proposal"));
+                    } catch (Exception | Error e) {
+                        failures.add(e.toString());
+                    }
+                });
+                thread.start();
+                threads.add(thread);
+            }
+            for (Thread thread : threads) {
+                thread.join(30_000);
+            }
+            assertFalse(Files.exists(dir), "round " + round + ": the expired record is still there");
+        }
+        assertTrue(failures.isEmpty(), "making a record failed while another sweep deleted the same expired one: " + failures);
+    }
+
+    @Test
     @DisplayName("Stage 11 (dogfood): the listing is a page, newest first, that says how many the store holds and whether more follow")
     @SuppressWarnings("unchecked")
     void theListingIsBoundedAndSaysSo() throws Exception {

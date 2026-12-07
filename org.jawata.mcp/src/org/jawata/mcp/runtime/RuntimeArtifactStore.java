@@ -289,23 +289,41 @@ public final class RuntimeArtifactStore {
         if (!Files.isDirectory(dir)) {
             return false;
         }
-        List<Path> paths = new ArrayList<>();
-        try (Stream<Path> walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(paths::add);
+        // 28h-bugfixes 2b_0 S3 (28hb-111): another delete of the same artifact may be removing it at this moment. Every new artifact sweeps
+        // the expired ones first, so hires that make their records together delete one expired record together, and a walk that met a file
+        // the other delete had just removed threw UncheckedIOException(NoSuchFileException) out of here and failed the hire. A file or folder
+        // that is already gone is what this delete wants; any other failure leaves the artifact there and the answer false.
+        try {
+            Files.walkFileTree(dir, new java.nio.file.SimpleFileVisitor<Path>() {
+                @Override
+                public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attributes) throws IOException {
+                    Files.deleteIfExists(file);
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult visitFileFailed(Path file, IOException failure) throws IOException {
+                    if (failure instanceof java.nio.file.NoSuchFileException) {
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                    throw failure;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult postVisitDirectory(Path folder, IOException failure) throws IOException {
+                    if (failure != null && !(failure instanceof java.nio.file.NoSuchFileException)) {
+                        throw failure;
+                    }
+                    Files.deleteIfExists(folder);
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (java.nio.file.NoSuchFileException gone) {
+            // the folder itself went while this delete started on it
         } catch (IOException e) {
-            log.warn("cannot walk runtime artifact {}: {}", dir, e.getMessage());
-            return false;
+            log.warn("cannot delete runtime artifact {}: {}", dir, e.getMessage());
         }
-        boolean ok = true;
-        for (Path p : paths) {
-            try {
-                Files.delete(p);
-            } catch (IOException e) {
-                ok = false;
-                log.warn("cannot delete {}: {}", p, e.getMessage());
-            }
-        }
-        return ok;
+        return !Files.exists(dir);
     }
 
     /** Delete every artifact past its expiry; returns the ids actually removed. */
