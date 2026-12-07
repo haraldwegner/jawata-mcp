@@ -80,6 +80,49 @@ class ForkedTestRunnerMemoryTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2b_0 (28hb-109): two runs that wait their turn each name their place and how many wait, and the second moves up when the first is admitted")
+    void twoWaitingRunsNameTheirPlaceAndTheSecondMovesUp() throws Exception {
+        Semaphore slots = new Semaphore(0);
+        ForkedTestRunner.Waiting first = new ForkedTestRunner.Waiting(() -> OptionalLong.of(4000), 512, slots, 10_000, 10);
+        ForkedTestRunner.Waiting second = new ForkedTestRunner.Waiting(() -> OptionalLong.of(4000), 512, slots, 10_000, 10);
+        FutureTask<Optional<String>> firstAsked = new FutureTask<>(() -> first.forTheMachine(() -> false));
+        FutureTask<Optional<String>> secondAsked = new FutureTask<>(() -> second.forTheMachine(() -> false));
+        Thread firstRun = new Thread(firstAsked, "the-first-waiting-run");
+        firstRun.setDaemon(true);
+        firstRun.start();
+        String firstSaid = said(first, "place 1 of 1");
+        Thread secondRun = new Thread(secondAsked, "the-second-waiting-run");
+        secondRun.setDaemon(true);
+        secondRun.start();
+
+        String secondWhileTwo = said(second, "place 2 of 2");
+        String firstWhileTwo = said(first, "place 1 of 2");
+        slots.release();
+        Optional<String> firstStarted = firstAsked.get(5, TimeUnit.SECONDS);
+        String secondAfter = said(second, "place 1 of 1");
+        slots.release();
+        Optional<String> secondStarted = secondAsked.get(5, TimeUnit.SECONDS);
+
+        assertAll(
+            () -> assertTrue(firstSaid != null && firstSaid.contains("place 1 of 1"), "a lone waiting run does not name its place: " + firstSaid),
+            () -> assertTrue(firstWhileTwo != null && firstWhileTwo.contains("place 1 of 2"), "the first of two does not name its place: " + firstWhileTwo),
+            () -> assertTrue(secondWhileTwo != null && secondWhileTwo.contains("place 2 of 2"), "the second of two does not name its place: " + secondWhileTwo),
+            () -> assertEquals(Optional.empty(), firstStarted, "the first run was not admitted when a slot was freed"),
+            () -> assertTrue(secondAfter != null && secondAfter.contains("place 1 of 1"), "the second did not move up when the first was admitted: " + secondAfter),
+            () -> assertEquals(Optional.empty(), secondStarted, "the second run was not admitted when the next slot was freed"));
+    }
+
+    /** What the waiting run says once it says {@code expected}, or what it said last when it never did within three seconds. */
+    private static String said(ForkedTestRunner.Waiting waiting, String expected) throws InterruptedException {
+        String said = null;
+        for (int look = 0; look < 300 && (said == null || !said.contains(expected)); look++) {
+            Thread.sleep(10);
+            said = waiting.waitingFor();
+        }
+        return said;
+    }
+
+    @Test
     @DisplayName("H28: a wait past its limit ends with the reason said, naming how long it waited, the memory figure and the floor, and takes no session slot")
     void aWaitPastItsLimitEndsWithASaidReason() throws Exception {
         Semaphore slots = new Semaphore(1);

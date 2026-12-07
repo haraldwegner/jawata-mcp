@@ -227,27 +227,38 @@ public final class ForkedTestRunner {
             this.lookAgainMillis = lookAgainMillis;
         }
 
+        /**
+         * The runs that wait on each set of session slots, in the order they came (28h-bugfixes 2b_0, ledger 28hb-109): only the first may take
+         * a freed slot, so the place a run is told is the place it is admitted in, and it moves up as the runs before it are admitted or give up.
+         */
+        private static final java.util.Map<Semaphore, java.util.List<Waiting>> LINES = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
         /** Empty once the run is admitted, a slot then being held for it; otherwise why it was not started, and no slot is held. */
         java.util.Optional<String> forTheMachine(java.util.function.BooleanSupplier cancelled) throws InterruptedException {
             long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMillis);
+            java.util.List<Waiting> line = LINES.computeIfAbsent(slots, key -> new java.util.concurrent.CopyOnWriteArrayList<>());
+            line.add(this);
             try {
                 while (true) {
                     if (cancelled.getAsBoolean()) {
                         return java.util.Optional.of("the run was cancelled while it waited for the machine, so it was not started");
                     }
                     java.util.Optional<String> memory = refuseForMemory(availableMb.get(), floorMb);
-                    if (memory.isEmpty() && slots.tryAcquire(lookAgainMillis, TimeUnit.MILLISECONDS)) {
+                    boolean first = line.indexOf(this) == 0;
+                    if (memory.isEmpty() && first && slots.tryAcquire(lookAgainMillis, TimeUnit.MILLISECONDS)) {
                         return java.util.Optional.empty();
                     }
-                    waitingFor = memory.orElse("every one of the test sessions that may run at once is running");
+                    waitingFor = memory.orElse(first ? "every one of the test sessions that may run at once is running"
+                        : "the runs before it in the line") + "; place " + (line.indexOf(this) + 1) + " of " + line.size() + " waiting";
                     if (System.nanoTime() >= deadline) {
                         return java.util.Optional.of("the run waited " + (limitMillis / 1000) + " seconds for the machine and was not started: " + waitingFor);
                     }
-                    if (memory.isPresent()) {
+                    if (memory.isPresent() || !first) {
                         Thread.sleep(lookAgainMillis);
                     }
                 }
             } finally {
+                line.remove(this);
                 waitingFor = null;
             }
         }
