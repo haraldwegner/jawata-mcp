@@ -118,4 +118,48 @@ class StallWatchTest {
                 () -> assertTrue(answer.getError().getMessage().contains("Agent Control"), "the person's stop lost its wording: " + answer.getError().getMessage()));
         }
     }
+
+    @Test
+    @DisplayName("28hb-73 (K22): a hire stopped as stalled, or by the person, hands up the progress lines it wrote; one that wrote none says so, and is not left with the stop alone")
+    void aStoppedHireHandsUpWhatItSaidItHadDone() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        ToolResponse stalledAnswer;
+        ToolResponse personsAnswer;
+        ToolResponse silentAnswer;
+        try (HireRegistry.Registration stalled = hires.begin("pm", "k22 stalled lead", "", "", Optional.empty())) {
+            hires.planOpened("plan-k22-stalled");
+            hires.noteText("STEP: the take-back fix is committed\nSTEP: the full suite is running under the test manager\n");
+            Thread.sleep(1_300);
+            HireTool.watchForStalls(1);
+            HireTool.stopQuietHires();
+            Thread.interrupted();
+            stalledAnswer = HireTool.stoppedAnswer(stalled);
+        } finally {
+            HireTool.watchForStalls(0);
+        }
+        try (HireRegistry.Registration byPerson = hires.begin("pm", "k22 stopped lead", "", "", Optional.empty())) {
+            hires.planOpened("plan-k22-person");
+            hires.noteText("STEP: three rows are fixed\n");
+            hires.stopTree("plan-k22-person", null);
+            Thread.interrupted();
+            personsAnswer = HireTool.stoppedAnswer(byPerson);
+        }
+        try (HireRegistry.Registration silent = hires.begin("pm", "k22 silent lead", "", "", Optional.empty())) {
+            hires.planOpened("plan-k22-silent");
+            hires.stopTree("plan-k22-silent", null);
+            Thread.interrupted();
+            silentAnswer = HireTool.stoppedAnswer(silent);
+        }
+
+        String stalledSaid = stalledAnswer.getError().getMessage();
+        String personsSaid = personsAnswer.getError().getMessage();
+        String silentSaid = silentAnswer.getError().getMessage();
+        assertAll(
+            () -> assertEquals("HIRE_STALLED", stalledAnswer.getError().getCode()),
+            () -> assertTrue(stalledSaid.contains("the take-back fix is committed"), "the stalled hire's first progress line is not handed up: " + stalledSaid),
+            () -> assertTrue(stalledSaid.contains("the full suite is running under the test manager"), "its last progress line is not handed up: " + stalledSaid),
+            () -> assertEquals("HIRE_STOPPED", personsAnswer.getError().getCode()),
+            () -> assertTrue(personsSaid.contains("three rows are fixed"), "the progress line of a hire the person stopped is not handed up: " + personsSaid),
+            () -> assertTrue(silentSaid.contains("no progress line"), "a stopped hire that wrote nothing does not say so: " + silentSaid));
+    }
 }

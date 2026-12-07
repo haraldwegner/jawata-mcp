@@ -511,10 +511,15 @@ public class HireTool extends NeutralTool {
                     + " is replaced, and it had not ended. Its progress lines: " + String.join(" | ", stopped.progressLines()),
                 "check what it changed, keep what passes, and hire a new one for what is left; the task stays open until its checks pass");
         }
+        // 28hb-73 (K22): a stopped hire wrote no report of its own, so its reader is handed what it had said it had done; a pm stopped while it
+        // waited for a suite left its lead nothing but the stop, and the state of its work with it.
+        java.util.List<String> lines = stopped.progressLines();
+        String said = lines.isEmpty() ? ". It wrote no progress line before it was stopped"
+            : ". Its progress lines, in its own words: " + String.join(" | ", lines);
         java.util.OptionalLong quiet = stopped.stalledFor();
         if (quiet.isPresent()) {
             return ToolResponse.error("HIRE_STALLED",
-                "the hire was stopped by the engine: it showed no sign of life for " + quiet.getAsLong() + " seconds",
+                "the hire was stopped by the engine: it showed no sign of life for " + quiet.getAsLong() + " seconds" + said,
                 "the child process is reaped; nothing is left running; hire again with a smaller task if the work is still wanted");
         }
         // 28h z136: a hirer that stopped its own hire is named, so the stopped hire's record does not read as the person's stop.
@@ -522,7 +527,7 @@ public class HireTool extends NeutralTool {
             .map(hirer -> "by " + HireRegistry.shared().labelOf(hirer) + " (" + hirer + "), which hired it,")
             .orElse("from the Agent Control panel");
         return ToolResponse.error("HIRE_STOPPED",
-            "the hire was stopped " + by + " while the brain was running",
+            "the hire was stopped " + by + " while the brain was running" + said,
             "the child process is reaped; nothing is left running; hire again if the work is still wanted");
     }
 
