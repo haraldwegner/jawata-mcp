@@ -194,6 +194,8 @@ public final class HireRegistry {
             }
             // Told outside the lock, now that this hire no longer runs: the reports its brain never read go to its chat.
             handed.forEach(HireRegistry.this::retell);
+            // 28hb-85: what this hire held is free again
+            claimWatchers.forEach(Runnable::run);
         }
 
         /** Sets the context size at which this hire is told to finish and report; zero is no limit (28h D58 (c)). */
@@ -1015,6 +1017,54 @@ public final class HireRegistry {
         }
         claimant.claims = java.util.Set.copyOf(wanted);
         claimant.claimedAtMs = System.currentTimeMillis();
+        claimWatchers.forEach(Runnable::run);
+        return Optional.empty();
+    }
+
+    /** A file or folder a running hire holds, in the form paths are compared in, and its holder as first name, seat and plan id (28hb-85). */
+    public record Held(String path, String holder) {
+    }
+
+    /** Who is told when the files running hires hold change. */
+    private final List<Runnable> claimWatchers = new CopyOnWriteArrayList<>();
+
+    /** Runs {@code watcher} each time a running hire takes, widens or gives up a claim (28hb-85), and answers what ends that. */
+    public Runnable watchClaims(Runnable watcher) {
+        claimWatchers.add(watcher);
+        return () -> claimWatchers.remove(watcher);
+    }
+
+    /**
+     * Every file and folder a running hire holds right now (28hb-85): what a principal that changes code itself leaves alone until that hire
+     * has reported. A sprint claim is no path and is not listed.
+     */
+    public List<Held> heldByRunningHires() {
+        List<Held> held = new java.util.ArrayList<>();
+        for (Running hire : running) {
+            for (String claimed : hire.claims) {
+                if (!claimed.startsWith("sprint:")) {
+                    held.add(new Held(comparable(claimed), hire.name + " · " + hire.seat + (hire.planId.isEmpty() ? "" : " (hire " + hire.planId + ")")));
+                }
+            }
+        }
+        return held;
+    }
+
+    /**
+     * Why a principal's own write of these files is refused (28hb-85): one of them lies in what a running hire holds, and two writers of one
+     * file undo each other's work. None when no running hire holds any of them.
+     */
+    public Optional<String> heldRefusal(java.util.Collection<java.nio.file.Path> files) {
+        List<Held> held = heldByRunningHires();
+        for (java.nio.file.Path file : files) {
+            String path = comparable(file.toString());
+            for (Held claim : held) {
+                if (path.equals(claim.path()) || path.startsWith(claim.path() + "/")) {
+                    return Optional.of(path + " is held by " + claim.holder() + ", which is still running: wait for its report, or stop it, "
+                        + "before you change the file");
+                }
+            }
+        }
         return Optional.empty();
     }
 

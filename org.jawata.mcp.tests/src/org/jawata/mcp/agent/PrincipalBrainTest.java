@@ -891,6 +891,45 @@ class PrincipalBrainTest {
     }
 
     @Test
+    @DisplayName("28hb-85 (K28): main's agent is started with the file that lists what running hires hold; a held folder is in it with its holder, and gone once the hire has ended")
+    void mainsAgentIsToldWhatRunningHiresHold() throws Exception {
+        org.jawata.mcp.execution.SeatBrains.uninstall();
+        PrincipalBrain main = PrincipalBrain.over(engineOn(seatsWithSizes(null, null), "main=claude-code/Alpha"), dir);
+        java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Thread hire = new Thread(() -> {
+            org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+            try (org.jawata.mcp.execution.HireRegistry.Registration running = hires.begin("developer", "k28 held for main", "", "k28-main-lead", Optional.empty())) {
+                hires.planOpened("plan-k28-main-holder");
+                running.claim(List.of(dir.resolve("src/held").toString()));
+                registered.countDown();
+                release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        }, "k28-main-holder");
+        try {
+            String named = ask(main, "ENVOF:JAWATA_HELD_FILES", new ArrayList<>());
+            hire.start();
+            assertTrue(registered.await(10, java.util.concurrent.TimeUnit.SECONDS), "the stand-in hire did not register");
+            String whileHeld = "unset".equals(named) ? "" : java.nio.file.Files.readString(Path.of(named));
+            release.countDown();
+            hire.join(10_000);
+            String afterwards = "unset".equals(named) ? "" : java.nio.file.Files.readString(Path.of(named));
+
+            assertAll(
+                () -> assertFalse("unset".equals(named), "main's agent was not told the file that lists what running hires hold"),
+                () -> assertTrue(whileHeld.contains("/src/held\t") && whileHeld.contains("plan-k28-main-holder"),
+                    "the folder the running hire holds is not in the file with its holder: " + whileHeld),
+                () -> assertFalse(afterwards.contains("plan-k28-main-holder"), "the hire has ended and is still listed as a holder: " + afterwards));
+        } finally {
+            release.countDown();
+            hire.join(10_000);
+            main.close();
+        }
+    }
+
+    @Test
     @DisplayName("28h-bugfixes D3: with no size chosen, or 'none', main is started without one and compacts where its program does by itself")
     void mainWithNoSizeChosenIsStartedWithoutOne() throws Exception {
         org.jawata.mcp.execution.SeatBrains.uninstall();

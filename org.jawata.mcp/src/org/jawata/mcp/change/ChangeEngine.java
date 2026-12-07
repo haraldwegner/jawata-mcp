@@ -306,6 +306,14 @@ public final class ChangeEngine {
                 log.info("A hire's write of '{}' was refused: {}", change.getName(), outside.get());
                 return new ApplyOutcome(null, List.of(), "refused: " + outside.get());
             }
+            // 28hb-85 (K28): a principal that changes code itself, with autocontinue off, leaves alone what a running hire holds
+            java.util.Optional<String> held = org.jawata.mcp.models.CallerIdentity.serving()
+                .filter(caller -> org.jawata.mcp.execution.PrincipalGrant.of(caller.id()).isPresent())
+                .flatMap(caller -> org.jawata.mcp.execution.HireRegistry.shared().heldRefusal(written));
+            if (held.isPresent()) {
+                log.info("The principal's write of '{}' was refused: {}", change.getName(), held.get());
+                return new ApplyOutcome(null, List.of(), "refused: " + held.get());
+            }
         }
         try {
             change.initializeValidationData(new NullProgressMonitor());

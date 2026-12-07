@@ -927,6 +927,10 @@ public final class PrincipalBrain implements AgentBrain {
                 autonomyFile.close();
                 autonomyFile = null;
             }
+            if (heldFiles != null) {
+                heldFiles.close();
+                heldFiles = null;
+            }
             org.jawata.mcp.execution.PrincipalGrant.remove(sessionKey);
             org.jawata.mcp.execution.ConsultAccess.unmark(sessionKey);
         }
@@ -940,6 +944,9 @@ public final class PrincipalBrain implements AgentBrain {
 
     /** The file the brain's process is named in {@link AutonomyFile#VARIABLE}, made when the process is first started. */
     private AutonomyFile autonomyFile;
+
+    /** The file the brain's process is named in {@link HeldFilesFile#VARIABLE}: what running hires hold, which main leaves alone (28hb-85). */
+    private HeldFilesFile heldFiles;
 
     @Override
     public void autonomyChanged(boolean on) {
@@ -959,8 +966,13 @@ public final class PrincipalBrain implements AgentBrain {
             autonomyFile = AutonomyFile.create();
             autonomyFile.write(autonomy);
         }
+        if (heldFiles == null) {
+            heldFiles = HeldFilesFile.following(org.jawata.mcp.execution.HireRegistry.shared());
+        }
         Map<String, String> environment = new java.util.LinkedHashMap<>(site.environment());
         environment.put(AutonomyFile.VARIABLE, autonomyFile.path().toString());
+        // 28hb-85: the hook inside the brain refuses its own editor a file a running hire holds, and reads which from this file
+        environment.put(HeldFilesFile.VARIABLE, heldFiles.path().toString());
         // 28h-bugfixes D3: where this conversation compacts, set for its own process only, on a program that takes a size
         kind.ifPresent(program -> environment.putAll(program.compactionAt(compactAt)));
         return new HireSite(site.workingDirectory(), environment, site.cleanEnvironment());
