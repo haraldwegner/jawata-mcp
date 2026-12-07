@@ -23,8 +23,7 @@ class CensusCreditTest {
     void aFileOfAnotherAccountIsNotCredited() {
         Map<String, Set<String>> writers = Map.of("Theirs.java", Set.of("plan-dev-of-other-lead"));
 
-        CensusCredit.Split split = CensusCredit.split(List.of("Theirs.java"), "plan-reviewer", TOP,
-            (top, file) -> writers.getOrDefault(file, Set.of()), (writer, account) -> writer.equals(account));
+        CensusCredit.Split split = CensusCredit.split(List.of("Theirs.java"), "plan-reviewer", TOP, (top,file) -> writers.getOrDefault(file,Set.of()), (writer,account) -> writer.equals(account), false);
 
         assertEquals(List.of(), split.credited(), "the reviewer was credited with a file another lead's developer wrote");
         assertEquals(Map.of("Theirs.java", List.of("plan-dev-of-other-lead")), split.others());
@@ -35,11 +34,24 @@ class CensusCreditTest {
     void ownAndUnrecordedFilesStayCredited() {
         Map<String, Set<String>> writers = Map.of("Mine.java", Set.of("plan-lead"), "Sub.java", Set.of("plan-sub", "plan-dev-of-other-lead"));
 
-        CensusCredit.Split split = CensusCredit.split(List.of("Mine.java", "Sub.java", "Shell.txt"), "plan-lead", TOP,
-            (top, file) -> writers.getOrDefault(file, Set.of()), (writer, account) -> writer.equals(account) || writer.equals("plan-sub"));
+        CensusCredit.Split split = CensusCredit.split(List.of("Mine.java","Sub.java","Shell.txt"), "plan-lead", TOP, (top,file) -> writers.getOrDefault(file,Set.of()), (writer,account) -> writer.equals(account) || writer.equals("plan-sub"), false);
 
         assertEquals(List.of("Mine.java", "Sub.java", "Shell.txt"), split.credited(),
             "its own file, a file its hire co-wrote, and a file nobody recorded (a shell's) must stay with the census");
         assertEquals(Map.of(), split.others());
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2b_0 S3 (28hb-111): when other hires worked beside this one, a file no call recorded is not credited but named as nobody's known")
+    void anUnrecordedFileIsNotCreditedWhenOthersWorkedBeside() {
+        // The stop of 2026-12-07: a read-only piece was reported as changing the plan, the ledger and three evidence files, which hires beside
+        // it wrote with their own editors, so no call recorded who wrote them.
+        Map<String, Set<String>> writers = Map.of("Mine.java", Set.of("plan-piece"));
+
+        CensusCredit.Split split = CensusCredit.split(List.of("Mine.java", "plan.md", "evidence.md"), "plan-piece", TOP,
+            (top, file) -> writers.getOrDefault(file, Set.of()), (writer, account) -> writer.equals(account), true);
+
+        assertEquals(List.of("Mine.java"), split.credited(), "a file nobody's call recorded was credited while other hires worked beside it");
+        assertEquals(List.of("plan.md", "evidence.md"), split.unclaimed(), "the files nobody's call recorded are not named as such");
     }
 }

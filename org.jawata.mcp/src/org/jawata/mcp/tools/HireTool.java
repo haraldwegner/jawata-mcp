@@ -1301,11 +1301,19 @@ public class HireTool extends NeutralTool {
                 ? new org.jawata.mcp.execution.CensusCredit.Split(files, Map.of())
                 : org.jawata.mcp.execution.CensusCredit.split(files, ran.hire.getProposal().plan().value(),
                     org.jawata.mcp.execution.TreeAttribution.repositoryRoot(org.jawata.core.host.HostProcesses.system(), java.nio.file.Path.of(workingDirectory)),
-                    org.jawata.mcp.execution.WrittenFiles.shared()::writersOf, HireRegistry.shared()::isOfAccount);
+                    org.jawata.mcp.execution.WrittenFiles.shared()::writersOf, HireRegistry.shared()::isOfAccount,
+                    // 2b_0 S3: hires outside this one's tree ran beside it, so a file no call recorded may be theirs
+                    org.jawata.mcp.execution.LeadTakeBack.othersWorked(ran.hire.getProposal().plan().value(),
+                        HireRegistry.shared().runningOutside(ran.hire.getProposal().plan().value()), ran.hiresThatEnded));
             data.put("changedFiles", split.credited());
             data.put("changedFileCount", split.credited().size());
             if (!split.others().isEmpty()) {
                 data.put("changedByOthers", split.others());
+            }
+            if (!split.unclaimed().isEmpty()) {
+                data.put("changedUnclaimed", split.unclaimed());
+                data.put("changedUnclaimedBecause", "these changed while this hire ran, no call of any hire recorded writing them, and other hires "
+                    + "worked beside this one, so nothing says whose they are; they are not counted as this hire's");
             }
         });
         data.put("changedFilesBasis", ran.hire.getProposal().changed().basis());
