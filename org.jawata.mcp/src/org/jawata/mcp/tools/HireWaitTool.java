@@ -116,7 +116,7 @@ public final class HireWaitTool implements Tool {
             data.put("state", "finished");
             // 28h z52: the caller is told the short report; the whole answer and the changes are in the record it names.
             data.put("report", org.jawata.mcp.execution.HireReport.shortOf(report.get()));
-            data.put("newToYou", hires.takeReportOf(hireId));
+            data.put("newToYou", hires.takeReportOf(hireId, waiter));
         } else if (hires.labelOf(hireId).equals(hireId)) {
             data.put("state", "unknown");
         } else {

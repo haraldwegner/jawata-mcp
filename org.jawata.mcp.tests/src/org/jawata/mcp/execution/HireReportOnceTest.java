@@ -42,7 +42,8 @@ class HireReportOnceTest {
             thread.interrupt();
             thread.join(5_000);
         }
-        taken.forEach(plan -> HireRegistry.shared().takeReportOf(plan));
+        // taken as the hire itself, whose chain ends at the chat its report is kept for
+        taken.forEach(plan -> HireRegistry.shared().takeReportOf(plan, plan));
     }
 
     /** One stand-in background hire: it runs until it is stopped, then ends when the test lets it. */

@@ -705,7 +705,20 @@ public final class HireRegistry {
 
     private void tell(Event event) {
         for (java.util.function.Consumer<Event> subscriber : subscribers) {
+            tellOne(subscriber, event);
+        }
+    }
+
+    /**
+     * Tells one listener (28h-bugfixes 2b_0 S3, candidate (ii) of open list #18): a listener that throws is logged and the next one is still
+     * told, so the chat that takes the reports hears every hire whatever another listener did, and the hire whose event it was does not fail.
+     */
+    private static void tellOne(java.util.function.Consumer<Event> subscriber, Event event) {
+        try {
             subscriber.accept(event);
+        } catch (RuntimeException failed) {
+            java.util.logging.Logger.getLogger(HireRegistry.class.getName()).log(java.util.logging.Level.WARNING,
+                "a listener of the hires failed on the " + event.kind() + " of " + event.planId() + "; the others are still told", failed);
         }
     }
 
@@ -1353,7 +1366,7 @@ public final class HireRegistry {
                 if (!untoldFinish.contains(ended.planId())) {
                     return;
                 }
-                subscriber.accept(ended);
+                tellOne(subscriber, ended);
             }
         } finally {
             untoldFinish.remove(ended.planId());
@@ -1376,13 +1389,16 @@ public final class HireRegistry {
     /**
      * Marks the report of the hire with this plan id as read (28h Stage 27, z30), for whichever chat it was kept for, so the chat does not hand
      * over a report a client already took with {@code hire_wait}. Answers whether it was still waiting to be read.
+     *
+     * <p>28h-bugfixes 2b_0 S3, candidate (i) of open list #18: only the chat the taker belongs to gives up its copy. Until then any caller
+     * that asked {@code hire_wait} for a hire's id took the report from the chat it was kept for, which then never got it.</p>
+     *
+     * @param planId  the hire's plan id
+     * @param takerId the caller id of whoever reads the report; its chain of hires ends at the chat whose kept copy this takes
      */
-    public boolean takeReportOf(String planId) {
-        boolean wasWaiting = false;
-        for (List<Event> held : waiting.values()) {
-            wasWaiting |= held.removeIf(kept -> kept.planId().equals(planId));
-        }
-        return wasWaiting;
+    public boolean takeReportOf(String planId, String takerId) {
+        List<Event> held = waiting.get(rootOf(takerId));
+        return held != null && held.removeIf(kept -> kept.planId().equals(planId));
     }
 
     /** The reports of finished background hires that trace back to this chat session and that no connection has taken, oldest first. */

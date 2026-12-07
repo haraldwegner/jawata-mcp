@@ -249,9 +249,11 @@ class HireWaitToolTest {
         JsonNode answer = JSON.createObjectNode().put("plan", plan).put("name", "Zed").put("record", "/tmp/records/z/proposal.md")
             .put("answer", "I went through the file line by line\nREPORT: Renamed it. Open: nothing.");
         hires.record("developer", "z30 finished", answer);
+        // asked as the chat it was kept for, as a client asks (2b_0 S3: a caller outside that chat no longer takes it)
+        ObjectNode args = JSON.createObjectNode().put("hireId", plan).put("waitSeconds", 0);
 
-        Map<String, Object> first = dataOf(ask(plan, 0));
-        Map<String, Object> again = dataOf(ask(plan, 0));
+        Map<String, Object> first = dataOf(org.jawata.mcp.models.CallerIdentity.supplied(chat).speaking(() -> tool.execute(args)));
+        Map<String, Object> again = dataOf(org.jawata.mcp.models.CallerIdentity.supplied(chat).speaking(() -> tool.execute(args)));
 
         assertAll(
             () -> assertEquals("finished", first.get("state"), String.valueOf(first)),
@@ -282,6 +284,27 @@ class HireWaitToolTest {
         assertAll(
             () -> assertEquals("finished", asked.get("state"), String.valueOf(asked)),
             () -> assertEquals(Boolean.FALSE, asked.get("newToYou"), "a report the chat had already taken was marked new to the tool: " + asked));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2b_0 S3, candidate (i): a caller outside the chat a report is kept for reads it as not new and does not take it from that chat")
+    void aCallerOutsideTheChatDoesNotTakeItsReport() throws Exception {
+        String plan = "plan-s3i-kept";
+        String chat = "s3i-chat";
+        hires.nextHireIsBackground();
+        try (HireRegistry.Registration hire = hires.begin("developer", "s3i kept", "", chat, Optional.empty())) {
+            hires.planOpened(plan);
+        }
+        hires.record("developer", "s3i kept", JSON.createObjectNode().put("plan", plan).put("name", "Ivo").put("result", "done"));
+        assertEquals(1, hires.undeliveredFor(chat).size(), "CONTROL: the report was not kept for its chat");
+        ObjectNode args = JSON.createObjectNode().put("hireId", plan).put("waitSeconds", 0);
+
+        Map<String, Object> asked = dataOf(org.jawata.mcp.models.CallerIdentity.supplied("s3i-someone-else").speaking(() -> tool.execute(args)));
+
+        assertAll(
+            () -> assertEquals("finished", asked.get("state"), String.valueOf(asked)),
+            () -> assertEquals(Boolean.FALSE, asked.get("newToYou"), "a report kept for another chat was new to this caller: " + asked),
+            () -> assertEquals(1, hires.undeliveredFor(chat).size(), "a caller outside the chat took the report the chat was keeping"));
     }
 
     /**
