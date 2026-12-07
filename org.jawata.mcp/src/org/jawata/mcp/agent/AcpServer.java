@@ -799,7 +799,7 @@ public final class AcpServer {
             aTurnOfItsOwn(asked.session(), "[you said no to the work of " + asked.seat() + "]", () -> "The person said no to the proposal of "
                 + asked.seat() + " (" + asked.planId() + "): not this, fix it. Nothing was put back. Files it changed: "
                 + String.join(", ", asked.proposal().files()) + ". Have the lead of this work check them: keep what passes its checks, throw away"
-                + " only the broken files, and hire a new worker for what is left. The task stays open until its checks pass.");
+                + " only the broken files, and hire a new worker for what is left. The task stays open until its checks pass.", () -> { });
         }
     }
 
@@ -874,13 +874,13 @@ public final class AcpServer {
         boolean quiet = "stalled".equals(event.kind());
         // 28hb-13 (K11): a pm sent back to one step of its plan for the second time has no report yet either; main hears of it as a turn
         boolean returned = "returned".equals(event.kind());
-        if (!quiet && !returned) {
-            HireRegistry.shared().markDelivered(event);
-        }
         String who = event.name() + " · " + event.seat();
+        // 2b_0, the architect's C2b finding 2: marked delivered once the turn that carries it has been given, not before, so a turn that
+        // could not be given leaves the report kept for this chat's next connection instead of lost
         aTurnOfItsOwn(session,
             quiet ? "[" + who + " has gone quiet]" : returned ? "[" + who + " is at the same step a second time]" : "[report of " + who + "]",
-            () -> note + (quiet ? quietNotice(event) : returned ? returnedNotice(event) : reportOf(session, event)));
+            () -> note + (quiet ? quietNotice(event) : returned ? returnedNotice(event) : reportOf(session, event)),
+            quiet || returned ? () -> { } : () -> HireRegistry.shared().markDelivered(event));
     }
 
     /**
@@ -904,11 +904,14 @@ public final class AcpServer {
         if (session == null) {
             return;
         }
-        aTurnOfItsOwn(session, "[background command " + ended.jobId() + " " + ended.state() + "]", () -> ShellJobs.jobEndText(ended));
+        aTurnOfItsOwn(session, "[background command " + ended.jobId() + " " + ended.state() + "]", () -> ShellJobs.jobEndText(ended), () -> { });
     }
 
-    /** What waits for a session's turn: the line the person sees and the text the brain is given, read when the turn starts. */
-    private record WaitingTurn(String shown, java.util.function.Supplier<String> text) {
+    /**
+     * What waits for a session's turn: the line the person sees, the text the brain is given, read when the turn starts, and what is done
+     * once the turn that carried it has been given (a report is marked delivered then, 2b_0 C2b finding 2).
+     */
+    record WaitingTurn(String shown, java.util.function.Supplier<String> text, Runnable given) {
     }
 
     /**
@@ -922,10 +925,10 @@ public final class AcpServer {
      * A turn the engine gives the session's brain, not typed by the person: it waits for a running turn, and the person's messages go first.
      * Whatever waits when the turn is free is given as ONE turn, in the order it came, so reports that arrive together are answered once.
      */
-    private void aTurnOfItsOwn(PrincipalSession session, String shown, java.util.function.Supplier<String> text) {
+    private void aTurnOfItsOwn(PrincipalSession session, String shown, java.util.function.Supplier<String> text, Runnable given) {
         java.util.concurrent.ConcurrentLinkedQueue<WaitingTurn> waiting = waitingTurns.computeIfAbsent(session.id(),
             key -> new java.util.concurrent.ConcurrentLinkedQueue<>());
-        waiting.add(new WaitingTurn(shown, text));
+        waiting.add(new WaitingTurn(shown, text, given));
         deliveries.execute(() -> {
             java.util.concurrent.locks.ReentrantLock turn = turnLocks.computeIfAbsent(session.id(), key -> new java.util.concurrent.locks.ReentrantLock());
             if (!takeTheTurnAfterThePersons(turn, session.id())) {
@@ -940,6 +943,7 @@ public final class AcpServer {
                 if (!taken.isEmpty()) {
                     conductTurn(JSON.createObjectNode(), session, "msg_" + UUID.randomUUID(), String.join(" ", taken.stream().map(WaitingTurn::shown).toList()),
                         textOf(taken));
+                    taken.forEach(one -> one.given().run());
                 }
             } catch (RuntimeException failed) {
                 java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING,
@@ -950,17 +954,30 @@ public final class AcpServer {
         });
     }
 
-    /** The text of one turn that carries what waited: one text as it is, several in the order they came, said to be answered together. */
-    private static String textOf(List<WaitingTurn> taken) {
+    /**
+     * The text of one turn that carries what waited: one text as it is, several in the order they came, said to be answered together. A text
+     * that cannot be read is named with why, in its place, and the others still come (2b_0, the architect's C2b finding 2).
+     */
+    static String textOf(List<WaitingTurn> taken) {
         if (taken.size() == 1) {
-            return taken.get(0).text().get();
+            return readable(taken.get(0));
         }
         StringBuilder text = new StringBuilder(taken.size() + " messages from the engine came while you were busy, in the order they came. Answer them "
             + "together, in one reply.");
         for (WaitingTurn one : taken) {
-            text.append("\n\n---\n").append(one.shown()).append("\n").append(one.text().get());
+            text.append("\n\n---\n").append(one.shown()).append("\n").append(readable(one));
         }
         return text.toString();
+    }
+
+    /** The text of one waiting turn, or the sentence that it could not be read and why. */
+    private static String readable(WaitingTurn one) {
+        try {
+            return one.text().get();
+        } catch (RuntimeException failed) {
+            java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING, "the text of " + one.shown() + " could not be read", failed);
+            return "The engine could not read this message (" + failed + "); ask for it again if you need it.";
+        }
     }
 
     /**
