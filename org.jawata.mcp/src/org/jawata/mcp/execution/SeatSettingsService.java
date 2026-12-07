@@ -222,31 +222,41 @@ public final class SeatSettingsService implements SeatSettings {
     public Probe probe(String brain, String model) {
         BrainRoster.Probe run = BrainRoster.onThisMachine().probe(brain, commandLineModel(brain, model));
         // 2b_0 S6: a run on another model than the chosen one is not a passed test of the seat
-        Optional<String> other = modelMismatch(model, run.modelsUsed());
+        Optional<String> other = modelMismatch(model, commandLineModel(brain, model), run.modelsUsed());
         return new Probe(run.brain(), run.ok() && other.isEmpty(), run.answer(), run.modelsUsed(), run.costUsd(), run.seconds(),
             other.isPresent() ? other.map(why -> run.error().map(said -> why + " " + said).orElse(why)) : run.error(), run.loginCommand());
     }
 
     /**
      * Why a test run did not run on the model the seat names, or empty when it did or that cannot be told (28h-bugfixes 2b_0 S6, ledger 28hb-100):
-     * his Seats page showed a test of a seat set to Fable 5.2 as passed while the run reported claude-fable-5-1. A model is matched when a
-     * reported model holds the chosen one's letters and digits in order (Fable 5.2 in claude-fable-5-2). No model chosen (the brain's own
-     * default) and a brain that reports none cannot be told apart and are left to the run.
+     * his Seats page showed a test of a seat set to Fable 5.2 as passed while the run reported claude-fable-5-1. A reported model matches when
+     * it holds the chosen name's words in order as whole words (Fable 5.2 in claude-fable-5-2, not Fable 5.1 in claude-fable-5-12), or when it
+     * is exactly the value the test sent to the program (2b_0, the architect's C2b finding 5). No model chosen (the brain's own default) and a
+     * brain that reports none cannot be told apart and are left to the run.
      *
      * @param chosen the model the seat names, null or blank for the brain's own
+     * @param sent   the value the test handed the program's command line for it, null when none is known
      * @param used   the models the run reported using
      * @return the sentence that names both, or empty
      */
-    static Optional<String> modelMismatch(String chosen, List<String> used) {
-        String wanted = lettersAndDigits(chosen);
-        if (wanted.isEmpty() || wanted.startsWith("default") || used.isEmpty() || used.stream().anyMatch(one -> lettersAndDigits(one).contains(wanted))) {
+    static Optional<String> modelMismatch(String chosen, String sent, List<String> used) {
+        List<String> wanted = words(chosen);
+        if (wanted.isEmpty() || wanted.get(0).equals("default") || used.isEmpty()
+            || used.stream().anyMatch(one -> holdsInOrder(words(one), wanted) || (sent != null && one.strip().equalsIgnoreCase(sent.strip())))) {
             return Optional.empty();
         }
         return Optional.of("The run did not use the chosen model: the seat names " + chosen.strip() + ", the run reported " + String.join(", ", used) + ".");
     }
 
-    private static String lettersAndDigits(String text) {
-        return text == null ? "" : text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    /** The lower-case words of a model name, split at everything that is not a letter or a digit. */
+    private static List<String> words(String text) {
+        return text == null ? List.of()
+            : java.util.Arrays.stream(text.toLowerCase(java.util.Locale.ROOT).split("[^a-z0-9]+")).filter(word -> !word.isEmpty()).toList();
+    }
+
+    /** Whether {@code words} holds {@code wanted} as one run of whole words. */
+    private static boolean holdsInOrder(List<String> words, List<String> wanted) {
+        return java.util.Collections.indexOfSubList(words, wanted) >= 0;
     }
 
     /**

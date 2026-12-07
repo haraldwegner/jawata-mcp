@@ -67,15 +67,32 @@ class SeatSettingsServiceTest {
      */
     @Test
     void aTestRunOnAnotherModelThanTheChosenOneIsNotPassedAndNamesBoth() {
-        Optional<String> other = SeatSettingsService.modelMismatch("Fable 5.2", List.of("claude-fable-5-1"));
+        Optional<String> other = SeatSettingsService.modelMismatch("Fable 5.2", null, List.of("claude-fable-5-1"));
 
         assertTrue(other.isPresent(), "a run on claude-fable-5-1 for a seat set to Fable 5.2 was not caught");
         assertTrue(other.get().contains("Fable 5.2") && other.get().contains("claude-fable-5-1"), "the mismatch does not name both models: " + other.get());
-        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("Fable 5.2", List.of("claude-fable-5-2")), "CONTROL: the chosen model was caught");
-        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("claude-fable-5-2", List.of("claude-fable-5-2", "claude-haiku-5-5")),
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("Fable 5.2", null, List.of("claude-fable-5-2")), "CONTROL: the chosen model was caught");
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("claude-fable-5-2", null, List.of("claude-fable-5-2", "claude-haiku-5-5")),
             "CONTROL: the chosen model beside a helper model was caught");
-        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch(null, List.of("claude-fable-5-1")), "CONTROL: the brain's own default was caught");
-        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("Fable 5.2", List.of()), "CONTROL: a brain that reports no model was caught");
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch(null, null, List.of("claude-fable-5-1")), "CONTROL: the brain's own default was caught");
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("Fable 5.2", null, List.of()), "CONTROL: a brain that reports no model was caught");
+    }
+
+    /**
+     * 2b_0, the architect's C2b finding 5: the comparison squashed the name to its letters and digits and looked for it anywhere, so a seat set
+     * to Fable 5.1 passed a run on a model named claude-fable-5-12, and a name with extra words failed a run on the very value the test sent.
+     * Now the name is matched as whole words in order, and the exact value the test sent to the program counts too.
+     */
+    @Test
+    void theModelIsMatchedAsWholeWordsOrByTheValueTheTestSent() {
+        assertTrue(SeatSettingsService.modelMismatch("Fable 5.1", "fable", List.of("claude-fable-5-12")).isPresent(),
+            "a run on claude-fable-5-12 passed for a seat set to Fable 5.1");
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("Fable 5.2 (1M context)", "claude-fable-5-2", List.of("claude-fable-5-2")),
+            "a run on exactly the value the test sent was not passed because the name carries more words");
+        assertEquals(Optional.empty(), SeatSettingsService.modelMismatch("Fable 5.2", "fable", List.of("claude-fable-5-2")),
+            "CONTROL: the chosen model was caught");
+        assertTrue(SeatSettingsService.modelMismatch("Fable 5.2", "fable", List.of("claude-fable-5-1")).isPresent(),
+            "CONTROL: his case, a seat set to Fable 5.2 on a run that reported claude-fable-5-1, passed");
     }
 
     /** Stage 25m: the models a conversation brain offers come from its own session, opened once; the answer is kept, so asking again starts nothing. */
