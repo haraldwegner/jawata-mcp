@@ -1,5 +1,6 @@
 package org.jawata.mcp.agent;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -839,8 +840,7 @@ public final class AcpServer {
                 : HireRegistry.shared().isRunningPlan(event.leadId());
             if (own || !aLeadTakesIt) {
                 deliver(session, event, own ? ""
-                    : "Note: this hire was started by " + HireRegistry.shared().labelOf(event.leadId()) + ", which has ended, so its report comes to you.\n");
-            }
+                    : "Note: this hire was started by " + HireRegistry.shared().labelOf(event.leadId()) + ", which has ended, so its report comes to you.\n");            }
         }
     }
 
@@ -907,21 +907,60 @@ public final class AcpServer {
         aTurnOfItsOwn(session, "[background command " + ended.jobId() + " " + ended.state() + "]", () -> ShellJobs.jobEndText(ended));
     }
 
-    /** A turn the engine gives the session's brain, not typed by the person: it waits for a running turn, and the person's messages go first. */
+    /** What waits for a session's turn: the line the person sees and the text the brain is given, read when the turn starts. */
+    private record WaitingTurn(String shown, java.util.function.Supplier<String> text) {
+    }
+
+    /**
+     * The turns of its own that wait for each session, in the order they came (28h-bugfixes 2b_0 S3, candidate (iii) of open list #18). Each
+     * report was a turn of its own, and the waiting ones took the turn in whatever order their threads polled the lock: when the person stopped
+     * all hires, main got twelve turns, the pm's report after her hires'.
+     */
+    private final Map<String, java.util.concurrent.ConcurrentLinkedQueue<WaitingTurn>> waitingTurns = new ConcurrentHashMap<>();
+
+    /**
+     * A turn the engine gives the session's brain, not typed by the person: it waits for a running turn, and the person's messages go first.
+     * Whatever waits when the turn is free is given as ONE turn, in the order it came, so reports that arrive together are answered once.
+     */
     private void aTurnOfItsOwn(PrincipalSession session, String shown, java.util.function.Supplier<String> text) {
+        java.util.concurrent.ConcurrentLinkedQueue<WaitingTurn> waiting = waitingTurns.computeIfAbsent(session.id(),
+            key -> new java.util.concurrent.ConcurrentLinkedQueue<>());
+        waiting.add(new WaitingTurn(shown, text));
         deliveries.execute(() -> {
             java.util.concurrent.locks.ReentrantLock turn = turnLocks.computeIfAbsent(session.id(), key -> new java.util.concurrent.locks.ReentrantLock());
             if (!takeTheTurnAfterThePersons(turn, session.id())) {
                 return;
             }
+            List<WaitingTurn> taken = new ArrayList<>();
             try {
-                conductTurn(JSON.createObjectNode(), session, "msg_" + UUID.randomUUID(), shown, text.get());
+                for (WaitingTurn next = waiting.poll(); next != null; next = waiting.poll()) {
+                    taken.add(next);
+                }
+                // empty when an earlier delivery took this one into its turn
+                if (!taken.isEmpty()) {
+                    conductTurn(JSON.createObjectNode(), session, "msg_" + UUID.randomUUID(), String.join(" ", taken.stream().map(WaitingTurn::shown).toList()),
+                        textOf(taken));
+                }
             } catch (RuntimeException failed) {
-                java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING, "the turn \"" + shown + "\" could not be given", failed);
+                java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING,
+                    "the turn \"" + taken.stream().map(WaitingTurn::shown).toList() + "\" could not be given", failed);
             } finally {
                 turn.unlock();
             }
         });
+    }
+
+    /** The text of one turn that carries what waited: one text as it is, several in the order they came, said to be answered together. */
+    private static String textOf(List<WaitingTurn> taken) {
+        if (taken.size() == 1) {
+            return taken.get(0).text().get();
+        }
+        StringBuilder text = new StringBuilder(taken.size() + " messages from the engine came while you were busy, in the order they came. Answer them "
+            + "together, in one reply.");
+        for (WaitingTurn one : taken) {
+            text.append("\n\n---\n").append(one.shown()).append("\n").append(one.text().get());
+        }
+        return text.toString();
     }
 
     /**

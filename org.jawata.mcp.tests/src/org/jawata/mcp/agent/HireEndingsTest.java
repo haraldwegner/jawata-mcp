@@ -148,6 +148,70 @@ class HireEndingsTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2b_0 S3 (28hb-111): when everything is stopped, a hire whose lead ended reports to the principal once, also after the lead's own end is recorded")
+    void aStoppedLeadsHireReportsOnceAlsoWhenTheLeadsEndComesAfter() throws Exception {
+        Connection chat = new Connection();
+        chat.open();
+        CountDownLatch leadEnds = aHireIsOut("chief-engineer", "s3 the lead", chat.session, "s3-once-lead", true);
+        aHireIsOut("developer", "s3 the child", "s3-once-lead", "s3-once-child", true);
+
+        // A stop of all: the lead's run is over first, its hire's end is recorded, and the lead's own end is recorded after it.
+        leadEnds.countDown();
+        Thread.sleep(300);
+        HireRegistry.shared().record("developer", "s3 the child", answered("s3-once-child", "Zoe", "the child's work"));
+        HireRegistry.shared().record("chief-engineer", "s3 the lead", answered("s3-once-lead", "Karl", "the lead's work"));
+
+        waitUntil(() -> chat.prompts.stream().anyMatch(p -> p.contains("the lead's work")), 10);
+        Thread.sleep(1_000);
+        assertAll(
+            () -> assertEquals(1, chat.prompts.stream().filter(p -> p.contains("the child's work")).count(),
+                "the hire's report reached the principal other than once: " + chat.prompts),
+            () -> assertEquals(1, chat.prompts.stream().filter(p -> p.contains("the lead's work")).count(),
+                "CONTROL: the lead's report reached the principal other than once: " + chat.prompts));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2b_0 S3, candidate (iii) (28hb-111): reports that wait for the principal's turn come as one turn, in the order the hires ended")
+    void reportsThatWaitForTheTurnComeAsOneTurnInTheOrderTheyEnded() throws Exception {
+        Connection chat = new Connection();
+        chat.open();
+        CountDownLatch turnRuns = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        chat.firstTurnCalls = calls -> {
+            turnRuns.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Thread person = new Thread(() -> chat.personSays("stop all"));
+        person.setDaemon(true);
+        threads.add(person);
+        person.start();
+        assertTrue(turnRuns.await(5, TimeUnit.SECONDS), "the person's turn did not start");
+
+        // A stop of all while the principal's turn runs: three hires of its own end, one after another.
+        for (String name : List.of("Ada", "Ben", "Cyd")) {
+            String plan = "s3-turn-" + name;
+            CountDownLatch end = aHireIsOut("developer", "s3 turn " + name, chat.session, plan, true);
+            end.countDown();
+            Thread.sleep(150);
+            HireRegistry.shared().record("developer", "s3 turn " + name, answered(plan, name, "work of " + name));
+            Thread.sleep(150);
+        }
+        release.countDown();
+
+        waitUntil(() -> chat.prompts.stream().filter(p -> p.contains("work of ")).mapToLong(p -> p.split("work of ", -1).length - 1).sum() >= 3, 10);
+        Thread.sleep(1_000);
+        List<String> reports = chat.prompts.stream().filter(p -> p.contains("work of ")).toList();
+        assertAll(
+            () -> assertEquals(1, reports.size(), "the three reports came as " + reports.size() + " turns: " + reports),
+            () -> assertTrue(reports.size() == 1 && reports.get(0).indexOf("work of Ada") < reports.get(0).indexOf("work of Ben")
+                && reports.get(0).indexOf("work of Ben") < reports.get(0).indexOf("work of Cyd"), "not in the order the hires ended: " + reports));
+    }
+
+    @Test
     @DisplayName("T8: a hire whose lead has ended reports to the principal, and the report says whose hire it was and that the lead has ended")
     void aDeadLeadsHireReportsToThePrincipal() throws Exception {
         Connection chat = new Connection();
