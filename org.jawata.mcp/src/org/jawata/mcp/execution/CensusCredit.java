@@ -21,14 +21,10 @@ public final class CensusCredit {
     }
 
     /**
-     * The census split: the files credited to the hire, each file left to others with the hires recorded as writing it, and the files no call
-     * recorded while other hires worked beside this one, which nothing says are this hire's (28h-bugfixes 2b_0 S3).
+     * The census split: the files credited to the hire, and each file left to others with the hires recorded as writing it or, for a file no
+     * call recorded, the running hire whose claims hold it.
      */
-    public record Split(List<String> credited, Map<String, List<String>> others, List<String> unclaimed) {
-
-        public Split(List<String> credited, Map<String, List<String>> others) {
-            this(credited, others, List.of());
-        }
+    public record Split(List<String> credited, Map<String, List<String>> others) {
     }
 
     /**
@@ -39,25 +35,25 @@ public final class CensusCredit {
      * @param top         the repository's top folder the census paths are relative to
      * @param writersOf   the plans recorded as writing a file, as {@link WrittenFiles#writersOf} answers
      * @param isOfAccount whether a plan is the account plan or a hire under it, as {@link HireRegistry#isOfAccount} answers
-     * @param othersWorked whether a hire outside this hire's own tree ran while it ran; then a file no call recorded is unclaimed, not credited,
-     *     since a hire beside it may have written it with an editor of its own (the stop of 2026-12-07: a read-only piece was reported as
-     *     changing the plan, the ledger and three evidence files its siblings wrote)
+     * @param claimantOutside the running hire outside this hire's account whose claims hold a file, as {@link HireRegistry#claimantOutside}
+     *     answers; a file no call recorded that such a hire claims is that hire's (the commit asks the same, GitTool, F28/F29), any other
+     *     file no call recorded is this hire's, so a write its own shell or editor made is credited, committed and told up (2b_0, the
+     *     architect's C2b finding 1: a flag "others worked beside" moved such a file out of every reader's sight)
      */
     public static Split split(List<String> census, String planId, Path top, BiFunction<Path, String, Set<String>> writersOf,
-            BiPredicate<String, String> isOfAccount, boolean othersWorked) {
+            BiPredicate<String, String> isOfAccount, java.util.function.Function<String, java.util.Optional<String>> claimantOutside) {
         List<String> credited = new ArrayList<>();
         Map<String, List<String>> others = new LinkedHashMap<>();
-        List<String> unclaimed = new ArrayList<>();
         for (String file : census) {
             Set<String> writers = writersOf.apply(top, file);
             if (!writers.isEmpty() && writers.stream().noneMatch(writer -> isOfAccount.test(writer, planId))) {
                 others.put(file, List.copyOf(writers));
-            } else if (writers.isEmpty() && othersWorked) {
-                unclaimed.add(file);
+            } else if (writers.isEmpty() && claimantOutside.apply(file).isPresent()) {
+                others.put(file, List.of(claimantOutside.apply(file).get()));
             } else {
                 credited.add(file);
             }
         }
-        return new Split(List.copyOf(credited), Map.copyOf(others), List.copyOf(unclaimed));
+        return new Split(List.copyOf(credited), Map.copyOf(others));
     }
 }

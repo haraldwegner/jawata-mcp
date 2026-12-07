@@ -1297,23 +1297,19 @@ public class HireTool extends NeutralTool {
         ran.hire.getProposal().changed().changed().ifPresent(files -> {
             // 28h-bugfixes K23: the census is what changed in the folder while the hire ran, which holds what hires beside it wrote. A file
             // whose only recorded writers are hires outside this one's account is theirs: it is named under changedByOthers, never credited here.
-            org.jawata.mcp.execution.CensusCredit.Split split = workingDirectory == null || workingDirectory.isBlank()
+            // 2b_0, the architect's C2b finding 1: a file no call recorded is another hire's only when that running hire's claims hold it, the
+            // rule the commit asks too (GitTool, F28/F29), so what this answer credits is what a commit of it takes
+            java.nio.file.Path top = workingDirectory == null || workingDirectory.isBlank() ? null
+                : org.jawata.mcp.execution.TreeAttribution.repositoryRoot(org.jawata.core.host.HostProcesses.system(), java.nio.file.Path.of(workingDirectory));
+            String plan = ran.hire.getProposal().plan().value();
+            org.jawata.mcp.execution.CensusCredit.Split split = top == null
                 ? new org.jawata.mcp.execution.CensusCredit.Split(files, Map.of())
-                : org.jawata.mcp.execution.CensusCredit.split(files, ran.hire.getProposal().plan().value(),
-                    org.jawata.mcp.execution.TreeAttribution.repositoryRoot(org.jawata.core.host.HostProcesses.system(), java.nio.file.Path.of(workingDirectory)),
-                    org.jawata.mcp.execution.WrittenFiles.shared()::writersOf, HireRegistry.shared()::isOfAccount,
-                    // 2b_0 S3: hires outside this one's tree ran beside it, so a file no call recorded may be theirs
-                    org.jawata.mcp.execution.LeadTakeBack.othersWorked(ran.hire.getProposal().plan().value(),
-                        HireRegistry.shared().runningOutside(ran.hire.getProposal().plan().value()), ran.hiresThatEnded));
+                : org.jawata.mcp.execution.CensusCredit.split(files, plan, top, org.jawata.mcp.execution.WrittenFiles.shared()::writersOf,
+                    HireRegistry.shared()::isOfAccount, file -> HireRegistry.shared().claimantOutside(top.resolve(file), plan));
             data.put("changedFiles", split.credited());
             data.put("changedFileCount", split.credited().size());
             if (!split.others().isEmpty()) {
                 data.put("changedByOthers", split.others());
-            }
-            if (!split.unclaimed().isEmpty()) {
-                data.put("changedUnclaimed", split.unclaimed());
-                data.put("changedUnclaimedBecause", "these changed while this hire ran, no call of any hire recorded writing them, and other hires "
-                    + "worked beside this one, so nothing says whose they are; they are not counted as this hire's");
             }
         });
         data.put("changedFilesBasis", ran.hire.getProposal().changed().basis());
