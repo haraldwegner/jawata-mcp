@@ -19,7 +19,7 @@ import org.jawata.mcp.change.RefactoringChangeCache;
 import org.jawata.mcp.change.RefactoringEngine;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.refactoring.JdtRefactoringEngine;
-import org.jawata.mcp.tools.AbstractApplyingRefactoringTool;
+import org.jawata.mcp.tools.AbstractRecordEndingTool;
 import org.jawata.mcp.tools.ToolKindDelegate;
 import org.jawata.mcp.tools.shared.FqnTarget;
 import org.jawata.mcp.tools.shared.HeadlessJdtConfig;
@@ -62,8 +62,16 @@ import com.fasterxml.jackson.databind.JsonNode;
  *       whose type is not visible where the class would live. The engine's message is returned
  *       as it stands, because a second check invented here could only say something vaguer.</li>
  * </ul>
+ *
+ * <h2>The class ends as a RECORD (28h z150)</h2>
+ *
+ * <p>Measured 2026-12-07: asked for getters and no setters, which is this row's default, JDT writes a class with private fields, one
+ * constructor that takes them all and a getter each, and JDT's own conversion to a record takes that class as it stands: the
+ * construction at every call site stays, the getter calls become the record's accessors. A parameter object is built once at the
+ * call and read, so a record is what it is, and this row goes on to it ({@link AbstractRecordEndingTool}). Asked for setters, or
+ * for no getters, the caller wanted another shape and gets the class, with the reason in the answer.</p>
  */
-public class IntroduceParameterObjectTool extends AbstractApplyingRefactoringTool
+public class IntroduceParameterObjectTool extends AbstractRecordEndingTool
         implements ToolKindDelegate {
 
     private final RefactoringEngine engine = new JdtRefactoringEngine();
@@ -213,6 +221,11 @@ public class IntroduceParameterObjectTool extends AbstractApplyingRefactoringToo
         extras.put("parametersGrouped", parameterCount);
         extras.put("topLevel", getBooleanParam(arguments, "topLevel", true));
         extras.put("filesAffected", ChangeEngine.affectedFilePaths(change, org.jawata.mcp.java.JavaChange.contextFor(service)).size());
+        writtenAsAClass(extras, getBooleanParam(arguments, "setters", false)
+            ? "setters=true was asked, and a record's values never change"
+            : !getBooleanParam(arguments, "getters", true)
+                ? "getters=false was asked, so the values are read as fields, and a record is read through its accessors"
+                : null);
         if (checked.hasWarnings()) {
             extras.put("warnings", checked.messages());
         }
@@ -220,5 +233,18 @@ public class IntroduceParameterObjectTool extends AbstractApplyingRefactoringToo
         String summary = "introduce parameter object " + className + " for "
             + method.getElementName() + " (" + parameterCount + " parameters grouped)";
         return Preparation.of(change, summary, extras);
+    }
+
+    /** After the class is written there is one change left on the way to the record: JDT's conversion of that class. */
+    @Override
+    protected ToTheRecord toTheRecord(IJdtService service, JsonNode arguments) throws Exception {
+        IMethod method = (IMethod) service.getElementAtPosition(Path.of(getStringParam(arguments, "filePath")),
+            getIntParam(arguments, "line", -1), getIntParam(arguments, "column", -1));
+        org.eclipse.jdt.core.IType owner = method.getDeclaringType();
+        String className = getStringParam(arguments, "className");
+        boolean topLevel = getBooleanParam(arguments, "topLevel", true);
+        return new ToTheRecord(List.of(() -> convertedToARecord(writtenType(owner, className, topLevel))),
+            "introduce parameter object " + className + " for " + method.getElementName() + ", as a record",
+            topLevel ? className + ".java" : null, method.getCompilationUnit());
     }
 }

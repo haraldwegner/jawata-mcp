@@ -289,7 +289,7 @@ class ExtractClassThenRecordTest {
         String address = flat("Address.java");
         String shipment = flat("Shipment.java");
         assertAll(
-            () -> assertEquals("record", data(response).get("extractedAs"), "the answer does not say a record was written: " + detail(response)),
+            () -> assertEquals("record", data(response).get("writtenAs"), "the answer does not say a record was written: " + detail(response)),
             () -> assertTrue(address.contains("record Address(String street, String city)"), "the extracted class is not a record of the two moved fields: " + address),
             () -> assertFalse(address.contains("setStreet") || address.contains("getStreet"), "the record still declares a bean's accessors: " + address),
             () -> assertTrue(shipment.contains("private final Address address;"),
@@ -316,7 +316,7 @@ class ExtractClassThenRecordTest {
 
         ToolResponse response = tool.execute(asked("Shipment", "Address", "street", "city"));
         assertTrue(response.isSuccess(), () -> "the extraction was refused: " + detail(response));
-        assertEquals("record", data(response).get("extractedAs"), "PROOF OF LIFE: this test is about undoing the record, and none was written: " + detail(response));
+        assertEquals("record", data(response).get("writtenAs"), "PROOF OF LIFE: this test is about undoing the record, and none was written: " + detail(response));
         String undoId = (String) data(response).get("undoChangeId");
         assertNotNull(undoId, "an applied change owes the handle that undoes it: " + detail(response));
 
@@ -337,7 +337,7 @@ class ExtractClassThenRecordTest {
         String route = flat("Route.java");
         String parcel = flat("Parcel.java");
         assertAll(
-            () -> assertEquals("record", data(response).get("extractedAs"), detail(response)),
+            () -> assertEquals("record", data(response).get("writtenAs"), detail(response)),
             () -> assertTrue(route.contains("record Route(String sender, String receiver)"), "the components are not in the order the fields were declared: " + route),
             () -> assertTrue(parcel.contains("this.route = new Route(sender, receiver); this.grams = grams; }"),
                 "the record is not built once, each value at its own component, with the other assignment kept: " + parcel),
@@ -353,7 +353,7 @@ class ExtractClassThenRecordTest {
         assertTrue(response.isSuccess(), () -> "the extraction was refused: " + detail(response));
         String customer = flat("Customer.java");
         assertAll(
-            () -> assertEquals("record", data(response).get("extractedAs"), detail(response)),
+            () -> assertEquals("record", data(response).get("writtenAs"), detail(response)),
             () -> assertTrue(flat("Contact.java").contains("record Contact(String name, String email)"), "no record of the two moved fields"),
             () -> assertTrue(customer.contains("this.contact = new Contact(Objects.requireNonNull(name), email.trim());"),
                 "the two checks are not the two arguments of the one construction, in their order: " + customer),
@@ -376,7 +376,7 @@ class ExtractClassThenRecordTest {
         String holder = Files.readString(fixtureFile, StandardCharsets.UTF_8).replaceAll("\\s+", " ");
         String record = Files.readString(fixtureFile.resolveSibling("Coordinates.java"), StandardCharsets.UTF_8).replaceAll("\\s+", " ");
         assertAll(
-            () -> assertEquals("record", data(response).get("extractedAs"), "no record, and the answer's reason is: " + data(response).get("whyNotARecord")),
+            () -> assertEquals("record", data(response).get("writtenAs"), "no record, and the answer's reason is: " + data(response).get("whyNotARecord")),
             () -> assertTrue(record.contains("record Coordinates(int x, int y)"), "the new file is not the record of the two fields: " + record),
             () -> assertTrue(holder.contains("this.coordinates = new Coordinates(x, y);"), "PointData does not build the record once: " + holder),
             () -> assertTrue(holder.contains("return coordinates.x();") && holder.contains("return coordinates.y();"),
@@ -392,7 +392,7 @@ class ExtractClassThenRecordTest {
         String extracted = flat(newTypeName + ".java");
         String reason = String.valueOf(data(response).get("whyNotARecord"));
         assertAll(
-            () -> assertEquals("class", data(response).get("extractedAs"), "a record was claimed: " + detail(response)),
+            () -> assertEquals("class", data(response).get("writtenAs"), "a record was claimed: " + detail(response)),
             () -> assertTrue(extracted.contains("class " + newTypeName) && extracted.contains(aSetter), "the extracted class is not the bean with its setters: " + extracted),
             () -> assertTrue(reason.contains(reasonNames), "the answer does not say why no record was written (wanted '" + reasonNames + "'): " + reason),
             () -> assertEquals(0, compileErrors(from + ".java"), "the old class does not compile: " + flat(from + ".java")),
@@ -442,7 +442,7 @@ class ExtractClassThenRecordTest {
         assertAll(
             () -> assertEquals(Boolean.FALSE, data(response).get("applied"), detail(response)),
             () -> assertNotNull(data(response).get("changeId"), "a staged change owes its id: " + detail(response)),
-            () -> assertEquals("class", data(response).get("extractedAs"), detail(response)),
+            () -> assertEquals("class", data(response).get("writtenAs"), detail(response)),
             () -> assertTrue(String.valueOf(data(response).get("whyNotARecord")).contains("auto_apply"),
                 "the answer does not say that the record is written only when the change is applied at once: " + detail(response)),
             () -> assertEquals(before, Files.readString(pkg.resolve("Shipment.java"), StandardCharsets.UTF_8), "a staged change wrote the file"),

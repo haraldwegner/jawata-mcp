@@ -23,7 +23,7 @@ public class ParameterObjectTargets {
      * @param parameterObject TODO
      */
     public String describeDelivery(DeliveryAddress parameterObject) {
-        return parameterObject.getCity() + "/" + parameterObject.getStreet() + "/" + parameterObject.getPostcode();
+        return parameterObject.city() + "/" + parameterObject.street() + "/" + parameterObject.postcode();
     }
 
     /** One parameter is not a group, and this is the refusal. */
@@ -50,26 +50,5 @@ public class ParameterObjectDesk {
 === DeliveryAddress.java ===
 package com.example;
 
-public class DeliveryAddress {
-    private String city;
-    private String street;
-    private int postcode;
-
-    public DeliveryAddress(String city, String street, int postcode) {
-        this.city = city;
-        this.street = street;
-        this.postcode = postcode;
-    }
-
-    public String getCity() {
-        return city;
-    }
-
-    public String getStreet() {
-        return street;
-    }
-
-    public int getPostcode() {
-        return postcode;
-    }
+public record DeliveryAddress(String city, String street, int postcode) {
 }
