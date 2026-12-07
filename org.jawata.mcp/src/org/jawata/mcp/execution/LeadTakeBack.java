@@ -34,7 +34,7 @@ public final class LeadTakeBack {
     }
 
     /** The lead's plan id and every ended hire's plan id that its lead chain reaches, repeated until nothing grows. */
-    private static Set<String> treeOf(String leadPlan, List<HireRegistry.Event> ended) {
+    public static Set<String> treeOf(String leadPlan, List<HireRegistry.Event> ended) {
         Set<String> owners = new HashSet<>(Set.of(leadPlan));
         boolean grew = true;
         while (grew) {

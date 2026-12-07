@@ -1545,21 +1545,15 @@ public class HireTool extends NeutralTool {
 
     /**
      * The files named as changed by the answers of the hires this lead started, directly or through other hires: an event belongs to the lead when its
-     * lead id is the lead's plan id or the plan id of a hire already shown to belong to it (28h Stage 27, z53).
+     * lead id is the lead's plan id or the plan id of a hire already shown to belong to it (28h Stage 27, z53). The tree is the one the lead's
+     * take-back asks too ({@link org.jawata.mcp.execution.LeadTakeBack#treeOf}), computed in one place (2b_0, the architect's C2b finding 8).
      */
     private static Set<String> pathsChangedByHiresOf(String leadPlan, List<HireRegistry.Event> ended) {
-        Set<String> owners = new java.util.HashSet<>(Set.of(leadPlan));
+        Set<String> tree = org.jawata.mcp.execution.LeadTakeBack.treeOf(leadPlan, ended);
         Set<String> paths = new java.util.HashSet<>();
-        boolean grew = true;
-        while (grew) {
-            grew = false;
-            for (HireRegistry.Event event : ended) {
-                if (owners.contains(event.leadId()) && owners.add(event.planId())) {
-                    grew = true;
-                    if (event.answer() != null) {
-                        event.answer().path("changedFiles").forEach(file -> paths.add(file.asText()));
-                    }
-                }
+        for (HireRegistry.Event event : ended) {
+            if (!event.planId().equals(leadPlan) && tree.contains(event.planId()) && event.answer() != null) {
+                event.answer().path("changedFiles").forEach(file -> paths.add(file.asText()));
             }
         }
         return paths;
