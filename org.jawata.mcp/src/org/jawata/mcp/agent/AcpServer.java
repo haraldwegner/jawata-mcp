@@ -840,7 +840,8 @@ public final class AcpServer {
                 : HireRegistry.shared().isRunningPlan(event.leadId());
             if (own || !aLeadTakesIt) {
                 deliver(session, event, own ? ""
-                    : "Note: this hire was started by " + HireRegistry.shared().labelOf(event.leadId()) + ", which has ended, so its report comes to you.\n");            }
+                    : "Note: this hire was started by " + HireRegistry.shared().labelOf(event.leadId()) + ", which has ended, so its report comes to you.\n");
+            }
         }
     }
 
