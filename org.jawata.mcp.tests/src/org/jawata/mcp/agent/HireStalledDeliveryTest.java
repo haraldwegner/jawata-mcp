@@ -130,4 +130,36 @@ class HireStalledDeliveryTest {
                 "the turn does not say which hire has gone quiet: " + prompts),
             () -> assertEquals(promptsBefore + 1, prompts.size(), "CONTROL: a hire that was not started in the background was given a turn too: " + prompts));
     }
+
+    @Test
+    @DisplayName("28hb-13 (K11): main is given a turn when its project manager is sent back to one step of its plan for the second time, naming the step and the count; the first send-back gives none")
+    void mainIsToldWhenItsPmComesBackToOneStepASecondTime() throws Exception {
+        ceilingBefore = HireRegistry.shared().quietCeiling();
+        connect();
+        ObjectNode params = JSON.createObjectNode().put("sessionId", session);
+        params.putArray("prompt").addObject().put("type", "text").put("text", "start the sprint");
+        server.receive(JsonRpcMessage.request(2, "session/prompt", params));
+        String pmPlan = "k11-delivery-pm-plan";
+        aHireIsOut("pm", "k11 the sprint", pmPlan, true);
+        org.jawata.mcp.learn.PlanLedger plans = new org.jawata.mcp.learn.PlanLedger();
+        plans.ownedBy(plans.openSprint("the sprint of k11", List.of(
+            new org.jawata.mcp.learn.PlannedStep("Compile", "compile_workspace", JSON.createObjectNode(), null, false, false),
+            new org.jawata.mcp.learn.PlannedStep("Test", "run_tests", JSON.createObjectNode(), null, false, false))), pmPlan);
+        int promptsBefore = prompts.size();
+
+        org.jawata.mcp.execution.PlanStandingSendBack.of(plans, HireRegistry.shared(), pmPlan);
+        Thread.sleep(400);
+        int afterTheFirst = prompts.size();
+        org.jawata.mcp.execution.PlanStandingSendBack.of(plans, HireRegistry.shared(), pmPlan);
+        boolean told = waitUntil(() -> prompts.size() > promptsBefore, 10);
+        Thread.sleep(300);
+
+        String last = prompts.get(prompts.size() - 1);
+        assertAll(
+            () -> assertEquals(promptsBefore, afterTheFirst, "the first send-back gave main a turn: " + prompts),
+            () -> assertTrue(told, "main was not given a turn at the second send-back"),
+            () -> assertTrue(told && last.contains("second time") && last.contains("pm"), "the turn does not say that the pm came back a second time: " + last),
+            () -> assertTrue(told && last.contains("Compile"), "the turn does not name the step the plan stands at: " + last),
+            () -> assertEquals(promptsBefore + 1, prompts.size(), "main was given more than one turn for it: " + prompts));
+    }
 }

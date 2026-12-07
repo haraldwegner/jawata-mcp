@@ -258,4 +258,37 @@ class PlanStandingReturnsTest {
             () -> assertEquals(Optional.empty(), PlanStandingSendBack.of(plans, hires, lead), "a lead without a plan was sent back"),
             () -> assertTrue(plans.standingOf(lead).isEmpty(), "a lead without a plan has a standing"));
     }
+
+    @Test
+    @DisplayName("28hb-13 (K11): the second send-back at one step is told to whoever hired the pm, once, with the count; the first and the third are not told")
+    void theSecondSendBackIsToldToThePmsHirerOnce() {
+        PlanLedger plans = new PlanLedger();
+        String pmPlan = "k11-pm-plan";
+        threeSteps(plans, pmPlan);
+        List<HireRegistry.Event> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Runnable unsubscribe = hires.subscribe(heard::add);
+        try (HireRegistry.Registration pm = hires.begin("pm", "k11 the sprint", "", "k11-main", Optional.empty())) {
+            hires.planOpened(pmPlan);
+
+            PlanStandingSendBack.of(plans, hires, pmPlan);
+            long afterTheFirst = heard.stream().filter(event -> "returned".equals(event.kind()) && pmPlan.equals(event.planId())).count();
+            PlanStandingSendBack.of(plans, hires, pmPlan);
+            long afterTheSecond = heard.stream().filter(event -> "returned".equals(event.kind()) && pmPlan.equals(event.planId())).count();
+            PlanStandingSendBack.of(plans, hires, pmPlan);
+            long afterTheThird = heard.stream().filter(event -> "returned".equals(event.kind()) && pmPlan.equals(event.planId())).count();
+
+            Optional<HireRegistry.Event> told = heard.stream().filter(event -> "returned".equals(event.kind())).findFirst();
+            assertAll(
+                () -> assertEquals(0, afterTheFirst, "the first send-back was told"),
+                () -> assertEquals(1, afterTheSecond, "the second send-back at the same step was not told"),
+                () -> assertEquals(1, afterTheThird, "the third send-back was told again"),
+                () -> assertEquals("k11-main", told.map(HireRegistry.Event::leadId).orElse(""), "it was not told as a hire of the pm's hirer"),
+                () -> assertEquals("pm", told.map(HireRegistry.Event::seat).orElse(""), "the event does not name the pm's seat"),
+                () -> assertEquals(2, told.map(event -> event.answer().path("returns").asInt()).orElse(0), "the event does not carry the count"),
+                () -> assertEquals("Compile", told.map(event -> event.answer().path("next").path("title").asText()).orElse(""),
+                    "the event does not carry the step the plan stands at"));
+        } finally {
+            unsubscribe.run();
+        }
+    }
 }

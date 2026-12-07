@@ -832,7 +832,7 @@ public final class AcpServer {
         // A hire the session's own brain started in the background reports back to that brain as a new turn. A hire of a lead that is still running
         // is that lead's to receive; a hire of a lead that has ended has nobody above it to read its report but the chat, so it comes to the
         // principal, with a line saying whose hire it was (Stage 24, M14).
-        if (("finished".equals(event.kind()) || "stalled".equals(event.kind())) && event.background()) {
+        if (("finished".equals(event.kind()) || "stalled".equals(event.kind()) || "returned".equals(event.kind())) && event.background()) {
             boolean own = session.id().equals(event.leadId()) || HireRegistry.shared().isRoot(event.leadId());
             // A finished report whose lead has ended is taken by the nearest lead above that still runs (D55); the chat gets it only when none does.
             boolean aLeadTakesIt = "finished".equals(event.kind()) ? HireRegistry.shared().runningLeadAtOrAbove(event.leadId()).isPresent()
@@ -872,12 +872,26 @@ public final class AcpServer {
         // This connection has taken the report, so the registry no longer keeps it for a connection opened later; a hire that has only gone
         // quiet has no report yet and keeps nothing (28h Stage 27, z28).
         boolean quiet = "stalled".equals(event.kind());
-        if (!quiet) {
+        // 28hb-13 (K11): a pm sent back to one step of its plan for the second time has no report yet either; main hears of it as a turn
+        boolean returned = "returned".equals(event.kind());
+        if (!quiet && !returned) {
             HireRegistry.shared().markDelivered(event);
         }
+        String who = event.name() + " · " + event.seat();
         aTurnOfItsOwn(session,
-            quiet ? "[" + event.name() + " · " + event.seat() + " has gone quiet]" : "[report of " + event.name() + " · " + event.seat() + "]",
-            () -> note + (quiet ? quietNotice(event) : reportOf(session, event)));
+            quiet ? "[" + who + " has gone quiet]" : returned ? "[" + who + " is at the same step a second time]" : "[report of " + who + "]",
+            () -> note + (quiet ? quietNotice(event) : returned ? returnedNotice(event) : reportOf(session, event)));
+    }
+
+    /**
+     * What the brain is told when a lead it hired was sent back to one step of the plan it entered for the second time without passing it
+     * (28hb-13): who, where the plan stands, that the lead still runs, and what can be done. Information from the engine, not an instruction.
+     */
+    private String returnedNotice(HireRegistry.Event event) {
+        return "A lead you hired has come back to the same step a second time: " + event.name() + " · " + event.seat() + " ended a turn with "
+            + "that step of its plan still open and was sent back to it by the engine, for the second time with no step passed in between. "
+            + org.jawata.mcp.execution.HireReport.standingLine(event.answer()) + "\nIt is still running, and this is information from the engine, "
+            + "not an instruction. Tell the person; you can ask the lead what blocks it (hire with action ask), stop it, or leave it.";
     }
 
     /**

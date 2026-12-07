@@ -33,7 +33,13 @@ public final class PlanStandingSendBack {
             .filter(standing -> hires.runningNamesFor(leadPlanId).isEmpty())
             .filter(standing -> hires.replacementNotice(leadPlanId).isEmpty())
             .flatMap(standing -> plans.noteReturn(leadPlanId))
-            .map(standing -> new AcpBrainSession.OpenCheck(standing.passed(),
-                HireReport.standingLine(JSON.valueToTree(standing.asMap())) + "\n" + DO_IT, true));
+            .map(standing -> {
+                // 28hb-13 (K11): at the second return to one step whoever hired this lead is told, once; a later return is in the lead's own report
+                if (standing.returns() == 2) {
+                    hires.tellSentBackAgain(leadPlanId, standing.asMap());
+                }
+                return new AcpBrainSession.OpenCheck(standing.passed(),
+                    HireReport.standingLine(JSON.valueToTree(standing.asMap())) + "\n" + DO_IT, true);
+            });
     }
 }

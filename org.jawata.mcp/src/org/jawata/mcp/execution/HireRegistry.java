@@ -1377,6 +1377,21 @@ public final class HireRegistry {
     }
 
     /**
+     * Tells whoever hired the running hire of this plan that the hire was sent back to one step of the plan it entered for the second time
+     * (28hb-13): the event's kind is "returned" and its answer is where the plan stands, the count of returns with it. Nothing is told when no
+     * hire of that plan runs.
+     */
+    public void tellSentBackAgain(String planId, java.util.Map<String, Object> standing) {
+        for (Running hire : running) {
+            if (!planId.isEmpty() && planId.equals(hire.planId)) {
+                tell(new Event("returned", hire.planId, hire.name, hire.seat, hire.brief, hire.leadId,
+                    new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(standing), hire.background));
+                return;
+            }
+        }
+    }
+
+    /**
      * The running hires this caller issued, in the order they began, each with its plan id beside its line (28hb-69): whoever needs the plan id,
      * to ask for the hire's facts, takes it from here and does not read it back out of the line.
      */
