@@ -110,11 +110,13 @@ public final class ForkedTestRunner {
         public List<CaseResult> failures = new ArrayList<>();
         public String stdoutTail = "";
         public String stderrTail = "";
+        /** Why the run was never started (28h-bugfixes H28): its wait for the machine passed its limit, or it was cancelled while it waited; null for a run that started. */
+        public String notStarted;
         /** Package-private: run-finish event observed in the event stream. */
         boolean runFinishSeen;
     }
 
-    /** Thrown when the session limit is reached — an honest bound, not a queue. */
+    /** Thrown when a run waited for the machine past its limit and was not started (28h-bugfixes H28; a run past the limit was refused at once before). */
     public static final class SessionLimitException extends Exception {
         SessionLimitException(String msg) { super(msg); }
     }
@@ -124,6 +126,14 @@ public final class ForkedTestRunner {
         private final java.util.concurrent.Future<Result> future;
         private final java.util.concurrent.atomic.AtomicReference<Process> processRef;
         private volatile boolean cancelRequested;
+        /** The run's wait for the machine, set right after the fork was asked for; null for a session made without one. */
+        volatile Waiting waiting;
+
+        /** What the run is waiting for when the machine has not admitted it yet (28h-bugfixes H28); null once it runs or has ended. */
+        public String waitingFor() {
+            Waiting wait = waiting;
+            return wait == null || future.isDone() ? null : wait.waitingFor();
+        }
 
         RunningSession(java.util.concurrent.Future<Result> future,
                        java.util.concurrent.atomic.AtomicReference<Process> processRef) {
@@ -188,26 +198,97 @@ public final class ForkedTestRunner {
         return java.util.Optional.empty();
     }
 
-    public Result run(Spec spec) throws IOException, InterruptedException, SessionLimitException {
-        return start(spec).await();
+    /** How often a waiting run looks at the machine again, in milliseconds. */
+    private static final long LOOK_AGAIN_MILLIS = 250;
+
+    /** The reading of the machine's available memory a run is admitted on; replaced only by a test. */
+    static volatile java.util.function.Supplier<java.util.OptionalLong> memoryReading = MachineMemory::availableMb;
+
+    /**
+     * One run's wait for the machine (28h-bugfixes H28, his sign-off of 2026-12-07: "a test run past the limit waits its turn instead of
+     * being refused"). A run is admitted when the machine has the memory a runner JVM needs and a session slot is free. Until then it waits
+     * and looks again; it gives up, with the reason said, when the wait passes its limit or the run is cancelled.
+     */
+    static final class Waiting {
+
+        private final java.util.function.Supplier<java.util.OptionalLong> availableMb;
+        private final long floorMb;
+        private final Semaphore slots;
+        private final long limitMillis;
+        private final long lookAgainMillis;
+        /** What the run is waiting for at this moment; null before its first look, once it is admitted and once it gave up. */
+        private volatile String waitingFor;
+
+        Waiting(java.util.function.Supplier<java.util.OptionalLong> availableMb, long floorMb, Semaphore slots, long limitMillis, long lookAgainMillis) {
+            this.availableMb = availableMb;
+            this.floorMb = floorMb;
+            this.slots = slots;
+            this.limitMillis = limitMillis;
+            this.lookAgainMillis = lookAgainMillis;
+        }
+
+        /** Empty once the run is admitted, a slot then being held for it; otherwise why it was not started, and no slot is held. */
+        java.util.Optional<String> forTheMachine(java.util.function.BooleanSupplier cancelled) throws InterruptedException {
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMillis);
+            try {
+                while (true) {
+                    if (cancelled.getAsBoolean()) {
+                        return java.util.Optional.of("the run was cancelled while it waited for the machine, so it was not started");
+                    }
+                    java.util.Optional<String> memory = refuseForMemory(availableMb.get(), floorMb);
+                    if (memory.isEmpty() && slots.tryAcquire(lookAgainMillis, TimeUnit.MILLISECONDS)) {
+                        return java.util.Optional.empty();
+                    }
+                    waitingFor = memory.orElse("every one of the test sessions that may run at once is running");
+                    if (System.nanoTime() >= deadline) {
+                        return java.util.Optional.of("the run waited " + (limitMillis / 1000) + " seconds for the machine and was not started: " + waitingFor);
+                    }
+                    if (memory.isPresent()) {
+                        Thread.sleep(lookAgainMillis);
+                    }
+                }
+            } finally {
+                waitingFor = null;
+            }
+        }
+
+        String waitingFor() {
+            return waitingFor;
+        }
     }
 
-    /** Fork the run asynchronously; the session limit is checked here, synchronously. */
-    public RunningSession start(Spec spec) throws InterruptedException, SessionLimitException {
-        java.util.Optional<String> outOfMemory = refuseForMemory(MachineMemory.availableMb(), MIN_FREE_MEMORY_MB);
-        if (outOfMemory.isPresent()) {
-            throw new SessionLimitException(outOfMemory.get());
+    /**
+     * Runs the tests and waits for the result. A run the machine did not admit within its wait was not started, and that is said by the
+     * exception, never by a result of zero tests.
+     */
+    public Result run(Spec spec) throws IOException, InterruptedException, SessionLimitException {
+        Result result = start(spec).await();
+        if (result.notStarted != null) {
+            throw new SessionLimitException(result.notStarted);
         }
-        if (!SESSIONS.tryAcquire(5, TimeUnit.SECONDS)) {
-            throw new SessionLimitException("Concurrent test-session limit ("
-                + MAX_CONCURRENT_SESSIONS + ") reached; retry after a running session finishes.");
-        }
+        return result;
+    }
+
+    /**
+     * Forks the run asynchronously and returns at once. The run first waits its turn for the machine (28h-bugfixes H28), at most as long as it
+     * may itself run ({@link Spec#timeoutSeconds}); a run that is not admitted in that time, or is cancelled while it waits, ends with
+     * {@link Result#notStarted} saying why.
+     */
+    public RunningSession start(Spec spec) {
+        Waiting waiting = new Waiting(memoryReading, MIN_FREE_MEMORY_MB, SESSIONS, TimeUnit.SECONDS.toMillis(spec.timeoutSeconds), LOOK_AGAIN_MILLIS);
         var processRef = new java.util.concurrent.atomic.AtomicReference<Process>();
-        RunningSession[] holder = new RunningSession[1];
+        var holder = new java.util.concurrent.atomic.AtomicReference<RunningSession>();
         java.util.concurrent.Future<Result> future = RUNNER_POOL.submit(() -> {
+            java.util.Optional<String> notStarted = waiting.forTheMachine(() -> holder.get() != null && holder.get().cancelRequested);
+            if (notStarted.isPresent()) {
+                Result none = new Result();
+                none.notStarted = notStarted.get();
+                none.cancelled = holder.get() != null && holder.get().cancelRequested;
+                return none;
+            }
             try {
                 Result r = launch(spec, processRef);
-                if (holder[0] != null && holder[0].cancelRequested) {
+                if (holder.get() != null && holder.get().cancelRequested) {
                     r.cancelled = true;
                     r.evidenceFinalized = false;
                 }
@@ -217,7 +298,8 @@ public final class ForkedTestRunner {
             }
         });
         RunningSession session = new RunningSession(future, processRef);
-        holder[0] = session;
+        session.waiting = waiting;
+        holder.set(session);
         return session;
     }
 

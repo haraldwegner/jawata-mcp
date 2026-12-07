@@ -61,4 +61,23 @@ class RunTestsStatesItsErrorCountTest {
             () -> assertEquals(OptionalLong.empty(), gateReads(timedOut), "timed out"),
             () -> assertEquals(OptionalLong.empty(), gateReads(abnormal), "the runner ended abnormally"));
     }
+
+    @Test
+    @DisplayName("28h-bugfixes H28: a run that waited for the machine and was never started says so in its summary and its note, names no exit status, and states no count")
+    @SuppressWarnings("unchecked")
+    void aRunThatWasNotStartedSaysSo() {
+        ForkedTestRunner.Result waited = new ForkedTestRunner.Result();
+        waited.notStarted = "the run waited 120 seconds for the machine and was not started: this machine has 200 MB of memory available";
+        Map<String, Object> data = new LinkedHashMap<>();
+
+        RunTestsTool.appendResult(data, waited);
+
+        Map<String, Object> summary = (Map<String, Object>) data.get("summary");
+        String note = String.valueOf(summary.get("evidenceNote"));
+        assertAll(
+            () -> assertEquals(waited.notStarted, summary.get("notStarted"), "the summary does not carry why the run was not started: " + summary),
+            () -> assertEquals(true, note.startsWith("The run was NOT STARTED") && note.contains("200 MB"), "the note does not say that no run was started: " + note),
+            () -> assertEquals(false, note.contains("exit"), "a run that forked no runner is given an exit status: " + note),
+            () -> assertEquals(OptionalLong.empty(), gateReads(waited), "a run that was not started states an error count"));
+    }
 }

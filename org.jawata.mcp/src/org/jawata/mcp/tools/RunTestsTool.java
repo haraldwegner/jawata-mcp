@@ -458,14 +458,10 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
                 session.frameworkLabel = frameworkLabel;
                 session.selection = selection;
                 spec.eventConsumer = session::onEvent;
-                ForkedTestRunner.RunningSession running;
-                try {
-                    running = new ForkedTestRunner().start(spec);
-                    session.attach(running);
-                } catch (ForkedTestRunner.SessionLimitException limit) {
-                    sessions.remove(session.id);
-                    return ToolResponse.invalidParameter("concurrency", limit.getMessage());
-                }
+                // 28h-bugfixes H28: a run past the machine's limit is not refused here any more; it waits its turn inside its session, which
+                // answers QUEUED until the machine admits it and says why it was not started when the wait passes its limit.
+                ForkedTestRunner.RunningSession running = new ForkedTestRunner().start(spec);
+                session.attach(running);
                 if (withCoverage) {
                     // Finalize the artifact when the async run completes.
                     Thread finalizer = new Thread(() -> {
@@ -2059,7 +2055,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             // Give the reap a moment so the response can carry the final
             // (honestly partial) result instead of a still-RUNNING state.
             long deadline = System.currentTimeMillis() + 5000;
-            while ("RUNNING".equals(session.state()) && System.currentTimeMillis() < deadline) {
+            while (java.util.Set.of("RUNNING", "QUEUED").contains(session.state()) && System.currentTimeMillis() < deadline) {
                 try {
                     Thread.sleep(100);
                 } catch (InterruptedException ie) {
@@ -2074,6 +2070,11 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
         data.put("action", action);
         data.put("sessionId", sid);
         data.put("state", session.state());
+        // 28h-bugfixes H28: a run that waits its turn says what it waits for, so a caller that polls does not read silence as a hang.
+        String waitingFor = session.waitingFor();
+        if (waitingFor != null) {
+            data.put("waitingFor", waitingFor);
+        }
         data.put("framework", session.frameworkLabel);
         // status/cancel is where an async caller READS the totals, so it is
         // where a narrowing has to be visible. Putting it only on the start
@@ -2132,9 +2133,15 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
         if (r.timedOut) summary.put("timedOut", true);
         if (r.cancelled) summary.put("cancelled", true);
         summary.put("evidenceFinalized", r.evidenceFinalized);
+        if (r.notStarted != null) {
+            summary.put("notStarted", r.notStarted);
+        }
         if (!r.evidenceFinalized) {
             String note;
-            if (r.cancelled) {
+            if (r.notStarted != null) {
+                // 28h-bugfixes H28: no runner was started, so there is no exit status and no partial count to speak of.
+                note = "The run was NOT STARTED: " + r.notStarted + ". No test ran, so the zeros below are not a result.";
+            } else if (r.cancelled) {
                 note = "The run was CANCELLED and the runner reaped — counts are the "
                     + "partial events seen before the kill; evidence was NOT finalized.";
             } else if (r.timedOut) {

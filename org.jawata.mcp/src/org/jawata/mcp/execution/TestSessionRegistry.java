@@ -86,8 +86,17 @@ public final class TestSessionRegistry {
 
         public String state() {
             ForkedTestRunner.RunningSession h = handle;
-            if (h == null || !h.isDone()) return "RUNNING";
+            if (h == null || !h.isDone()) {
+                // 28h-bugfixes H28: a run the machine has not admitted yet is waiting its turn, which is said apart from running.
+                return h != null && h.waitingFor() != null ? "QUEUED" : "RUNNING";
+            }
             return h.isCancelRequested() ? "CANCELLED" : "FINISHED";
+        }
+
+        /** What a queued run is waiting for, in words; null for a run that is not queued. */
+        public String waitingFor() {
+            ForkedTestRunner.RunningSession h = handle;
+            return h == null ? null : h.waitingFor();
         }
 
         public ForkedTestRunner.Result resultNow() {
