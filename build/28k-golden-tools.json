@@ -649,6 +649,10 @@
      "description": "forbidden_edge: source package prefix.",
      "type": "string"
     },
+    "full": {
+     "description": "Family sweeps: return every finding instead of the top 10.",
+     "type": "boolean"
+    },
     "includeTests": {
      "description": "Smell kinds and forbidden_edge: include test sources (default false).",
      "type": "boolean"
@@ -709,7 +713,7 @@
      "type": "string"
     },
     "limit": {
-     "description": "Max findings (family default 100; single kind all).",
+     "description": "Max findings (family default 10, highest severity first, with byKind counts; single kind all).",
      "type": "integer"
     },
     "maxFields": {
