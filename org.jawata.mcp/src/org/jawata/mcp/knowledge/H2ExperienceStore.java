@@ -2040,6 +2040,9 @@ public final class H2ExperienceStore implements ExperienceStore {
      * that no longer exist are skipped silently: a nominator working from
      * vectors can legitimately name a row deleted since, and that is a smaller
      * set, never a wrong answer.</p>
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty list (28h-bugfixes 2b_0 S2).</p>
      */
     @Override
     public List<StoredEntry> byIds(List<String> ids) {
@@ -2049,7 +2052,7 @@ public final class H2ExperienceStore implements ExperienceStore {
         Map<String, StoredEntry> found = new LinkedHashMap<>();
         String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
         try {
-            withRead("look entries up by id", c -> {
+            StoreReadLimit.run(() -> withRead("look entries up by id", c -> {
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT " + ALL_COLUMNS + " FROM experience_entry WHERE id IN ("
                             + placeholders + ")")) {
@@ -2064,7 +2067,9 @@ public final class H2ExperienceStore implements ExperienceStore {
                     }
                 }
                 return null;
-            });
+            }));
+        } catch (StoreReadLimit.StoreNotAnsweringException notAnswering) {
+            throw notAnswering;
         } catch (RuntimeException e) {
             log.error("byIds lookup FAILED; semantic nomination contributes nothing"
                 + " for this cue rather than a partial list", e);
@@ -2165,13 +2170,16 @@ public final class H2ExperienceStore implements ExperienceStore {
      * the fourth used the constant. A second export written out longhand would
      * be the next one, and its loss would be permanent — the rows are gone by
      * the time anybody reads the archive.</p>
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}, so the delete that asked for the undo stops.</p>
      */
     public List<Map<String, Object>> exportByIds(List<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
         String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
-        return exportWhere("id IN (" + placeholders + ")", new ArrayList<>(ids));
+        return StoreReadLimit.run(() -> exportWhere("id IN (" + placeholders + ")", new ArrayList<>(ids)));
     }
 
     @SuppressWarnings("unchecked")

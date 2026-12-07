@@ -72,6 +72,28 @@ class H2ExperienceStoreReadIsBoundedTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2b_0 S2 (28hb-61): a byIds read held by the pool throws after 10 seconds, not an empty list")
+    void byIdsOnAStuckStoreThrowsAfterTheLimit() throws Exception {
+        holdPooledReads();
+        assertStoreDoesNotAnswer(() -> store.byIds(List.of("any-id")));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2b_0 S2 (28hb-61): an exportByIds read held by the pool throws after 10 seconds")
+    void exportByIdsOnAStuckStoreThrowsAfterTheLimit() throws Exception {
+        holdPooledReads();
+        assertStoreDoesNotAnswer(() -> store.exportByIds(List.of("any-id")));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2b_0 S2 (28hb-61): on a healthy store byIds and exportByIds still answer")
+    void byIdReadsAnswerOnAHealthyStore() {
+        String id = store.put(sampleEntry());
+        assertEquals(1, store.byIds(List.of(id, "no-such-id")).size(), "byIds finds the stored entry and skips the unknown id");
+        assertEquals(1, store.exportByIds(List.of(id)).size(), "exportByIds exports the stored entry");
+    }
+
+    @Test
     @DisplayName("28h z191: on a healthy store count, get and stats still answer")
     void readsAnswerOnAHealthyStore() {
         String id = store.put(sampleEntry());
