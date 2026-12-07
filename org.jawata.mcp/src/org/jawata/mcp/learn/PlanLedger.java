@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
@@ -360,9 +362,12 @@ public final class PlanLedger {
      *
      * @param sessionId the caller's session id; a hired brain's is its plan's value
      * @param judge     reads the answer of the call as an outcome of the step
+     * @param answersForEndedOwner whether the caller answers for a plan whose recorded owner is this one: true when that owner is a hire that
+     *     has ended and the caller is the chat it traces back to (28hb-122: the plan a stopped pm entered could be moved by nobody, while the
+     *     engine sent main to its steps); a plan whose owner still runs stays its owner's
      */
     public synchronized void offerOwnCall(String sessionId, String tool, JsonNode arguments,
-            java.util.function.Function<GatedStep, GateOutcome> judge) {
+            Function<GatedStep, GateOutcome> judge, Predicate<String> answersForEndedOwner) {
         if (sessionId == null) {
             return;
         }
@@ -371,7 +376,8 @@ public final class PlanLedger {
             // Phase 1b H2c: a hired brain's own calls carry its plan's id as the session, and a plan a lead or main entered with plan_steps
             // belongs to the session that entered it: that session's own call of the step's gate moves it too, which it never did (28hb-54).
             boolean itsOwnSession = plan.getKey().value().equals(sessionId);
-            boolean ownedByTheCaller = !sessionId.isEmpty() && sessionId.equals(entry.owner);
+            boolean ownedByTheCaller = !sessionId.isEmpty()
+                && (sessionId.equals(entry.owner) || !entry.owner.isEmpty() && answersForEndedOwner.test(entry.owner));
             if (!itsOwnSession && !ownedByTheCaller) {
                 continue;
             }

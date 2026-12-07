@@ -723,6 +723,21 @@ public final class HireRegistry {
     }
 
     /**
+     * Whether {@code caller} answers for the plan a hire entered, now that the hire has ended (28hb-122): the caller is a chat, the plan's owner
+     * is a hire's plan id that no running hire has, and that hire's chain of hirers ends at this chat. The plan a stopped pm entered was listed
+     * to its chat as that chat's next step, and no call could move it. A plan whose owner still runs is never answered for by anyone else.
+     *
+     * @param caller the session id of the call
+     * @param owner  the recorded owner of the plan
+     */
+    public boolean answersForEndedHire(String caller, String owner) {
+        if (caller == null || caller.isEmpty() || owner == null || !owner.startsWith("plan-") || isRunningPlan(owner) || !isRoot(caller)) {
+            return false;
+        }
+        return rootOf(owner).equals(rootOf(caller));
+    }
+
+    /**
      * The id at the top of the chain of hires that led to this caller: when the caller is itself a hire's plan id the chain goes on to whoever
      * issued that hire, and it ends at an id no hire has, which for a hire that traces back to the person's chat is that chat's session id.
      */

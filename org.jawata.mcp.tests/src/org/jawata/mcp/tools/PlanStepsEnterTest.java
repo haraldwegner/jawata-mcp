@@ -108,7 +108,7 @@ class PlanStepsEnterTest {
             () -> assertEquals(1, ledger.passedOutcomes(id).size(), "the passed step was lost"),
             () -> assertEquals(1, ledger.planCount()));
         ledger.offerOwnCall(newPm, "get_diagnostics", JSON.createObjectNode(),
-            step -> new org.jawata.mcp.step.GateOutcome("get_diagnostics", JSON.createObjectNode(), 0, true));
+            step -> new org.jawata.mcp.step.GateOutcome("get_diagnostics", JSON.createObjectNode(), 0, true), owner -> false);
         assertEquals(2, ledger.passedOutcomes(id).size(), "the new pm's own gate call did not count for the plan it took over");
 
         String other ="{\"action\":\"enter\",\"name\":\"h17 running\",\"steps\":[{\"title\":\"A\",\"check\":{\"tool\":\"compile_workspace\"}}]}";

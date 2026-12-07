@@ -81,16 +81,33 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
         ledger.ownedBy(plan, "principal-owner");
         java.util.function.Function<GatedStep, GateOutcome> passes = step -> new GateOutcome(step.tool(), step.gateArguments(), 0, true);
 
-        ledger.offerOwnCall("principal-stranger", "compile_workspace", json("{\"scope\":\"main\"}"), passes);
+        ledger.offerOwnCall("principal-stranger", "compile_workspace", json("{\"scope\":\"main\"}"), passes, owner -> false);
         int byAStranger = ledger.currentStep(plan).orElseThrow();
-        ledger.offerOwnCall("", "compile_workspace", json("{\"scope\":\"main\"}"), passes);
+        ledger.offerOwnCall("", "compile_workspace", json("{\"scope\":\"main\"}"), passes, owner -> false);
         int bySomeoneUnnamed = ledger.currentStep(plan).orElseThrow();
-        ledger.offerOwnCall("principal-owner", "compile_workspace", json("{\"scope\":\"main\"}"), passes);
+        ledger.offerOwnCall("principal-owner", "compile_workspace", json("{\"scope\":\"main\"}"), passes, owner -> false);
 
         assertAll(
             () -> assertEquals(-1, byAStranger, "CONTROL: a session that does not own the plan moved it"),
             () -> assertEquals(-1, bySomeoneUnnamed, "CONTROL: a call with no session id moved a plan"),
             () -> assertEquals(0, ledger.currentStep(plan).orElseThrow(), "the owner's own call of the step's gate did not move its plan"));
+    }
+
+    @Test
+    @DisplayName("28hb-122: the plan a hire entered moves with the call of the chat that answers for it once that hire has ended; another chat's call moves nothing")
+    void anEndedHiresPlanMovesWithTheCallOfTheChatThatAnswersForIt() {
+        // The plan a stopped pm entered was listed to main as main's next step, and main's call of its gate moved nothing.
+        PlanId plan = twoSteps();
+        ledger.ownedBy(plan, "plan-ended-pm");
+        java.util.function.Function<GatedStep, GateOutcome> passes = step -> new GateOutcome(step.tool(), step.gateArguments(), 0, true);
+
+        ledger.offerOwnCall("principal-other", "compile_workspace", json("{\"scope\":\"main\"}"), passes, owner -> false);
+        int byAnotherChat = ledger.currentStep(plan).orElseThrow();
+        ledger.offerOwnCall("principal-main", "compile_workspace", json("{\"scope\":\"main\"}"), passes, owner -> owner.equals("plan-ended-pm"));
+
+        assertAll(
+            () -> assertEquals(-1, byAnotherChat, "CONTROL: a chat that does not answer for the ended hire moved its plan"),
+            () -> assertEquals(0, ledger.currentStep(plan).orElseThrow(), "the call of the chat that answers for the ended hire did not move its plan"));
     }
 
     @Test
@@ -259,7 +276,8 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
                 "readFrom(PlanId,RoleText)",
                 // 28h z128: offerOwnCall(...) moves a step only through advanceIfGatePassed, with the call checked against the step's declared
                 // gate first, so the one-member rule for the step still holds. passedOutcomes(PlanId) is a READ that hands back a copy.
-                "offerOwnCall(String,String,JsonNode,Function)", "passedOutcomes(PlanId)",
+                // 28hb-122: its Predicate names who answers for the plan of a hire that ended; the step still moves only through advanceIfGatePassed.
+                "offerOwnCall(String,String,JsonNode,Function,Predicate)", "passedOutcomes(PlanId)",
                 // 28h Stage 28 (i): openSprint(String,List) opens a sprint plan entered by a pm and moves no step; marks(PlanId) is a READ of what the
                 // plan marks beside its chain. Neither moves a step, so the one-member rule for the step still holds.
                 "openSprint(String,List)", "marks(PlanId)",

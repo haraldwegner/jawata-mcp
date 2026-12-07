@@ -1,6 +1,8 @@
 package org.jawata.mcp.execution;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -35,5 +37,35 @@ class HireRegistryTellsEveryListenerTest {
         }
         assertTrue(heard.contains("started:tell-isolation-plan"),
             "the listener after the failing one did not hear the hire start; it heard " + heard);
+    }
+
+    @Test
+    @DisplayName("28hb-122: the chat a hire traces back to answers for that hire's plan once it has ended; not while it runs, and no other chat ever")
+    void theChatAnswersForThePlanOfItsHireOnceItHasEnded() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        // each chat's brain key speaks for its chat session, as the chat registers it when its brain starts
+        hires.speaksFor("principal-122-chat", "session-122-chat");
+        hires.speaksFor("principal-122-other", "session-122-other");
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
+        Thread pm = new Thread(() -> {
+            try (HireRegistry.Registration running = hires.begin("pm", "ended owner", "", "principal-122-chat", Optional.empty())) {
+                hires.planOpened("plan-122-pm");
+                registered.countDown();
+                end.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        pm.start();
+        assertTrue(registered.await(10, java.util.concurrent.TimeUnit.SECONDS), "the pm did not register");
+        boolean whileItRuns = hires.answersForEndedHire("principal-122-chat", "plan-122-pm");
+        end.countDown();
+        pm.join(10_000);
+
+        assertAll(
+            () -> assertFalse(whileItRuns, "the chat answered for a plan whose pm still runs"),
+            () -> assertTrue(hires.answersForEndedHire("principal-122-chat", "plan-122-pm"), "the chat does not answer for its ended pm's plan"),
+            () -> assertFalse(hires.answersForEndedHire("principal-122-other", "plan-122-pm"), "CONTROL: another chat answers for it"));
     }
 }

@@ -137,7 +137,9 @@ public final class ServerChecks {
             return;
         }
         try {
-            plans.offerOwnCall(caller.id(), name, arguments, judge);
+            // 28hb-122: the plan of a hire that has ended is moved by the chat that hire traces back to, as the chat is the one it lists to
+            plans.offerOwnCall(caller.id(), name, arguments, judge,
+                owner -> org.jawata.mcp.execution.HireRegistry.shared().answersForEndedHire(caller.id(), owner));
         } catch (RuntimeException e) {
             log.warn("the call of {} could not be read as its step's gate", name, e);
         }
