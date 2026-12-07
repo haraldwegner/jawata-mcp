@@ -64,6 +64,23 @@ public final class ForkedTestRunner {
     private static final int MAX_LINE_CHARS = 8192;
     private static final int MAX_CONCURRENT_SESSIONS = 4;
     private static final Semaphore SESSIONS = new Semaphore(MAX_CONCURRENT_SESSIONS);
+
+    /**
+     * The session slots test runs share, and the line of the runs that wait for one, in the order they came (28h-bugfixes 2b_0, ledger
+     * 28hb-109; the architect's C2b finding 4: the line belongs to the slots, not to a static map keyed by them).
+     */
+    static final class SessionSlots {
+
+        final Semaphore permits;
+        final java.util.List<Waiting> line = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        SessionSlots(Semaphore permits) {
+            this.permits = permits;
+        }
+    }
+
+    /** The slots every run of this engine waits on. */
+    private static final SessionSlots SLOTS = new SessionSlots(SESSIONS);
     private static final List<String> ENV_ALLOWLIST = List.of("LANG", "LC_ALL", "TZ");
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -213,13 +230,13 @@ public final class ForkedTestRunner {
 
         private final java.util.function.Supplier<java.util.OptionalLong> availableMb;
         private final long floorMb;
-        private final Semaphore slots;
+        private final SessionSlots slots;
         private final long limitMillis;
         private final long lookAgainMillis;
         /** What the run is waiting for at this moment; null before its first look, once it is admitted and once it gave up. */
         private volatile String waitingFor;
 
-        Waiting(java.util.function.Supplier<java.util.OptionalLong> availableMb, long floorMb, Semaphore slots, long limitMillis, long lookAgainMillis) {
+        Waiting(java.util.function.Supplier<java.util.OptionalLong> availableMb, long floorMb, SessionSlots slots, long limitMillis, long lookAgainMillis) {
             this.availableMb = availableMb;
             this.floorMb = floorMb;
             this.slots = slots;
@@ -228,15 +245,13 @@ public final class ForkedTestRunner {
         }
 
         /**
-         * The runs that wait on each set of session slots, in the order they came (28h-bugfixes 2b_0, ledger 28hb-109): only the first may take
-         * a freed slot, so the place a run is told is the place it is admitted in, and it moves up as the runs before it are admitted or give up.
+         * Empty once the run is admitted, a slot then being held for it; otherwise why it was not started, and no slot is held. The run stands
+         * in its slots' line in the order it came: only the first may take a freed slot, so the place it is told is the place it is admitted in,
+         * and it moves up as the runs before it are admitted or give up (28hb-109).
          */
-        private static final java.util.Map<Semaphore, java.util.List<Waiting>> LINES = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
-
-        /** Empty once the run is admitted, a slot then being held for it; otherwise why it was not started, and no slot is held. */
         java.util.Optional<String> forTheMachine(java.util.function.BooleanSupplier cancelled) throws InterruptedException {
             long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMillis);
-            java.util.List<Waiting> line = LINES.computeIfAbsent(slots, key -> new java.util.concurrent.CopyOnWriteArrayList<>());
+            java.util.List<Waiting> line = slots.line;
             line.add(this);
             try {
                 while (true) {
@@ -245,7 +260,7 @@ public final class ForkedTestRunner {
                     }
                     java.util.Optional<String> memory = refuseForMemory(availableMb.get(), floorMb);
                     boolean first = line.indexOf(this) == 0;
-                    if (memory.isEmpty() && first && slots.tryAcquire(lookAgainMillis, TimeUnit.MILLISECONDS)) {
+                    if (memory.isEmpty() && first && slots.permits.tryAcquire(lookAgainMillis, TimeUnit.MILLISECONDS)) {
                         return java.util.Optional.empty();
                     }
                     waitingFor = memory.orElse(first ? "every one of the test sessions that may run at once is running"
@@ -286,7 +301,7 @@ public final class ForkedTestRunner {
      * {@link Result#notStarted} saying why.
      */
     public RunningSession start(Spec spec) {
-        Waiting waiting = new Waiting(memoryReading, MIN_FREE_MEMORY_MB, SESSIONS, TimeUnit.SECONDS.toMillis(spec.timeoutSeconds), LOOK_AGAIN_MILLIS);
+        Waiting waiting = new Waiting(memoryReading, MIN_FREE_MEMORY_MB, SLOTS, TimeUnit.SECONDS.toMillis(spec.timeoutSeconds), LOOK_AGAIN_MILLIS);
         var processRef = new java.util.concurrent.atomic.AtomicReference<Process>();
         var holder = new java.util.concurrent.atomic.AtomicReference<RunningSession>();
         java.util.concurrent.Future<Result> future = RUNNER_POOL.submit(() -> {

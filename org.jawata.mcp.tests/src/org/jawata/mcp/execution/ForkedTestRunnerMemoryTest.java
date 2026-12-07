@@ -43,7 +43,7 @@ class ForkedTestRunnerMemoryTest {
     void aRunWaitsForMemoryAndIsAdmittedWhenItIsThere() throws Exception {
         AtomicInteger looks = new AtomicInteger();
         Semaphore slots = new Semaphore(1);
-        ForkedTestRunner.Waiting waiting = new ForkedTestRunner.Waiting(() -> OptionalLong.of(looks.incrementAndGet() <= 3 ? 200 : 4000), 512, slots, 5_000, 10);
+        ForkedTestRunner.Waiting waiting = new ForkedTestRunner.Waiting(() -> OptionalLong.of(looks.incrementAndGet() <= 3 ? 200 : 4000), 512, new ForkedTestRunner.SessionSlots(slots),5_000, 10);
 
         Optional<String> notStarted = waiting.forTheMachine(() -> false);
 
@@ -57,7 +57,7 @@ class ForkedTestRunnerMemoryTest {
     @DisplayName("H28: a run asked while every session slot is taken waits, says what it waits for, and is admitted when a slot is freed")
     void aRunWaitsForASlotAndIsAdmittedWhenOneIsFreed() throws Exception {
         Semaphore slots = new Semaphore(0);
-        ForkedTestRunner.Waiting waiting = new ForkedTestRunner.Waiting(() -> OptionalLong.of(4000), 512, slots, 5_000, 10);
+        ForkedTestRunner.Waiting waiting = new ForkedTestRunner.Waiting(() -> OptionalLong.of(4000), 512, new ForkedTestRunner.SessionSlots(slots),5_000, 10);
         FutureTask<Optional<String>> asked = new FutureTask<>(() -> waiting.forTheMachine(() -> false));
         Thread run = new Thread(asked, "a-waiting-run");
         run.setDaemon(true);
@@ -83,8 +83,9 @@ class ForkedTestRunnerMemoryTest {
     @DisplayName("28h-bugfixes 2b_0 (28hb-109): two runs that wait their turn each name their place and how many wait, and the second moves up when the first is admitted")
     void twoWaitingRunsNameTheirPlaceAndTheSecondMovesUp() throws Exception {
         Semaphore slots = new Semaphore(0);
-        ForkedTestRunner.Waiting first = new ForkedTestRunner.Waiting(() -> OptionalLong.of(4000), 512, slots, 10_000, 10);
-        ForkedTestRunner.Waiting second = new ForkedTestRunner.Waiting(() -> OptionalLong.of(4000), 512, slots, 10_000, 10);
+        ForkedTestRunner.SessionSlots shared = new ForkedTestRunner.SessionSlots(slots);
+        ForkedTestRunner.Waiting first = new ForkedTestRunner.Waiting(() -> OptionalLong.of(4000), 512, shared, 10_000, 10);
+        ForkedTestRunner.Waiting second = new ForkedTestRunner.Waiting(() -> OptionalLong.of(4000), 512, shared, 10_000, 10);
         FutureTask<Optional<String>> firstAsked = new FutureTask<>(() -> first.forTheMachine(() -> false));
         FutureTask<Optional<String>> secondAsked = new FutureTask<>(() -> second.forTheMachine(() -> false));
         Thread firstRun = new Thread(firstAsked, "the-first-waiting-run");
@@ -126,7 +127,7 @@ class ForkedTestRunnerMemoryTest {
     @DisplayName("H28: a wait past its limit ends with the reason said, naming how long it waited, the memory figure and the floor, and takes no session slot")
     void aWaitPastItsLimitEndsWithASaidReason() throws Exception {
         Semaphore slots = new Semaphore(1);
-        ForkedTestRunner.Waiting waiting = new ForkedTestRunner.Waiting(() -> OptionalLong.of(200), 512, slots, 1_000, 10);
+        ForkedTestRunner.Waiting waiting = new ForkedTestRunner.Waiting(() -> OptionalLong.of(200), 512, new ForkedTestRunner.SessionSlots(slots),1_000, 10);
         long asked = System.nanoTime();
 
         Optional<String> notStarted = waiting.forTheMachine(() -> false);
@@ -145,7 +146,7 @@ class ForkedTestRunnerMemoryTest {
     void aRunCancelledWhileItWaitsIsNotStarted() throws Exception {
         AtomicInteger asks = new AtomicInteger();
         Semaphore slots = new Semaphore(1);
-        ForkedTestRunner.Waiting waiting = new ForkedTestRunner.Waiting(() -> OptionalLong.of(200), 512, slots, 60_000, 10);
+        ForkedTestRunner.Waiting waiting = new ForkedTestRunner.Waiting(() -> OptionalLong.of(200), 512, new ForkedTestRunner.SessionSlots(slots),60_000, 10);
 
         Optional<String> notStarted = waiting.forTheMachine(() -> asks.incrementAndGet() > 3);
 
