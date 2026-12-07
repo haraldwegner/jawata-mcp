@@ -79,6 +79,21 @@ class ToolCallLineTest {
     }
 
     @Test
+    @DisplayName("K12: a line of exactly 300 characters is not cut and carries no '…'")
+    void aLineOfExactly300IsNotCut() {
+        String shown = "Run " + "a".repeat(296);
+        ToolCall run = call("Run", "{}");
+        assertEquals(shown, run.line(shown));
+    }
+
+    @Test
+    @DisplayName("K12: a call that arrives wrapped, as toolName with its arguments under args, shows the target its args name")
+    void aWrappedCallShowsTheTargetOfItsArgs() {
+        ToolCall wrapped = call("call_tool", "{\"toolName\":\"Grep\",\"pattern\":\"outer\",\"args\":{\"pattern\":\"inner\",\"path\":\"src\"}}");
+        assertEquals("Grep inner src", wrapped.line("Grep"));
+    }
+
+    @Test
     @DisplayName("ToolUse.of spells a native Grep on Java with exactly the line the call gives when shown as Grep")
     void aNativeGrepOnJavaMatchesTheCallLine() {
         ToolCall grep = call("Grep", "{\"pattern\":\"foo\",\"glob\":\"*.java\"}");
