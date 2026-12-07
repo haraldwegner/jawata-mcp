@@ -85,6 +85,8 @@ class LeadTakeBackTest {
         Path repo = Files.createDirectory(dir.resolve("repo"));
         HostProcesses host = HostProcesses.system();
         host.run(HostCommand.of(List.of("git", "init", "-q")).in(repo));
+        // 4.6.32 CI on Windows: git there converts line endings on checkout by default, so the restored file read "old\r\n"
+        host.run(HostCommand.of(List.of("git", "config", "core.autocrlf", "false")).in(repo));
         Files.writeString(repo.resolve("Foo.java"), "old\n");
         host.run(HostCommand.of(List.of("git", "add", "Foo.java")).in(repo));
         host.run(HostCommand.of(List.of("git", "-c", "user.email=p@p", "-c", "user.name=probe", "commit", "-qm", "base")).in(repo));
