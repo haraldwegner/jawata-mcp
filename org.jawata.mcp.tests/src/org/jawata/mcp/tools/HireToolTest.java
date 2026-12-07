@@ -4173,12 +4173,22 @@ class HireToolTest {
             org.jawata.mcp.execution.PrincipalGrant.set(key, true);
             HireTool on = hireOnABrainThatTakesTurns(host);
             ToolResponse allowed = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> on.execute(asMain));
+            // 28hb-86: a reviewer changes no code, so main hires one with autocontinue off as well
+            untilThatHireHasLeft();
+            ObjectNode reviewer = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT.replace("name: cataloguer", "name: architect")), "architect");
+            reviewer.put("hirer", "main");
+            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            HireTool review = hireOnABrainThatTakesTurns(host);
+            ToolResponse reviewerWhileOff = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> review.execute(reviewer));
             assertAll(
-                () -> assertFalse(refused.isSuccess(), "main hired with autocontinue off"),
+                () -> assertFalse(refused.isSuccess(), "main hired the project manager with autocontinue off"),
                 () -> assertEquals("HIRE_NOT_ALLOWED", refused.isSuccess() ? "" : refused.getError().getCode()),
                 () -> assertTrue(refused.isSuccess() || refused.getError().getMessage().contains("autocontinue is off"), "the refusal does not name the switch"),
                 () -> assertTrue(allowed.isSuccess() || !"HIRE_NOT_ALLOWED".equals(allowed.getError().getCode()),
-                    "main was refused hire with autocontinue on: " + (allowed.isSuccess() ? "" : allowed.getError().getMessage())));
+                    "main was refused hire with autocontinue on: " + (allowed.isSuccess() ? "" : allowed.getError().getMessage())),
+                () -> assertTrue(reviewerWhileOff.isSuccess() || !"HIRE_NOT_ALLOWED".equals(reviewerWhileOff.getError().getCode()),
+                    "main was refused the hire of a reviewer with autocontinue off: "
+                        + (reviewerWhileOff.isSuccess() ? "" : reviewerWhileOff.getError().getMessage())));
         } finally {
             org.jawata.mcp.execution.PrincipalGrant.remove(key);
             untilThatHireHasLeft();

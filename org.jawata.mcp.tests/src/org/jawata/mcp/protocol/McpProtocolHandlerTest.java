@@ -472,7 +472,7 @@ class McpProtocolHandlerTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 1a M2: the tool list main is sent holds the shell and no hire while autocontinue is off, hire and no shell while on, and both for any other caller")
+    @DisplayName("28h-bugfixes 1a M2, 28hb-86: the tool list main is sent holds the shell and hire (for reviewers) while autocontinue is off, hire and no shell while on, and both for any other caller")
     void theToolListFollowsMainsSwitch() throws Exception {
         toolRegistry.register(new MockTool("hire", "hire"));
         toolRegistry.register(new MockTool("shell", "shell"));
@@ -497,7 +497,7 @@ class McpProtocolHandlerTest {
             java.util.Set<String> on = listed.get();
             assertAll(
                 () -> assertEquals(java.util.Set.of("hire", "inspect", "shell"), unknown, "CONTROL: another caller lost a tool"),
-                () -> assertEquals(java.util.Set.of("inspect", "shell"), off, "off"),
+                () -> assertEquals(java.util.Set.of("hire", "inspect", "shell"), off, "off: main keeps hire, to start a reviewer"),
                 () -> assertEquals(java.util.Set.of("hire", "inspect"), on, "on"));
         } finally {
             org.jawata.mcp.execution.PrincipalGrant.remove(key);

@@ -902,10 +902,12 @@ public class HireTool extends NeutralTool {
         // 28h Stage 27 (z25): `hirer` is free text, so the seat the engine knows the caller to be is checked against it first; a caller the registry does
         // not know keeps what it wrote.
         // 28h z156: the caller the hire captured, not the thread's: a hire runs on the engine's own thread, which serves nobody.
-        // 28h-bugfixes 1a M2: with autocontinue off main works itself and does not hire
-        Optional<String> switchedOff = call.getServing().flatMap(caller -> org.jawata.mcp.execution.PrincipalGrant.refuseHire(caller.id()));
+        // 28h-bugfixes 1a M2: with autocontinue off main works itself; 28hb-86: it still hires a reviewer, which changes no code
+        Optional<String> switchedOff = call.getServing()
+            .flatMap(caller -> org.jawata.mcp.execution.PrincipalGrant.refuseHire(caller.id(), declaredTree.tree().roleOf(hired)));
         if (switchedOff.isPresent()) {
-            return ToolResponse.error("HIRE_NOT_ALLOWED", switchedOff.get(), "switch autocontinue on to hire the project manager");
+            return ToolResponse.error("HIRE_NOT_ALLOWED", switchedOff.get(),
+                "hire a reviewer (its role in the seat tree), or switch autocontinue on to hire the project manager");
         }
         Optional<String> notHirable = deciding.refuseClaim(hirer, call.getServing()
             .flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id())), call.getServing().isPresent());

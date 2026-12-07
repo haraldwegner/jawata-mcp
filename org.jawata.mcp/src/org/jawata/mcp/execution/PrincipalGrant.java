@@ -7,11 +7,17 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.jawata.mcp.execution.SeatTree.Role;
+
 /**
- * The one switch, autocontinue, as it decides what main may start (28h-bugfixes 1a, M2; his words: "When switched off, you shouldn't have it
- * in the tools"). Off, main works itself: it has the engine's {@code shell} and its brain's own editors (Decision F: not the brain's own shell),
- * and {@code hire} is absent and refused. On, main works the plan through its project manager: it has {@code hire}, and the shell and the
- * editors are absent and the shell is refused.
+ * The one switch, autocontinue, as it decides who changes code (28h-bugfixes 1a, M2). Off, main works itself: it has the engine's {@code shell}
+ * and its brain's own editors (Decision F: not the brain's own shell). On, main works the plan through its project manager: it has
+ * {@code hire}, and the shell and the editors are absent and the shell is refused.
+ *
+ * <p>His change request of 2026-12-07 (row 28hb-86; "we need an auditor, architect for specs as well which is single mode"): a reviewer
+ * changes no code, so the switch does not concern it. Off, main keeps {@code hire} and hires the seats whose role is reviewer; every seat that
+ * changes code or leads those that do, the project manager first, is refused until the switch is on. Before, hire was absent altogether while
+ * off (his words of 1a: "When switched off, you shouldn't have it in the tools"), which left single mode with no independent review.</p>
  *
  * <p>The grant itself is {@code PrincipalSession.autonomy}; this class only holds its last value per key a principal brain presents on its
  * tool calls, so the tools that judge a call can read it. A key nobody registered, such as a plain client's, is decided nothing here and keeps
@@ -45,14 +51,13 @@ public final class PrincipalGrant {
         return callerKey == null ? Optional.empty() : Optional.ofNullable(GRANTS.get(callerKey));
     }
 
-    /** Main's tools for the switch: off adds the shell and the editors and drops hire; on drops the shell and the editors. */
+    /** Main's tools for the switch: off adds the shell and the editors and keeps hire, for reviewers; on drops the shell and the editors. */
     public static List<String> mainTools(List<String> allowlist, boolean autonomy) {
         List<String> tools = new ArrayList<>(allowlist);
         if (autonomy) {
             tools.remove("shell");
             tools.removeAll(EDITORS);
         } else {
-            tools.remove("hire");
             if (!tools.contains("shell")) {
                 tools.add("shell");
             }
@@ -71,14 +76,20 @@ public final class PrincipalGrant {
             + "switch autocontinue off to work yourself");
     }
 
-    /** Why hire is refused to this caller, when its switch is off. */
-    public static Optional<String> refuseHire(String callerKey) {
-        return of(callerKey).filter(on -> !on).map(off -> "autocontinue is off: main works itself with the shell and does not hire; switch "
-            + "autocontinue on to work the plan through a project manager");
+    /**
+     * Why the hire of a seat is refused to this caller, when its switch is off: only a reviewer, which changes no code, is hired then.
+     *
+     * @param callerKey the key the principal brain presents
+     * @param hired     the role of the seat to hire as the seat tree declares it; none when the tree does not know the seat
+     */
+    public static Optional<String> refuseHire(String callerKey, Optional<Role> hired) {
+        return of(callerKey).filter(on -> !on).filter(off -> hired.filter(role -> role == Role.REVIEWER).isEmpty())
+            .map(off -> "autocontinue is off: main changes code itself, with the shell, and hires only the seats whose role is reviewer, which "
+                + "change none; switch autocontinue on to work the plan through a project manager");
     }
 
-    /** The tools left out of the list this caller is sent: hire while its switch is off, the shell while on, none for another caller. */
+    /** The tools left out of the list this caller is sent: the shell while its switch is on; none while it is off, and none for another caller. */
     public static Set<String> hidden(String callerKey) {
-        return of(callerKey).map(on -> on ? Set.of("shell") : Set.of("hire")).orElse(Set.of());
+        return of(callerKey).filter(on -> on).map(on -> Set.of("shell")).orElse(Set.of());
     }
 }
