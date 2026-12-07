@@ -10,6 +10,7 @@ import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.ISourceRange;
 import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.internal.corext.refactoring.code.ConvertToRecordRefactoring;
 import org.jawata.core.IJdtService;
 import org.jawata.mcp.change.RefactoringChangeCache;
@@ -131,14 +132,19 @@ public final class ClassToRecordTool extends AbstractRefactoringTool implements 
                     + " (an interface, an enum, an annotation, or a type from a library), and only such a class is converted.",
                     Refusal.NOT_A_SOURCE_CLASS);
             }
-            ISourceRange name = type.getNameRange();
-            org.jawata.mcp.tools.shared.HeadlessJdtConfig.ensureInitialized();
-            ConvertToRecordRefactoring refactoring = new ConvertToRecordRefactoring(unit, name.getOffset(), name.getLength());
+            ConvertToRecordRefactoring refactoring = conversionOf(type, unit);
             // The operation name is the door's, as for every kind of it: it is what the undo handle and the change cache record.
             return runRefactoring(service, refactoring, "data", arguments);
         } catch (Exception e) {
             org.slf4j.LoggerFactory.getLogger(ClassToRecordTool.class).warn("data kind=class_to_record failed: {}", e.toString(), e);
             return ToolResponse.internalError(e);
         }
+    }
+
+    public ConvertToRecordRefactoring conversionOf(IType type, ICompilationUnit unit) throws JavaModelException {
+        ISourceRange name = type.getNameRange();
+        org.jawata.mcp.tools.shared.HeadlessJdtConfig.ensureInitialized();
+        ConvertToRecordRefactoring refactoring = new ConvertToRecordRefactoring(unit, name.getOffset(), name.getLength());
+        return refactoring;
     }
 }

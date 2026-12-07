@@ -208,6 +208,17 @@ public abstract class AbstractApplyingRefactoringTool extends AbstractTool {
             return preparation.error;
         }
 
+        return carryOut(service, arguments, autoApply, preparation);
+    }
+
+    /**
+     * Stages the prepared change, or performs it under the compile gate, and answers.
+     *
+     * <p>A tool overrides this in ONE case, which this pipeline cannot hold: its change is the first of several steps that each need
+     * the files the step before wrote (28h z150: Extract Class ending in a record). Such a tool performs its steps itself and hands
+     * every other request back here, so staging, the gate, the undo handle and the answer stay written once.</p>
+     */
+    protected ToolResponse carryOut(IJdtService service, JsonNode arguments, boolean autoApply, Preparation preparation) {
         Change change = preparation.change;
         String summary = preparation.summary;
         String diff = ChangeEngine.previewDiff(change, org.jawata.mcp.java.JavaChange.contextFor(service));
