@@ -205,6 +205,28 @@ class ShellToolTest {
     }
 
     @Test
+    @DisplayName("28hb-84 (K27): a hired worker's git command that puts files back or takes them away is refused; one that only looks is not")
+    void whatPutsEveryonesWorkBackIsRefusedInAWorkersShell() throws Exception {
+        running("developer", "plan-k27-developer");
+
+        ToolResponse stash = asCaller("plan-k27-developer", command("git stash"));
+        ToolResponse checkout = asCaller("plan-k27-developer", command("git checkout -- ."));
+        ToolResponse hard = asCaller("plan-k27-developer", command("git status && git reset --hard"));
+        ToolResponse clean = asCaller("plan-k27-developer", command("bash -c 'git clean -fd'"));
+        ToolResponse dryRun = asCaller("plan-k27-developer", command("git clean -n"));
+        ToolResponse listed = asCaller("plan-k27-developer", command("git stash list"));
+
+        assertAll(
+            () -> assertEquals("GIT_BY_JAWATA", code(stash)),
+            () -> assertTrue(stash.getError().getMessage().contains("discard"), stash.getError().getMessage()),
+            () -> assertEquals("GIT_BY_JAWATA", code(checkout)),
+            () -> assertEquals("GIT_BY_JAWATA", code(hard)),
+            () -> assertEquals("GIT_BY_JAWATA", code(clean)),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(dryRun))),
+            () -> assertFalse("GIT_BY_JAWATA".equals(code(listed))));
+    }
+
+    @Test
     @DisplayName("28hb-2: a hired worker's gh release create, upload, edit or delete in the shell is refused, however it is wrapped")
     void aGhReleaseThatPublishesIsRefusedInAWorkersShell() throws Exception {
         running("developer", "plan-28hb2-developer");

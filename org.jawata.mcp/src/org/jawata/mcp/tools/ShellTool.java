@@ -150,7 +150,8 @@ public final class ShellTool implements Tool {
         }
         Optional<String> record = org.jawata.mcp.access.GitCommands.refusal(command);
         if (record.isPresent()) {
-            return ToolResponse.error("GIT_BY_JAWATA", record.get(), "report what you changed; the lead commits with the git tool");
+            return ToolResponse.error("GIT_BY_JAWATA", record.get(),
+                "report what you changed, or which file of yours is to be thrown away; the lead commits and discards with the git tool");
         }
         if (TestCommands.runsMoreThanOneTest(command)) {
             // in a shell a full run is the tester's alone: the test writer runs the tests it wrote one at a time or through run_tests (z31)
