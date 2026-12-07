@@ -210,6 +210,9 @@ public final class AcpBrainSession {
             .orElseThrow(() -> new IllegalArgumentException("The brain registry names no program for " + brain + "."));
         try {
             return TimedProbe.run(program, model, prompt, repeat, keepRunning);
+        } catch (TimedProbe.FailedAfterStart failed) {
+            // 28h-bugfixes K9 (z169): the program had started, so the sentence below, which names the start, would send its reader to the wrong place.
+            throw new java.io.UncheckedIOException(brain + "'s program failed after it had started: " + failed.getMessage(), failed);
         } catch (java.io.IOException failed) {
             throw new java.io.UncheckedIOException(brain + "'s adapter could not be started: " + failed.getMessage(), failed);
         }
@@ -978,6 +981,14 @@ public final class AcpBrainSession {
          */
         boolean lost() {
             return !alive() || endedUnanswered;
+        }
+
+        /**
+         * Whether the last turn ended at the end of the brain's output with no answer: for a caller that reports that turn, where
+         * {@link #lost()} is also true of a brain that answered and then ended.
+         */
+        boolean endedUnanswered() {
+            return endedUnanswered;
         }
 
         /** Tells the brain the person stopped its turn; the brain ends the turn with its reply, and the read waiting for that reply returns. */

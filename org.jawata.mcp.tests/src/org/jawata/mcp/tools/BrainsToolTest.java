@@ -155,6 +155,7 @@ class BrainsToolTest {
         assertEquals(3, warm.size(), warm::toString);
         for (Map<String, Object> row : cold) {
             assertTrue((Double) row.get("seconds") >= 0.6, "a run of its own program did not count the start: " + row);
+            assertFalse(row.containsKey("error"), "a run that answered carries an error: " + row);
         }
         assertEquals(List.of(0.25, 0.25), cold.stream().map(row -> row.get("costUsd")).toList(), cold::toString);
         assertEquals(List.of(0.25, 0.25, 0.25), warm.stream().map(row -> row.get("costUsd")).toList(), "a run was given the session's total so far: " + warm);
@@ -163,7 +164,34 @@ class BrainsToolTest {
             assertTrue((Double) row.get("secondsToFirstText") <= (Double) row.get("seconds"), row::toString);
             assertEquals(7L, row.get("outputTokens"), row::toString);
             assertFalse(((String) row.get("answer")).isBlank(), row::toString);
+            assertFalse(row.containsKey("error"), "a run that answered carries an error: " + row);
         }
+    }
+
+    @Test
+    @DisplayName("28h z169 (K9): a probe whose program started and then ended under the prompt says that it failed after it had started, and never that it could not be started")
+    void aProgramThatFailsAfterItStartedSaysSo(@TempDir Path seats, @TempDir Path agent) throws IOException {
+        stored.put("jawata.agent.hireBrains", fakeAgent(agent, "default=Default,haiku=Haiku"));
+        ObjectNode asked = JSON.createObjectNode().put("action", "probe").put("brain", "fake").put("model", "Haiku").put("prompt", "DIE now");
+
+        org.jawata.mcp.models.ToolResponse answered = tool(seats).execute(asked);
+
+        String said = answered.isSuccess() ? String.valueOf(answered.getData()) : answered.getError().getMessage();
+        assertFalse(said.contains("could not be started"), "a program that had started is said not to have started: " + said);
+        assertTrue(said.contains("after it had started"), "the answer does not say that the program failed after its start: " + said);
+    }
+
+    @Test
+    @DisplayName("28h z169 (K9): a kept program that died under one run is not said to be one that could not be started when the next run asks it again")
+    void aKeptProgramThatDiedIsNotSaidNotToHaveStarted(@TempDir Path seats, @TempDir Path agent) throws IOException {
+        stored.put("jawata.agent.hireBrains", fakeAgent(agent, "default=Default,haiku=Haiku"));
+        ObjectNode asked = JSON.createObjectNode().put("action", "probe").put("brain", "fake").put("prompt", "DIE now").put("repeat", 2).put("keepRunning", true);
+
+        ToolResponse answered = tool(seats).execute(asked);
+
+        String said = answered.isSuccess() ? String.valueOf(answered.getData()) : answered.getError().getMessage();
+        assertFalse(said.contains("could not be started"), "a program that had started is said not to have started: " + said);
+        assertTrue(said.contains("after it had started"), "the answer does not say that the program failed after its start: " + said);
     }
 
     @Test

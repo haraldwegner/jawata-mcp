@@ -76,10 +76,28 @@ final class TimedProbe {
         return session;
     }
 
-    private static Map<String, Object> timed(AcpBrainSession.Conversation session, String prompt, int run, long started) throws IOException {
+    /**
+     * A run that failed after its program had started (28h-bugfixes K9, z169). It is told apart from a program that could not be started,
+     * which is what every failure of a timed run was called before: a kept program that had died was reported as "could not be started".
+     */
+    static final class FailedAfterStart extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        FailedAfterStart(IOException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+    private static Map<String, Object> timed(AcpBrainSession.Conversation session, String prompt, int run, long started) throws FailedAfterStart {
         AtomicLong firstText = new AtomicLong();
-        HiredBrain.Outcome outcome = session.prompt(prompt, List.of(), HiredBrain.Ceilings.of(LIMIT),
-            text -> firstText.compareAndSet(0, System.nanoTime()), update -> { }, update -> { });
+        HiredBrain.Outcome outcome;
+        try {
+            outcome = session.prompt(prompt, List.of(), HiredBrain.Ceilings.of(LIMIT),
+                text -> firstText.compareAndSet(0, System.nanoTime()), update -> { }, update -> { });
+        } catch (IOException failed) {
+            throw new FailedAfterStart(failed);
+        }
         long ended = System.nanoTime();
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("run", run);
@@ -92,6 +110,11 @@ final class TimedProbe {
         row.put("costUsd", outcome.costUsd().isPresent() ? outcome.costUsd().getAsDouble() : null);
         if (outcome.stoppedBy().isPresent() || outcome.timedOut()) {
             row.put("error", outcome.stoppedBy().orElse("the run passed " + LIMIT.toSeconds() + " seconds"));
+        } else if (session.endedUnanswered()) {
+            // 28h-bugfixes K9 (z169): a program that ended under the prompt left a row with no error, which read as a run that answered.
+            row.put("error", "the program ended after it had started, before it answered the prompt"
+                + (outcome.exitCode().isPresent() ? ", with exit status " + outcome.exitCode().getAsInt() : "")
+                + (outcome.stderrTail().isBlank() ? "" : "; it last wrote: " + outcome.stderrTail().strip()));
         }
         return row;
     }
