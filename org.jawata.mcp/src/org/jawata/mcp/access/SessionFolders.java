@@ -13,13 +13,15 @@ import java.util.List;
 public final class SessionFolders {
 
     /**
-     * The folders of the workspace {@code session} is concerned with: the loaded projects and the editor's folders, all of them, each listed
-     * once (his ruling 2026-11-18: "always the union of the VSCode workspace and the jawata workspace"). The answer is the same for every
+     * The folders of the workspace {@code session} is concerned with: the loaded projects, the projects the workspace is configured with
+     * (a project whose load failed is still the workspace's own, and {@code load_project} must be able to name it again) and the editor's
+     * folders, all of them, each listed once (his ruling 2026-11-18: "always the union of the VSCode workspace and the jawata workspace"). The answer is the same for every
      * session; a hire told to work outside the workspace is refused that folder and keeps the workspace (audit 2026-11-20).
      */
-    public List<Path> workspaceOf(String session, List<Path> loadedProjects, List<Path> editorFolders) {
+    public List<Path> workspaceOf(String session, List<Path> loadedProjects, List<Path> configuredProjects, List<Path> editorFolders) {
         LinkedHashSet<Path> workspace = new LinkedHashSet<>();
         loadedProjects.forEach(project -> workspace.add(PlaceNames.normalise(project)));
+        configuredProjects.forEach(project -> workspace.add(PlaceNames.normalise(project)));
         editorFolders.forEach(folder -> workspace.add(PlaceNames.normalise(folder)));
         return List.copyOf(workspace);
     }

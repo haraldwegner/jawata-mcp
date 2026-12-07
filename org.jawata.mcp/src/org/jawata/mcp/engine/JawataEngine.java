@@ -566,7 +566,9 @@ public class JawataEngine {
 						// Stage 27 (z4): access is the workspace as it stands now, whoever started first: the repositories that enclose the loaded Java
 						// projects, the editor windows' folders and the folders of the VS Code workspace file they belong to. No list fixed at the
 						// engine's start is added: one would keep a folder a window has closed (audit 2026-11-20, bug B).
-						return this.getToolRegistry().sessionFolders().workspaceOf(session, loaded, onDisk.of(loaded));
+						java.util.List<java.nio.file.Path> configured = this.host().directories().declared()
+								.map(org.jawata.spi.host.DeclaredWorkspace::projects).orElse(java.util.List.of());
+						return this.getToolRegistry().sessionFolders().workspaceOf(session, loaded, configured, onDisk.of(loaded));
 					};
 			this.getToolRegistry().setAccessCheck(new org.jawata.mcp.access.AccessCheck(policy, workspaceOf,
 					java.nio.file.Path.of(System.getProperty("user.home")), java.nio.file.Path.of(System.getProperty("java.io.tmpdir")),
