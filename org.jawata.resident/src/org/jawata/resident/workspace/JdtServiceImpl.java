@@ -895,8 +895,52 @@ public class JdtServiceImpl implements IJdtService {
                 return cu;
             }
         }
+        // 28h z162: A FILE ON DISK THAT THE RESOURCE LAYER HAS NOT READ YET. The lookups above ask the resource layer,
+        // which knows a folder as it was when it last read it; a Java file written after that (an agent's own editor, a
+        // test's fixture) was answered NOT_A_JAVA_SOURCE until something else happened to refresh the folder first, so
+        // the same call passed alone and failed in a busy suite. Only on a miss, and only for a Java file that exists:
+        // the folders that hold it read the disk again and the lookup is asked once more.
+        if (real.toString().endsWith(".java") && java.nio.file.Files.isRegularFile(real) && refreshedTheFoldersHolding(real)) {
+            cu = lookupAcrossWorkspace(filePath);
+            if (cu == null && !real.equals(filePath)) {
+                cu = lookupAcrossWorkspace(real);
+            }
+            if (cu != null) {
+                return cu;
+            }
+        }
         log.debug("Compilation unit not found for: {}", filePath);
         return null;
+    }
+
+    /**
+     * Makes every folder of the workspace that holds {@code file} read the disk again (a linked source folder is found by
+     * its location), so a file written after the folder was last read becomes known. The file's own folder is read one
+     * level deep; where that folder is itself new (a new package), the nearest folder the workspace has is read whole.
+     * Answers whether any folder of the workspace holds the file.
+     */
+    private boolean refreshedTheFoldersHolding(Path file) {
+        org.eclipse.core.resources.IWorkspaceRoot root = org.eclipse.core.resources.ResourcesPlugin.getWorkspace().getRoot();
+        int depth = org.eclipse.core.resources.IResource.DEPTH_ONE;
+        for (Path folder = file.getParent(); folder != null; folder = folder.getParent()) {
+            boolean held = false;
+            for (org.eclipse.core.resources.IContainer container : root.findContainersForLocationURI(folder.toUri())) {
+                if (!container.exists() || container.getType() == org.eclipse.core.resources.IResource.ROOT) {
+                    continue;
+                }
+                try {
+                    container.refreshLocal(depth, null);
+                    held = true;
+                } catch (org.eclipse.core.runtime.CoreException unreadable) {
+                    log.debug("Could not read the folder {} again: {}", container.getFullPath(), unreadable.getMessage());
+                }
+            }
+            if (held) {
+                return true;
+            }
+            depth = org.eclipse.core.resources.IResource.DEPTH_INFINITE;
+        }
+        return false;
     }
 
     /**
