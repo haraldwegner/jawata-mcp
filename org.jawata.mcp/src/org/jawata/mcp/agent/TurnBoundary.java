@@ -10,8 +10,11 @@ import com.fasterxml.jackson.databind.JsonNode;
  * it acts before the person has seen anything, which a check that only comments afterwards cannot do.
  *
  * <p>A step that is still pending is never passed over in silence. While the person has granted autonomy nobody is at the keyboard, so
- * the agent resumes the brain on that step, every time, and shows the number of the resumption the {@link AttemptLedger} counted; the
- * person stops it when they choose. While no grant stands the person is at the keyboard, so the turn ends with the pending step named.</p>
+ * the agent resumes the brain on that step and shows the number of the resumption the {@link AttemptLedger} counted. A step the brain
+ * was sent back to {@link #RESUMPTIONS_WITHOUT_MOVE} times with no step passed and no hire of its own run in between cannot move by being
+ * resumed (28hb-134, his decision of 2026-12-08: one step was resumed at least 756 times): the turn ends and the person is told which step
+ * and why. A hire of its own that runs, a step that passes, or the person's word starts the count again. While no grant stands the person
+ * is at the keyboard, so the turn ends with the pending step named.</p>
  *
  * <p>It holds no step state: {@link StepLedger} answers whether a step is pending, and the attempt count is the ledger's.</p>
  */
@@ -34,6 +37,9 @@ public final class TurnBoundary {
     public record Verdict(Kind kind, String text) {
         static final Verdict FORWARD = new Verdict(Kind.FORWARD, "");
     }
+
+    /** How many times a step is resumed with nothing moving in between before the turn ends and the person is told (28hb-134). */
+    static final int RESUMPTIONS_WITHOUT_MOVE = 2;
 
     private final StepLedger steps;
     private final AttemptLedger attempts;
@@ -76,7 +82,7 @@ public final class TurnBoundary {
      * stays as it was.
      */
     public void personSpoke(PrincipalSession session) {
-        attempts.personSpoke(session.id());
+        attempts.startAgain(session.id());
     }
 
     /** Where the plan stands for a session whose autonomy has just been switched on. */
@@ -151,6 +157,8 @@ public final class TurnBoundary {
                 + " Your step: " + yours.get() + ".");
         }
         if (ownHireRuns.test(session)) {
+            // work moves while a hire of its own runs: a step resumed after it starts its count again (28hb-134)
+            attempts.startAgain(session.id());
             return Verdict.FORWARD;
         }
         java.util.Optional<String> failed = managerFailed.apply(session);
@@ -161,6 +169,11 @@ public final class TurnBoundary {
         String checkpoint = own.map(plan -> plan.planStanding().path("reachedCheckpoint")).filter(JsonNode::isTextual)
             .map(title -> " Checkpoint reached: " + title.asText() + ".").orElse("");
         int used = attempts.admit(session.id(), step.planId() + "#" + step.index());
+        if (used > RESUMPTIONS_WITHOUT_MOVE) {
+            return new Verdict(Kind.REPORT, "[jawata] " + named + " cannot move: main was sent back to it " + RESUMPTIONS_WITHOUT_MOVE
+                + " times and no step passed and no hire ran in between." + checkpoint + " Autocontinue does not send main back to it"
+                + " again: tell main how to go on.");
+        }
         return new Verdict(Kind.RESUME, "[jawata] " + named + " has not passed." + checkpoint + " Your project manager is done: give it the next"
             + " task, hiring one if none is left, until " + step.gateTool() + " shows the step passed. This is resumption " + used
             + " of this step.");

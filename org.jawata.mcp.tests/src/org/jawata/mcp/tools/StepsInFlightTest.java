@@ -54,7 +54,7 @@ class StepsInFlightTest {
         TurnBoundary working = new TurnBoundary(s -> List.of(new StepLedger.Pending("plan-working", 0, "compile_workspace", true)), new AttemptLedger());
         TurnBoundary stuck = new TurnBoundary(s -> List.of(new StepLedger.Pending("plan-stuck", 0, "compile_workspace", false)), new AttemptLedger());
 
-        // Five turn ends in a row: each one a boundary resumes is counted, and none is refused for its number (28h z132).
+        // Five turn ends in a row: a step in flight spends no try; a step nobody works on is resumed twice and then reported (28hb-134).
         List<TurnBoundary.Kind> whileWorking = new java.util.ArrayList<>();
         List<TurnBoundary.Kind> whileStuck = new java.util.ArrayList<>();
         for (int i = 0; i < 5; i++) {
@@ -66,7 +66,7 @@ class StepsInFlightTest {
             () -> assertEquals(List.of(TurnBoundary.Kind.FORWARD, TurnBoundary.Kind.FORWARD, TurnBoundary.Kind.FORWARD, TurnBoundary.Kind.FORWARD, TurnBoundary.Kind.FORWARD),
                 whileWorking, "a step whose hire is running held the turn or spent a try"),
             () -> assertEquals(TurnBoundary.Kind.RESUME, whileStuck.get(0), "the control: a step nobody works on is still resumed"),
-            () -> assertEquals(TurnBoundary.Kind.RESUME, whileStuck.get(4), "the control: and resumed every time"));
+            () -> assertEquals(TurnBoundary.Kind.REPORT, whileStuck.get(4), "the control: and reported once it was resumed twice with nothing moving"));
     }
 
     @Test

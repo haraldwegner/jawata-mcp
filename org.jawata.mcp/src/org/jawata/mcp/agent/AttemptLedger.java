@@ -4,8 +4,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * How many times the loop has paid for another try at one slice of work (Sprint 28h, S8, D12). It counts and refuses nothing: the count is
- * shown, and whoever leads the work decides whether another try is worth it (28h z132, his ruling: no limits).
+ * How many times the loop has paid for another try at one slice of work (Sprint 28h, S8, D12). It counts and refuses nothing itself: the
+ * count is shown, and {@link TurnBoundary} ends a run of resumptions of a step that nothing moves (28hb-134, his decision of 2026-12-08).
  */
 public final class AttemptLedger {
 
@@ -16,8 +16,11 @@ public final class AttemptLedger {
         return used.computeIfAbsent(session, key -> new HashMap<>()).merge(slice, 1, Integer::sum);
     }
 
-    /** The person spoke in {@code session}: every slice of that session starts again; no other session's count moves. */
-    public synchronized void personSpoke(String session) {
+    /**
+     * Every slice of {@code session} starts its count again, because the work moved there: the person spoke, or a hire of the session's own
+     * ran. No other session's count moves.
+     */
+    public synchronized void startAgain(String session) {
         used.remove(session);
     }
 }
