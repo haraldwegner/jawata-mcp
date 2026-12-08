@@ -98,4 +98,42 @@ class HireReportSurvivorsTest {
             () -> assertFalse(zeroUnclean.contains("brain exited with code 0"), zeroUnclean.toString()),
             () -> assertEquals(List.of("the run did not end cleanly"), zeroUnclean));
     }
+
+    @Test
+    @DisplayName("M5a, no coverage in HireReport#soFar (the costUsd and contextTokens ternaries, the below.ifPresent put): a figure the brain sent is shown, one it did not send says 'no figure', below appears only when present")
+    void soFarShowsSentFiguresAndSaysNoFigureForTheOthers() {
+        HireRegistry.SoFar sent = new HireRegistry.SoFar(
+            new HireRegistry.Progress(3, java.util.OptionalLong.of(5000L), java.util.OptionalDouble.of(0.25)), 42L, List.of("one", "two"));
+        HireTotals totals = new HireTotals(1, 0.5, 0, 3000L, 100L, 0, 1, 1);
+        HireRegistry.SoFar silent = new HireRegistry.SoFar(
+            new HireRegistry.Progress(0, java.util.OptionalLong.empty(), java.util.OptionalDouble.empty()), 0L, List.of());
+
+        var withFigures = HireReport.soFar(sent, java.util.Optional.of(totals));
+        var withoutFigures = HireReport.soFar(silent, java.util.Optional.empty());
+
+        assertAll(
+            () -> assertEquals(3, withFigures.get("toolSteps")),
+            () -> assertEquals(42L, withFigures.get("seconds")),
+            () -> assertEquals(0.25, withFigures.get("costUsd")),
+            () -> assertEquals(5000L, withFigures.get("contextTokens")),
+            () -> assertEquals(List.of("one", "two"), withFigures.get("progressLines")),
+            () -> assertEquals(totals.asMap(), withFigures.get("below")),
+            // A figure the brain did not send is never zero; with no total below, the key is absent.
+            () -> assertEquals("no figure", withoutFigures.get("costUsd")),
+            () -> assertEquals("no figure", withoutFigures.get("contextTokens")),
+            () -> assertEquals(0, withoutFigures.get("toolSteps")),
+            () -> assertFalse(withoutFigures.containsKey("below"), withoutFigures.toString()),
+            () -> assertEquals(List.of("toolSteps", "seconds", "costUsd", "contextTokens", "progressLines"),
+                List.copyOf(withoutFigures.keySet())));
+    }
+
+    @Test
+    @DisplayName("M5a, no coverage in HireReport#handoverOf (line 212, answerText == null ? \"\" : answerText): the summary under the last REPORT line is handed over, and a null or empty answer is named empty")
+    void handoverOfGivesTheSummaryUnderTheLastReportLine() {
+        assertAll(
+            () -> assertEquals("all done", HireReport.handoverOf("working\nREPORT: first\nmore\nREPORT: all done")),
+            () -> assertEquals("(empty answer)", HireReport.handoverOf(null)),
+            () -> assertEquals("(empty answer)", HireReport.handoverOf("")),
+            () -> assertEquals("no REPORT section was written; the whole answer is in the record", HireReport.handoverOf("just working")));
+    }
 }

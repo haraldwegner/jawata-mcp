@@ -327,7 +327,7 @@ public final class ChangeEngine {
                 try {
                     delta.accept(d -> {
                         IResource resource = d.getResource();
-                        if (resource instanceof IFile file && writesTheFile(d)) {
+                        if (resource instanceof IFile file && writesTheFile(d) && !isWrittenByABuild(file)) {
                             modifiedFilePaths.add(formatPath(file, paths));
                         }
                         return true;
@@ -457,6 +457,46 @@ public final class ChangeEngine {
         return delta.getKind() != IResourceDelta.CHANGED
             || (delta.getFlags() & (IResourceDelta.CONTENT | IResourceDelta.REPLACED | IResourceDelta.MOVED_FROM
                 | IResourceDelta.MOVED_TO | IResourceDelta.TYPE | IResourceDelta.ENCODING)) != 0;
+    }
+
+    /**
+     * Whether a file is what a build writes (28hb-101, M6a): a derived resource, a compiled class file, or anything under the project's
+     * build output folder. The listener hears the whole workspace while a change is applied, so a build running beside the change put
+     * its class files and copied resources into {@code filesModified}. A project whose output folder is the project itself or one of its
+     * source folders is not taken for an output folder, since a source file lives there too.
+     */
+    private static boolean isWrittenByABuild(IFile file) {
+        if (file.isDerived() || "class".equals(file.getFileExtension())) {
+            return true;
+        }
+        org.eclipse.jdt.core.IJavaProject project = org.eclipse.jdt.core.JavaCore.create(file.getProject());
+        try {
+            org.eclipse.core.runtime.IPath inProject = file.getFullPath();
+            if (isUnderAnOutputFolder(project.getOutputLocation(), project, inProject)) {
+                return true;
+            }
+            for (org.eclipse.jdt.core.IClasspathEntry entry : project.getRawClasspath()) {
+                if (entry.getOutputLocation() != null && isUnderAnOutputFolder(entry.getOutputLocation(), project, inProject)) {
+                    return true;
+                }
+            }
+        } catch (org.eclipse.jdt.core.JavaModelException notAJavaProject) {
+            // Not a Java project, or its classpath is unreadable: nothing says this file is a build's.
+        }
+        return false;
+    }
+
+    private static boolean isUnderAnOutputFolder(org.eclipse.core.runtime.IPath output, org.eclipse.jdt.core.IJavaProject project,
+                                                  org.eclipse.core.runtime.IPath file) throws org.eclipse.jdt.core.JavaModelException {
+        if (output.segmentCount() <= 1 || !output.isPrefixOf(file)) {
+            return false;
+        }
+        for (org.eclipse.jdt.core.IClasspathEntry entry : project.getRawClasspath()) {
+            if (entry.getEntryKind() == org.eclipse.jdt.core.IClasspathEntry.CPE_SOURCE && entry.getPath().isPrefixOf(output)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String formatPath(IFile file, org.jawata.spi.lang.ChangePaths paths) {

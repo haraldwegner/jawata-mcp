@@ -605,7 +605,7 @@ class JavaLanguageServerRenameTest {
     }
 
     private static Map<String, Object> selection(Path file, int line, int from, int endLine, int to) {
-        return Map.of("textDocument", Map.of("uri", file.toUri().toString()),
+        return Map.<String, Object>of("textDocument", Map.of("uri", file.toUri().toString()),
             "range", Map.of("start", Map.of("line", line, "character", from), "end", Map.of("line", endLine, "character", to)),
             "context", Map.of("diagnostics", List.of(), "only", List.of("refactor.extract")));
     }

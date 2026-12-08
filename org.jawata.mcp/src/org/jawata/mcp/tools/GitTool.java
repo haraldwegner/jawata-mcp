@@ -248,6 +248,9 @@ public final class GitTool implements Tool {
         // without asking) is the plan's work and is committed with it, except one another running hire claims, which stays in that hire's lane (F28)
         List<String> fromCensus = new ArrayList<>();
         for (String file : files) {
+            if (goneFromDiskAndHead(top, file)) {
+                continue;
+            }
             java.util.Set<String> writers = org.jawata.mcp.execution.WrittenFiles.shared().writersOf(top, file);
             List<String> others = writers.stream().filter(writer -> !HireRegistry.shared().isOfAccount(writer, planId)).toList();
             if (writers.isEmpty()) {
@@ -301,6 +304,11 @@ public final class GitTool implements Tool {
             data.put("fromCensus", fromCensus);
         }
         return ToolResponse.success(data);
+    }
+
+    /** A reported file that a discard removed is absent on disk and not in HEAD, so there is nothing to add or commit for it (28hb-65 M1). */
+    private static boolean goneFromDiskAndHead(Path top, String file) throws IOException, InterruptedException {
+        return !Files.exists(top.resolve(file)) && git(top, "ls-tree", "--name-only", "HEAD", "--", file).isBlank();
     }
 
     /**

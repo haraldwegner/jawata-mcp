@@ -687,8 +687,9 @@ public final class AcpServer {
         }
         if (!running) {
             // 28h-bugfixes 2a_2 P2: another program takes the conversation over the same way as a reopen: its own kept session of it, or its most
-            // recent turns; a conversation with nothing recorded keeps the in-memory copy it had
-            List<AgentRecorder.Turn> said = recorder.turns(session.id());
+            // recent turns; the turns are the lane's when it holds any, else the finished turns this server holds of the conversation whatever
+            // the recording setting (28hb-74 (a)); a conversation with neither hands nothing over, because the brain keeps no copy of its own
+            List<AgentRecorder.Turn> said = turnsHeld.said(recorder, session.id());
             if (!said.isEmpty()) {
                 brain.reopen(session.id(), said);
                 brainsConversation = session.id();
@@ -1025,12 +1026,15 @@ public final class AcpServer {
      */
     private volatile String brainsConversation;
 
+    /** The finished principal turns of the conversations this server ran, held whatever the recording setting (28hb-74 (a)). */
+    private final ConversationTurnsHeld turnsHeld = new ConversationTurnsHeld();
+
     /** Hands the brain the conversation whose turn starts, when it is not the one it last answered and there is something to hand over. */
     private void comeIntoTheConversationOf(PrincipalSession session) {
         if (session.id().equals(brainsConversation)) {
             return;
         }
-        List<AgentRecorder.Turn> said = recorder.turns(session.id());
+        List<AgentRecorder.Turn> said = turnsHeld.said(recorder, session.id());
         if (!said.isEmpty() || brainsConversation != null) {
             brain.reopen(session.id(), said);
         }
@@ -1272,10 +1276,11 @@ public final class AcpServer {
         } finally {
             running.remove(session.id());
             Thread.interrupted(); // a cancel that arrived after the brain finished must not poison the connection's worker
-            recorder.record(AgentRecorder.Level.PRINCIPAL, session, messageId, typed, said.toString(),
-                // A hire is kept as its card, so a session loaded later shows the hire's figures and state again; any other call as one finished line.
-                toolState.entrySet().stream()
-                    .map(call -> hires.entry(call.getKey()).map(HireEntry::cardLine).orElseGet(() -> toolLine(call.getValue()))).toList(),
+            // A hire is kept as its card, so a session loaded later shows the hire's figures and state again; any other call as one finished line.
+            List<String> toolLines = toolState.entrySet().stream()
+                .map(call -> hires.entry(call.getKey()).map(HireEntry::cardLine).orElseGet(() -> toolLine(call.getValue()))).toList();
+            turnsHeld.add(session.id(), new AgentRecorder.Turn(List.of(typed), List.of(said.toString()), toolLines));
+            recorder.record(AgentRecorder.Level.PRINCIPAL, session, messageId, typed, said.toString(), toolLines,
                 why -> {
                     if (toldNotSaved.add(session.id())) {
                         update(session.id(), messageChunk("agent_message_chunk", "\n\n[jawata] This conversation was not saved to History: " + why

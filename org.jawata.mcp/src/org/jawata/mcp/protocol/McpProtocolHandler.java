@@ -38,6 +38,17 @@ public class McpProtocolHandler {
     /** Sprint 28h S14 (D21): where {@code prompts/list} and {@code prompts/get} get the seats; null until the engine wires it. */
     private volatile org.jawata.mcp.engine.PromptSource prompts;
 
+    /**
+     * 28h-bugfixes 2b_1 M7: the checks that say which tools a hired session's {@code tools/list} may hold; null until the engine wires them,
+     * and then the list is not narrowed.
+     */
+    private volatile org.jawata.mcp.learn.ServerChecks toolListChecks;
+
+    /** 28h-bugfixes 2b_1 M7: install the checks that narrow a hired session's tool list (application wiring); null leaves every list whole. */
+    public void setToolListChecks(org.jawata.mcp.learn.ServerChecks checks) {
+        this.toolListChecks = checks;
+    }
+
     public McpProtocolHandler(ToolCalls toolRegistry) {
         this.objectMapper = new ObjectMapper();
         this.tools = toolRegistry;
@@ -332,7 +343,10 @@ public class McpProtocolHandler {
             .filter(definition -> !hidden.contains(String.valueOf(definition.get("name"))))
             // 28h-bugfixes 1a M7: a consultant is sent the tools that read
             .filter(definition -> caller == null
-                || !org.jawata.mcp.execution.ConsultAccess.hidden(caller.id(), String.valueOf(definition.get("name")))).toList();
+                || !org.jawata.mcp.execution.ConsultAccess.hidden(caller.id(), String.valueOf(definition.get("name"))))
+            // 28h-bugfixes 2b_1 M7: a hired session is sent the tools its role lists and the gate of its step, and no others; the call is refused at the choke all the same
+            .filter(definition -> toolListChecks == null || caller == null
+                || toolListChecks.mayList(caller, String.valueOf(definition.get("name")))).toList();
         result.put("tools", ToolDefinitionFit.fitAll(definitions, ToolDefinitionFit.limitOf(params, ToolDefinitionFit.META_KEY),
             ToolDefinitionFit.limitOf(params, ToolDefinitionFit.META_TOTAL_KEY), ToolDefinitionFit.onlyOf(params)));
         return result;

@@ -1023,7 +1023,7 @@ public final class HireRegistry {
             }
         }
         for (Running holder : running) {
-            if (holder == claimant || holder.claims.isEmpty() || isAncestorOf(holder, claimant)) {
+            if (holder == claimant || holder.claims.isEmpty() || isAncestorOf(holder, claimant) || isAncestorOf(claimant, holder)) {
                 continue;
             }
             for (String held : holder.claims) {

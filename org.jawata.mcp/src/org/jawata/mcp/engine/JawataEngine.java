@@ -904,6 +904,7 @@ public class JawataEngine {
 		// label as a side effect of the call (D7: training is a side effect
 		// of use). Rides the store's H2 file; a non-H2 (degraded) store means
 		// ledger-only tapping, stated in the log.
+		org.jawata.mcp.learn.ServerChecks listChecks = null;
 		if (getExperienceStore() instanceof org.jawata.mcp.knowledge.H2ExperienceStore h2) {
 			// Sprint 28g S16: a FIELD rather than a local, because `hire` needs the same
 			// journal
@@ -1016,6 +1017,7 @@ public class JawataEngine {
 						}
 					}, org.jawata.mcp.change.OperationRegistry.theRegistry(), this.planLedger);
 			getToolRegistry().setServerChecks(serverChecks);
+			listChecks = serverChecks;
 			sessionLedger.setEvictionListener(serverChecks::onSessionEvicted);
 			// Sprint 26a D4 / v3.3.1: the edit-switch model is RETIRED and its
 			// reporting kinds (train|learner_status|observe_edit) are GONE with the
@@ -1047,6 +1049,8 @@ public class JawataEngine {
 		setProtocolHandler(new McpProtocolHandler(getToolRegistry()));
 		// Sprint 28b D1: session → client attribution for the field recording.
 		getProtocolHandler().setClientDirectory(clientDirectory);
+		// 28h-bugfixes 2b_1 M7: a hired session's tools/list holds only its role's tools and its step's gate; null on a degraded store, where the checks of the call are not built either
+		getProtocolHandler().setToolListChecks(listChecks);
 		// Sprint 28h S14 (D21): the seats of the folder the scheduler reads are offered as MCP prompts. The folder is asked for on every call.
 		getProtocolHandler().setPromptSource(new org.jawata.mcp.execution.SeatPrompts(this::seatsFolder));
 
