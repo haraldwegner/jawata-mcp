@@ -1440,7 +1440,7 @@ public class HireTool extends NeutralTool {
         List<Observer.Flag> notTestFirst = briefedBuilds.isEmpty() ? List.<Observer.Flag>of()
             : ran.hire.getProposal().notTestFirst().stream().map(why -> new Observer.Flag(briefedBuilds.size() == 1 ? briefedBuilds.get(0).number() : 0, why)).toList();
         if (named || !briefed.isEmpty() || !briefedBuilds.isEmpty()) {
-            Observer.BatchJudge judge = observerJudgeOf(ran.call, ran.landsIn, ran.endpoint, ran.base);
+            Observer.BatchJudge judge = observerJudgeOf(ran.call, ran.landsIn, ran.endpoint, ran.base, ran.hire.getProposal().plan().value());
             data.put("instructionScore", named
                 ? instructionScore(ran.landsIn, instructionsFrom.trim(), ran.hire.getProposal().outcome(), engine, effects.notOffered(), judge, notTestFirst, !briefedBuilds.isEmpty())
                 : briefScore(ran.call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""), briefed, ran.hire.getProposal().outcome(), engine,
@@ -1457,7 +1457,7 @@ public class HireTool extends NeutralTool {
             List<Observer.Flag> ownWrites = org.jawata.mcp.execution.OwnWrites.flags(ran.hire.getProposal().outcome().toolCalls());
             if (!ownWrites.isEmpty()) {
                 data.put("ownWrites", observedOf(Observer.observe(List.of(), ran.hire.getProposal().outcome().toolCalls(),
-                    bare -> engine.getTool(bare).map(Tool::changesCode), ownWrites, observerJudgeOf(ran.call, ran.landsIn, ran.endpoint, ran.base), false)));
+                    bare -> engine.getTool(bare).map(Tool::changesCode), ownWrites, observerJudgeOf(ran.call, ran.landsIn, ran.endpoint, ran.base, ran.hire.getProposal().plan().value()), false)));
             }
             // C27-22, his word that it must not be possible: the code it wrote is put back, whatever way it wrote it (the folder is read, not the
             // stream, so a shell or a patch is seen too), and a file that held the person's own changes before the run is kept and named.
@@ -1772,14 +1772,16 @@ public class HireTool extends NeutralTool {
     /**
      * The judge of the observer seat that sits beside the hired seat's own file, or null when there is none or it is switched off: the flags
      * of a run are then listed as unjudged and not as clear.
+     *
+     * @param judged the plan id of the worker whose steps the observer checks; the observer runs as a hire under it (28hb-136)
      */
-    private Observer.BatchJudge observerJudgeOf(HireCall call, LearnerEventStore landsIn, SelfEndpoint endpoint, HireSite base) {
+    private Observer.BatchJudge observerJudgeOf(HireCall call, LearnerEventStore landsIn, SelfEndpoint endpoint, HireSite base, String judged) {
         String observerSeatFile = Optional.ofNullable(getStringParam(call.getArguments(), "observerSeatFile")).filter(file -> !file.isBlank())
             .or(() -> observerBeside(getStringParam(call.getArguments(), "seatFile")))
             .orElse(null);
         return observerSeatFile == null
             ? null
-            : hiredJudge(observerSeatFile.trim(), landsIn, endpoint, base, call.getServing().map(org.jawata.mcp.models.CallerIdentity::id));
+            : hiredJudge(observerSeatFile.trim(), landsIn, endpoint, base, call.getServing().map(org.jawata.mcp.models.CallerIdentity::id), judged);
     }
 
     /**
@@ -1788,8 +1790,9 @@ public class HireTool extends NeutralTool {
      * unjudged and not as clear.
      *
      * @param judgeIssuer the id of the caller that issued the worker the judge judges, captured when the hire was requested
+     * @param judged      the plan id of the worker whose steps the observer checks; the observer runs as a hire of its own under it (28hb-136)
      */
-    private Observer.BatchJudge hiredJudge(String seatFile, LearnerEventStore landsIn, SelfEndpoint endpoint, HireSite base, Optional<String> judgeIssuer) {
+    private Observer.BatchJudge hiredJudge(String seatFile, LearnerEventStore landsIn, SelfEndpoint endpoint, HireSite base, Optional<String> judgeIssuer, String judged) {
         // The judge's plan belongs to the session that issued the worker it judges: a plan nobody owns is listed to every caller and would hold
         // their turns while the judge runs (S10, F7). It is handed in by the call, which read it from the thread that made the call, because this
         // method may run on an engine thread that has no caller of its own.
@@ -1809,8 +1812,29 @@ public class HireTool extends NeutralTool {
                 Optional<String> earlier = issuer.flatMap(key -> SeatBrainSessions.shared().recall(key, OBSERVER_SESSION_SEAT));
                 HiredRun judging = new HiredRun(host, artifacts, plans, landsIn, endpoint, rules).ownedBy(issuer)
                     .resuming(earlier);
-                HiredRun.Proposal verdict = judging.issue(observerSeat, base, Observer.briefFor(flags, issued, window),
-                    List.of(new GatedStep(0, "health_check", JSON.createObjectNode())), new ToolGateRunner(engineTools), hidden, acp);
+                // 28hb-136: the observer is a hire of its own under the worker it checks. Run on the worker's thread, while the worker is still
+                // registered there, its plan became the worker's and its card showed the worker's name, ending as a failed hire.
+                String brief = Observer.briefFor(flags, issued, window);
+                HiredRun.Proposal verdict = HireRegistry.shared().asOwnHire("observer", brief, "checks the steps of "
+                    + HireRegistry.shared().labelOf(judged), judged, own -> {
+                        try {
+                            HiredRun.Proposal made = judging.issue(observerSeat, base, brief,
+                                List.of(new GatedStep(0, "health_check", JSON.createObjectNode())), new ToolGateRunner(engineTools), hidden, acp);
+                            com.fasterxml.jackson.databind.node.ObjectNode answer = JSON.createObjectNode().put("plan", made.plan().value())
+                                .put("name", own.name()).put("cleanExit", made.outcome().clean()).put("answer", made.outcome().text());
+                            made.outcome().costUsd().ifPresent(cost -> answer.put("costUsd", cost));
+                            HireRegistry.shared().record("observer", brief, answer);
+                            return made;
+                        } catch (IOException e) {
+                            throw new java.io.UncheckedIOException(e);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return null;
+                        }
+                    });
+                if (verdict == null) {
+                    return Optional.empty();
+                }
                 issuer.ifPresent(key -> verdict.outcome().brainSessionId()
                     .ifPresent(session -> SeatBrainSessions.shared().remember(key, OBSERVER_SESSION_SEAT, session, "")));
                 List<Observer.Point> points = Observer.pointsOf(verdict.outcome().text());

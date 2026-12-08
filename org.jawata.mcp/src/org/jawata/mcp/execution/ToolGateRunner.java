@@ -168,6 +168,12 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         if (lookedAt(step, response)) {
             return new GateOutcome(step.tool(), step.gateArguments(), 0, true);
         }
+        // 28hb-136: a health_check that states no expect asks whether the engine is ready, and its status says it: no error when it reads Ready,
+        // one when it reads anything else. The observer's plan is gated so, and the gate never answered.
+        if ("health_check".equals(step.tool()) && statesNothing(step)
+            && response.getData() instanceof java.util.Map<?, ?> data && data.get("status") instanceof String status) {
+            return new GateOutcome(step.tool(), step.gateArguments(), "Ready".equals(status) ? 0 : 1, true);
+        }
         if ("compile_workspace".equals(step.tool())) {
             java.util.Optional<ClaimedErrors> narrowed = ClaimedErrors.of(response, claims);
             if (narrowed.isPresent()) {
@@ -194,9 +200,13 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
 
     /** Whether a successful lookup answer with its text is the answer a step with no stated expect asked for (28hb-133). */
     private static boolean lookedAt(GatedStep step, ToolResponse response) {
-        boolean statesNothing = step.expect() == null || (step.expect().isObject() && step.expect().isEmpty());
-        return "lookup".equals(step.tool()) && statesNothing
+        return "lookup".equals(step.tool()) && statesNothing(step)
             && response.getData() instanceof java.util.Map<?, ?> data && data.get("output") instanceof String;
+    }
+
+    /** Whether the step states no expect of its gate's answer. */
+    private static boolean statesNothing(GatedStep step) {
+        return step.expect() == null || (step.expect().isObject() && step.expect().isEmpty());
     }
 
     /** The most failing tests a gate names. */

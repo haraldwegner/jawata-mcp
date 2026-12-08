@@ -1,14 +1,13 @@
 package org.jawata.mcp.execution;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The hires that are running right now, so one of them can be stopped from the Agent Control panel (Sprint 28h, S9).
@@ -985,6 +984,40 @@ public final class HireRegistry {
                 tell(new Event("started", planId, hire.name, hire.seat, hire.brief, hire.leadId, null, hire.background));
             }
         }
+    }
+
+    /**
+     * Runs {@code work} as a hire of its own of {@code seat} under the hire of plan {@code leadPlan}, on a thread of its own, and waits for its
+     * answer (28hb-136). A hire is known by its thread: work done on the thread of a hire that is still registered, as the observer is while
+     * its worker's report is built, would open its plan as that hire's and show under that hire's name. Its own thread gives it its own card,
+     * "first name · seat", under the hire it serves.
+     *
+     * @param task what its card says it does
+     * @throws InterruptedException when the waiting thread is interrupted; the hire's own thread is interrupted with it
+     */
+    public <T> T asOwnHire(String seat, String brief, String task, String leadPlan, java.util.function.Function<Registration, T> work)
+        throws InterruptedException {
+        AtomicReference<T> answer = new AtomicReference<>();
+        AtomicReference<RuntimeException> failed = new AtomicReference<>();
+        Thread own = new Thread(() -> {
+            try (Registration registered = begin(seat, brief, task, leadPlan, Optional.empty())) {
+                answer.set(work.apply(registered));
+            } catch (RuntimeException e) {
+                failed.set(e);
+            }
+        }, "jawata-hire-" + seat);
+        own.setDaemon(true);
+        own.start();
+        try {
+            own.join();
+        } catch (InterruptedException e) {
+            own.interrupt();
+            throw e;
+        }
+        if (failed.get() != null) {
+            throw failed.get();
+        }
+        return answer.get();
     }
 
     /** The plan id of the running hire of this seat for this brief; none when no such hire is running or its plan is not open yet. */
