@@ -163,6 +163,11 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
             }
             return didNotAnswer(step, "the step states whether something changed, and the answer carries no text to read that from");
         }
+        // 28hb-133: a lookup is a look, and a step that states no expect asked only for one. A successful lookup whose answer carries its text
+        // is answered with no error, so a gate on git_status passes when the look ran; a stated expect this runner does not read stays unanswered.
+        if (lookedAt(step, response)) {
+            return new GateOutcome(step.tool(), step.gateArguments(), 0, true);
+        }
         if ("compile_workspace".equals(step.tool())) {
             java.util.Optional<ClaimedErrors> narrowed = ClaimedErrors.of(response, claims);
             if (narrowed.isPresent()) {
@@ -185,6 +190,13 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         // 28h-bugfixes H8 (b): a failed test run says which tests failed, so the hire's lead reads them without running the tests again
         String failing = errors.getAsLong() > 0 && "run_tests".equals(step.tool()) ? failingTests(response) : null;
         return new GateOutcome(step.tool(), step.gateArguments(), errors.getAsLong(), true, null, failing);
+    }
+
+    /** Whether a successful lookup answer with its text is the answer a step with no stated expect asked for (28hb-133). */
+    private static boolean lookedAt(GatedStep step, ToolResponse response) {
+        boolean statesNothing = step.expect() == null || (step.expect().isObject() && step.expect().isEmpty());
+        return "lookup".equals(step.tool()) && statesNothing
+            && response.getData() instanceof java.util.Map<?, ?> data && data.get("output") instanceof String;
     }
 
     /** The most failing tests a gate names. */
