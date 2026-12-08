@@ -220,6 +220,9 @@ public final class AgentFace implements RoutedFace {
         }
         server.offerBrains(() -> attached.settings() == null ? "" : attached.settings().get(Hirer.BRAINS_SETTING).orElse(""));
         server.offerSeatBrains(() -> attached.settings() == null ? "" : attached.settings().get(org.jawata.mcp.engine.SettingKeys.SEATS_BRAINS.name()).orElse(""));
+        // 28hb-135: which seats of the working chain cannot be hired, read from the same seats door a hire uses
+        server.offerChainReadiness(() -> attached.settings() == null ? java.util.Map.of()
+            : org.jawata.mcp.execution.SeatSettingsService.sealed(attached.settings(), attached.tools()).chainReadiness());
         server.offerModels(offeredBrain -> attached.settings() == null ? java.util.List.of()
             : org.jawata.mcp.execution.SeatSettingsService.sealed(attached.settings(), attached.tools()).conversationModels(offeredBrain));
         server.offerModelChoices(brainName -> modelsOfferedBy(attached, brainName));

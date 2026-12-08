@@ -280,6 +280,36 @@ public final class AcpServer {
         hires.useSeatBrains(stored);
     }
 
+    /** What keeps each seat of the working chain from being hired, by seat; empty text when nothing does (28hb-135). */
+    private volatile Supplier<java.util.Map<String, String>> chainReadiness = java.util.Map::of;
+
+    /** Installs what says which seats of the working chain cannot be hired and why, asked when autocontinue goes on or main hires a pm (application wiring). */
+    void offerChainReadiness(Supplier<java.util.Map<String, String>> readiness) {
+        this.chainReadiness = readiness == null ? java.util.Map::of : readiness;
+    }
+
+    /**
+     * Tells the chat of the session, seat by seat, which seats of the working chain cannot be hired and why (28hb-135): the notice its status line
+     * and Agent Control show, and an empty one for a seat that can be hired again. It warns and stops nothing. Asked on a thread of its own, since
+     * reading whether each program is installed and logged in starts a short program per brain.
+     */
+    private void tellTheChainsReadiness(PrincipalSession session) {
+        Thread asking = new Thread(() -> {
+            java.util.Map<String, String> readiness;
+            try {
+                readiness = chainReadiness.get();
+            } catch (RuntimeException unread) {
+                java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING,
+                    "the seats of the working chain could not be read", unread);
+                return;
+            }
+            readiness.forEach((seat, gap) -> tellLoadFailure(session.id(), seat, gap.isBlank() ? ""
+                : seat + ": " + gap + ". A hire of it will be refused. " + org.jawata.mcp.execution.SeatBrains.WHERE));
+        }, "jawata-chain-readiness");
+        asking.setDaemon(true);
+        asking.start();
+    }
+
     /** Installs the source of the model registry that {@code _jawata/brains} serves (application wiring). */
     void offerBrains(Supplier<String> registry) {
         this.brainRegistry = registry == null ? () -> "" : registry;
@@ -831,6 +861,11 @@ public final class AcpServer {
         if ("finished".equals(event.kind())) {
             tellHireLoad(session.id(), event);
         }
+        // 28hb-135: main hired a pm, which hires the chain below it: a seat of it whose hire cannot start is said now
+        if ("started".equals(event.kind()) && "pm".equals(event.seat())
+            && (session.id().equals(event.leadId()) || HireRegistry.shared().isRoot(event.leadId()))) {
+            tellTheChainsReadiness(session);
+        }
         // A hire the session's own brain started in the background reports back to that brain as a new turn. A hire of a lead that is still running
         // is that lead's to receive; a hire of a lead that has ended has nobody above it to read its report but the chat, so it comes to the
         // principal, with a line saying whose hire it was (Stage 24, M14).
@@ -1010,6 +1045,10 @@ public final class AcpServer {
         }
         // D57 (m): the brain is told, so the jawata hook inside it obeys the button as well.
         tellTheBrain(session.autonomy());
+        if (on) {
+            // 28hb-135: nobody is at the keyboard from now, so a seat whose hire cannot start is said now, not when its hire is refused
+            tellTheChainsReadiness(session);
+        }
         return true;
     }
 

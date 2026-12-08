@@ -303,6 +303,47 @@ public interface SeatSettings {
         throw new UnsupportedOperationException("no seat-choice store is open");
     }
 
+    /** The seats a run of the work hires, in the order they are hired (28hb-135, the list of his order of 2026-12-08). */
+    List<String> WORKING_CHAIN = List.of("pm", "chief-engineer", "senior-developer", "developer", "test-manager", "tester", "observer");
+
+    /**
+     * What keeps the hire of each seat of {@link #WORKING_CHAIN} from starting (28hb-135): no program stored for it, a program this machine
+     * does not list, one not installed, or one not logged in. A seat that is switched off is not hired and is left out. It runs no paid probe:
+     * a program that is logged in and still cannot answer is found only when it is hired.
+     *
+     * @return each seat of the chain that is on, in the chain's order, with what keeps its hire from starting; empty text when nothing does
+     */
+    default Map<String, String> chainReadiness() {
+        java.util.Set<String> on = new java.util.HashSet<>();
+        seats().seats().stream().filter(Seat::on).forEach(seat -> on.add(seat.name()));
+        Map<String, String> stored = new java.util.HashMap<>();
+        storedSeatChoices().forEach(row -> stored.put(row.getOrDefault("seat", ""), row.getOrDefault("brain", "")));
+        Map<String, Brain> programs = new java.util.HashMap<>();
+        brains().forEach(program -> programs.put(program.id(), program));
+        Map<String, String> readiness = new java.util.LinkedHashMap<>();
+        for (String seat : WORKING_CHAIN) {
+            if (!on.contains(seat)) {
+                continue;
+            }
+            String brain = stored.getOrDefault(seat, "");
+            Brain program = programs.get(brain);
+            String gap;
+            if (brain.isBlank()) {
+                gap = "no program is set for it";
+            } else if (program == null) {
+                gap = "its program '" + brain + "' is not one this machine lists";
+            } else if (!program.installed()) {
+                gap = program.label() + " is not installed" + program.reason().map(why -> " (" + why + ")").orElse("");
+            } else if ("notLoggedIn".equals(program.login())) {
+                gap = program.label() + " is not logged in; log in with: " + program.loginCommand();
+            } else {
+                gap = "";
+            }
+            readiness.put(seat, gap);
+        }
+        return readiness;
+    }
+
     /**
      * Times one prompt through a brain's own program, run after run, with no tools, so a lead can learn how fast a model answers without a
      * shell.
