@@ -452,8 +452,8 @@ public final class AcpServer {
     }
 
     /**
-     * Stop all (28h-bugfixes 1a, M4): every hire under this chat, their hires included, and every process they started, detached ones too.
-     * The answer names who was stopped.
+     * Stop all (28h-bugfixes 1a, M4): every hire under this chat, their hires included, and every process they started, detached ones too,
+     * and since 28hb-139 the principal's own running turn. The answer names who was stopped and says whether a turn of the principal was.
      */
     private JsonRpcMessage hireStopAll(Object id, JsonNode params) {
         PrincipalSession session = sessionOf(params);
@@ -462,8 +462,15 @@ public final class AcpServer {
         }
         HireRegistry.StoppedAll stopped = HireRegistry.shared().stopAll(session.id());
         int processes = org.jawata.mcp.execution.HireProcesses.endMarked(stopped.plans()).size();
+        // 28hb-139, his words 2026-12-08: "If you are working I could stop you there as well". The principal's running turn ends too, the
+        // way the chat's Stop ends it; the switch of autocontinue stays as the person set it.
+        boolean principal = running.get(session.id()) != null;
+        if (principal) {
+            cancel(JsonRpcMessage.notification("session/cancel", JSON.createObjectNode().put("sessionId", session.id())));
+        }
         ObjectNode result = JSON.createObjectNode();
         result.put("ok", true);
+        result.put("principal", principal);
         result.put("stopped", stopped.names().size());
         result.put("processes", processes);
         ArrayNode who = result.putArray("stoppedNames");
