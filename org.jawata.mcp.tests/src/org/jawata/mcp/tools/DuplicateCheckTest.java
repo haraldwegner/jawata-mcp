@@ -242,6 +242,46 @@ class DuplicateCheckTest {
     }
 
     @Test
+    @DisplayName("N2(a): a draft that only CALLS a method declares nothing and is nominated for nothing")
+    void aCallStatementIsNotADeclaredMethod() {
+        recordJob("com.example.Writer#writtenAsAClass",
+            "Writes the class file of a type as a class.");
+        Map<String, Object> data = check("/p/src/Other.java", "writtenAsAClass(x);\n");
+        Object nominees = data.get("nominees");
+        assertAll(
+            () -> assertEquals(0, data.get("draftMethods"),
+                "a call statement was read as a declared method: " + data),
+            () -> assertTrue(nominees == null || ((List<?>) nominees).isEmpty(),
+                "a call was nominated for a near twin of a method it does not declare: " + data));
+    }
+
+    @Test
+    @DisplayName("N2(b): CONTROL: a draft that DECLARES a method is still read and nominated")
+    void aDeclaredMethodIsStillNominated() {
+        recordJob("com.example.Writer#writtenAsAClass",
+            "Writes the class file of a type as a class.");
+        Map<String, Object> data = check("/p/src/Other.java",
+            "void writtenAsAClass(int x) { }\n");
+        assertAll(
+            () -> assertEquals(1, data.get("draftMethods"),
+                "the declared method must be read: " + data),
+            () -> assertFalse(nominees(data).isEmpty(),
+                "and it must reach the lane: " + data));
+    }
+
+    @Test
+    @DisplayName("N2(c): a call statement beside a declared method yields only the declared method")
+    void aCallBesideADeclaredMethodYieldsOnlyTheDeclaration() {
+        Map<String, Object> data = check("/p/src/Other.java",
+            "writtenAsAClass(x);\nvoid declared(int x) { }\n");
+        assertAll(
+            () -> assertEquals(1, data.get("draftMethods"),
+                "only the declared method may be counted: " + data),
+            () -> assertEquals(List.of("declared"), data.get("asked"),
+                "and only it may be asked about: " + data));
+    }
+
+    @Test
     @DisplayName("an Edit adding a method inside a class body is seen")
     void anEditFragmentIsSeen() {
         // What an `Edit` carries is a FRAGMENT — a method with no class around it, which

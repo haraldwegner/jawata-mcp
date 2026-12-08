@@ -129,7 +129,7 @@ public final class DraftSource {
             unit.accept(new ASTVisitor() {
                 @Override
                 public boolean visit(MethodDeclaration node) {
-                    if (node.isConstructor()) {
+                    if (node.isConstructor() || node.getReturnType2() == null) {
                         return false;
                     }
                     String comment = node.getJavadoc() == null
