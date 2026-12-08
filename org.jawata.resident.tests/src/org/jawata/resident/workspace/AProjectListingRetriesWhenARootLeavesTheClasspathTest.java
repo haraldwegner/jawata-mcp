@@ -54,7 +54,8 @@ class AProjectListingRetriesWhenARootLeavesTheClasspathTest {
         key = service.defaultProjectKey().orElseThrow();
         loaded = service.getProject(key).orElseThrow();
         wholeList = service.getAllJavaFiles();
-        assertTrue(wholeList.stream().anyMatch(p -> p.toString().contains("src/test/java")),
+        // a listed path is in the system's own spelling, with backslashes on Windows
+        assertTrue(wholeList.stream().anyMatch(p -> p.toString().replace('\\', '/').contains("src/test/java")),
             "the fixture must hold a second source root with files: " + wholeList.size() + " files listed");
     }
 

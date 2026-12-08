@@ -173,7 +173,8 @@ class GitToolDiscardThenOtherHireCommitTest {
         HireRegistry.shared().startedBy(planA, callerA);
         assertTrue(discard(callerA, planA, "gone.txt").isSuccess(), "the discard was refused");
 
-        assertTrue(WrittenFiles.shared().writtenBy(planA).contains(repo.resolve("keep.txt").toString()),
+        // the record keeps a path with forward slashes on every system, so on Windows the native spelling is never in it
+        assertTrue(WrittenFiles.shared().writtenBy(planA).contains(repo.resolve("keep.txt").toString().replace('\\', '/')),
             "the file the discard did not name is no longer recorded for its hire");
     }
 
@@ -184,17 +185,19 @@ class GitToolDiscardThenOtherHireCommitTest {
         String absolute = repo.resolve("x.txt").toString();
         written.record("A", List.of(absolute, "x.txt"));
         written.record("B", List.of(absolute));
+        // as the record keeps it: forward slashes on every system
+        String kept = absolute.replace('\\', '/');
 
         written.forget("A", repo, "x.txt");
 
         assertAll(
             () -> assertTrue(written.writtenBy("A").isEmpty(),
                 "A's records of x.txt, absolute and relative, must both be forgotten: " + written.writtenBy("A")),
-            () -> assertEquals(Set.of(absolute), written.writtenBy("B"),
+            () -> assertEquals(Set.of(kept), written.writtenBy("B"),
                 "another plan's record of the same file must stay"));
 
         written.forget("unknown", repo, "x.txt");
         written.forget(null, repo, "x.txt");
-        assertEquals(Set.of(absolute), written.writtenBy("B"), "an unknown or null plan id must change nothing");
+        assertEquals(Set.of(kept), written.writtenBy("B"), "an unknown or null plan id must change nothing");
     }
 }

@@ -100,7 +100,9 @@ class HiredPermissionAnswersItsGateTest {
             Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwxr-xr-x"));
             HostCommand standIn = HostCommand.of(script.toString());
             HiredRun run = new HiredRun(host, new RuntimeArtifactStore(dir.resolve("artifacts")), plans, new LearnerEventStore(store));
-            SeatHire seat = SeatHire.read("---\nname: pm\nbrain: cursor\naccepts_uncontained_writes: true\nttl_secs: 30\n---\n\nbody\n");
+            // the stand-in script IS the brain: a seat on a real program's brain started that program from the machine's PATH, which passed
+            // where cursor-agent is installed and failed the 4.6.35 release run, where it is not
+            SeatHire seat = SeatHire.read("---\nname: pm\nbrain: script\nscript: " + script + "\naccepts_uncontained_writes: true\nttl_secs: 30\n---\n\nbody\n");
             assertTrue(seat.tools().isEmpty(), "the seat of this test lists a tool");
             AtomicReference<Optional<PlanLedger.ToolAllowance>> seen = new AtomicReference<>(Optional.empty());
 
