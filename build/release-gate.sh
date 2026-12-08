@@ -48,6 +48,28 @@ step() {
     echo "--- passed: $name"
 }
 
+# THE RELEASE COMMIT COMES FIRST (Harald, 2026-12-08). This gate runs once, on the commit that is released: the version already bumped
+# past the last tag and its release notes committed. On 2026-12-08 a green run was followed by a version bump and a third full run of
+# 75 minutes that tested the same code under a new number. So the bump and the notes are made before the gate, and a gate on a version
+# that is already tagged, or that has no committed notes, is refused before any suite starts.
+release_commit_is_ready() {
+    local version
+    version="$(sed -n 's#^    <version>\(.*\)</version>$#\1#p' "$ROOT/pom.xml" | head -1)"
+    if [ -z "$version" ]; then
+        echo "the version could not be read from pom.xml"; return 1
+    fi
+    if git -C "$ROOT" rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+        echo "v$version is already tagged: bump the version first, then run the gate once on the release commit"; return 1
+    fi
+    if ! git -C "$ROOT" ls-files --error-unmatch "docs/release-notes/v$version.md" >/dev/null 2>&1; then
+        echo "docs/release-notes/v$version.md is not committed: write and commit the notes with the bump first"; return 1
+    fi
+    if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no -- "docs/release-notes/v$version.md" pom.xml build/pom.xml)" ]; then
+        echo "the bump or the notes have changes not committed: the gate runs on the release commit as it will be tagged"; return 1
+    fi
+    echo "release commit for v$version: version bumped, notes committed"
+}
+step "the release commit carries its version and its notes" release_commit_is_ready
 step "the samples hold only what git tracks" build/test-resources-clean-gate.sh
 step "skip wording" python3 build/skip-wording-gate.py
 step "skip wording, its own test" bash build/skip-wording-gate-test.sh
