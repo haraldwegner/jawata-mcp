@@ -151,8 +151,13 @@ class AChangeAnswersOnlyTheFilesItWroteTest {
         };
     }
 
-    /** Names a file by its file name. */
+    /**
+     * Names a file by its file name, and takes what a build writes from Java's own rule: the output folders are the Java language's to know
+     * (the change package stays language-neutral, PurityScanTest), so the rule this test pins lives in {@link org.jawata.mcp.java.JavaChangePaths}.
+     */
     private static final class NamePaths implements ChangePaths {
+        private final ChangePaths java = new org.jawata.mcp.java.JavaChangePaths(null);
+
         @Override
         public String display(Path absolute) {
             return absolute.getFileName().toString();
@@ -161,6 +166,11 @@ class AChangeAnswersOnlyTheFilesItWroteTest {
         @Override
         public Optional<IFile> fileOf(Object modifiedElement) {
             return modifiedElement instanceof IFile file ? Optional.of(file) : Optional.empty();
+        }
+
+        @Override
+        public boolean writtenByABuild(IFile file) {
+            return java.writtenByABuild(file);
         }
     }
 
