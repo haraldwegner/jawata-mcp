@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +26,7 @@ class StdioServerForTest {
             Files.writeString(dist.resolve("jawata.jar"), "not a jar: the entry names it, it does not start it");
             System.setProperty("jawata.dist.root", dist.toString());
 
-            ObjectNode server = AcpBrainSession.stdioServerFor(new SelfEndpoint("http://127.0.0.1:9/mcp", "the-key", "the-session"), Set.of()).orElseThrow();
+            ObjectNode server = AcpBrainSession.stdioServerFor(new SelfEndpoint("http://127.0.0.1:9/mcp","the-key","the-session")).orElseThrow();
 
             assertEquals(SelfEndpoint.SERVER_NAME + "-engine", server.path("name").asText());
             assertEquals("--mcp", server.path("args").get(2).asText());
@@ -42,17 +41,17 @@ class StdioServerForTest {
     }
 
     @Test
-    void theProgramIsToldTheToolsTheBrainsSeatMayCallAndNotAnythingThatIsNotAToolName() throws Exception {
-        Path dist = Files.createTempDirectory("jawata-stdio-tools-");
+    void theProgramIsNotToldTheSeatsToolsAtAllBecauseThePlansAllowanceNarrowsItsList() throws Exception {
+        Path dist = Files.createTempDirectory("jawata-stdio-nolist-");
         String before = System.getProperty("jawata.dist.root");
         try {
             Files.writeString(dist.resolve("jawata.jar"), "x");
             System.setProperty("jawata.dist.root", dist.toString());
 
-            ObjectNode server = AcpBrainSession.stdioServerFor(new SelfEndpoint("http://127.0.0.1:9/mcp", "k", "s"),
-                Set.of("hire", "experience", "Bash(git status)", "mcp__other__tool")).orElseThrow();
+            ObjectNode server = AcpBrainSession.stdioServerFor(new SelfEndpoint("http://127.0.0.1:9/mcp","k","s")).orElseThrow();
 
-            assertTrue(server.path("env").toString().contains("\"value\":\"experience,hire\""), server.path("env").toString());
+            assertTrue(!server.path("env").toString().contains("JAWATA_MCP_TOOLS"),
+                "THE CLAIM: the stdio server was handed the seat's tools, a copy of the list the plan's allowance narrows: " + server.path("env"));
         } finally {
             restore(before);
             Files.deleteIfExists(dist.resolve("jawata.jar"));
@@ -67,7 +66,7 @@ class StdioServerForTest {
         try {
             System.setProperty("jawata.dist.root", dist.toString());
 
-            assertTrue(AcpBrainSession.stdioServerFor(new SelfEndpoint("http://127.0.0.1:9/mcp", "k"), Set.of()).isEmpty());
+            assertTrue(AcpBrainSession.stdioServerFor(new SelfEndpoint("http://127.0.0.1:9/mcp","k")).isEmpty());
         } finally {
             restore(before);
             Files.deleteIfExists(dist);

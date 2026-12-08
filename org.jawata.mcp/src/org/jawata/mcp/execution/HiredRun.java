@@ -209,12 +209,10 @@ public final class HiredRun {
         List<GatedStep> planned = withAnswerGates(steps, seat.answerGates());
         PlanId plan = openPlan(seat, planned);
         // S13 (the audit of C6, finding F2): the seat's tool list is kept where the choke reads it, from the moment the plan opens, so a brain
-        // that ignores the permission answer, or never asks, still cannot call outside it. Over ACP an empty list means none. A dialect-started
-        // brain is bounded the same way when the seat lists tools; with none listed it keeps its own configuration, as the javadoc of the
-        // bare-dialect overload says, so no list is recorded and the seat is not narrowed (a declared residual).
-        if (acp.isPresent() || !seat.tools().isEmpty()) {
-            plans.allowTools(plan, listForTheChoke(seat.tools()));
-        }
+        // that ignores the permission answer, or never asks, still cannot call outside it. An empty list means none, over ACP and for a brain its
+        // dialect starts alike (28hb B2, audit F7): what the dialect hands the brain is unchanged (it keeps its own configuration, as the javadoc of
+        // the bare-dialect overload says), but the engine narrows its session by the plan's allowance, which lists the plan's gates and nothing else.
+        plans.allowTools(plan, listForTheChoke(seat.tools()));
         // 28hb-121: a hired spec auditor, a seat that may not change code, wrote a file with its program's own Write tool, since every hire
         // that is no lead kept its program's editors; the seat's own word on editing now decides
         editsCode = seat.changesCode();
@@ -272,6 +270,17 @@ public final class HiredRun {
     /** The own tools a hired brain over ACP keeps: its editors only when its seat may change code (28hb-121). */
     static AcpBrainSession.OwnTools ownToolsFor(boolean editsCode) {
         return editsCode ? AcpBrainSession.OwnTools.KEPT : AcpBrainSession.OwnTools.WITHHELD;
+    }
+
+    /**
+     * The question a hired brain's permission request asks: whether the plan's allowance lists the tool. It is read at each request, so it is the
+     * allowance as it stands that answers (the seat's tools and the gate of every step ahead), the same one the tool list and the call check
+     * read; a plan that has ended has none, and then nothing is listed.
+     *
+     * @param planId the plan's value, which is the hired session's id
+     */
+    static java.util.function.Predicate<String> answeredByTheAllowanceOf(PlanLedger plans, String planId) {
+        return name -> plans.allowance(planId).map(allowance -> allowance.lists(name)).orElse(false);
     }
 
     static List<String> listForTheChoke(List<String> seatTools) {
@@ -612,7 +621,10 @@ public final class HiredRun {
                 ? AcpBrainSession.runAsLead(host, acp.get(), base, brief, self == null ? null : self.forSession(plan.value()), tools,
                     resume, ceilings, null, live, update -> { }, HireRegistry.shared().inboxFor(plan.value()), plan.value(), model,
                     answer -> openCheck(plan, declaredGates, planned, answer), effort)
-                : AcpBrainSession.run(host, acp.get(), base, brief, self == null ? null : self.forSession(plan.value()), tools,
+                // the permission answer asks the plan's allowance, the one answer the tool list and the call check also read (28hb B2); an ended
+                // plan has none, and then nothing is listed
+                : AcpBrainSession.run(host, acp.get(), base, brief, self == null ? null : self.forSession(plan.value()),
+                    answeredByTheAllowanceOf(plans, plan.value()),
                     resume, ceilings, null, live, update -> { }, model, effort, ownToolsFor(editsCode));
 
         final long brainRanMs = System.currentTimeMillis() - brainStartedMs;

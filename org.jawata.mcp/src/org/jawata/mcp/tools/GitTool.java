@@ -145,7 +145,7 @@ public final class GitTool implements Tool {
     }
 
     /** Puts back single files a hire changed (28h Stage 28 (h)): only for the caller that issued the hire, and only what the plan's answer names. */
-    private ToolResponse discard(Path folder, JsonNode arguments) {
+    private ToolResponse discard(Path folder, JsonNode arguments) throws IOException, InterruptedException {
         List<String> named = new ArrayList<>();
         arguments.path("files").forEach(file -> named.add(file.asText()));
         if (!arguments.path("files").isArray() || named.isEmpty()) {
@@ -179,6 +179,10 @@ public final class GitTool implements Tool {
         }
         TakeBack.Result result = TakeBack.of(HostProcesses.system(), folder.toString(),
             changes.stream().filter(change -> named.contains(change.path())).toList(), omitted.stream().filter(named::contains).toList());
+        Path top = Path.of(git(folder, "rev-parse", "--show-toplevel"));
+        for (String file : result.putBack()) {
+            org.jawata.mcp.execution.WrittenFiles.shared().forget(planId, top, file);
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("thrownAway", result.putBack());
         data.put("kept", result.kept());

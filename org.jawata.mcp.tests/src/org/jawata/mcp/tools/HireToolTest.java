@@ -2605,7 +2605,7 @@ class HireToolTest {
     }
 
     @Test
-    @DisplayName("S13 (F2): a hire has its seat's tool list on its plan while it runs, where the choke reads it, whether started over ACP or by its dialect; a dialect hire whose seat lists no tools has none")
+    @DisplayName("S13 (F2): a hire has its seat's tool list on its plan while it runs, where the choke reads it, whether started over ACP or by its dialect; a dialect hire whose seat lists no tools has an allowance of its plan's gates only")
     void anAcpHiresSeatListIsKeptWhereTheChokeReads() throws Exception {
         // Read from inside the gate, which the hire runs before its plan closes.
         java.util.List<java.util.Optional<PlanLedger.ToolAllowance>> seen = new java.util.ArrayList<>();
@@ -2646,8 +2646,10 @@ class HireToolTest {
             () -> assertTrue(seen.size() > afterTheAcpHire && seen.get(afterTheAcpHire).isPresent()
                     && seen.get(afterTheAcpHire).get().tools().equals(java.util.Set.of("inspect", "search_symbols", "analyze", "experience")),
                 "a hire started by its dialect, whose seat lists tools, was left unbounded at the choke"),
-            () -> assertTrue(seen.size() > afterTheDialectHire && seen.get(afterTheDialectHire).isEmpty(),
-                "control: a dialect hire whose seat lists no tools was given a list (there an empty list means the brain keeps its own configuration)"));
+            // 28hb B2 (audit F7): an empty list narrows a dialect-started session too, to the gates of its plan; what the dialect hands the brain is unchanged
+            () -> assertTrue(seen.size() > afterTheDialectHire && seen.get(afterTheDialectHire).isPresent()
+                    && seen.get(afterTheDialectHire).get().tools().isEmpty() && seen.get(afterTheDialectHire).get().lists("compile_workspace"),
+                "a dialect hire whose seat lists no tools was left unbounded at the choke, or its allowance does not list the plan's gate"));
     }
 
     @Test

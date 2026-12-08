@@ -191,12 +191,21 @@ public final class PlanLedger {
      * @param gateArguments the arguments the step declared for that gate: the exemption covers the gate called as declared, not the gate's
      *                      tool with any arguments, so a seat that may not change code cannot reach a code-changing tool by way of a gate
      */
-    public record ToolAllowance(java.util.Set<String> tools, Optional<String> gate, JsonNode gateArguments, Optional<RoleText> roleText) {
+    public record ToolAllowance(java.util.Set<String> tools, Optional<String> gate, JsonNode gateArguments, Optional<RoleText> roleText, java.util.Set<String> gates) {
 
         /** Whether the session may call {@code tool} with {@code arguments}. */
         public boolean permits(String tool, JsonNode arguments) {
-            return tools.contains(tool)
-                || gate.map(tool::equals).orElse(false) && declaredArgumentsAreSatisfied(gateArguments, arguments);
+            return lists(tool)
+                && (tools.contains(tool)
+                    || gate.map(tool::equals).orElse(false) && declaredArgumentsAreSatisfied(gateArguments, arguments));
+        }
+
+        /**
+         * Whether the session's tool list names {@code tool}: the seat's own tools, or the gate of ANY step of the plan. Listing is the name
+         * level; {@link #permits} judges a call of it, and a gate that is not the current step's is listed and still refused there.
+         */
+        public boolean lists(String tool) {
+            return tools.contains(tool) || gates.contains(tool);
         }
     }
 
@@ -566,7 +575,11 @@ public final class PlanLedger {
             boolean gatesTheTree = next < entry.steps.size() && !entry.steps.get(next).tool().startsWith(ANSWER_GATE_PREFIX);
             return Optional.of(new ToolAllowance(entry.allowed,
                 gatesTheTree ? Optional.of(entry.steps.get(next).tool()) : Optional.empty(),
-                gatesTheTree ? entry.steps.get(next).gateArguments() : null, Optional.ofNullable(entry.roleText)));
+                gatesTheTree ? entry.steps.get(next).gateArguments() : null, Optional.ofNullable(entry.roleText),
+                // the gates of the steps still ahead (the current one and every later one): a step already passed is no gate any more, and a
+                // list that still named it would contradict AHiredSessionsToolListHoldsOnlyItsRolesToolsTest#theListedGateFollowsThePlan
+                entry.steps.subList(Math.min(next, entry.steps.size()), entry.steps.size()).stream().map(GatedStep::tool).filter(tool -> !tool.startsWith(ANSWER_GATE_PREFIX))
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet())));
         }
         return Optional.empty();
     }

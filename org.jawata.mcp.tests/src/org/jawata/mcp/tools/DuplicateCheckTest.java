@@ -256,6 +256,48 @@ class DuplicateCheckTest {
     }
 
     @Test
+    @DisplayName("28hb-105 shape 1: a draft assigning a call's result (x = writtenAsAClass(y);) declares no method")
+    void anAssignedCallIsNotADeclaredMethod() {
+        recordJob("com.example.Writer#writtenAsAClass",
+            "Writes the class file of a type as a class.");
+        Map<String, Object> data = check("/p/src/Other.java", "x = writtenAsAClass(y);\n");
+        Object nominees = data.get("nominees");
+        assertAll(
+            () -> assertEquals(0, data.get("draftMethods"),
+                "an assignment of a call was read as a declared method: " + data),
+            () -> assertTrue(nominees == null || ((List<?>) nominees).isEmpty(),
+                "an assigned call was nominated for a method it does not declare: " + data));
+    }
+
+    @Test
+    @DisplayName("28hb-105 shape 2: a draft returning a call's result (return writtenAsAClass(y);) declares no method")
+    void aReturnedCallIsNotADeclaredMethod() {
+        recordJob("com.example.Writer#writtenAsAClass",
+            "Writes the class file of a type as a class.");
+        Map<String, Object> data = check("/p/src/Other.java", "return writtenAsAClass(y);\n");
+        Object nominees = data.get("nominees");
+        assertAll(
+            () -> assertEquals(0, data.get("draftMethods"),
+                "a returned call was read as a declared method: " + data),
+            () -> assertTrue(nominees == null || ((List<?>) nominees).isEmpty(),
+                "a returned call was nominated for a method it does not declare: " + data));
+    }
+
+    @Test
+    @DisplayName("28hb-105 shape 3: a draft calling a method on this (this.writtenAsAClass(y);) declares no method")
+    void aCallOnThisIsNotADeclaredMethod() {
+        recordJob("com.example.Writer#writtenAsAClass",
+            "Writes the class file of a type as a class.");
+        Map<String, Object> data = check("/p/src/Other.java", "this.writtenAsAClass(y);\n");
+        Object nominees = data.get("nominees");
+        assertAll(
+            () -> assertEquals(0, data.get("draftMethods"),
+                "a call on this was read as a declared method: " + data),
+            () -> assertTrue(nominees == null || ((List<?>) nominees).isEmpty(),
+                "a call on this was nominated for a method it does not declare: " + data));
+    }
+
+    @Test
     @DisplayName("N2(b): CONTROL: a draft that DECLARES a method is still read and nominated")
     void aDeclaredMethodIsStillNominated() {
         recordJob("com.example.Writer#writtenAsAClass",

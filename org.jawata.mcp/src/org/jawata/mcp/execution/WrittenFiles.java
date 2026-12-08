@@ -84,4 +84,21 @@ public final class WrittenFiles {
         }
         return relative.equals(written) || relative.endsWith("/" + written);
     }
+
+    /** Drops the record that the hire of this plan wrote the file {@code changed} of {@code top}, absolute or relative; a null or blank plan id does nothing. */
+    public void forget(String planId, Path top, String changed) {
+        if (planId == null || planId.isBlank()) {
+            return;
+        }
+        Set<String> paths = byPlan.get(planId);
+        if (paths == null) {
+            return;
+        }
+        Path file = top.resolve(changed).normalize();
+        String relative = changed.replace('\\', '/');
+        paths.removeIf(written -> names(written, file, relative));
+        if (paths.isEmpty()) {
+            byPlan.remove(planId, paths);
+        }
+    }
 }

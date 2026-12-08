@@ -302,9 +302,21 @@ public final class AcpBrainSession {
      */
     public static HiredBrain.Outcome run(HostProcesses host, Program program, HireSite base, String prompt, SelfEndpoint mcp,
             List<String> allowedTools, Optional<String> resume, HiredBrain.Ceilings ceilings, Consumer<String> onText, Consumer<JsonNode> onToolUpdate, Consumer<JsonNode> onThinking, String model, String effort, OwnTools ownTools) throws IOException, InterruptedException {
+        return run(host, program, base, prompt, mcp, listing(allowedTools), resume, ceilings, onText, onToolUpdate, onThinking, model, effort, ownTools);
+    }
+
+    /**
+     * {@link #run} with the seat's tools stated as a question asked at every permission request, not a list copied at the start: a hire's
+     * answer is its plan's allowance as it stands (the seat's tools and the gate of every step still ahead), so the permission answer, the tool
+     * list and the call check cannot disagree about a tool. The other parameters are as {@link #run} takes them.
+     *
+     * @param allowed whether a tool name is on the seat's list; asked with the name the brain shows, its bare form and the resident tool it calls
+     */
+    public static HiredBrain.Outcome run(HostProcesses host, Program program, HireSite base, String prompt, SelfEndpoint mcp,
+            java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, Consumer<String> onText, Consumer<JsonNode> onToolUpdate, Consumer<JsonNode> onThinking, String model, String effort, OwnTools ownTools) throws IOException, InterruptedException {
         Conversation conversation;
         try {
-            conversation = Conversation.open(host, program, base, mcp, allowedTools, resume, ceilings, ownTools);
+            conversation = Conversation.open(host, program, base, mcp, allowed, resume, ceilings, ownTools);
         } catch (IOException e) {
             throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
         }
@@ -360,7 +372,7 @@ public final class AcpBrainSession {
         Conversation conversation = null;
         try {
             try {
-                conversation = Conversation.open(host, program, base, mcp, allowedTools, resume, ceilings, OwnTools.WITHHELD);
+                conversation = Conversation.open(host, program, base, mcp, listing(allowedTools), resume, ceilings, OwnTools.WITHHELD);
             } catch (IOException e) {
                 throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
             }
@@ -564,6 +576,15 @@ public final class AcpBrainSession {
         }
     }
 
+    /**
+     * The list of tool names a brain's seat may use, as the question "is this name listed": a copy taken now, so a list changed later does not
+     * move the answer. The old way of stating a seat's tools; a caller whose plan decides, as a hire's does, passes the question itself.
+     */
+    private static java.util.function.Predicate<String> listing(List<String> allowedTools) {
+        Set<String> names = new HashSet<>(allowedTools == null ? List.of() : allowedTools);
+        return names::contains;
+    }
+
     /** How many times a lead is told the same unmoved step of the plan it entered before it is told no more (Phase 1b H2, section 5b). */
     static final int MOST_SENDS_OF_AN_UNMOVED_PLAN = 2;
 
@@ -606,7 +627,7 @@ public final class AcpBrainSession {
         /** Whether the brain keeps its own editors and shell for this conversation (28h D57 (j)). */
         private final OwnTools ownTools;
 
-        private Conversation(Process child, Set<String> allowed, HiredBrain.Ceilings ceilings, OwnTools ownTools) {
+        private Conversation(Process child, java.util.function.Predicate<String> allowed, HiredBrain.Ceilings ceilings, OwnTools ownTools) {
             this.ownTools = ownTools;
             this.child = child;
             this.stderrTail = new StringBuilder();
@@ -621,7 +642,7 @@ public final class AcpBrainSession {
          */
         public static Conversation start(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, List<String> allowedTools,
                 Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools) throws IOException {
-            Conversation conversation = open(host, program, base, mcp, allowedTools, resume, ceilings, ownTools);
+            Conversation conversation = open(host, program, base, mcp, listing(allowedTools), resume, ceilings, ownTools);
             conversation.disarm();
             return conversation;
         }
@@ -671,14 +692,13 @@ public final class AcpBrainSession {
             return base.cleanEnvironment() ? "NOT SET" : java.util.Optional.ofNullable(System.getenv("PATH")).orElse("NOT SET");
         }
 
-        private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, List<String> allowedTools,
-                Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools) throws IOException {
+        private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools) throws IOException {
             Map<String, String> environment = environmentOf(base, program);
             Process child = host.start(new HostCommand(program.command(), base.workingDirectory(), environment,
                 ceilings.wallClock(), false, base.cleanEnvironment()));
             // A stop from the Agent Control panel kills this process: the read of its output is blocked and a thread interrupt cannot end it.
             HireRegistry.shared().onStop(() -> HostProcesses.reap(child));
-            Conversation conversation = new Conversation(child, new HashSet<>(allowedTools == null ? List.of() : allowedTools), ceilings, ownTools);
+            Conversation conversation = new Conversation(child, allowed, ceilings, ownTools);
             // 28h-bugfixes H27 (d): which hire's claims bound the brain's own writes; every brain of a hire carries its plan id
             conversation.wire.planId = environment.getOrDefault(HireProcesses.VARIABLE, "");
             conversation.wire.folder = base.workingDirectory();
@@ -737,7 +757,7 @@ public final class AcpBrainSession {
             JsonNode capabilities = init.path("agentCapabilities");
             takesImages = capabilities.path("promptCapabilities").path("image").asBoolean(false);
             String cwd = base.workingDirectory() == null ? "" : base.workingDirectory().toString();
-            ArrayNode servers = mcpServers(mcp, capabilities.path("mcpCapabilities").path("http").asBoolean(false), wire.allowed);
+            ArrayNode servers = mcpServers(mcp, capabilities.path("mcpCapabilities").path("http").asBoolean(false));
             JsonNode opened = null;
             if (resume.isPresent() && capabilities.path("loadSession").asBoolean(false)) {
                 String earlier = resume.get();
@@ -1325,9 +1345,8 @@ public final class AcpBrainSession {
         return server.startsWith(SelfEndpoint.SERVER_NAME) && !tool.isEmpty() ? tool : null;
     }
 
-    /** The resident as the brain's one tool server: over HTTP where the brain can attach one, else as a stdio program; none when there is no endpoint. 
-     * @param allowed TODO*/
-    private static ArrayNode mcpServers(SelfEndpoint mcp, boolean brainCanAttachHttp, Set<String> allowed) {
+    /** The resident as the brain's one tool server: over HTTP where the brain can attach one, else as a stdio program; none when there is no endpoint. */
+    private static ArrayNode mcpServers(SelfEndpoint mcp, boolean brainCanAttachHttp) {
         ArrayNode servers = JSON.createArrayNode();
         if (mcp != null && brainCanAttachHttp) {
             ObjectNode server = servers.addObject();
@@ -1347,7 +1366,7 @@ public final class AcpBrainSession {
         } else if (mcp != null) {
             // 28h z67: a brain that cannot attach an HTTP server (Antigravity: mcpCapabilities.http false) is given the same endpoint as a stdio program
             // that carries each message to it, so its calls reach THIS engine, under this session, and its hires are seen by the chat.
-            stdioServerFor(mcp, allowed).ifPresent(servers::add);
+            stdioServerFor(mcp).ifPresent(servers::add);
         }
         return servers;
     }
@@ -1355,9 +1374,8 @@ public final class AcpBrainSession {
     /**
      * The resident as a stdio server (the program {@code jawata.jar --mcp} of the dist this engine runs from), or none when the dist's boot jar
      * cannot be found. Every ACP agent must accept a stdio server, which is why this is the way in for a brain that takes no HTTP one.
-     * @param allowed the names of the tools the brain's seat may call; the program asks the engine for those alone, none for all of them
      */
-    static Optional<ObjectNode> stdioServerFor(SelfEndpoint mcp, Set<String> allowed) {
+    static Optional<ObjectNode> stdioServerFor(SelfEndpoint mcp) {
         String dist = System.getProperty("jawata.dist.root");
         if (dist == null || dist.isBlank()) {
             return Optional.empty();
@@ -1376,12 +1394,8 @@ public final class AcpBrainSession {
         ArrayNode env = server.putArray("env");
         env.addObject().put("name", "JAWATA_MCP_URL").put("value", mcp.urlWithSession());
         env.addObject().put("name", "JAWATA_KEY").put("value", mcp.token());
-        // The brain is refused every tool its seat may not call, so the program asks the engine for those alone: that leaves each of them the room
-        // for a whole definition in the list the brain can take (28h z67).
-        List<String> names = allowed.stream().filter(name -> name.matches("[a-z][a-z0-9_]*") && !name.startsWith("mcp_")).sorted().toList();
-        if (!names.isEmpty()) {
-            env.addObject().put("name", "JAWATA_MCP_TOOLS").put("value", String.join(",", names));
-        }
+        // The program is told no tool names: the engine narrows the list it answers this session by the plan's allowance (the seat's tools and the
+        // gate of every step ahead), so a copy of the seat's list here could only disagree with it (28hb B2).
         return Optional.of(server);
     }
 
@@ -1443,7 +1457,8 @@ public final class AcpBrainSession {
 
         private final BufferedReader in;
         private final OutputStream out;
-        private final Set<String> allowed;
+        /** Whether a tool name is on the list the brain's seat may use: asked at each permission request, so a plan's allowance decides it as it stands. */
+        private final java.util.function.Predicate<String> allowed;
         final List<JsonNode> events = new ArrayList<>();
         private final Process child;
         private HiredBrain.Ceilings ceilings;
@@ -1475,7 +1490,7 @@ public final class AcpBrainSession {
             return AcpBrainSession.outsideTheClaims(tool, planId, folder);
         }
 
-        Wire(Process child, Set<String> allowed, HiredBrain.Ceilings ceilings, OwnTools ownTools) {
+        Wire(Process child, java.util.function.Predicate<String> allowed, HiredBrain.Ceilings ceilings, OwnTools ownTools) {
             this.child = child;
             this.in = new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8));
             this.out = child.getOutputStream();
@@ -1676,8 +1691,8 @@ public final class AcpBrainSession {
                     ofTheResident = residentToolOf(tool.path("rawInput"));
                 }
                 // D22, the loop for lookups: a seat that may use the shell is still refused a text search over Java source
-                boolean listed = allowed.contains(name) || allowed.contains(RunEffects.bareName(name))
-                    || ofTheResident != null && allowed.contains(ofTheResident);
+                boolean listed = allowed.test(name) || allowed.test(RunEffects.bareName(name))
+                    || ofTheResident != null && allowed.test(ofTheResident);
                 // A call of the resident is never "a command of the brain's own", whatever kind the brain files it under (agy files a tool of an MCP
                 // server as kind execute, which a brain whose own tools are withheld is refused).
                 String wanted = listed && (ofTheResident != null || !withheld(tool)) && LookupDriver.refusal(tool.path("rawInput")).isEmpty() ? "allow" : "reject";

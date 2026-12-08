@@ -116,8 +116,8 @@ public final class ServerChecks {
             return null;
         }
         java.util.Optional<PlanLedger.ToolAllowance> allowance = plans.allowance(caller.id());
-        // a call is let through only by a name the list also holds, and then the gate's declared arguments are judged: the list and the call cannot diverge
-        if (allowance.isEmpty() || namesTool(allowance.get(), name) && allowance.get().permits(name, arguments)) {
+        // the allowance answers both: a call is let through only by a name its list holds, and then the current gate's declared arguments are judged
+        if (allowance.isEmpty() || allowance.get().permits(name, arguments)) {
             return null;
         }
         return ToolResponse.error("TOOL_NOT_ALLOWED",
@@ -423,19 +423,14 @@ public final class ServerChecks {
     }
 
     /**
-     * WHETHER A HIRED SESSION'S {@code tools/list} MAY HOLD THE TOOL (28h-bugfixes 2b_1 M7): the tools the session's seat lists and the gate of the
-     * step it is working, by NAME alone: the list carries no arguments, and the gate's declared arguments are held at the call. A session nobody
+     * WHETHER A HIRED SESSION'S {@code tools/list} MAY HOLD THE TOOL (28h-bugfixes 2b_1 M7): the tools the session's seat lists and the gate of
+     * EVERY step of its plan, by NAME alone: the list carries no arguments, and the gate's declared arguments are held at the call. A session nobody
      * recorded a list for (a person's client, a dialect-started brain, a plan that ended) is not narrowed, as at the call.
      */
     public boolean mayList(CallerIdentity caller, String name) {
         if (plans == null || caller == null) {
             return true;
         }
-        return plans.allowance(caller.id()).map(allowance -> namesTool(allowance, name)).orElse(true);
-    }
-
-    /** The one name test of the seat's allowance, shared by the list ({@link #mayList}) and the call ({@link #outsideTheSeatsTools}). */
-    private static boolean namesTool(PlanLedger.ToolAllowance allowance, String name) {
-        return allowance.tools().contains(name) || allowance.gate().filter(name::equals).isPresent();
+        return plans.allowance(caller.id()).map(allowance -> allowance.lists(name)).orElse(true);
     }
 }
