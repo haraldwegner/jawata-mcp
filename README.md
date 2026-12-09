@@ -337,7 +337,7 @@ ships, fails the build. The prose that follows groups the same names by what the
 
 **Agents (the jawata agent and its seats)**
 - *Seats* — `hire`, `hire_wait` *(collect a hire's report from a client that runs this server without the jawata chat)*, `team` *(ask what the hires under you are doing, or widen the claims of one)*, `plan_board`, `plan_steps`, `brains` *(models / status / probe: the agent programs a seat can run on)*
-- *Principal's own tools* — `files` *(read and search any file, write only documents)*, `lookup` *(git status, log and diff, running processes)*, `git` *(commit a passed step; release on the person's word)*
+- *Principal's own tools* — `files` *(read and search any file, write only documents)*, `lookup` *(git status, log and diff, running processes)*, `git` *(commit a passed step; bump the version; release on the person's word)*
 - *A worker's command line* — `shell` *(run a hired agent's command: no Java writes or searches, no git commit or push, no run of more than one test outside the tester; with `background=true` it starts the command and answers at once with a job)*, `shell_wait` *(ask for a background job's end, see the end of its output, or stop it)*
 
 **Learn (knowledge store)**

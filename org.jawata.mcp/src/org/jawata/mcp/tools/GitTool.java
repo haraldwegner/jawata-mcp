@@ -44,6 +44,12 @@ public final class GitTool implements Tool {
 
     private static final long SECONDS = 120;
 
+    /** The script a bump runs, from the top folder of the repository: the one place the version is written (28h-bugfixes 2b_1 item 7). */
+    private static final String BUMP_SCRIPT = "build/bump-version.sh";
+
+    /** The new version a bump takes: three dot-separated numbers, digits only. */
+    private static final Pattern VERSION = Pattern.compile("\\d+\\.\\d+\\.\\d+");
+
     private final PlanLedger plans;
 
     /** The engine's tools, which a commit with recheck runs a plan's open checks through; answers null where no tools are wired. */
@@ -71,6 +77,7 @@ public final class GitTool implements Tool {
             USAGE: git(action="commit",  folder="/abs/repo", planId="<the hire's plan id>", message="...")
                    git(action="release", folder="/abs/repo", tag="v1.2.3", notes="..." [, publish=true])
                    git(action="discard", folder="/abs/repo-or-hire-folder", planId="<the hire's plan id>", files=["path", ...])
+                   git(action="bump", folder="/abs/repo", version="4.6.37")
 
             discard: puts back single files the plan changed, only for the caller that issued that hire (or one above it), only a file that
             held nothing but HEAD before the hire and still holds what the hire left. Answers thrownAway and kept (each kept file with its reason).
@@ -82,16 +89,19 @@ public final class GitTool implements Tool {
             release: only when the person's own last message is the order, "/release" (with a tag or notes after it) or the word "release"
             alone (at most with "please", "it" or "now"), never a sentence that only mentions a release; refused while any unpushed commit names an AI agent as author
             or co-author. Pushes the branch to its upstream, makes the annotated tag and pushes it, and with publish (default true) publishes
-            the GitHub release marked latest through gh.
+            the GitHub release marked latest through gh. A release word the person gave earlier, which the engine recorded, is accepted once,
+            for 24 hours, and for its tag if it named one.
             Both refuse a message naming an AI agent as co-author.
-            commit and release are refused to a hired seat other than the pm or main; discard is not.
+            bump: runs the repository's own build/bump-version.sh with the version and edits no file itself; answers the script's exit code,
+            its last 20 output lines and the files it changed. Allowed to the pm and main, as commit is.
+            commit, release and bump are refused to a hired seat other than the pm or main; discard is not.
             """;
     }
 
     @Override
     public Map<String, Object> getInputSchema() {
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put("action", Map.of("type", "string", "enum", List.of("commit", "release", "discard"), "description", "What to do."));
+        properties.put("action", Map.of("type", "string", "enum", List.of("commit", "release", "discard", "bump"), "description", "What to do."));
         properties.put("folder", Map.of("type", "string", "description", "The repository, or a folder inside it, as an absolute path."));
         properties.put("planId", Map.of("type", "string", "description", "commit, discard: the plan id of the hire whose step is committed, or whose files are put back."));
         properties.put("message", Map.of("type", "string", "description", "commit: the commit message."));
@@ -102,6 +112,7 @@ public final class GitTool implements Tool {
         properties.put("tag", Map.of("type", "string", "description", "release: the tag to make, such as v1.2.3."));
         properties.put("notes", Map.of("type", "string", "description", "release: the release notes, also the tag's message."));
         properties.put("publish", Map.of("type", "boolean", "description", "release: publish the GitHub release through gh (default true)."));
+        properties.put("version", Map.of("type", "string", "description", "bump: the new version, three dot-separated numbers such as 4.6.37."));
         return Map.of("type", "object", "properties", properties, "required", List.of("action", "folder"));
     }
 
@@ -121,7 +132,8 @@ public final class GitTool implements Tool {
                 case "commit" -> commit(Path.of(folder), arguments);
                 case "release" -> release(Path.of(folder), arguments);
                 case "discard" -> discard(Path.of(folder), arguments);
-                default -> ToolResponse.invalidParameter("action", "action must be commit, release or discard");
+                case "bump" -> bump(Path.of(folder), arguments);
+                default -> ToolResponse.invalidParameter("action", "action must be commit, release, discard or bump");
             };
         } catch (IOException e) {
             return ToolResponse.error("GIT_FAILED", e.getMessage(), "Nothing after the failing git command was run.");
@@ -133,7 +145,7 @@ public final class GitTool implements Tool {
 
     /** Commit and release are the pm's and main's; a calling hire of another seat is refused them, and discard is not touched (28h Stage 28 (h)). */
     private static Optional<ToolResponse> seatRefusal(String action) {
-        if (!action.equals("commit") && !action.equals("release")) {
+        if (!action.equals("commit") && !action.equals("release") && !action.equals("bump")) {
             return Optional.empty();
         }
         Optional<String> seat = CallerIdentity.serving().flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id()));
@@ -141,7 +153,7 @@ public final class GitTool implements Tool {
             return Optional.empty();
         }
         return Optional.of(refused("SEAT_NOT_ALLOWED", "the " + seat.get() + " seat may not " + action
-            + "; only the pm commits and only main releases; a hire of another seat may discard its own files"));
+            + "; only the pm commits or bumps a version, only main releases; a hire of another seat may discard its own files"));
     }
 
     /** Puts back single files a hire changed (28h Stage 28 (h)): only for the caller that issued the hire, and only what the plan's answer names. */
@@ -187,6 +199,42 @@ public final class GitTool implements Tool {
         data.put("thrownAway", result.putBack());
         data.put("kept", result.kept());
         return ToolResponse.success(data);
+    }
+
+    /**
+     * Bumps the repository's version by running its own build/bump-version.sh with the version (28h-bugfixes 2b_1 item 7). The script edits
+     * the files; this runs it and answers its exit code, its last 20 output lines and the files it changed. A failing script is not undone.
+     */
+    private ToolResponse bump(Path folder, JsonNode arguments) throws IOException, InterruptedException {
+        String version = arguments.path("version").asText("");
+        if (!VERSION.matcher(version).matches()) {
+            return ToolResponse.invalidParameter("version", "a bump needs the new version as three dot-separated numbers, such as 4.6.37: '" + version + "'");
+        }
+        Path top = Path.of(git(folder, "rev-parse", "--show-toplevel"));
+        if (!Files.isRegularFile(top.resolve(BUMP_SCRIPT))) {
+            return ToolResponse.invalidParameter("folder", "the repository has no " + BUMP_SCRIPT + ", so it cannot be bumped: '" + top + "'");
+        }
+        HostProcessOutcome ran = HostProcesses.system().run(
+            HostCommand.of(List.of("bash", BUMP_SCRIPT, version)).in(top).waitingAtMost(Duration.ofSeconds(SECONDS)));
+        List<String> output = ran.output().strip().lines().toList();
+        String tail = String.join("\n", output.subList(Math.max(0, output.size() - 20), output.size()));
+        List<String> changed = changedFiles(top);
+        int exitCode = ran instanceof HostProcessOutcome.Completed done ? done.exitCode() : -1;
+        if (!ran.succeeded()) {
+            return ToolResponse.error("BUMP_FAILED", BUMP_SCRIPT + " " + version + " ended with "
+                + (exitCode < 0 ? ran.describe() : "exit code " + exitCode) + "; its last lines: " + tail
+                + "; files changed so far: " + changed, "Nothing was undone.");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("exitCode", exitCode);
+        data.put("output", tail);
+        data.put("changedFiles", changed);
+        return ToolResponse.success(data);
+    }
+
+    /** The files git status shows changed or new, from the repository's top folder, sorted. */
+    private static List<String> changedFiles(Path top) throws IOException, InterruptedException {
+        return lines(git(top, "status", "--porcelain")).stream().map(line -> line.replaceFirst("^\\S+\\s+", "")).sorted().toList();
     }
 
     private ToolResponse commit(Path folder, JsonNode arguments) throws IOException, InterruptedException {
@@ -410,7 +458,7 @@ public final class GitTool implements Tool {
             return ToolResponse.invalidParameter(tag.isBlank() ? "tag" : "notes", "a release needs a tag and its notes");
         }
         String caller = CallerIdentity.serving().map(CallerIdentity::id).orElse("");
-        if (!PersonsWords.gaveTheReleaseWord(caller)) {
+        if (!PersonsWords.gaveTheReleaseWord(caller) && !PersonsWords.recordedWordFits(caller, tag)) {
             return refused("NO_RELEASE_WORD", "the person's last message is not the release order (\"/release\", or the word \"release\" alone, at most with \"please\", \"it\" or \"now\"): a release is his decision and is made only on his"
                 + " word" + PersonsWords.lastSaid(caller).map(text -> " (his last message: \"" + clip(text) + "\")").orElse(" (no message of his is known)"));
         }
@@ -435,6 +483,7 @@ public final class GitTool implements Tool {
         git(folder, "push", "-q");
         git(folder, "tag", "-a", tag, "-m", notes);
         git(folder, "push", "-q", remote, tag);
+        PersonsWords.consumeRecordedWord(caller);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("pushed", git(folder, "rev-parse", "HEAD"));
         data.put("tag", tag);

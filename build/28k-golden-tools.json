@@ -3901,7 +3901,8 @@
      "enum": [
       "commit",
       "release",
-      "discard"
+      "discard",
+      "bump"
      ],
      "type": "string"
     },
@@ -3942,6 +3943,10 @@
     },
     "tag": {
      "description": "release: the tag to make, such as v1.2.3.",
+     "type": "string"
+    },
+    "version": {
+     "description": "bump: the new version, three dot-separated numbers such as 4.6.37.",
      "type": "string"
     }
    },
