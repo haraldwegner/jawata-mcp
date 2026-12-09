@@ -110,7 +110,7 @@ class RunTestsStatesItsErrorCountTest {
 
         String published = String.valueOf(((java.util.List<Map<String, Object>>) data.get("failures")).get(0).get("stackTrace"));
         assertAll(
-            () -> assertEquals(TestFailureTrace.shorten(whole), published, "the published trace is not the shortened one"),
+            () -> assertEquals(TestFailureTrace.shorten(whole, "org.jawata.demo.SomeTest"), published, "the published trace is not the shortened one"),
             () -> assertEquals(true, published.length() < whole.length(), "the published trace is not shorter than the whole one: " + published.length()));
     }
 

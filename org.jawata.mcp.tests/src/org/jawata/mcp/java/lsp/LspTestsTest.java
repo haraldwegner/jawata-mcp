@@ -197,4 +197,17 @@ class LspTestsTest {
         assertTrue(LspTests.lineOf("com.x.BarTest", trace).isEmpty());
         assertTrue(LspTests.lineOf("com.x.FooTest", "no frames here").isEmpty());
     }
+
+    @Test
+    @DisplayName("B2fix: the line of a failure survives the shortening of the published trace, also when the test's own frame lies below line 15")
+    void theLineSurvivesTheShortenedTrace() {
+        String[] lines = new String[40];
+        for (int i = 0; i < 40; i++) {
+            lines[i] = "line " + (i + 1);
+        }
+        lines[29] = "at org.example.FooTest.bar(FooTest.java:77)";
+        String shortened = org.jawata.mcp.tools.TestFailureTrace.shorten(String.join("\n", lines), "org.example.FooTest");
+
+        assertEquals(76, LspTests.lineOf("org.example.FooTest", shortened).getAsInt());
+    }
 }

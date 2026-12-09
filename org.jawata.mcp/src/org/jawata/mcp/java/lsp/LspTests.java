@@ -10,8 +10,6 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.jawata.core.IJdtService;
@@ -21,6 +19,7 @@ import org.jawata.mcp.engine.ToolNotFoundException;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.protocol.JsonRpcMessage;
+import org.jawata.mcp.tools.TestFailureTrace;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,8 +36,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 final class LspTests {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    /** The first frame of a stack trace that points into a source file of the test class: {@code (FooTest.java:42)}. */
-    private static final Pattern FRAME = Pattern.compile("\\(([A-Za-z0-9_$]+)\\.java:(\\d+)\\)");
 
     private final ToolCalls tools;
     private final CallerIdentity caller;
@@ -173,16 +170,8 @@ final class LspTests {
 
     /** The zero-based line of the first frame inside the test class's own source file, when the trace has one. */
     static OptionalInt lineOf(String testClass, String stackTrace) {
-        String simple = testClass.substring(testClass.lastIndexOf('.') + 1);
-        int nested = simple.indexOf('$');
-        String file = nested < 0 ? simple : simple.substring(0, nested);
-        Matcher frame = FRAME.matcher(stackTrace);
-        while (frame.find()) {
-            if (frame.group(1).equals(file)) {
-                return OptionalInt.of(Integer.parseInt(frame.group(2)) - 1);
-            }
-        }
-        return OptionalInt.empty();
+        OptionalInt line = TestFailureTrace.ownFileLine(testClass, stackTrace);
+        return line.isPresent() ? OptionalInt.of(line.getAsInt() - 1) : OptionalInt.empty();
     }
 
     /** The file {@code find_tests} named: as it is when absolute, else under the first loaded project that holds it; null when none does. */

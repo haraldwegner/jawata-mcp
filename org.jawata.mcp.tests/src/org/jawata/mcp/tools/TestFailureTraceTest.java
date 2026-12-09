@@ -37,7 +37,7 @@ class TestFailureTraceTest {
         }
         kept.add("... 79 lines omitted");
 
-        assertEquals(String.join("\n", kept), TestFailureTrace.shorten(trace(100, 80)));
+        assertEquals(String.join("\n", kept), TestFailureTrace.shorten(trace(100, 80), null));
     }
 
     @Test
@@ -52,7 +52,7 @@ class TestFailureTraceTest {
         kept.add("line 30");
         kept.add("... 12 lines omitted");
 
-        assertEquals(String.join("\n", kept), TestFailureTrace.shorten(trace(30, 28)));
+        assertEquals(String.join("\n", kept), TestFailureTrace.shorten(trace(30, 28), null));
     }
 
     @Test
@@ -60,13 +60,13 @@ class TestFailureTraceTest {
     void aShortTraceIsUnchanged() {
         String ten = trace(10, 0);
 
-        assertEquals(ten, TestFailureTrace.shorten(ten));
+        assertEquals(ten, TestFailureTrace.shorten(ten, null));
     }
 
     @Test
     @DisplayName("B2: no trace stays no trace")
     void nullStaysNull() {
-        assertNull(TestFailureTrace.shorten(null));
+        assertNull(TestFailureTrace.shorten(null, null));
     }
 
     @Test
@@ -74,7 +74,106 @@ class TestFailureTraceTest {
     void aTraceOfFifteenLinesIsUnchanged() {
         String fifteen = trace(15, 0);
 
-        assertEquals(fifteen, TestFailureTrace.shorten(fifteen));
+        assertEquals(fifteen, TestFailureTrace.shorten(fifteen, null));
+    }
+
+    @Test
+    @DisplayName("B2fix: a frame in the test class's own file below line 15 is kept: 40 lines, frame at 30, gives lines 1-15, the frame, and '... 24 lines omitted'")
+    void theOwnFileFrameBelowTheHeadIsKept() {
+        String[] lines = trace(40, 0).split("\n");
+        lines[29] = "at org.example.FooTest.bar(FooTest.java:77)";
+        List<String> kept = new ArrayList<>();
+        for (int i = 0; i < 15; i++) {
+            kept.add(lines[i]);
+        }
+        kept.add(lines[29]);
+        kept.add("... 24 lines omitted");
+
+        assertEquals(String.join("\n", kept), TestFailureTrace.shorten(String.join("\n", lines), "org.example.FooTest"));
+    }
+
+    /** A trace of {@code count} lines with line {@code at} replaced by {@code frame} and line {@code causedBy} (0 for none) reading "Caused by: X". */
+    private static String traceWithFrame(int count, int causedBy, int at, String frame) {
+        String[] lines = trace(count, causedBy).split("\n");
+        lines[at - 1] = frame;
+        return String.join("\n", lines);
+    }
+
+    /** The first 15 lines of a "line n" trace, then {@code more}, then the marker for {@code omitted} lines. */
+    private static String headThen(List<String> more, int omitted) {
+        List<String> kept = new ArrayList<>();
+        for (int i = 1; i <= 15; i++) {
+            kept.add("line " + i);
+        }
+        kept.addAll(more);
+        kept.add("... " + omitted + " lines omitted");
+        return String.join("\n", kept);
+    }
+
+    @Test
+    @DisplayName("B2fix: no test class given, the own-file frame is not kept: the 100-line Caused by at 80 case gives its 79 lines omitted")
+    void withoutATestClassNoOwnFileFrameIsKept() {
+        String whole = traceWithFrame(100, 80, 30, "at org.example.FooTest.bar(FooTest.java:77)");
+        List<String> more = new ArrayList<>();
+        more.add("Caused by: X");
+        for (int i = 81; i <= 85; i++) {
+            more.add("line " + i);
+        }
+
+        assertEquals(headThen(more, 79), TestFailureTrace.shorten(whole, null));
+    }
+
+    @Test
+    @DisplayName("B2fix: a frame of another file (BarTest.java) at line 30 is not kept")
+    void aFrameOfAnotherFileIsNotKept() {
+        String whole = traceWithFrame(40, 0, 30, "at org.example.BarTest.bar(BarTest.java:77)");
+
+        assertEquals(headThen(List.of(), 25), TestFailureTrace.shorten(whole, "org.example.FooTest"));
+    }
+
+    @Test
+    @DisplayName("B2fix: an own-file frame inside a Caused by block that is kept anyway is not kept twice: 40 lines, cause at 20, frame at 22 gives 19 lines omitted")
+    void aFrameInAKeptCauseBlockIsNotKeptTwice() {
+        String whole = traceWithFrame(40, 20, 22, "at org.example.FooTest.bar(FooTest.java:77)");
+        List<String> more = new ArrayList<>();
+        more.add("Caused by: X");
+        more.add("line 21");
+        more.add("at org.example.FooTest.bar(FooTest.java:77)");
+        more.add("line 23");
+        more.add("line 24");
+        more.add("line 25");
+
+        assertEquals(headThen(more, 19), TestFailureTrace.shorten(whole, "org.example.FooTest"));
+    }
+
+    @Test
+    @DisplayName("B2fix: a nested class name org.example.FooTest$Inner keeps the frame of FooTest.java at line 30")
+    void aNestedClassKeepsTheFrameOfItsOuterFile() {
+        String whole = traceWithFrame(40, 0, 30, "at org.example.FooTest$Inner.bar(FooTest.java:77)");
+
+        assertEquals(headThen(List.of("at org.example.FooTest$Inner.bar(FooTest.java:77)"), 24), TestFailureTrace.shorten(whole, "org.example.FooTest$Inner"));
+    }
+
+    @Test
+    @DisplayName("B2fix: ownFileLine gives the 1-based line of the first frame in the test class's file, a nested class's frames being in its outer file")
+    void ownFileLineIsOneBased() {
+        String text = "x\n\tat a.Other.run(Other.java:7)\n\tat com.x.FooTest$Inner.t(FooTest.java:15)\n\tat com.x.FooTest.u(FooTest.java:99)\n";
+
+        assertEquals(15, TestFailureTrace.ownFileLine("com.x.FooTest$Inner", text).getAsInt());
+        assertEquals(java.util.OptionalInt.empty(), TestFailureTrace.ownFileLine("com.x.BarTest", text));
+    }
+
+    @Test
+    @DisplayName("B2fix: a class name whose simple name starts with '$' has an empty file name, so no frame is its own")
+    void aNameStartingWithADollarHasNoFile() {
+        assertEquals(java.util.OptionalInt.empty(), TestFailureTrace.ownFileLine("x.$Inner", "at x.$Inner.t($Inner.java:5)"));
+    }
+
+    @Test
+    @DisplayName("B2fix: ownFileLine is empty for a null text and for a null test class")
+    void ownFileLineIsEmptyForNull() {
+        assertEquals(java.util.OptionalInt.empty(), TestFailureTrace.ownFileLine("com.x.FooTest", null));
+        assertEquals(java.util.OptionalInt.empty(), TestFailureTrace.ownFileLine(null, "at com.x.FooTest.t(FooTest.java:15)"));
     }
 
     @Test
@@ -82,6 +181,6 @@ class TestFailureTraceTest {
     void aTraceOfSixteenLinesLosesOneLine() {
         String expected = trace(15, 0) + "\n... 1 lines omitted";
 
-        assertEquals(expected, TestFailureTrace.shorten(trace(16, 0)));
+        assertEquals(expected, TestFailureTrace.shorten(trace(16, 0), null));
     }
 }
