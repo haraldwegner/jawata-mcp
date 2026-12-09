@@ -158,7 +158,7 @@ TMP_BEFORE="$OUT/.tmp-before"
 # the sweep leaves any directory a live process holds.
 RUN_TMP="$(mktemp -d /tmp/jawata-suite-run.XXXXXX)"
 export TMPDIR="$RUN_TMP"
-trap '[ "${JAWATA_KEEP_TMP:-0}" = "1" ] || rm -rf "$RUN_TMP"' EXIT
+trap '"$ROOT/build/daemon-sweep.sh" end "$RUN_TMP"; [ "${JAWATA_KEEP_TMP:-0}" = "1" ] || rm -rf "$RUN_TMP"' EXIT
 
 # The verdict gate proves its own arithmetic before it is trusted to judge a
 # run. It costs milliseconds and runs FIRST so a broken gate costs a re-run
@@ -174,6 +174,10 @@ trap '[ "${JAWATA_KEEP_TMP:-0}" = "1" ] || rm -rf "$RUN_TMP"' EXIT
 # this path, not the least.
 "$ROOT/build/tmp-sweep-test.sh" --quiet \
     || { echo "FATAL: the /tmp sweep fails its own self-test — refusing to run it over /tmp."; exit 2; }
+
+# 28hb-161 — the daemon sweep that the exit trap above runs proves its own selection here, for the same reason: it ENDS processes.
+"$ROOT/build/daemon-sweep-test.sh" --quiet \
+    || { echo "FATAL: the Gradle daemon sweep fails its own self-test — refusing to run it at the end of the suite."; exit 2; }
 
 # S16-23 — the README prose-count check the end-to-end gate calls proves its own matching here,
 # for the same reason as the two above: the end-to-end gate runs only before a release, and a

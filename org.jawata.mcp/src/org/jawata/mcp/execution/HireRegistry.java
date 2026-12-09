@@ -1295,8 +1295,20 @@ public final class HireRegistry {
      * can say who was stopped.
      * @param byHirer TODO
      */
-    public synchronized List<String> stopTree(String planId, String byHirer) {
+    public List<String> stopTree(String planId, String byHirer) {
+        StoppedAll stoppedTree = stopHiresOfTree(planId, byHirer);
+        // 28hb-160: the processes the stopped hires started through the shell carry their plan's mark and outlive the stop unless ended here, as
+        // stop-all ends them. Outside the lock: ending them looks up to 25 times 20 ms.
+        if (!stoppedTree.plans().isEmpty()) {
+            HireProcesses.endMarked(stoppedTree.plans());
+        }
+        return stoppedTree.names();
+    }
+
+    /** The locked half of {@link #stopTree}: stops the hires and answers their names and their non-empty plan ids. */
+    private synchronized StoppedAll stopHiresOfTree(String planId, String byHirer) {
         List<String> stoppedNames = new java.util.ArrayList<>();
+        java.util.Set<String> stoppedPlans = new java.util.LinkedHashSet<>();
         for (Running hire : running) {
             boolean below = false;
             String above = hire.leadId;
@@ -1310,9 +1322,12 @@ public final class HireRegistry {
                 hire.onStop.forEach(Runnable::run);
                 hire.thread.interrupt();
                 stoppedNames.add(hire.name + " · " + hire.seat);
+                if (!hire.planId.isEmpty()) {
+                    stoppedPlans.add(hire.planId);
+                }
             }
         }
-        return stoppedNames;
+        return new StoppedAll(stoppedNames, stoppedPlans);
     }
 
     /** What stop-all stopped: each hire as first name and seat, and every plan under the session whose processes are to be ended. */
@@ -2270,26 +2285,25 @@ public final class HireRegistry {
         java.util.Map<Running, Question> asked = new java.util.HashMap<>();
         java.util.Map<Running, Delivery> delivered = new java.util.HashMap<>();
         java.util.Map<Running, Boolean> endedThen = new java.util.HashMap<>();
+        // 28hb-153 (Q6): the state of each hire as of the ask, read once here, and the one time of the ask every row carries
+        java.util.Map<Running, String> stateThen = new java.util.HashMap<>();
+        long askedAt = System.currentTimeMillis();
         for (Running hire : team) {
             endedThen.put(hire, hire.closed);
             Inbox inbox = hire.planId.isEmpty() || hire.closed ? null : inboxes.get(hire.planId);
+            Delivery delivery = null;
             if (inbox != null) {
                 Question asking = new Question(asker, question);
-                Delivery delivery = inbox.ask(asking);
+                delivery = inbox.ask(asking);
                 delivered.put(hire, delivery);
                 if (delivery != Delivery.REFUSED) {
                     asked.put(hire, asking);
                 }
             }
+            stateThen.put(hire, endedThen.get(hire) || delivery == Delivery.REFUSED ? "ended" : stateOfLive(hire));
         }
         long deadline = System.currentTimeMillis() + Math.max(0, waitMillis);
         long now = System.currentTimeMillis();
-        int working = 0;
-        int waiting = 0;
-        int ended = 0;
-        int ownWords = 0;
-        int fromFacts = 0;
-        int notBacked = 0;
         int stepsPassed = 0;
         int stepsTotal = 0;
         java.util.Map<String, java.util.Map<String, Object>> rows = new java.util.LinkedHashMap<>();
@@ -2301,17 +2315,12 @@ public final class HireRegistry {
             if (!hire.task.isEmpty()) {
                 row.put("task", hire.task);
             }
+            String stateAsked = stateThen.get(hire);
+            row.put("state", stateAsked);
+            row.put("askedAtMillis", askedAt);
             row.put("facts", facts(hire.planId, now, hire));
             Delivery delivery = delivered.get(hire);
             boolean gone = endedThen.get(hire) || delivery == Delivery.REFUSED;
-            if (gone) {
-                ended++;
-            } else if (delivery == Delivery.NOW || (delivery == null && hire.facts.waiting)) {
-                // C1b round 2: counted from what the inbox decided, so the count and the row's reason cannot disagree; read live only with no inbox
-                waiting++;
-            } else {
-                working++;
-            }
             Optional<int[]> steps = stepsOf(hire.planId);
             if (steps.isPresent()) {
                 stepsPassed += steps.get()[0];
@@ -2322,16 +2331,10 @@ public final class HireRegistry {
                 : delivery == Delivery.NOW ? answerBy(question1, deadline)
                 : Optional.ofNullable(question1.answer.getNow(null));
             if (says.isPresent()) {
-                ownWords++;
                 row.put("says", says.get());
                 row.put("saysIs", "its own words");
-                String claim = claimOf(says.get(), hire.facts.lastTests, steps);
-                row.put("claim", claim);
-                if (claim.startsWith(NOT_BACKED)) {
-                    notBacked++;
-                }
+                row.put("claim", claimOf(says.get(), hire.facts.lastTests, steps));
             } else {
-                fromFacts++;
                 row.put("answeredBy", "the engine, from what ran");
                 row.put("questionDelivered", gone ? "not asked: it has ended, and its report answers"
                     : delivery == Delivery.NOW ? (question1.ended ? "asked; its run ended before it answered" : "asked; no answer within " + Math.max(0, waitMillis) / 1000 + " s")
@@ -2342,6 +2345,7 @@ public final class HireRegistry {
                 }
             }
             soFarOfPlan(hire.planId).ifPresent(so -> row.put("soFar", HireReport.soFar(so, usedUnder(hire.planId))));
+            nameStaleParts(row, hire, stateAsked, delivery, says.isPresent());
             rows.put(hire.planId.isEmpty() ? "thread:" + hire.thread.threadId() : hire.planId, row);
         }
         List<java.util.Map<String, Object>> top = new java.util.ArrayList<>();
@@ -2356,14 +2360,17 @@ public final class HireRegistry {
                 under.add(row);
             }
         }
+        // 28hb-155 (Q7): every count but the steps is read off the finished rows, once, so no count can disagree with a row
+        int[] seen = new int[7];
+        countRows(top, seen);
         java.util.Map<String, Object> counts = new java.util.LinkedHashMap<>();
-        counts.put("hires", team.size());
-        counts.put("working", working);
-        counts.put("waiting", waiting);
-        counts.put("ended", ended);
-        counts.put("ownWords", ownWords);
-        counts.put("fromFacts", fromFacts);
-        counts.put("claimsNotBacked", notBacked);
+        counts.put("hires", seen[0]);
+        counts.put("working", seen[1]);
+        counts.put("waiting", seen[2]);
+        counts.put("ended", seen[3]);
+        counts.put("ownWords", seen[4]);
+        counts.put("fromFacts", seen[5]);
+        counts.put("claimsNotBacked", seen[6]);
         counts.put("stepsPassed", stepsPassed);
         counts.put("stepsTotal", stepsTotal);
         java.util.Map<String, Object> answer = new java.util.LinkedHashMap<>();
@@ -2371,6 +2378,72 @@ public final class HireRegistry {
         answer.put("counts", counts);
         answer.put("team", top);
         return answer;
+    }
+
+    /**
+     * Adds up the rows of the answer of {@link #askTeam}, each row and every row nested under it, once (28hb-155): into {@code seen} as the number of rows,
+     * of rows whose {@code state} is working, waiting and ended, of rows with {@code says}, with {@code answeredBy}, and with a claim not backed.
+     */
+    @SuppressWarnings("unchecked")
+    private static void countRows(List<java.util.Map<String, Object>> rows, int[] seen) {
+        for (java.util.Map<String, Object> row : rows) {
+            seen[0]++;
+            switch (String.valueOf(row.get("state"))) {
+                case "working" -> seen[1]++;
+                case "waiting" -> seen[2]++;
+                case "ended" -> seen[3]++;
+                default -> { }
+            }
+            if (row.containsKey("says")) {
+                seen[4]++;
+            }
+            if (row.containsKey("answeredBy")) {
+                seen[5]++;
+            }
+            if (row.get("claim") instanceof String claim && claim.startsWith(NOT_BACKED)) {
+                seen[6]++;
+            }
+            if (row.get("team") instanceof List<?> under) {
+                countRows((List<java.util.Map<String, Object>>) under, seen);
+            }
+        }
+    }
+
+    /** The state of a hire that has not ended, read now: waiting when it waits for its hires or inside a call, else working (28hb-153). */
+    private static String stateOfLive(Running hire) {
+        return hire.facts.waiting || !hire.facts.waitingOn.isEmpty() ? "waiting" : "working";
+    }
+
+    /**
+     * Says in a row of {@link #askTeam} which of its parts is stale against the state taken at the ask (28hb-153): {@code facts} when the hire
+     * ended after the ask or its state is not the one it had then, {@code says} when the question reaches the hire only when its turn ends, and
+     * {@code saidEarlier} always, as it answers an earlier question. {@code stale} and {@code staleBecause} (one sentence per part, in that order)
+     * are put only when a part is stale, and {@code endedSinceAsk} only when the hire ended after the ask.
+     */
+    private void nameStaleParts(java.util.Map<String, Object> row, Running hire, String stateAsked, Delivery delivery, boolean saidNow) {
+        List<String> stale = new java.util.ArrayList<>();
+        List<String> because = new java.util.ArrayList<>();
+        boolean endedAsked = "ended".equals(stateAsked);
+        if (!endedAsked && (hire.closed || !running.contains(hire))) {
+            row.put("endedSinceAsk", true);
+            stale.add("facts");
+            because.add("the hire ended after the ask: its facts were read when this row was built, not when it was asked");
+        } else if (!endedAsked && !stateAsked.equals(stateOfLive(hire))) {
+            stale.add("facts");
+            because.add("the hire was " + stateAsked + " when it was asked and is " + stateOfLive(hire) + " now: its facts are the later state");
+        }
+        if (!saidNow && delivery == Delivery.AT_NEXT_PAUSE) {
+            stale.add("says");
+            because.add("the lead is inside its turn: its question is answered when its turn ends, so its own words are not in this answer");
+        }
+        if (row.containsKey("saidEarlier")) {
+            stale.add("saidEarlier");
+            because.add("saidEarlier answers an earlier question, not this one");
+        }
+        if (!stale.isEmpty()) {
+            row.put("stale", stale);
+            row.put("staleBecause", because);
+        }
     }
 
     /** The answer to this question if it comes before the deadline; none when the agent did not answer in time or its run ended first. */

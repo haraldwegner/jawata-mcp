@@ -236,4 +236,31 @@ class OrganizeImportsInheritedNestedTypeTest {
             () -> assertFalse(String.valueOf(data.get("unresolved")).contains("name=Gadget"),
                 "Gadget comes by inheritance: " + data));
     }
+
+    @Test
+    @DisplayName("28hb-144: a candidate the file cannot see is not offered as one of an ambiguity")
+    @SuppressWarnings("unchecked")
+    void aCandidateTheFileCannotSeeIsNotListedAsAmbiguous() throws Exception {
+        JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
+        write(service, "p/Base.java", BASE);
+        // simple-maven already holds the one visible candidate, the public com.example.NestedCallTargets.Inner.
+        Path sub = write(service, "q/Sub.java", """
+            package q;
+
+            public class Sub extends Base {
+                Inner inner;
+            }
+            """);
+
+        ToolResponse response = organize(service, sub);
+
+        Map<String, Object> data = (Map<String, Object>) response.getData();
+        String declined = String.valueOf(data.get("declinedAmbiguous"));
+        assertAll(
+            () -> assertTrue(response.isSuccess(), "got: " + response.getError()),
+            () -> assertFalse(declined.contains("p.Base.Inner"),
+                "the protected p.Base.Inner is not importable from q, so it is no candidate: " + data),
+            () -> assertFalse(declined.contains("name=Inner"),
+                "one visible candidate is left, so Inner is not ambiguous: " + data));
+    }
 }

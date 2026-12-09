@@ -3397,6 +3397,16 @@ class HireToolTest {
         }
     }
 
+    /**
+     * A sealed engine reads its seats from the {@code seats} folder inside the engine's own OSGi bundle ({@code SeatFiles#sealed}); a plain
+     * JVM, such as the forked runner of {@code run_tests}, has no bundle and so no sealed seats. The cases that hire a seat by its sealed
+     * name are skipped there and run in the framework runner (Q12, 28hb-164).
+     */
+    private static void assumeTheEngineBundleHoldsTheSealedSeats() {
+        assumeTrue(org.osgi.framework.FrameworkUtil.getBundle(org.jawata.mcp.execution.SeatSettingsService.class) != null,
+            "no OSGi bundle: outside a framework the engine has no sealed seats to hire by name");
+    }
+
     /** The arguments of a hire on an engine whose seats are sealed: the seat is named, and no file is. */
     private ObjectNode sealedHireArgs(String seatName) {
         ObjectNode args = (ObjectNode) hireArgs(dir, seatName);
@@ -3407,6 +3417,7 @@ class HireToolTest {
     @Test
     @DisplayName("28k D15: an engine whose seats are sealed hires a seat by its name alone, from the seat sealed in it")
     void aSealedEngineHiresASeatByName() throws Exception {
+        assumeTheEngineBundleHoldsTheSealedSeats();
         StandsIn processes = new StandsIn(host, aBrainThatAnswers());
         ToolResponse response = toolWithSettings(processes, Map.of(SettingKeys.SEATS_SEALED.name(), "true",
             SettingKeys.SEATS_BRAINS.name(), "cataloguer=claude-code/claude-sonnet-5")).execute(sealedHireArgs("cataloguer"));
@@ -3435,6 +3446,7 @@ class HireToolTest {
     @Test
     @DisplayName("28k D15: a sealed seat switched off in the seat settings is refused and no brain is started; the control is the same seat on")
     void aSealedSeatSwitchedOffIsRefused() throws Exception {
+        assumeTheEngineBundleHoldsTheSealedSeats();
         ToolResponse off = toolWithSettings(aHostThatMustNotSpawn(),
             Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_OFF.name(), "cataloguer")).execute(sealedHireArgs("cataloguer"));
         StandsIn on = new StandsIn(host, aBrainThatAnswers());
@@ -3452,6 +3464,7 @@ class HireToolTest {
     @Test
     @DisplayName("28k D15: on a sealed engine the brain and model stored for a seat in the seat settings are the ones the hire runs on")
     void aSealedSeatRunsOnTheModelItsSettingsStore() throws Exception {
+        assumeTheEngineBundleHoldsTheSealedSeats();
         StandsIn stored = new StandsIn(host, aBrainThatAnswers());
         toolWithSettings(stored, Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_BRAINS.name(), "cataloguer=claude-code/stored-model"))
             .execute(sealedHireArgs("cataloguer"));
@@ -3466,6 +3479,7 @@ class HireToolTest {
     @Test
     @DisplayName("28k D15: on a sealed engine a seat moved in the stored workflow is hired only by the parent it was moved under")
     void aSealedSeatIsHiredOnlyByTheParentItsStoredWorkflowGivesIt() throws Exception {
+        assumeTheEngineBundleHoldsTheSealedSeats();
         Map<String, String> moved = Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_WORKFLOW.name(), "cataloguer=pm,worker",
             SettingKeys.SEATS_BRAINS.name(), "cataloguer=claude-code/claude-sonnet-5");
         ToolResponse byOldParent = toolWithSettings(aHostThatMustNotSpawn(), moved).execute(sealedHireArgs("cataloguer"));

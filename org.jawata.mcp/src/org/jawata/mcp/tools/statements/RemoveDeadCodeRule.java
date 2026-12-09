@@ -1,18 +1,40 @@
 package org.jawata.mcp.tools.statements;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.WorkingCopyOwner;
+import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.core.dom.AST;
+import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTParser;
+import org.eclipse.jdt.core.dom.ASTVisitor;
+import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
+import org.eclipse.jdt.core.dom.BodyDeclaration;
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.FieldDeclaration;
+import org.eclipse.jdt.core.dom.MethodDeclaration;
+import org.eclipse.jdt.core.dom.Modifier;
+import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
+import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.internal.corext.fix.UnusedCodeFixCore;
 import org.eclipse.jdt.ui.cleanup.ICleanUpFix;
+import org.eclipse.jface.text.Document;
+import org.eclipse.text.edits.DeleteEdit;
+import org.eclipse.text.edits.InsertEdit;
+import org.eclipse.text.edits.MultiTextEdit;
+import org.eclipse.text.edits.ReplaceEdit;
 import org.eclipse.text.edits.TextEdit;
-
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Fowler — <b>Remove Dead Code</b> (row 34), a composed row on {@code apply_cleanup}.
@@ -122,7 +144,75 @@ public final class RemoveDeadCodeRule implements CleanupRule {
         if (!(ast.getTypeRoot() instanceof ICompilationUnit unit)) {
             return null;
         }
-        CompilationUnit resolved = reparseReportingUnused(unit);
+        String original = unit.getSource();
+        if (original == null) {
+            return null;
+        }
+        // The repeat works on a working copy of the unit, so each round parses the changed text
+        // with the project's own settings and the same forced options, and the file on disk is
+        // never touched here.
+        ICompilationUnit copy = unit.getPrimary().getWorkingCopy(new WorkingCopyOwner() { }, null);
+        try {
+            String text = original;
+            TextEdit first = null;
+            List<Change> mapped = new ArrayList<>();
+            boolean exact = true;
+            int made = 0;
+            for (int round = 0; round < MAX_ROUNDS; round++) {
+                copy.getBuffer().setContents(text);
+                TextEdit roundEdit = oneRound(copy, text);
+                if (roundEdit == null) {
+                    break;
+                }
+                // The leaves are read before the edit is applied: applying moves their offsets.
+                List<Change> leaves = leavesOf(roundEdit);
+                if (made == 0) {
+                    first = roundEdit.copy();
+                    if (leaves == null) {
+                        exact = false;
+                    } else {
+                        mapped.addAll(leaves);
+                    }
+                } else if (exact && leaves != null && onlyDeletes(leaves) && onlyDeletes(mapped)) {
+                    List<Change> added = new ArrayList<>();
+                    for (Change leaf : leaves) {
+                        added.addAll(toOriginal(mapped, leaf));
+                    }
+                    mapped.addAll(added);
+                    mapped.sort(Comparator.comparingInt(Change::offset));
+                } else {
+                    exact = false;
+                }
+                made++;
+                Document document = new Document(text);
+                roundEdit.apply(document);
+                text = document.get();
+            }
+            if (made == 0) {
+                return null;
+            }
+            if (made == 1) {
+                return first;
+            }
+            if (!exact) {
+                return spanning(original, text);
+            }
+            MultiTextEdit all = new MultiTextEdit();
+            for (Change change : mapped) {
+                all.addChild(new ReplaceEdit(change.offset(), change.length(), change.text()));
+            }
+            return all;
+        } finally {
+            copy.discardWorkingCopy();
+        }
+    }
+
+    /** The most rounds the clean-up repeats: a chain of dead members is never longer in practice. */
+    private static final int MAX_ROUNDS = 10;
+
+    /** The edit of one clean-up round on {@code text}, or null when the round changes nothing. */
+    private static TextEdit oneRound(ICompilationUnit copy, String text) throws Exception {
+        CompilationUnit resolved = reparseReportingUnused(copy);
         if (resolved == null) {
             return null;
         }
@@ -135,7 +225,191 @@ public final class RemoveDeadCodeRule implements CleanupRule {
             /* removeUnusedImports             */ false,
             /* removeUnusedCast                */ false,
             /* removeUnusedParameter           */ false);
-        return fix == null ? null : fix.createChange(new NullProgressMonitor()).getEdit();
+        TextEdit edit = fix == null ? null : fix.createChange(new NullProgressMonitor()).getEdit();
+        if (edit != null && changesText(edit.copy(), text)) {
+            return edit;
+        }
+        // The compiler raises no never-used warning for a private member that has an error of
+        // its own, so the fix above leaves it. It is removed here when nothing names it.
+        TextEdit broken = removeUnreferencedBrokenMembers(resolved, new Document(text));
+        return broken != null && changesText(broken.copy(), text) ? broken : null;
+    }
+
+    /**
+     * The removal of every private method, field or type that has an error of its own and whose
+     * name occurs nowhere in the unit outside its own declaration, or null when there is none.
+     * A name seen only inside another dead member stays for this round; that member's removal
+     * makes it unreferenced in the next one.
+     */
+    private static TextEdit removeUnreferencedBrokenMembers(CompilationUnit resolved, Document document)
+            throws Exception {
+        List<BodyDeclaration> candidates = new ArrayList<>();
+        resolved.accept(new ASTVisitor() {
+            @Override
+            public boolean preVisit2(ASTNode node) {
+                if (node instanceof BodyDeclaration member && Modifier.isPrivate(member.getModifiers())
+                        && !(node instanceof MethodDeclaration method && method.isConstructor())
+                        && nameOf(member) != null
+                        && hasErrorWithin(resolved, member)
+                        && !isReferencedOutside(resolved, member, nameOf(member))) {
+                    candidates.add(member);
+                }
+                return true;
+            }
+        });
+        List<BodyDeclaration> outermost = candidates.stream()
+            .filter(c -> candidates.stream().noneMatch(o -> o != c
+                && o.getStartPosition() <= c.getStartPosition()
+                && c.getStartPosition() + c.getLength() <= o.getStartPosition() + o.getLength()))
+            .toList();
+        if (outermost.isEmpty()) {
+            return null;
+        }
+        ASTRewrite rewrite = ASTRewrite.create(resolved.getAST());
+        for (BodyDeclaration member : outermost) {
+            rewrite.remove(member, null);
+        }
+        return rewrite.rewriteAST(document, null);
+    }
+
+    /** The one name a method, a type or a single-variable field declares, else null. */
+    private static String nameOf(BodyDeclaration member) {
+        if (member instanceof MethodDeclaration method) {
+            return method.getName().getIdentifier();
+        }
+        if (member instanceof AbstractTypeDeclaration type) {
+            return type.getName().getIdentifier();
+        }
+        if (member instanceof FieldDeclaration field && field.fragments().size() == 1) {
+            return ((VariableDeclarationFragment) field.fragments().get(0)).getName().getIdentifier();
+        }
+        return null;
+    }
+
+    private static boolean hasErrorWithin(CompilationUnit resolved, BodyDeclaration member) {
+        int start = member.getStartPosition();
+        int end = start + member.getLength();
+        for (IProblem problem : resolved.getProblems()) {
+            if (problem.isError() && problem.getSourceStart() >= start && problem.getSourceEnd() < end) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isReferencedOutside(CompilationUnit resolved, BodyDeclaration member, String name) {
+        int start = member.getStartPosition();
+        int end = start + member.getLength();
+        boolean[] found = {false};
+        resolved.accept(new ASTVisitor() {
+            @Override
+            public boolean visit(SimpleName simple) {
+                int at = simple.getStartPosition();
+                if (simple.getIdentifier().equals(name) && (at < start || at >= end)) {
+                    found[0] = true;
+                }
+                return true;
+            }
+        });
+        return found[0];
+    }
+
+    /** One change of a text: {@code length} characters at {@code offset} become {@code text}. */
+    private record Change(int offset, int length, String text) {
+    }
+
+    /** The changes of an edit tree as plain values, or null when it holds a kind this does not map. */
+    private static List<Change> leavesOf(TextEdit edit) {
+        List<Change> out = new ArrayList<>();
+        Deque<TextEdit> pending = new ArrayDeque<>();
+        pending.push(edit);
+        while (!pending.isEmpty()) {
+            TextEdit e = pending.pop();
+            if (e.hasChildren()) {
+                for (TextEdit child : e.getChildren()) {
+                    pending.push(child);
+                }
+            } else if (e instanceof DeleteEdit) {
+                out.add(new Change(e.getOffset(), e.getLength(), ""));
+            } else if (e instanceof InsertEdit insert) {
+                out.add(new Change(e.getOffset(), 0, insert.getText()));
+            } else if (e instanceof ReplaceEdit replace) {
+                out.add(new Change(e.getOffset(), e.getLength(), replace.getText()));
+            } else if (!(e instanceof MultiTextEdit)) {
+                return null;
+            }
+        }
+        out.sort(Comparator.comparingInt(Change::offset));
+        return out;
+    }
+
+    /** Whether every change removes text and inserts none. */
+    private static boolean onlyDeletes(List<Change> changes) {
+        return changes.stream().allMatch(c -> c.length() > 0 && c.text().isEmpty());
+    }
+
+    /**
+     * A deletion given against the text left after the earlier deletions {@code gaps} (sorted,
+     * in the original text), as deletions against the original text: the part of it that spans an
+     * earlier gap is cut into pieces around that gap.
+     */
+    private static List<Change> toOriginal(List<Change> gaps, Change leaf) {
+        int from = leaf.offset() + removedBefore(gaps, leaf.offset(), true);
+        int to = leaf.offset() + leaf.length() + removedBefore(gaps, leaf.offset() + leaf.length(), false);
+        List<Change> pieces = new ArrayList<>();
+        int cursor = from;
+        for (Change gap : gaps) {
+            if (gap.offset() >= from && gap.offset() + gap.length() <= to) {
+                if (gap.offset() > cursor) {
+                    pieces.add(new Change(cursor, gap.offset() - cursor, ""));
+                }
+                cursor = gap.offset() + gap.length();
+            }
+        }
+        if (to > cursor) {
+            pieces.add(new Change(cursor, to - cursor, ""));
+        }
+        return pieces;
+    }
+
+    /** How many characters the gaps before position {@code current} of the shortened text removed. */
+    private static int removedBefore(List<Change> gaps, int current, boolean includingAtPosition) {
+        int removed = 0;
+        for (Change gap : gaps) {
+            int at = gap.offset() - removed;
+            if (current > at || (includingAtPosition && current == at)) {
+                removed += gap.length();
+            } else {
+                break;
+            }
+        }
+        return removed;
+    }
+
+    /** Whether applying {@code edit} to {@code text} gives another text. */
+    private static boolean changesText(TextEdit edit, String text) throws Exception {
+        Document document = new Document(text);
+        edit.apply(document);
+        return !document.get().equals(text);
+    }
+
+    /** One edit over the smallest range of {@code original} that holds every changed character. */
+    private static TextEdit spanning(String original, String changed) {
+        if (original.equals(changed)) {
+            return null;
+        }
+        int prefix = 0;
+        int most = Math.min(original.length(), changed.length());
+        while (prefix < most && original.charAt(prefix) == changed.charAt(prefix)) {
+            prefix++;
+        }
+        int suffix = 0;
+        while (suffix < most - prefix
+                && original.charAt(original.length() - 1 - suffix) == changed.charAt(changed.length() - 1 - suffix)) {
+            suffix++;
+        }
+        return new ReplaceEdit(prefix, original.length() - prefix - suffix,
+            changed.substring(prefix, changed.length() - suffix));
     }
 
     /**

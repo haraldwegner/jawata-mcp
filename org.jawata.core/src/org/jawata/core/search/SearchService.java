@@ -249,42 +249,28 @@ public class SearchService {
     private List<ICompilationUnit> sourceUnitsIn(IJavaSearchScope in) throws CoreException {
         // 28hb-140: a root that left the project's classpath while the roots were read (a classpath change right after a load) fails the listing
         // with "<project root> is not on its project's build path"; the listing starts again from the roots the project holds now, a few times.
-        for (int attempt = 1;; attempt++) {
+        return ClasspathRaceRetry.run(() -> {
             List<ICompilationUnit> units = new ArrayList<>();
-            try {
-                for (IPath path : in.enclosingProjectsAndJars()) {
-                    IJavaProject named = project.getJavaModel().getJavaProject(path.lastSegment());
-                    if (path.segmentCount() != 1 || !named.exists()) {
+            for (IPath path : in.enclosingProjectsAndJars()) {
+                IJavaProject named = project.getJavaModel().getJavaProject(path.lastSegment());
+                if (path.segmentCount() != 1 || !named.exists()) {
+                    continue;
+                }
+                for (IPackageFragmentRoot root : named.getPackageFragmentRoots()) {
+                    if (root.getKind() != IPackageFragmentRoot.K_SOURCE) {
                         continue;
                     }
-                    for (IPackageFragmentRoot root : named.getPackageFragmentRoots()) {
-                        if (root.getKind() != IPackageFragmentRoot.K_SOURCE) {
-                            continue;
-                        }
-                        for (IJavaElement child : root.getChildren()) {
-                            for (ICompilationUnit unit : ((IPackageFragment) child).getCompilationUnits()) {
-                                if (in.encloses(unit.getPath().toString())) {
-                                    units.add(unit);
-                                }
+                    for (IJavaElement child : root.getChildren()) {
+                        for (ICompilationUnit unit : ((IPackageFragment) child).getCompilationUnits()) {
+                            if (in.encloses(unit.getPath().toString())) {
+                                units.add(unit);
                             }
                         }
                     }
                 }
-                return units;
-            } catch (org.eclipse.jdt.core.JavaModelException e) {
-                boolean rootLeftTheClasspath = e.getJavaModelStatus() != null
-                    && e.getJavaModelStatus().getCode() == org.eclipse.jdt.core.IJavaModelStatusConstants.ELEMENT_NOT_ON_CLASSPATH;
-                if (!rootLeftTheClasspath || attempt >= 5 || Thread.currentThread().isInterrupted()) {
-                    throw e;
-                }
-                try {
-                    Thread.sleep(100L * attempt);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw e;
-                }
             }
-        }
+            return units;
+        });
     }
 
     /** The two answers as one: the matches kept up to the cap, the totals added, the skipped files joined. */

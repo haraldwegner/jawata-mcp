@@ -136,4 +136,24 @@ class HireReportSurvivorsTest {
             () -> assertEquals("(empty answer)", HireReport.handoverOf("")),
             () -> assertEquals("no REPORT section was written; the whole answer is in the record", HireReport.handoverOf("just working")));
     }
+
+    @Test
+    @DisplayName("Q2, lines 78, 91, 94-96, 107, 111 (HireReport#ofAll): each optional line is written when its field is set, with its own words")
+    void ofAllWritesEachOptionalLineWhenItsFieldIsSet() throws Exception {
+        String report = HireReport.ofAll(List.of(eventOf(
+            "{\"cleanExit\":true,\"answer\":\"done\",\"orphanOf\":\"Dora\",\"verdict\":\"PASS\","
+                + "\"fullRunReasons\":[\"widened\"],\"replacement\":\"Dora2\",\"error\":\"boom\"}")), List.of());
+
+        assertAll(
+            // Line 78: the hire's lead has ended before it read the report.
+            () -> assertTrue(report.contains("Hired by Dora, which has ended before it read this report\n"), report),
+            // Line 91: the verdict the hire carried.
+            () -> assertTrue(report.contains("Verdict: PASS\n"), report),
+            // Lines 94 to 96: the full-run reasons, each followed by a semicolon, on one line.
+            () -> assertTrue(report.contains("Full test runs, because: widened;\n"), report),
+            // Line 107: the context-limit replacement.
+            () -> assertTrue(report.contains("Context limit: Dora2\n"), report),
+            // Line 111: the error text.
+            () -> assertTrue(report.contains("Error: boom\n"), report));
+    }
 }

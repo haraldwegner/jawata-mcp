@@ -534,6 +534,36 @@ public class HireTool extends NeutralTool {
             "the child process is reaped; nothing is left running; hire again if the work is still wanted");
     }
 
+    /**
+     * The key of a failed hire's answer that says its {@code costUsd} is the last figure the brain reported while the hire ran, not a final
+     * cost: a hire that was stopped ended without its brain's final cost event (ledger row 28hb-157).
+     */
+    public static final String COST_IS_LAST_REPORTED = "costUsdIsLastReported";
+
+    /** The cost the brain of the hire that last closed on this thread had reported while it ran; the answer is built on the same thread. */
+    private static final ThreadLocal<java.util.OptionalDouble> LAST_REPORTED_COST = new ThreadLocal<>();
+
+    /**
+     * Closes a hire's registration, first noting the last cost its brain reported while it ran: closing takes the hire's progress out of the
+     * registry, and a hire that was stopped has no final cost event to carry it (ledger row 28hb-157).
+     */
+    public static void closeKeepingItsCost(HireRegistry.Registration running, String seat, String brief) {
+        LAST_REPORTED_COST.set(HireRegistry.shared().progress(seat, brief).map(HireRegistry.Progress::costUsd).orElse(java.util.OptionalDouble.empty()));
+        running.close();
+    }
+
+    /**
+     * Puts the cost noted at the close into the answer kept for a hire that failed or was stopped, as {@code costUsd} and marked
+     * {@value #COST_IS_LAST_REPORTED}; an answer with no figure noted, or one that already has a cost, is left as it is.
+     */
+    public static void keepLastReportedCost(com.fasterxml.jackson.databind.node.ObjectNode failed) {
+        java.util.OptionalDouble last = LAST_REPORTED_COST.get();
+        LAST_REPORTED_COST.remove();
+        if (last != null && last.isPresent() && !failed.has("costUsd")) {
+            failed.put("costUsd", last.getAsDouble()).put(COST_IS_LAST_REPORTED, true);
+        }
+    }
+
     /** {@link #stoppedAnswer} naming the files the tree shows changed since the hire started: they are left as they are (28h z130). */
     private static ToolResponse stoppedAnswer(HireRegistry.Registration stopped, java.util.List<String> left) {
         ToolResponse answered = stoppedAnswer(stopped);
@@ -716,6 +746,8 @@ public class HireTool extends NeutralTool {
     ToolResponse runAndKeep(JsonNode given, HireCall asked) {
         JsonNode arguments = completed(given, asked.getServing());
         HireCall call = new HireCall(arguments, asked.getServing());
+        // a cost noted by an earlier hire on this thread is not this hire's
+        LAST_REPORTED_COST.remove();
         ToolResponse response = roleFileBesideTheDoor(arguments).orElseGet(() -> hire(call));
         java.util.Optional<HireRegistry.Ended> ended = HireRegistry.shared().takeEnded();
         // Every exit of the hire, a refusal included, is kept for the agent face, which cannot rely on a brain echoing the answer back.
@@ -723,7 +755,10 @@ public class HireTool extends NeutralTool {
             : JSON.createObjectNode().put("cleanExit", false).put("error", response.getError().getMessage());
         // A hire that opened its plan and then failed or was stopped is announced under that plan and name, or no card and no lead can tell it ended.
         if (!response.isSuccess() && outcome instanceof com.fasterxml.jackson.databind.node.ObjectNode failed) {
-            ended.ifPresent(end -> failed.put("plan", end.planId()).put("name", end.name()));
+            ended.ifPresent(end -> {
+                failed.put("plan", end.planId()).put("name", end.name());
+                keepLastReportedCost(failed);
+            });
             // 28h z39: a hire that ended before its plan opened never started a brain, so the engine refused it: the answer says so, and a card
             // must not show the program as failing. A hire whose plan opened and then failed is not marked.
             if (ended.isEmpty()) {
@@ -1175,7 +1210,7 @@ public class HireTool extends NeutralTool {
             stopListening.run();
             // A killed process ends the read normally and no interrupt exception follows, so the stop is looked for here as well.
             stoppedByPerson = running.wasStopped() || stoppedByPerson;
-            running.close();
+            closeKeepingItsCost(running, hired, brief);
             if (stoppedByPerson) {
                 // The stop interrupted this thread too, and a killed process ends the read with no exception to clear it: the next request
                 // served on this thread must not start interrupted.
@@ -1924,6 +1959,10 @@ public class HireTool extends NeutralTool {
             // plan, the tool's complaint or the reader rather than to the log.
             if (gate.notAnsweredBecause() != null) {
                 row.put("notAnsweredBecause", gate.notAnsweredBecause());
+            }
+            // Q11b: a search gate carries how many matches it found, so a search that found none reads as found no match
+            if (gate.found() != null) {
+                row.put("found", gate.found());
             }
             // 28h-bugfixes H8 (b): the tests a failed test check names, for the lead to read
             if (gate.failures() != null) {

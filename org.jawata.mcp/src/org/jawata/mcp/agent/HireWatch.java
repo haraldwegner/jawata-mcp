@@ -98,6 +98,14 @@ final class HireWatch {
      */
     private static final String NO_MODEL_NAMED = "THE BRAIN'S OWN DEFAULT";
 
+    /**
+     * The key of a failed hire's answer that marks its {@code costUsd} as the last figure its brain reported while it ran; the agent package
+     * does not import the tools package, so this is the same word as {@code HireTool.COST_IS_LAST_REPORTED}.
+     */
+    private static final String COST_IS_LAST_REPORTED = "costUsdIsLastReported";
+    /** What the card says beside a cost that is the last figure the brain reported: the hire ended without its brain's final cost event. */
+    private static final String LAST_FIGURE_NOTE = "the cost shown is the last figure its brain reported while it ran";
+
     private final LongSupplier clock;
     /** How long a running hire may show no sign of life before its card says stalled. */
     private final long stallSeconds;
@@ -408,8 +416,11 @@ final class HireWatch {
             String check = "";
             for (JsonNode gate : answer.path("gates")) {
                 if (!gate.path("answered").asBoolean(true) || gate.path("errorCount").asInt(0) > 0) {
-                    check = "check " + gate.path("tool").asText("?") + (gate.path("answered").asBoolean(true)
-                        ? " reported " + gate.path("errorCount").asInt() + " error(s)" : " did not answer");
+                    // Q11b: a search that answered with no match says so, and only a gate that gave no answer says did not answer
+                    check = "check " + gate.path("tool").asText("?") + (!gate.path("answered").asBoolean(true)
+                        ? " did not answer" + (gate.hasNonNull("notAnsweredBecause") ? ": " + gate.get("notAnsweredBecause").asText() : "")
+                        : gate.path("found").asLong(-1) == 0 ? " found no match"
+                        : " reported " + gate.path("errorCount").asInt() + " error(s)");
                     break;
                 }
             }
@@ -461,6 +472,10 @@ final class HireWatch {
         }
         if (answer.path("costUsd").isNumber()) {
             hire.cost = OptionalDouble.of(answer.get("costUsd").asDouble());
+            // 28hb-157: a stopped hire has no final cost event; the engine kept the last figure its brain reported while it ran, and the card says so
+            if (answer.path(COST_IS_LAST_REPORTED).asBoolean(false)) {
+                hire.ended = Optional.of(hire.ended.map(said -> said + "; ").orElse("") + LAST_FIGURE_NOTE);
+            }
         }
     }
 

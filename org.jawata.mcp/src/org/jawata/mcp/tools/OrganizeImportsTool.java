@@ -409,6 +409,8 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
                 // 28h z121: a build tool's shaded copy of a library is never the type meant, so it is not a candidate.
                 TypeNameMatch[] candidates = java.util.Arrays.stream(openChoices[i])
                     .filter(candidate -> !candidate.getFullyQualifiedName().contains(".internal.impldep."))
+                    // 28hb-144: a nested type the file cannot see from its place is no candidate, so it never makes a name ambiguous.
+                    .filter(candidate -> visibleFrom(cu, candidate))
                     .toArray(TypeNameMatch[]::new);
                 if (candidates.length == 1) {
                     chosen.add(candidates[0]);
@@ -571,6 +573,16 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
             refusedNested.put(type.getElementName(), type.getDeclaringType().getFullyQualifiedName('.'));
         }
         return refused;
+    }
+
+    /** Whether an import candidate is one the file may import: a top-level type always, a nested type by {@link #mayBeImported}. */
+    private static boolean visibleFrom(ICompilationUnit cu, TypeNameMatch candidate) {
+        try {
+            IType type = candidate.getType();
+            return type == null || type.getDeclaringType() == null || mayBeImported(cu, type);
+        } catch (JavaModelException e) {
+            return true;
+        }
     }
 
     /** A nested type may be imported when it is public, or not private and in the file's own package. */
