@@ -2910,7 +2910,7 @@
      "type": "string"
     },
     "steps": {
-     "description": "Gates in order: jawata tool calls {tool, arguments[, expect]}. A search gate passes on at least one match unless expect {\"matches\": N} says otherwise.",
+     "description": "REQUIRED when action is hire (ask and widen take none): at least one gate; a hire with none is refused. Gates in order: jawata tool calls {tool, arguments[, expect]}. A search gate passes on at least one match unless expect {\"matches\": N} says otherwise.",
      "items": {
       "properties": {
        "arguments": {
