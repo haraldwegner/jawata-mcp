@@ -1673,6 +1673,44 @@ class HireToolTest {
                 "a step that names no tool names no gate"));
     }
 
+    /** 28hb-141 (3): what a lead who sent a hire without gates is told a step is, with an example it can copy. */
+    private static final String WHAT_A_STEP_IS =
+        "A step is {tool, arguments[, expect]}: the gate call that closes it, for example {\"tool\": \"compile_workspace\", \"arguments\": {}}.";
+
+    @Test
+    @DisplayName("28hb-141 (3a): a hire with an empty steps array is refused and told what a step is")
+    void aHireWithAnEmptyStepsArrayIsToldWhatAStepIs() throws Exception {
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events,
+            aRegistryWithACleanGate());
+        JsonNode emptySteps = hireArgs(seatFile(CATALOGUER_SEAT)).deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) emptySteps).set("steps", JSON.createArrayNode());
+
+        ToolResponse response = hire.execute(emptySteps);
+        String error = String.valueOf(response.getError());
+
+        assertAll(
+            () -> assertFalse(response.isSuccess(), "a hire without gates is refused"),
+            () -> assertTrue(error.contains("{tool, arguments[, expect]}"), "it says what a step looks like: " + error),
+            () -> assertTrue(error.endsWith(WHAT_A_STEP_IS), "it ends with the sentence that gives an example: " + error));
+    }
+
+    @Test
+    @DisplayName("28hb-141 (3b): a hire with no steps key is refused and told what a step is")
+    void aHireWithNoStepsKeyIsToldWhatAStepIs() throws Exception {
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events,
+            aRegistryWithACleanGate());
+        JsonNode noSteps = hireArgs(seatFile(CATALOGUER_SEAT)).deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) noSteps).remove("steps");
+
+        ToolResponse response = hire.execute(noSteps);
+        String error = String.valueOf(response.getError());
+
+        assertAll(
+            () -> assertFalse(response.isSuccess(), "a hire without a steps key is refused"),
+            () -> assertTrue(error.contains("{tool, arguments[, expect]}"), "it says what a step looks like: " + error),
+            () -> assertTrue(error.contains(WHAT_A_STEP_IS), "it gives the example sentence: " + error));
+    }
+
     @Test
     @DisplayName("C11-6: a seat its owner switched OFF is refused before any brain starts")
     void aSwitchedOffSeatIsRefusedBeforeAnyBrainStarts() throws Exception {

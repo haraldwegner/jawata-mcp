@@ -254,6 +254,7 @@ public class HireTool extends NeutralTool {
 
             Name the seat; its own file sets brain, model and tools. hirer is known from your session.
             steps are the gates, run after the brain answers; a gate that did not answer is reported so.
+            steps: at least one gate; a hire with none is refused.
             ANSWERS AT ONCE with {hireId, state: running} and no result. The report comes back later as a new
             turn of the hiring seat (or ask hire_wait): start parallel hires, then end your turn. A hire has no
             limit of time, cost or number of calls.
@@ -280,7 +281,8 @@ public class HireTool extends NeutralTool {
         properties.put("brief", Map.of("type", "string",
             "description", "Given to the hired brain verbatim."));
         properties.put("steps", Map.of("type", "array",
-            "description", "Gates in order: jawata tool calls {tool, arguments[, expect]}. A search gate passes on at least one "
+            "description", "REQUIRED when action is hire (ask and widen take none): at least one gate; a hire with none is refused. "
+                + "Gates in order: jawata tool calls {tool, arguments[, expect]}. A search gate passes on at least one "
                 + "match unless expect {\"matches\": N} says otherwise.",
             "items", Map.of("type", "object", "properties", Map.of(
                 "tool", Map.of("type", "string"),
@@ -310,6 +312,7 @@ public class HireTool extends NeutralTool {
             "description", "ask: what to ask the team, e.g. what are you doing?"));
         // 28h-bugfixes 1b H4: seat, task, brief, steps and workingDirectory are required of a hire, which refuses each one missing by name; an
         // ask needs none of them, so the schema lists none as required
+        // 28hb-141: `required` was tried for steps and cannot hold, because the actions ask and widen are the same tool and need no steps
         return Map.of(
             "type", "object",
             "properties", properties);
@@ -548,6 +551,10 @@ public class HireTool extends NeutralTool {
 
     /** The seat name under which one issuer's observer conversation is kept between its flagged steps (28h Stage 27 (d)). */
     private static final String OBSERVER_SESSION_SEAT = "observer";
+
+    /** 28hb-141: what a lead who sent a hire without gates is told a step is, ending both refusals of it. */
+    private static final String WHAT_A_STEP_IS =
+        "A step is {tool, arguments[, expect]}: the gate call that closes it, for example {\"tool\": \"compile_workspace\", \"arguments\": {}}.";
 
     /** How long a call waits for a hire to open its plan before it gives up: opening a plan is quick, and nothing in it waits for a brain. */
     private static final long OPENS_WITHIN_SECONDS = 30;
@@ -982,7 +989,7 @@ public class HireTool extends NeutralTool {
             // PlanLedger.open refuses an empty step list, so this would fail one layer down with a
             // message about a plan rather than about the gates the caller did not declare.
             return ToolResponse.invalidParameter("steps",
-                "a hire with no gates proves nothing was checked — declare at least one");
+                "a hire with no gates proves nothing was checked — declare at least one. " + WHAT_A_STEP_IS);
         }
 
         // THE ARGV HERE IS A PLACEHOLDER AND NOTHING READS IT. `HiredBrain.hire` takes only the
@@ -1943,7 +1950,7 @@ public class HireTool extends NeutralTool {
     private static List<GatedStep> gatedSteps(JsonNode arguments) {
         JsonNode declared = arguments.path("steps");
         if (!declared.isArray()) {
-            throw new IllegalArgumentException("steps must be an array of {tool, arguments}");
+            throw new IllegalArgumentException("steps must be an array, and a hire needs at least one gate. " + WHAT_A_STEP_IS);
         }
         List<GatedStep> steps = new ArrayList<>();
         for (int i = 0; i < declared.size(); i++) {
