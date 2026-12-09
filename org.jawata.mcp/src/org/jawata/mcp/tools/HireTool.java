@@ -21,6 +21,7 @@ import org.jawata.mcp.execution.AcpBrainSession.Program;
 import org.jawata.mcp.execution.BrainDialect;
 import org.jawata.mcp.execution.Hire;
 import org.jawata.mcp.execution.HireRegistry;
+import org.jawata.mcp.execution.HireRegistry.Ended;
 import org.jawata.mcp.execution.HireRegistry.Event;
 import org.jawata.mcp.execution.HireRegistry.Registration;
 import org.jawata.mcp.execution.HireSite;
@@ -153,6 +154,9 @@ public class HireTool extends NeutralTool {
 
     /** The loaded languages' source units, asked per hire for whether a file is test code; a SUPPLIER that may answer null while none is loaded (28h-C27-24). */
     private final Supplier<SourceUnits> sourceUnits;
+
+    /** Where the seats sealed in the engine are read from: the engine's own bundle, unless a test of a plain JVM hands in a folder (K8). */
+    private volatile org.jawata.mcp.execution.SealedSource sealedSource = org.jawata.mcp.execution.SealedSource.bundleOf(SeatSettingsService.class);
 
     /** A hire with no endpoint of its own to hand the brain — the stdio resident's case. */
     public HireTool(HostProcesses host,
@@ -535,32 +539,16 @@ public class HireTool extends NeutralTool {
     }
 
     /**
-     * The key of a failed hire's answer that says its {@code costUsd} is the last figure the brain reported while the hire ran, not a final
-     * cost: a hire that was stopped ended without its brain's final cost event (ledger row 28hb-157).
+     * Puts the cost the registry noted when the hire closed ({@link Ended#lastReportedCost()}) into the answer kept for a hire that failed or was
+     * stopped, as {@code costUsd} and marked {@value Ended#COST_IS_LAST_REPORTED}; an answer whose hire noted no figure, or one that already has a
+     * cost, is left as it is.
+     *
+     * @param failed the answer kept for the failed or stopped hire
+     * @param ended the hire's end as the registry handed it over, with the cost read at the close
      */
-    public static final String COST_IS_LAST_REPORTED = "costUsdIsLastReported";
-
-    /** The cost the brain of the hire that last closed on this thread had reported while it ran; the answer is built on the same thread. */
-    private static final ThreadLocal<java.util.OptionalDouble> LAST_REPORTED_COST = new ThreadLocal<>();
-
-    /**
-     * Closes a hire's registration, first noting the last cost its brain reported while it ran: closing takes the hire's progress out of the
-     * registry, and a hire that was stopped has no final cost event to carry it (ledger row 28hb-157).
-     */
-    public static void closeKeepingItsCost(HireRegistry.Registration running, String seat, String brief) {
-        LAST_REPORTED_COST.set(HireRegistry.shared().progress(seat, brief).map(HireRegistry.Progress::costUsd).orElse(java.util.OptionalDouble.empty()));
-        running.close();
-    }
-
-    /**
-     * Puts the cost noted at the close into the answer kept for a hire that failed or was stopped, as {@code costUsd} and marked
-     * {@value #COST_IS_LAST_REPORTED}; an answer with no figure noted, or one that already has a cost, is left as it is.
-     */
-    public static void keepLastReportedCost(com.fasterxml.jackson.databind.node.ObjectNode failed) {
-        java.util.OptionalDouble last = LAST_REPORTED_COST.get();
-        LAST_REPORTED_COST.remove();
-        if (last != null && last.isPresent() && !failed.has("costUsd")) {
-            failed.put("costUsd", last.getAsDouble()).put(COST_IS_LAST_REPORTED, true);
+    public static void keepLastReportedCost(com.fasterxml.jackson.databind.node.ObjectNode failed, Ended ended) {
+        if (ended.lastReportedCost().isPresent() && !failed.has("costUsd")) {
+            failed.put("costUsd", ended.lastReportedCost().getAsDouble()).put(Ended.COST_IS_LAST_REPORTED, true);
         }
     }
 
@@ -735,6 +723,16 @@ public class HireTool extends NeutralTool {
         }
     }
 
+    /**
+     * Where this tool reads the engine's sealed seats from instead of the engine's own bundle (K8): a test of a plain JVM, which has no bundle,
+     * hands in a folder of seat files. Production never calls it, and the bundle is the default.
+     *
+     * @param source the sealed seats
+     */
+    void sealedFrom(org.jawata.mcp.execution.SealedSource source) {
+        this.sealedSource = source;
+    }
+
     private boolean sealedSeats() {
         return settings.get().get(SettingKeys.SEATS_SEALED.name()).map(Boolean::parseBoolean).orElse(false);
     }
@@ -746,8 +744,6 @@ public class HireTool extends NeutralTool {
     ToolResponse runAndKeep(JsonNode given, HireCall asked) {
         JsonNode arguments = completed(given, asked.getServing());
         HireCall call = new HireCall(arguments, asked.getServing());
-        // a cost noted by an earlier hire on this thread is not this hire's
-        LAST_REPORTED_COST.remove();
         ToolResponse response = roleFileBesideTheDoor(arguments).orElseGet(() -> hire(call));
         java.util.Optional<HireRegistry.Ended> ended = HireRegistry.shared().takeEnded();
         // Every exit of the hire, a refusal included, is kept for the agent face, which cannot rely on a brain echoing the answer back.
@@ -757,7 +753,7 @@ public class HireTool extends NeutralTool {
         if (!response.isSuccess() && outcome instanceof com.fasterxml.jackson.databind.node.ObjectNode failed) {
             ended.ifPresent(end -> {
                 failed.put("plan", end.planId()).put("name", end.name());
-                keepLastReportedCost(failed);
+                keepLastReportedCost(failed, end);
             });
             // 28h z39: a hire that ended before its plan opened never started a brain, so the engine refused it: the answer says so, and a card
             // must not show the program as failing. A hire whose plan opened and then failed is not marked.
@@ -876,7 +872,7 @@ public class HireTool extends NeutralTool {
                     return ToolResponse.error("INVALID_PARAMETER", "this engine hires only the seats sealed in it, so a seat file named by path ("
                         + named + ") is refused", "name the seat with seat and leave seatFile out; the seats are those of the plug-in");
                 }
-                sealedDoor = SeatSettingsService.sealed(settings.get(), registry.get());
+                sealedDoor = SeatSettingsService.sealed(settings.get(), registry.get(), sealedSource);
                 Optional<SeatSettingsService.Hireable> sealed = sealedDoor.hireable(hired);
                 if (sealed.isEmpty()) {
                     return ToolResponse.error("INVALID_PARAMETER", "no seat named '" + hired + "' is sealed in this engine",
@@ -1210,7 +1206,7 @@ public class HireTool extends NeutralTool {
             stopListening.run();
             // A killed process ends the read normally and no interrupt exception follows, so the stop is looked for here as well.
             stoppedByPerson = running.wasStopped() || stoppedByPerson;
-            closeKeepingItsCost(running, hired, brief);
+            running.close();
             if (stoppedByPerson) {
                 // The stop interrupted this thread too, and a killed process ends the read with no exception to clear it: the next request
                 // served on this thread must not start interrupted.
@@ -1968,6 +1964,8 @@ public class HireTool extends NeutralTool {
             if (gate.failures() != null) {
                 row.put("failures", gate.failures());
             }
+            // K6 (Q5.2): the gate's own words, stated once by GateOutcome; the card and the report print them
+            row.put("verdict", gate.verdict());
             rows.add(row);
         });
         return rows;

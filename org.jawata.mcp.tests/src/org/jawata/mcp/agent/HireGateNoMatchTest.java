@@ -81,6 +81,7 @@ class HireGateNoMatchTest {
         if (gate.found() != null) {
             entry.put("found", gate.found());
         }
+        entry.put("verdict", gate.verdict());
         return entry;
     }
 
@@ -169,6 +170,21 @@ class HireGateNoMatchTest {
         ObjectNode entry = JSON.createObjectNode().put("tool", "files").put("answered", false).put("errorCount", 0);
         String card = cardEndedFor(entry);
         assertTrue(card.endsWith("check files did not answer"), "WANTED a card ending 'check files did not answer'. CARD ENDED: " + card);
+    }
+
+    @Test
+    @DisplayName("K6 (Q5.2): a 'no references left' gate (expect matches 0) that finds 3 reads 'found 3, expected 0' on the card and in the report")
+    void aNoneLeftGateThatFindsSomeReadsFoundNExpectedM() throws Exception {
+        GateOutcome gate = new ToolGateRunner(answering(Map.of("totalMatches", 3))).run(
+            new GatedStep(0, "files", searchArguments("/anywhere"), JSON.createObjectNode().put("matches", 0)));
+        ObjectNode entry = entryOf(gate);
+        String card = cardEndedFor(entry);
+        String line = reportLineFor(entry);
+        assertAll(
+            () -> assertTrue(card.contains("check files found 3, expected 0"),
+                "WANTED card 'check files found 3, expected 0'. GATE ENTRY: " + entry + " | CARD ENDED: " + card + " | REPORT LINE: " + line),
+            () -> assertTrue(line.equals("Gate 1: files: found 3, expected 0"),
+                "WANTED report 'Gate 1: files: found 3, expected 0'. GATE ENTRY: " + entry + " | CARD ENDED: " + card + " | REPORT LINE: " + line));
     }
 
     @Test

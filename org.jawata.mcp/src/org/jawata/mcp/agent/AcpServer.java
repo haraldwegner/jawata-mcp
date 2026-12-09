@@ -461,7 +461,7 @@ public final class AcpServer {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "no such session, so there is nothing to stop", null);
         }
         HireRegistry.StoppedAll stopped = HireRegistry.shared().stopAll(session.id());
-        int processes = org.jawata.mcp.execution.HireProcesses.endMarked(stopped.plans()).size();
+        int processes = stopped.processes();
         // 28hb-139, his words 2026-12-08: "If you are working I could stop you there as well". The principal's running turn ends too, the
         // way the chat's Stop ends it; the switch of autocontinue stays as the person set it.
         boolean principal = running.get(session.id()) != null;

@@ -14,7 +14,6 @@ import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
-import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.manipulation.OrganizeImportsOperation;
@@ -400,6 +399,7 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
         // (returning an empty choice), exactly what jdt.ls does without a UI. What it
         // skips is RECORDED, name, line and candidates, so the answer can say so (REL44-13).
         List<Map<String, Object>> declined = new ArrayList<>();
+        NameScope fileScope = NameScope.of(cu);
         OrganizeImportsOperation.IChooseImportQuery skipAmbiguous = (openChoices, ranges) -> {
             List<TypeNameMatch> chosen = new ArrayList<>();
             for (int i = 0; i < openChoices.length; i++) {
@@ -409,8 +409,15 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
                 // 28h z121: a build tool's shaded copy of a library is never the type meant, so it is not a candidate.
                 TypeNameMatch[] candidates = java.util.Arrays.stream(openChoices[i])
                     .filter(candidate -> !candidate.getFullyQualifiedName().contains(".internal.impldep."))
-                    // 28hb-144: a nested type the file cannot see from its place is no candidate, so it never makes a name ambiguous.
-                    .filter(candidate -> visibleFrom(cu, candidate))
+                    // 28hb-144: a type the file cannot name from its place (nor through an enclosing type) is no candidate, so it never makes a name ambiguous.
+                    .filter(candidate -> {
+                        try {
+                            return candidate.getType() == null || fileScope.mayImport(candidate.getType());
+                        } catch (JavaModelException e) {
+                            throw new IllegalStateException("the accessibility of " + candidate.getFullyQualifiedName()
+                                + " could not be read", e);
+                        }
+                    })
                     .toArray(TypeNameMatch[]::new);
                 if (candidates.length == 1) {
                     chosen.add(candidates[0]);
@@ -438,13 +445,18 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
             /* allowSyntaxErrors */ true, skipAmbiguous);
 
         TextEdit edit = operation.createTextEdit(new NullProgressMonitor());
-        // A nested type the file cannot see from its place is never imported: its line is taken out of the edit.
-        Map<String, String> refusedNested = new LinkedHashMap<>();
-        List<String> refused = refusedNestedImports(cu, edit, refusedNested);
+        // An import the file may not have (a type it cannot name, or a name an inherited member type already supplies) is taken out of the edit.
+        NameScope scope = NameScope.afterEdit(cu, edit);
+        List<String> refused = new ArrayList<>();
+        for (String line : addedTypeImports(cu, edit)) {
+            if (scope.refuses(line.replaceFirst("^import\\s+", "").replace(";", "").trim())) {
+                refused.add(line);
+            }
+        }
         if (!refused.isEmpty()) {
             edit = withoutImportLines(cu, edit, refused);
         }
-        List<Map<String, Object>> unresolved = stillUnresolved(cu, ast, edit, declined, refusedNested);
+        List<Map<String, Object>> unresolved = stillUnresolved(cu, ast, edit, declined, scope);
         return new Organized(edit, operation.getNumberOfImportsAdded() - refused.size(),
             operation.getNumberOfImportsRemoved(), ast.imports().size(), List.copyOf(declined), unresolved);
     }
@@ -466,7 +478,7 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
      */
     private static List<Map<String, Object>> stillUnresolved(ICompilationUnit cu,
             CompilationUnit ast, TextEdit edit, List<Map<String, Object>> declined,
-            Map<String, String> refusedNested) {
+            NameScope scope) {
         java.util.Set<String> before = new java.util.HashSet<>();
         for (Object o : ast.imports()) {
             org.eclipse.jdt.core.dom.ImportDeclaration d = (org.eclipse.jdt.core.dom.ImportDeclaration) o;
@@ -493,9 +505,8 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (org.eclipse.jdt.core.compiler.IProblem problem : ast.getProblems()) {
             String name = importableName(ast, problem);
-            // A refused nested type of the file's superclass resolves by inheritance once the superclass is imported.
-            if (name == null || resolvedByRun.contains(name)
-                    || (refusedNested.containsKey(name) && extendsDeclaringType(cu, ast, edit, refusedNested.get(name)))
+            // A name an inherited member type supplies resolves by inheritance once the superclass is imported.
+            if (name == null || resolvedByRun.contains(name) || scope.suppliesByInheritance(name)
                     || !seen.add(name)) {
                 continue;
             }
@@ -548,51 +559,18 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
         }
     }
 
-    /**
-     * The import lines of this run that name a nested type the file may not import: a
-     * protected, package-private or private member type, seen from outside its own package.
-     * Such an import never compiles (the import lies outside any subclass body). Each refused
-     * simple name is recorded with the fully qualified name of its declaring type.
-     */
-    private static List<String> refusedNestedImports(ICompilationUnit cu, TextEdit edit,
-            Map<String, String> refusedNested) throws Exception {
+    /** The single-type import lines this run adds: in the organized block, not in the file as it stands. */
+    private static List<String> addedTypeImports(ICompilationUnit cu, TextEdit edit) throws Exception {
         java.util.Set<String> before = new java.util.HashSet<>(importLines(cu.getSource()));
-        List<String> refused = new ArrayList<>();
+        List<String> added = new ArrayList<>();
         for (String line : previewImportBlock(cu, edit).split("\n")) {
             String trimmed = line.trim();
-            if (trimmed.isEmpty() || before.contains(trimmed) || trimmed.startsWith("import static ")
-                    || trimmed.endsWith(".*;")) {
-                continue;
+            if (!trimmed.isEmpty() && !before.contains(trimmed) && !trimmed.startsWith("import static ")
+                    && !trimmed.endsWith(".*;")) {
+                added.add(trimmed);
             }
-            String imported = trimmed.replaceFirst("^import\\s+", "").replace(";", "").trim();
-            IType type = cu.getJavaProject().findType(imported);
-            if (type == null || type.getDeclaringType() == null || mayBeImported(cu, type)) {
-                continue;
-            }
-            refused.add(trimmed);
-            refusedNested.put(type.getElementName(), type.getDeclaringType().getFullyQualifiedName('.'));
         }
-        return refused;
-    }
-
-    /** Whether an import candidate is one the file may import: a top-level type always, a nested type by {@link #mayBeImported}. */
-    private static boolean visibleFrom(ICompilationUnit cu, TypeNameMatch candidate) {
-        try {
-            IType type = candidate.getType();
-            return type == null || type.getDeclaringType() == null || mayBeImported(cu, type);
-        } catch (JavaModelException e) {
-            return true;
-        }
-    }
-
-    /** A nested type may be imported when it is public, or not private and in the file's own package. */
-    private static boolean mayBeImported(ICompilationUnit cu, IType type) throws JavaModelException {
-        int flags = type.getFlags();
-        if (java.lang.reflect.Modifier.isPublic(flags) || type.getDeclaringType().isInterface()) {
-            return true;
-        }
-        return !java.lang.reflect.Modifier.isPrivate(flags)
-            && type.getPackageFragment().getElementName().equals(cu.getParent().getElementName());
+        return added;
     }
 
     /** The edit, with the given import lines taken out of the text it produces; nothing else changes. */
@@ -612,48 +590,6 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
             text = text.substring(0, start) + (end < 0 ? "" : text.substring(end + 1));
         }
         return new ReplaceEdit(0, original.length(), text);
-    }
-
-    /**
-     * Whether the file's own type extends the type {@code simpleName} (fully qualified) at any depth of its
-     * superclass chain. The written superclass, type arguments ignored, is looked up as written, in the imports
-     * this run leaves, then in the file's own package; where it is not found the written simple name is compared.
-     */
-    private static boolean extendsDeclaringType(ICompilationUnit cu, CompilationUnit ast, TextEdit edit, String declaringName) {        for (Object o : ast.types()) {
-            if (o instanceof org.eclipse.jdt.core.dom.TypeDeclaration t && t.getSuperclassType() != null) {
-                String written = t.getSuperclassType().toString().replaceAll("<.*>", "").trim();
-                String simple = written.substring(written.lastIndexOf('.') + 1);
-                try {
-                    IJavaProject project = cu.getJavaProject();
-                    IType sup = project.findType(written);
-                    String[] imported = previewImportBlock(cu, edit).split("\n");
-                    for (int i = 0; sup == null && i < imported.length; i++) {
-                        String name = imported[i].replaceFirst("^import\\s+", "").replace(";", "").trim();
-                        sup = name.endsWith("." + simple) ? project.findType(name) : null;
-                    }
-                    if (sup == null) {
-                        sup = project.findType(cu.getParent().getElementName() + "." + simple);
-                    }
-                    if (sup == null) {
-                        if (simple.equals(declaringName.substring(declaringName.lastIndexOf('.') + 1))) {
-                            return true;
-                        }
-                        continue;
-                    }
-                    if (declaringName.equals(sup.getFullyQualifiedName('.'))) {
-                        return true;
-                    }
-                    for (IType above : sup.newSupertypeHierarchy(new NullProgressMonitor()).getAllSuperclasses(sup)) {
-                        if (declaringName.equals(above.getFullyQualifiedName('.'))) {
-                            return true;
-                        }
-                    }
-                } catch (JavaModelException e) {
-                    log.debug("superclass chain of {} not readable: {}", cu.getElementName(), e.getMessage());
-                }
-            }
-        }
-        return false;
     }
 
     /** How many of the imports kept by an organize moved: those not in the longest run that kept its order. */

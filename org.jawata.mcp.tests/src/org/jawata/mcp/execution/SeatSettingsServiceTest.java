@@ -396,4 +396,21 @@ class SeatSettingsServiceTest {
         assertEquals(List.of(), listing.seats());
         assertEquals(List.of(), listing.unreadable());
     }
+
+    /**
+     * K8: the sealed door reads the engine's own bundle unless another source is handed in. The default is told from an empty or a folder source
+     * by comparing it with the bundle's own source, whatever the runner: with no bundle the bundle's answer names that fact, and in a framework
+     * it holds the sealed seats, and a source that is not the bundle gives neither.
+     */
+    @Test
+    void theSealedDoorReadsTheEngineBundleByDefaultAndAnotherSourceWhenHandedIn() {
+        SeatSettings.View byDefault = SeatSettingsService.sealed(settings, NO_TOOLS).seats();
+        SeatSettings.View ofTheBundle = SeatSettingsService.sealed(settings, NO_TOOLS, SealedSource.bundleOf(SeatSettingsService.class)).seats();
+        SeatSettings.View ofAFolder = SeatSettingsService.sealed(settings, NO_TOOLS, SealedSource.folder(folder)).seats();
+
+        assertEquals(ofTheBundle.errors(), byDefault.errors(), "the default door does not read the engine bundle");
+        assertEquals(ofTheBundle.seats().stream().map(SeatSettings.Seat::name).toList(), byDefault.seats().stream().map(SeatSettings.Seat::name).toList(),
+            "the default door does not hold the seats of the engine bundle");
+        assertEquals(List.of("architect", "developer"), ofAFolder.seats().stream().map(SeatSettings.Seat::name).toList(), "the folder handed in was not read");
+    }
 }

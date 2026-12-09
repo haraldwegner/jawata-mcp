@@ -1497,6 +1497,66 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("K6: a search gate that states expect matches 0 and finds 3 answers a gate row whose verdict is found 3, expected 0")
+    void aSearchGateThatFindsWhatItStatedNoneGivesTheFoundAndExpectedVerdict() throws Exception {
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new Tool() {
+            @Override
+            public String getName() {
+                return "files";
+            }
+
+            @Override
+            public String getDescription() {
+                return "a search fixture with three matches";
+            }
+
+            @Override
+            public Map<String, Object> getInputSchema() {
+                return Map.of("type", "object", "properties", Map.of());
+            }
+
+            @Override
+            public ToolResponse execute(JsonNode arguments) {
+                return ToolResponse.success(Map.of("matches",
+                    java.util.Collections.nCopies(3, Map.of("path", "plan.md", "line", 1, "text", "x")), "truncated", false));
+            }
+        });
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, registry);
+        ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        args.set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "files")
+            .<ObjectNode>set("arguments", JSON.createObjectNode().put("action", "search"))
+            .set("expect", JSON.createObjectNode().put("matches", 0))));
+
+        Map<String, Object> data = dataOf(hire.execute(args));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> gates = (List<Map<String, Object>>) data.get("gates");
+        Map<String, Object> search = gates.stream()
+            .filter(row -> "files".equals(row.get("tool")))
+            .findFirst().orElseThrow(() -> new AssertionError("no files gate row: " + gates));
+
+        assertEquals("found 3, expected 0", search.get("verdict"), String.valueOf(search));
+    }
+
+    @Test
+    @DisplayName("K6: a hire whose gate passes answers a gate row whose verdict is exactly passed")
+    void aPassingGateGivesThePassedVerdict() throws Exception {
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
+        ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        args.set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "compile_workspace")
+            .<ObjectNode>set("arguments", JSON.createObjectNode())));
+
+        Map<String, Object> data = dataOf(hire.execute(args));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> gates = (List<Map<String, Object>>) data.get("gates");
+        Map<String, Object> compile = gates.stream()
+            .filter(row -> "compile_workspace".equals(row.get("tool")))
+            .findFirst().orElseThrow(() -> new AssertionError("no compile gate row: " + gates));
+
+        assertEquals("passed", compile.get("verdict"), String.valueOf(compile));
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 1b H2 (a): a hire whose declared check names a tool the engine does not have is refused naming that check, before any brain starts")
     void aDeclaredCheckNamingNoToolIsRefusedBeforeAnyBrainStarts() throws Exception {
         ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
@@ -3397,16 +3457,6 @@ class HireToolTest {
         }
     }
 
-    /**
-     * A sealed engine reads its seats from the {@code seats} folder inside the engine's own OSGi bundle ({@code SeatFiles#sealed}); a plain
-     * JVM, such as the forked runner of {@code run_tests}, has no bundle and so no sealed seats. The cases that hire a seat by its sealed
-     * name are skipped there and run in the framework runner (Q12, 28hb-164).
-     */
-    private static void assumeTheEngineBundleHoldsTheSealedSeats() {
-        assumeTrue(org.osgi.framework.FrameworkUtil.getBundle(org.jawata.mcp.execution.SeatSettingsService.class) != null,
-            "no OSGi bundle: outside a framework the engine has no sealed seats to hire by name");
-    }
-
     /** The arguments of a hire on an engine whose seats are sealed: the seat is named, and no file is. */
     private ObjectNode sealedHireArgs(String seatName) {
         ObjectNode args = (ObjectNode) hireArgs(dir, seatName);
@@ -3417,9 +3467,8 @@ class HireToolTest {
     @Test
     @DisplayName("28k D15: an engine whose seats are sealed hires a seat by its name alone, from the seat sealed in it")
     void aSealedEngineHiresASeatByName() throws Exception {
-        assumeTheEngineBundleHoldsTheSealedSeats();
         StandsIn processes = new StandsIn(host, aBrainThatAnswers());
-        ToolResponse response = toolWithSettings(processes, Map.of(SettingKeys.SEATS_SEALED.name(), "true",
+        ToolResponse response = toolWithSealedSeats(processes, Map.of(SettingKeys.SEATS_SEALED.name(), "true",
             SettingKeys.SEATS_BRAINS.name(), "cataloguer=claude-code/claude-sonnet-5")).execute(sealedHireArgs("cataloguer"));
 
         assertAll(
@@ -3446,11 +3495,10 @@ class HireToolTest {
     @Test
     @DisplayName("28k D15: a sealed seat switched off in the seat settings is refused and no brain is started; the control is the same seat on")
     void aSealedSeatSwitchedOffIsRefused() throws Exception {
-        assumeTheEngineBundleHoldsTheSealedSeats();
-        ToolResponse off = toolWithSettings(aHostThatMustNotSpawn(),
+        ToolResponse off = toolWithSealedSeats(aHostThatMustNotSpawn(),
             Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_OFF.name(), "cataloguer")).execute(sealedHireArgs("cataloguer"));
         StandsIn on = new StandsIn(host, aBrainThatAnswers());
-        ToolResponse control = toolWithSettings(on,
+        ToolResponse control = toolWithSealedSeats(on,
             Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_OFF.name(), "pm",
                 SettingKeys.SEATS_BRAINS.name(), "cataloguer=claude-code/claude-sonnet-5")).execute(sealedHireArgs("cataloguer"));
 
@@ -3464,12 +3512,11 @@ class HireToolTest {
     @Test
     @DisplayName("28k D15: on a sealed engine the brain and model stored for a seat in the seat settings are the ones the hire runs on")
     void aSealedSeatRunsOnTheModelItsSettingsStore() throws Exception {
-        assumeTheEngineBundleHoldsTheSealedSeats();
         StandsIn stored = new StandsIn(host, aBrainThatAnswers());
-        toolWithSettings(stored, Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_BRAINS.name(), "cataloguer=claude-code/stored-model"))
+        toolWithSealedSeats(stored, Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_BRAINS.name(), "cataloguer=claude-code/stored-model"))
             .execute(sealedHireArgs("cataloguer"));
         StandsIn none = new StandsIn(host, aBrainThatAnswers());
-        toolWithSettings(none, Map.of(SettingKeys.SEATS_SEALED.name(), "true")).execute(sealedHireArgs("cataloguer"));
+        toolWithSealedSeats(none, Map.of(SettingKeys.SEATS_SEALED.name(), "true")).execute(sealedHireArgs("cataloguer"));
 
         assertAll(
             () -> assertEquals("stored-model", modelOf(stored.asked()), String.valueOf(stored.asked())),
@@ -3479,16 +3526,15 @@ class HireToolTest {
     @Test
     @DisplayName("28k D15: on a sealed engine a seat moved in the stored workflow is hired only by the parent it was moved under")
     void aSealedSeatIsHiredOnlyByTheParentItsStoredWorkflowGivesIt() throws Exception {
-        assumeTheEngineBundleHoldsTheSealedSeats();
-        Map<String, String> moved = Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_WORKFLOW.name(), "cataloguer=pm,worker",
+        Map<String, String> moved =Map.of(SettingKeys.SEATS_SEALED.name(), "true", SettingKeys.SEATS_WORKFLOW.name(), "cataloguer=pm,worker",
             SettingKeys.SEATS_BRAINS.name(), "cataloguer=claude-code/claude-sonnet-5");
-        ToolResponse byOldParent = toolWithSettings(aHostThatMustNotSpawn(), moved).execute(sealedHireArgs("cataloguer"));
+        ToolResponse byOldParent = toolWithSealedSeats(aHostThatMustNotSpawn(), moved).execute(sealedHireArgs("cataloguer"));
         ObjectNode byNewParent = sealedHireArgs("cataloguer");
         byNewParent.put("hirer", "pm");
         // the stored workflow makes the cataloguer a worker here, and a worker's brief carries a numbered instruction (28hb-19)
         byNewParent.put("brief", byNewParent.path("brief").asText() + "\n\nINSTRUCTION 1\nBUILD: a description of every member of the package\nTESTS: none; the stand-in writes nothing\n");
         StandsIn processes = new StandsIn(host, aBrainThatAnswers());
-        ToolResponse moves = toolWithSettings(processes, moved).execute(byNewParent);
+        ToolResponse moves = toolWithSealedSeats(processes, moved).execute(byNewParent);
 
         assertAll(
             () -> assertFalse(byOldParent.isSuccess(), "the seat's old parent could still hire it after it moved"),
@@ -3829,6 +3875,18 @@ class HireToolTest {
         return new Finishing(processes, artifacts, plans, () -> events, () -> aRegistryWithACleanGate(),
             () -> new SelfEndpoint("http://127.0.0.1:1/mcp", "test-token"), null,
             () -> held(settings), null);
+    }
+
+    /**
+     * A hire tool whose sealed seats are a folder the test writes, the cataloguer's seat from this class's own constant, read in place of the
+     * engine bundle's sealed seats, so the sealed-engine cases run in a plain JVM as well as in the framework (K8).
+     */
+    private HireTool toolWithSealedSeats(HostProcesses processes, Map<String, String> settings) throws IOException {
+        Path sealed = Files.createDirectories(dir.resolve("sealed-seats"));
+        Files.writeString(sealed.resolve("cataloguer.md"), CATALOGUER_SEAT);
+        HireTool tool = toolWithSettings(processes, settings);
+        tool.sealedFrom(org.jawata.mcp.execution.SealedSource.folder(sealed));
+        return tool;
     }
 
     /** The plain hire tool, which answers at once with who the hire is, whose host settings are exactly these, by key. */

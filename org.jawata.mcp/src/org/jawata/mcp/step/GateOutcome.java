@@ -35,9 +35,20 @@ import com.fasterxml.jackson.databind.JsonNode;
  *     a record could say DID NOT ANSWER and never which, while each sends a reader somewhere
  *     different. Null on an answered gate, which the constructor enforces; null on an unanswered
  *     one means its producer gave no reason, which a record must say rather than invent
+ * @param found      how many matches a search gate found, or null for a gate that is not a search
+ * @param expected   the match count the step stated ({@code expect.matches}) for a search gate, or null when it stated none (K6): beside
+ *     {@code found} it lets the verdict read as found N, expected M
  */
 public record GateOutcome(String tool, JsonNode arguments, long errorCount, boolean succeeded, String notAnsweredBecause, String failures,
-        Long found) {
+        Long found, Long expected) {
+
+    /**
+     * A gate outcome of a search answer that states no expected count (K6): the old seven-parameter form, kept so no caller changes.
+     */
+    public GateOutcome(String tool, JsonNode arguments, long errorCount, boolean succeeded, String notAnsweredBecause, String failures,
+            Long found) {
+        this(tool, arguments, errorCount, succeeded, notAnsweredBecause, failures, found, null);
+    }
 
     /**
      * A gate outcome of a search answer (Q11b): {@code found} is how many matches the search returned, so a search that found none reads as
@@ -72,5 +83,50 @@ public record GateOutcome(String tool, JsonNode arguments, long errorCount, bool
 
     public GateOutcome(String tool, JsonNode arguments, long errorCount, boolean succeeded) {
         this(tool, arguments, errorCount, succeeded, null);
+    }
+
+    /** The verdict of a gate that passed. */
+    public static final String PASSED = "passed";
+
+    /** The start of the verdict of a gate that reported errors: {@code failed: N error(s)}. */
+    public static final String FAILED_PREFIX = "failed: ";
+
+    /** The verdict every reader prints (K6, architect Q5.2): see {@link #verdictOf(boolean, long, Long, Long, String)}. */
+    public String verdict() {
+        return verdictOf(succeeded, errorCount, found, expected, notAnsweredBecause);
+    }
+
+    /**
+     * The one place a gate's raw facts become words (K6): {@code passed}; {@code failed: N error(s)}; {@code found no match} for a search that
+     * found none and stated no count; {@code found N, expected M} for a search that stated {@code matches} M and found another count N (0
+     * included); {@code did not answer: <reason>}, or {@code did not answer} when no reason was given.
+     */
+    public static String verdictOf(boolean answered, long errorCount, Long found, Long expected, String notAnsweredBecause) {
+        if (!answered) {
+            return notAnsweredBecause == null || notAnsweredBecause.isBlank() ? "did not answer" : "did not answer: " + notAnsweredBecause;
+        }
+        if (errorCount == 0) {
+            return PASSED;
+        }
+        if (found != null && expected != null) {
+            return "found " + found + ", expected " + expected;
+        }
+        if (found != null && found == 0) {
+            return "found no match";
+        }
+        return FAILED_PREFIX + errorCount + " error(s)";
+    }
+
+    /**
+     * The verdict of a gate row of a hire answer: its {@code verdict} field when the engine wrote one, and otherwise (an answer of an
+     * engine from before the field) the same words from the row's raw fields, through {@link #verdictOf(boolean, long, Long, Long, String)}.
+     */
+    public static String verdictOf(JsonNode row) {
+        if (row.hasNonNull("verdict")) {
+            return row.get("verdict").asText();
+        }
+        return verdictOf(row.path("answered").asBoolean(false), row.path("errorCount").asLong(0),
+            row.hasNonNull("found") ? row.get("found").asLong() : null, null,
+            row.hasNonNull("notAnsweredBecause") ? row.get("notAnsweredBecause").asText() : null);
     }
 }

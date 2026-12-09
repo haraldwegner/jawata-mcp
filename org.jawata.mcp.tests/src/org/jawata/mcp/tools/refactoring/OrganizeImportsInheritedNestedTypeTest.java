@@ -263,4 +263,58 @@ class OrganizeImportsInheritedNestedTypeTest {
             () -> assertFalse(declined.contains("name=Inner"),
                 "one visible candidate is left, so Inner is not ambiguous: " + data));
     }
+
+    @Test
+    @DisplayName("28hb-169: a name an inherited member type already supplies needs no import, even when another visible type has the same simple name")
+    void anInheritedMemberTypeShadowsAVisibleTypeOfTheSameName() throws Exception {
+        JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
+        write(service, "p/Base.java", BASE);
+        // simple-maven holds the public com.example.NestedCallTargets.Inner; the inherited p.Base.Inner shadows it.
+        Path sub = write(service, "q/Sub.java", """
+            package q;
+
+            public class Sub extends Base {
+                Inner inner;
+            }
+            """);
+
+        ToolResponse response = organize(service, sub);
+
+        String after = Files.readString(sub);
+        assertAll(
+            () -> assertTrue(response.isSuccess(), "got: " + response.getError()),
+            () -> assertTrue(after.contains("import p.Base;"), "the superclass is imported: " + after),
+            () -> assertFalse(after.contains("import com.example.NestedCallTargets.Inner;"),
+                "the inherited p.Base.Inner already means Inner, so this import would be unused: " + after));
+    }
+
+    @Test
+    @DisplayName("28hb-169 (2): a public nested type inside a package-private outer type of another package is not imported")
+    void aPublicNestedTypeInAPackagePrivateOuterTypeOfAnotherPackageIsNotImported() throws Exception {
+        JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
+        write(service, "r/Hidden.java", """
+            package r;
+
+            class Hidden {
+                public static class Tucked {
+                }
+            }
+            """);
+        Path user = write(service, "q/User.java", """
+            package q;
+
+            public class User {
+                Tucked tucked;
+            }
+            """);
+
+        ToolResponse response = organize(service, user);
+
+        String after = Files.readString(user);
+        assertAll(
+            () -> assertTrue(response.isSuccess(),
+                "the answer must not be undone by the compile check: " + response.getError()),
+            () -> assertFalse(after.contains("import r.Hidden.Tucked;"),
+                "Hidden is package-private in r, so q cannot name Tucked: " + after));
+    }
 }

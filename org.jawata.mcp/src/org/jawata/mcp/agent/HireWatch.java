@@ -98,11 +98,6 @@ final class HireWatch {
      */
     private static final String NO_MODEL_NAMED = "THE BRAIN'S OWN DEFAULT";
 
-    /**
-     * The key of a failed hire's answer that marks its {@code costUsd} as the last figure its brain reported while it ran; the agent package
-     * does not import the tools package, so this is the same word as {@code HireTool.COST_IS_LAST_REPORTED}.
-     */
-    private static final String COST_IS_LAST_REPORTED = "costUsdIsLastReported";
     /** What the card says beside a cost that is the last figure the brain reported: the hire ended without its brain's final cost event. */
     private static final String LAST_FIGURE_NOTE = "the cost shown is the last figure its brain reported while it ran";
 
@@ -415,12 +410,11 @@ final class HireWatch {
             String why = String.join("; ", org.jawata.mcp.execution.HireReport.endedBecause(answer));
             String check = "";
             for (JsonNode gate : answer.path("gates")) {
-                if (!gate.path("answered").asBoolean(true) || gate.path("errorCount").asInt(0) > 0) {
-                    // Q11b: a search that answered with no match says so, and only a gate that gave no answer says did not answer
-                    check = "check " + gate.path("tool").asText("?") + (!gate.path("answered").asBoolean(true)
-                        ? " did not answer" + (gate.hasNonNull("notAnsweredBecause") ? ": " + gate.get("notAnsweredBecause").asText() : "")
-                        : gate.path("found").asLong(-1) == 0 ? " found no match"
-                        : " reported " + gate.path("errorCount").asInt() + " error(s)");
+                String verdict = org.jawata.mcp.step.GateOutcome.verdictOf(gate);
+                if (!org.jawata.mcp.step.GateOutcome.PASSED.equals(verdict)) {
+                    // K6 (Q5.2): the gate's own verdict, printed as the row states it; only a count of errors reads 'reported N error(s)' here
+                    check = "check " + gate.path("tool").asText("?") + " " + (verdict.startsWith(org.jawata.mcp.step.GateOutcome.FAILED_PREFIX)
+                        ? "reported " + verdict.substring(org.jawata.mcp.step.GateOutcome.FAILED_PREFIX.length()) : verdict);
                     break;
                 }
             }
@@ -473,7 +467,7 @@ final class HireWatch {
         if (answer.path("costUsd").isNumber()) {
             hire.cost = OptionalDouble.of(answer.get("costUsd").asDouble());
             // 28hb-157: a stopped hire has no final cost event; the engine kept the last figure its brain reported while it ran, and the card says so
-            if (answer.path(COST_IS_LAST_REPORTED).asBoolean(false)) {
+            if (answer.path(HireRegistry.Ended.COST_IS_LAST_REPORTED).asBoolean(false)) {
                 hire.ended = Optional.of(hire.ended.map(said -> said + "; ").orElse("") + LAST_FIGURE_NOTE);
             }
         }

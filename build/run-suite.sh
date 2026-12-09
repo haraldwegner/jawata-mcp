@@ -110,24 +110,7 @@ done
 # dated 2021 — which says nothing whatever about when we last built. This
 # guard's own control caught it: with every jar considered, the repaired guard
 # REFUSED a correctly built tree, which is worse than the defect it replaced.
-OLDEST_ARTIFACT=$(find "$DIST" -name 'org.jawata.*.jar' -type f -printf '%T@ %p\n' 2>/dev/null \
-                    | sort -n | head -1 | cut -d' ' -f2-)
-[ -n "$OLDEST_ARTIFACT" ] || OLDEST_ARTIFACT="$DIST/jawata.jar"
-STALE_SRC=$(find "$ROOT" \( -name '*.java' -o -path '*/resources/*' \) \
-                -type f \
-                -not -path '*/target/*' \
-                -not -path '*/test-resources/*' \
-                -not -path '*/.git/*' \
-                -not -path '*/.worktrees/*' \
-                -newer "$OLDEST_ARTIFACT" -print -quit 2>/dev/null)
-if [ -n "$STALE_SRC" ]; then
-    echo "FATAL: the dist is OLDER than the source, so this run would test the PREVIOUS build."
-    echo "  source newer than the dist: $STALE_SRC"
-    echo "  oldest dist artifact:       $OLDEST_ARTIFACT"
-    echo "  built:                      $(date -r "$OLDEST_ARTIFACT" '+%Y-%m-%d %H:%M:%S')"
-    echo "Rebuild first:  mvn -f build/pom.xml clean package -DskipTests"
-    exit 2
-fi
+"$ROOT/build/dist-freshness.sh" "$ROOT" "$DIST" || exit 2
 
 rm -rf "$OUT"; mkdir -p "$OUT"
 ln -sfn "$OUT" "$DIST/suite-shards"

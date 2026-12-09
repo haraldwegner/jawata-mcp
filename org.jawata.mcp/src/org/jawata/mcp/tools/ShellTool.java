@@ -225,6 +225,14 @@ public final class ShellTool implements Tool {
         try {
             ShellJobs.Status job = ShellJobs.shared().start(HostCommand.of(argv).in(folder).withEnvironment(environment), command, owner,
                 Duration.ofSeconds(limit));
+            // K3: the Stop of the hire that started this job ends it through ShellJobs, so it reads stopped and not finished with the kill's exit 137
+            HireRegistry.shared().onStop(() -> {
+                try {
+                    ShellJobs.shared().stop(job.jobId(), owner);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            });
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("jobId", job.jobId());
             data.put("state", job.state());

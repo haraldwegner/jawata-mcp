@@ -78,6 +78,108 @@ class AnObserverIsAHireOfItsOwnTest {
     }
 
     @Test
+    @DisplayName("28hb-162 (K1): two workers that carry one name each keep their own observer: each observer's parentPlanId is its own worker's plan id, never the other's")
+    void twoWorkersOfOneNameEachKeepTheirOwnObserver() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        hires.speaksFor("k1-principal-key", "k1-chat");
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch oneUp = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch oneObserverUp = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch oneGo = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch twoUp = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch twoObserverUp = new java.util.concurrent.CountDownLatch(1);
+        AtomicReference<String> nameOne = new AtomicReference<>();
+        AtomicReference<String> nameTwo = new AtomicReference<>();
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        List<Thread> threads = new CopyOnWriteArrayList<>();
+
+        // worker one: registered with its plan open, and it ends only once its observer runs
+        Thread workerOne = new Thread(() -> {
+            try (HireRegistry.Registration worker = hires.begin("developer", "k1 worker one", "k1 task one", "k1-principal-key", Optional.empty())) {
+                nameOne.set(worker.name());
+                hires.planOpened("plan-k1-worker-1");
+                oneUp.countDown();
+                oneGo.await();
+            } catch (Throwable e) {
+                failed.set(e);
+            }
+        });
+        Thread observerOne = new Thread(() -> {
+            try {
+                hires.asOwnHire("observer", "k1 observer of worker one", "checks the steps of worker one", "plan-k1-worker-1", own -> {
+                    hires.planOpened("plan-k1-observer-1");
+                    oneObserverUp.countDown();
+                    try {
+                        end.await();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return own.name();
+                });
+            } catch (Throwable e) {
+                failed.set(e);
+            }
+        });
+        // worker two: begun under the name worker one carried, after worker one has ended, and it runs its own observer
+        Thread workerTwo = new Thread(() -> {
+            try (HireRegistry.Registration worker = hires.begin("developer", "k1 worker two", "k1 task two", "k1-principal-key", Optional.ofNullable(nameOne.get()))) {
+                nameTwo.set(worker.name());
+                hires.planOpened("plan-k1-worker-2");
+                twoUp.countDown();
+                hires.asOwnHire("observer", "k1 observer of worker two", "checks the steps of worker two", "plan-k1-worker-2", own -> {
+                    hires.planOpened("plan-k1-observer-2");
+                    twoObserverUp.countDown();
+                    try {
+                        end.await();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return own.name();
+                });
+            } catch (Throwable e) {
+                failed.set(e);
+            }
+        });
+        threads.add(workerOne);
+        threads.add(observerOne);
+        threads.add(workerTwo);
+
+        List<Map<String, Object>> team;
+        try {
+            workerOne.start();
+            assertTrue(oneUp.await(5, java.util.concurrent.TimeUnit.SECONDS), "worker one did not register");
+            observerOne.start();
+            assertTrue(oneObserverUp.await(5, java.util.concurrent.TimeUnit.SECONDS), "observer one did not start");
+            oneGo.countDown();
+            workerOne.join(5_000);
+            workerTwo.start();
+            assertTrue(twoUp.await(5, java.util.concurrent.TimeUnit.SECONDS), "worker two did not register");
+            assertTrue(twoObserverUp.await(5, java.util.concurrent.TimeUnit.SECONDS), "observer two did not start");
+            team = hires.teamOf("k1-chat");
+        } finally {
+            end.countDown();
+            for (Thread thread : threads) {
+                thread.join(5_000);
+            }
+        }
+
+        Map<String, Object> rowOne = team.stream().filter(row -> "plan-k1-observer-1".equals(row.get("planId"))).findFirst().orElse(Map.of());
+        Map<String, Object> rowTwo = team.stream().filter(row -> "plan-k1-observer-2".equals(row.get("planId"))).findFirst().orElse(Map.of());
+        assertAll(
+            () -> assertEquals(null, failed.get(), "the run threw"),
+            () -> assertEquals(nameOne.get(), nameTwo.get(), "the two workers do not carry one name, so this test proves nothing"),
+            () -> assertEquals("plan-k1-worker-1", rowOne.get("parentPlanId"), "observer one is not under worker one: " + team),
+            () -> assertEquals("plan-k1-worker-2", rowTwo.get("parentPlanId"), "observer two is not under worker two: " + team),
+            () -> assertTrue(String.valueOf(rowOne.get("brief")).contains("worker one") && !String.valueOf(rowOne.get("brief")).contains("worker two"),
+                "observer one's row does not name worker one: " + rowOne),
+            () -> assertTrue(String.valueOf(rowTwo.get("brief")).contains("worker two") && !String.valueOf(rowTwo.get("brief")).contains("worker one"),
+                "observer two's row does not name worker two: " + rowTwo),
+            () -> assertTrue(team.stream().filter(row -> String.valueOf(row.get("planId")).startsWith("plan-k1-observer"))
+                .allMatch(row -> List.of("plan-k1-worker-1", "plan-k1-worker-2").contains(row.get("parentPlanId"))),
+                "an observer row names a parent that is neither worker: " + team));
+    }
+
+    @Test
     @DisplayName("28hb-136 (b): a health_check gate that states nothing answers: no error when the engine is ready, one when it is not")
     void aHealthCheckGateAnswersWithTheEnginesWord() {
         GatedStep step = new GatedStep(0, "health_check", JSON.createObjectNode());

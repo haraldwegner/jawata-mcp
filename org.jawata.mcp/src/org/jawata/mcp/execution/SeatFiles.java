@@ -229,6 +229,16 @@ final class SeatFiles {
         return new Listing(seats, unreadable);
     }
 
+    /**
+     * The seats a sealed source holds: the bundle of a class in production, a folder a test hands in.
+     *
+     * @param source where the sealed seats are read from
+     * @return the seats, sorted by file name
+     */
+    static Listing sealed(SealedSource source) {
+        return source.listing();
+    }
+
     /** One seat file's text, named by its {@code name:} or else its file name. */
     private static SeatFile parsed(Path file, String text) {
         Map<String, String> front = Frontmatter.frontmatter(text);

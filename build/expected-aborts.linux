@@ -69,9 +69,3 @@ Gradle Tooling API tests skipped via jawata.skip.gradle=true
 #
 # DELETE THIS ENTRY when #18 is fixed. A green run then means something.
 [mcp#18] NOT RUN
-
-# 28hb-164 (Q12): four tests of HireToolTest hire a seat by its sealed name, and a sealed engine reads its seats from its own OSGi bundle
-# (SeatFiles.sealed). run_tests forks a plain JVM with no bundle, so there the four abort through assumeTheEngineBundleHoldsTheSealedSeats instead of
-# failing on a missing seat. Acceptable because the framework runner has the bundle and runs the four (HireToolTest 145 of 145 there, read in row
-# 28hb-164). The cost, stated: a run_tests run of HireToolTest does not exercise those four.
-no OSGi bundle: outside a framework the engine has no sealed seats to hire by name

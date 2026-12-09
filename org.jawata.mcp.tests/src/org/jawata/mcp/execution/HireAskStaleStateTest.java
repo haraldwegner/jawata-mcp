@@ -194,8 +194,8 @@ class HireAskStaleStateTest {
     }
 
     @Test
-    @DisplayName("28hb-153 (2): a hire that ends after the ask is shown working as of the ask, with endedSinceAsk and its facts named stale")
-    void aHireThatEndedSinceTheAskNamesItsFactsStale() throws Exception {
+    @DisplayName("28hb-153 (2), K5: a hire that ends after the ask is shown working as of the ask, with endedSinceAsk; its facts are as of the ask too, so none is named stale")
+    void aHireThatEndedSinceTheAskSaysSoAndNamesNothingStale() throws Exception {
         heldHire("pm", "plan-q6-lead2", "q6-key-2", () -> { });
         HireRegistry.Inbox inbox = inboxOf("plan-q6-lead2");
         inbox.pausing(true);
@@ -217,9 +217,9 @@ class HireAskStaleStateTest {
         assertAll(
             () -> assertEquals("working", row.get("state"), "the state as of the ask: " + row),
             () -> assertEquals(Boolean.TRUE, row.get("endedSinceAsk"), String.valueOf(row)),
-            () -> assertTrue(row.get("stale") instanceof List<?> stale && stale.contains("facts"), "facts are stale: " + row),
-            () -> assertTrue(row.get("staleBecause") instanceof List<?> why && why.size() == 1 && String.valueOf(why.get(0)).contains("ended after the ask"),
-                "the reason says it ended after the ask: " + row));
+            () -> assertTrue(String.valueOf(((Map<?, ?>) row.get("facts")).get("state")).startsWith("working"), "its facts are as of the ask: " + row),
+            () -> assertFalse(row.containsKey("stale"), "its facts were read at the ask, so nothing of it is stale: " + row),
+            () -> assertFalse(row.containsKey("staleBecause"), String.valueOf(row)));
     }
 
     @Test
@@ -252,8 +252,8 @@ class HireAskStaleStateTest {
     }
 
     @Test
-    @DisplayName("28hb-168 (a): a hire that starts waiting between the snapshot and its row has its facts named stale, with the reason saying it waits now")
-    void aHireThatStartedWaitingSinceTheAskNamesItsFactsStale() throws Exception {
+    @DisplayName("28hb-168 (a), K5: a hire that starts waiting after the ask keeps state and facts as of the ask, working, and names nothing stale")
+    void aHireThatStartedWaitingSinceTheAskIsAsReadAtTheAsk() throws Exception {
         heldHire("pm", "plan-q7-a-lead", "q7-key-a", () -> { });
 
         Map<String, Object> answer = askWhileTheLeadAnswers("q7-key-a", "plan-q7-a-lead", "I am working",
@@ -262,10 +262,9 @@ class HireAskStaleStateTest {
         Map<String, Object> row = rowOf(answer, "plan-q7-a-lead");
         assertAll(
             () -> assertEquals("working", row.get("state"), "the state as of the ask: " + row),
-            () -> assertTrue(row.get("stale") instanceof List<?> stale && stale.contains("facts"), "facts are stale: " + row),
-            () -> assertFalse(row.containsKey("endedSinceAsk"), "it did not end: " + row),
-            () -> assertTrue(row.get("staleBecause") instanceof List<?> why && why.stream().anyMatch(reason -> String.valueOf(reason).contains("now")),
-                "the reason says it waits now: " + row));
+            () -> assertTrue(String.valueOf(((Map<?, ?>) row.get("facts")).get("state")).startsWith("working"), "its facts are as of the ask: " + row),
+            () -> assertFalse(row.containsKey("stale"), "its facts were read at the ask, so nothing of it is stale: " + row),
+            () -> assertFalse(row.containsKey("endedSinceAsk"), "it did not end: " + row));
     }
 
     @Test
@@ -324,6 +323,24 @@ class HireAskStaleStateTest {
             () -> assertEquals(2, ((Number) counts.get("fromFacts")).intValue(), String.valueOf(counts)),
             () -> assertEquals(1, ((Number) counts.get("claimsNotBacked")).intValue(), String.valueOf(counts)),
             () -> assertCountsAreTheRows(answer));
+    }
+
+    @Test
+    @DisplayName("K5 (Q4 a): a hire whose state changes while the ask waits for another row is read at one instant: the row's state and its facts.state agree")
+    @SuppressWarnings("unchecked")
+    void aHireThatChangesWhileTheAskWaitsIsReadAtOneInstant() throws Exception {
+        heldHire("pm", "plan-k5-lead", "k5-key", () -> { });
+        heldHire("developer", "plan-k5-later", "k5-key", () -> { });
+
+        Map<String, Object> answer = askWhileTheLeadAnswers("k5-key", "plan-k5-lead", "I am working",
+            () -> onHire("plan-k5-later", () -> HireRegistry.shared().nowWaiting()));
+
+        Map<String, Object> row = rowOf(answer, "plan-k5-later");
+        Map<String, Object> facts = (Map<String, Object>) row.get("facts");
+        assertAll(
+            () -> assertEquals("working", row.get("state"), "the state as of the ask: " + row),
+            () -> assertTrue(String.valueOf(facts.get("state")).startsWith(String.valueOf(row.get("state"))),
+                "the row's state " + row.get("state") + " and its facts.state " + facts.get("state") + " are one reading of one instant: " + row));
     }
 
     @SuppressWarnings("unchecked")

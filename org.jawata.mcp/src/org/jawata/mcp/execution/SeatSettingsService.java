@@ -140,7 +140,20 @@ public final class SeatSettingsService implements SeatSettings {
      * @return the door
      */
     public static SeatSettingsService sealed(EngineSettings settings, ToolCalls tools) {
-        return new SeatSettingsService(() -> SeatFiles.sealed(SeatSettingsService.class), settings, SeatTree.codeChangingIn(tools.getToolDefinitions()));
+        return sealed(settings, tools, SealedSource.bundleOf(SeatSettingsService.class));
+    }
+
+    /**
+     * The seats a source holds, with the stored settings laid over them: the door of {@link #sealed(EngineSettings, ToolCalls)} over another
+     * source than the engine's own bundle, which a plain JVM with no bundle hands in.
+     *
+     * @param settings the engine's settings
+     * @param tools    the engine's tools
+     * @param source   where the sealed seats are read from
+     * @return the door
+     */
+    public static SeatSettingsService sealed(EngineSettings settings, ToolCalls tools, SealedSource source) {
+        return new SeatSettingsService(() -> SeatFiles.sealed(source), settings, SeatTree.codeChangingIn(tools.getToolDefinitions()));
     }
 
     /**

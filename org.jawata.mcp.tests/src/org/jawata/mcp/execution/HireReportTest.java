@@ -339,6 +339,23 @@ class HireReportTest {
     }
 
     @Test
+    @DisplayName("28hb-156 K9: a corrected hire's changed files stay in the report's changed-files list, and only its Hire block is dropped")
+    void aCorrectedHiresFilesStayInTheReportsChangedFiles() throws Exception {
+        HireRegistry.Event hireA = new HireRegistry.Event("finished", "plan-a", "Ann", "developer", "brief", "plan-lead",
+            JSON.readTree("{\"cleanExit\":true,\"answer\":\"REPORT: useless\",\"changedFiles\":[\"X.java\"]}"));
+        HireRegistry.Event hireB = new HireRegistry.Event("finished", "plan-b", "Ben", "developer", "brief", "plan-lead",
+            JSON.readTree("{\"cleanExit\":true,\"answer\":\"REPORT: fixed it\",\"fixes\":\"plan-a\",\"changedFiles\":[\"Y.java\"]}"));
+
+        String report = HireReport.ofAll(List.of(hireA, hireB), List.of());
+
+        assertAll(
+            () -> assertTrue(report.contains("X.java"), "the changed files of the corrected hire left the report: " + report),
+            () -> assertTrue(report.contains("Y.java"), "the changed files of the correcting hire left the report: " + report),
+            () -> assertFalse(report.contains("Hire: Ann"), "the corrected hire still holds its Hire block: " + report),
+            () -> assertTrue(report.contains("Hire: Ben"), "the correcting hire has no Hire block: " + report));
+    }
+
+    @Test
     @DisplayName("28h Stage 28 (h): a hire whose list of changed files is empty gets no 'Files changed' line")
     void aHireWithAnEmptyListOfChangedFilesGetsNoFilesLine() throws Exception {
         String report = reportOf("{\"cleanExit\":true,\"answer\":\"REPORT: done\",\"changedFiles\":[],\"changedFileCount\":0}");

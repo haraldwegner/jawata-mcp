@@ -50,12 +50,12 @@ class HireCostFigureTest {
         if (reported.isPresent()) {
             HireRegistry.shared().noteUsage(OptionalLong.of(1_000), reported);
         }
-        HireTool.closeKeepingItsCost(running, seat, brief);
+        running.close();
         HireRegistry.Ended ended = HireRegistry.shared().takeEnded().orElseThrow();
         ObjectNode failed = JSON.createObjectNode().put("cleanExit", false)
             .put("error", "the hire was stopped from the Agent Control panel while the brain was running");
         failed.put("plan", ended.planId()).put("name", ended.name());
-        HireTool.keepLastReportedCost(failed);
+        HireTool.keepLastReportedCost(failed, ended);
         return failed;
     }
 
@@ -76,6 +76,26 @@ class HireCostFigureTest {
         assertEquals(0.42, card.toMeta().path("costUsd").asDouble(), "the cost was not on the wire");
         assertTrue(card.ended().orElse("").contains("last figure"), "the card does not say the cost is the last figure the brain reported: " + card.ended());
         assertTrue(card.ended().orElse("").contains("did not end cleanly; "), "the note replaced the reason the hire ended: " + card.ended());
+    }
+
+    @Test
+    @DisplayName("K7: a stopped hire's kept answer carries the cost on whichever thread builds it, with no state held by the thread that closed the hire")
+    void theCostReachesTheAnswerBuiltOnAnotherThread() throws Exception {
+        String seat = "k7-other-thread-seat";
+        String brief = "k7 a hire closed on one thread, its answer built on another";
+        HireRegistry.Registration running = HireRegistry.shared().begin(seat, brief, "", "", Optional.empty());
+        HireRegistry.shared().planOpened("k7-plan-other-thread");
+        HireRegistry.shared().noteUsage(OptionalLong.of(1_000), OptionalDouble.of(0.42));
+        running.close();
+        HireRegistry.Ended ended = HireRegistry.shared().takeEnded().orElseThrow();
+        ObjectNode failed = JSON.createObjectNode().put("cleanExit", false).put("error", "the hire was stopped");
+
+        Thread other = new Thread(() -> HireTool.keepLastReportedCost(failed, ended));
+        other.start();
+        other.join();
+
+        assertEquals(0.42, failed.path("costUsd").asDouble(-1), "the answer built on another thread did not keep the cost: " + failed);
+        assertTrue(failed.path("costUsdIsLastReported").asBoolean(false), "the answer did not say the figure is the last one the brain reported: " + failed);
     }
 
     @Test
@@ -105,7 +125,7 @@ class HireCostFigureTest {
         HireRegistry.Registration running = HireRegistry.shared().begin(seat, brief, "", "", Optional.empty());
         HireRegistry.shared().planOpened("q10-plan-clean");
         HireRegistry.shared().noteUsage(OptionalLong.of(1_000), OptionalDouble.of(0.30));
-        HireTool.closeKeepingItsCost(running, seat, brief);
+        running.close();
         HireRegistry.shared().takeEnded();
         ObjectNode clean = JSON.createObjectNode().put("cleanExit", true).put("plan", "q10-plan-clean").put("costUsd", 0.5);
         HireEntry card = watch.observe(answered(hireCall("completed", "s3", seat, brief), clean)).orElseThrow();

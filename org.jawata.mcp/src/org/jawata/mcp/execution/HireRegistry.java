@@ -180,7 +180,7 @@ public final class HireRegistry {
                 }
                 stopped.remove(hire.thread);
                 if (!hire.planId.isEmpty()) {
-                    endedOn.put(hire.thread, new Ended(hire.planId, hire.name));
+                    endedOn.put(hire.thread, new Ended(hire.planId, hire.name, hire.progress.costUsd()));
                 }
                 handed = List.copyOf(hire.handedUp);
                 hire.handedUp.clear();
@@ -223,8 +223,23 @@ public final class HireRegistry {
         }
     }
 
-    /** Which hire ended last on a thread: its plan id and first name. */
-    public record Ended(String planId, String name) {
+    /**
+     * Which hire ended last on a thread: its plan id and first name, and the last cost its brain reported while it ran (28hb-157), read at the close
+     * while the hire's progress is still held; none when it reported none. A hire that was stopped has no final cost event, so this is the figure its
+     * kept answer carries.
+     */
+    public record Ended(String planId, String name, OptionalDouble lastReportedCost) {
+
+        /**
+         * The key of a failed hire's answer that says its {@code costUsd} is the last figure the brain reported while the hire ran, not a final
+         * cost: a hire that was stopped ended without its brain's final cost event (ledger row 28hb-157).
+         */
+        public static final String COST_IS_LAST_REPORTED = "costUsdIsLastReported";
+
+        /** A hire that ended with no last reported cost. */
+        public Ended(String planId, String name) {
+            this(planId, name, OptionalDouble.empty());
+        }
     }
 
     /**
@@ -1298,17 +1313,14 @@ public final class HireRegistry {
     public List<String> stopTree(String planId, String byHirer) {
         StoppedAll stoppedTree = stopHiresOfTree(planId, byHirer);
         // 28hb-160: the processes the stopped hires started through the shell carry their plan's mark and outlive the stop unless ended here, as
-        // stop-all ends them. Outside the lock: ending them looks up to 25 times 20 ms.
-        if (!stoppedTree.plans().isEmpty()) {
-            HireProcesses.endMarked(stoppedTree.plans());
-        }
+        // stop-all ends them.
+        endProcessesOf(stoppedTree.plans());
         return stoppedTree.names();
     }
 
     /** The locked half of {@link #stopTree}: stops the hires and answers their names and their non-empty plan ids. */
     private synchronized StoppedAll stopHiresOfTree(String planId, String byHirer) {
         List<String> stoppedNames = new java.util.ArrayList<>();
-        java.util.Set<String> stoppedPlans = new java.util.LinkedHashSet<>();
         for (Running hire : running) {
             boolean below = false;
             String above = hire.leadId;
@@ -1317,48 +1329,79 @@ public final class HireRegistry {
                 above = issuedBy.getOrDefault(above, "");
             }
             if (hire.planId.equals(planId) || below) {
-                hire.stoppedByHirer = byHirer;
-                stopped.add(hire.thread);
-                hire.onStop.forEach(Runnable::run);
-                hire.thread.interrupt();
-                stoppedNames.add(hire.name + " · " + hire.seat);
-                if (!hire.planId.isEmpty()) {
-                    stoppedPlans.add(hire.planId);
-                }
+                stop(byHirer, stoppedNames, hire);
             }
         }
-        return new StoppedAll(stoppedNames, stoppedPlans);
+        return new StoppedAll(stoppedNames, plansUnder(planId), 0);
     }
 
-    /** What stop-all stopped: each hire as first name and seat, and every plan under the session whose processes are to be ended. */
-    public record StoppedAll(List<String> names, java.util.Set<String> plans) {
+    private void stop(String byHirer, List<String> stoppedNames, Running hire) {
+        hire.stoppedByHirer = byHirer;
+        stopped.add(hire.thread);
+        hire.onStop.forEach(Runnable::run);
+        hire.thread.interrupt();
+        stoppedNames.add(hire.name + " · " + hire.seat);
     }
 
     /**
-     * Stops every running hire under this chat session, their hires included (28h-bugfixes 1a, M4), and answers them with every plan the
-     * session's hires have had, ended ones too, so their processes can be ended.
+     * What a Stop stopped: each hire as first name and seat, every plan under the stopped root whose processes are to be ended, and how many
+     * processes were ended (K3: the registry ends them, in {@link #endProcessesOf}, and the caller reads the count here).
      */
-    public synchronized StoppedAll stopAll(String sessionId) {
+    public record StoppedAll(List<String> names, java.util.Set<String> plans, int processes) {
+    }
+
+    /**
+     * Stops every running hire under this chat session, their hires included (28h-bugfixes 1a, M4), and ends every process of every plan the
+     * session's hires have had, ended ones too. The answer carries how many processes it ended.
+     */
+    public StoppedAll stopAll(String sessionId) {
+        StoppedAll stoppedHires = stopHiresUnder(sessionId);
+        return new StoppedAll(stoppedHires.names(), stoppedHires.plans(), endProcessesOf(stoppedHires.plans()));
+    }
+
+    /** The locked half of {@link #stopAll}: stops the hires and answers their names and the plans under the session. */
+    private synchronized StoppedAll stopHiresUnder(String sessionId) {
         List<String> names = new java.util.ArrayList<>();
+        for (Running hire : running) {
+            if (rootOf(hire.planId.isEmpty() ? hire.leadId : hire.planId).equals(sessionId)) {
+                stop(null, names, hire);
+            }
+        }
+        return new StoppedAll(names, plansUnder(sessionId), 0);
+    }
+
+    /**
+     * The plan ids of {@code root} and of every hire issued under it, ended hires included: the one plan set every Stop ends processes for,
+     * whether it stops one hire's tree (the root a plan id) or a whole chat (the root its session id).
+     */
+    private java.util.Set<String> plansUnder(String root) {
         java.util.Set<String> plans = new java.util.LinkedHashSet<>();
         for (String id : issuedBy.keySet()) {
-            if (!speakingKeys.contains(id) && rootOf(id).equals(sessionId)) {
+            if (!speakingKeys.contains(id) && (id.equals(root) || issuedUnder(id, root))) {
                 plans.add(id);
             }
         }
-        for (Running hire : running) {
-            if (rootOf(hire.planId.isEmpty() ? hire.leadId : hire.planId).equals(sessionId)) {
-                hire.stoppedByHirer = null;
-                stopped.add(hire.thread);
-                hire.onStop.forEach(Runnable::run);
-                hire.thread.interrupt();
-                names.add(hire.name + " · " + hire.seat);
-                if (!hire.planId.isEmpty()) {
-                    plans.add(hire.planId);
-                }
+        return plans;
+    }
+
+    /** Whether the chain of hirers above {@code id} reaches {@code root}. */
+    private boolean issuedUnder(String id, String root) {
+        String above = issuedBy.getOrDefault(id, "");
+        for (int steps = 0; steps < 16 && !above.isEmpty(); steps++) {
+            if (above.equals(root)) {
+                return true;
             }
+            above = issuedBy.getOrDefault(above, "");
         }
-        return new StoppedAll(names, plans);
+        return false;
+    }
+
+    /**
+     * Ends every process that carries one of these plans' mark and answers how many it ended: the processes a stopped hire started through the
+     * shell outlive the stop unless ended here. Never called with the registry's monitor held: ending them looks up to 25 times 20 ms.
+     */
+    private int endProcessesOf(java.util.Set<String> plans) {
+        return HireProcesses.endMarked(plans).size();
     }
 
     /**
@@ -2164,21 +2207,28 @@ public final class HireRegistry {
      * used when a card knows no plan id, left a lead's developer running). A hire with no plan open yet has nothing below it. Answers each
      * stopped agent as first name and seat (28h z167), so the answer can say who.
      */
-    public synchronized java.util.List<String> stopNaming(String seat, String brief) {
+    public java.util.List<String> stopNaming(String seat, String brief) {
+        StoppedAll stoppedNamed = stopHiresNaming(seat, brief);
+        endProcessesOf(stoppedNamed.plans());
+        return stoppedNamed.names();
+    }
+
+    /** The locked half of {@link #stopNaming}: stops the hires and their trees, and answers their names and plans; the processes are ended after the lock is released. */
+    private synchronized StoppedAll stopHiresNaming(String seat, String brief) {
         java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.Set<String> plans = new java.util.LinkedHashSet<>();
         for (Running hire : running) {
             if (hire.seat.equals(seat) && hire.brief.equals(normal(brief))) {
                 if (hire.planId.isEmpty()) {
-                    stopped.add(hire.thread);
-                    hire.onStop.forEach(Runnable::run);
-                    hire.thread.interrupt();
-                    names.add(hire.name + " · " + hire.seat);
+                    stop(null, names, hire);
                 } else {
-                    names.addAll(stopTree(hire.planId, null));
+                    StoppedAll tree = stopHiresOfTree(hire.planId, null);
+                    names.addAll(tree.names());
+                    plans.addAll(tree.plans());
                 }
             }
         }
-        return names;
+        return new StoppedAll(names, plans, 0);
     }
 
     /**
@@ -2306,6 +2356,8 @@ public final class HireRegistry {
         java.util.Map<Running, Boolean> endedThen = new java.util.HashMap<>();
         // 28hb-153 (Q6): the state of each hire as of the ask, read once here, and the one time of the ask every row carries
         java.util.Map<Running, String> stateThen = new java.util.HashMap<>();
+        // K5 (architect Q4 a): and its facts, read beside the state at the same instant, so a row never holds two readings of one hire
+        java.util.Map<Running, java.util.Map<String, Object>> factsThen = new java.util.HashMap<>();
         long askedAt = System.currentTimeMillis();
         for (Running hire : team) {
             endedThen.put(hire, hire.closed);
@@ -2319,10 +2371,10 @@ public final class HireRegistry {
                     asked.put(hire, asking);
                 }
             }
+            factsThen.put(hire, facts(hire.planId, askedAt, hire));
             stateThen.put(hire, endedThen.get(hire) || delivery == Delivery.REFUSED ? "ended" : stateOfLive(hire));
         }
         long deadline = System.currentTimeMillis() + Math.max(0, waitMillis);
-        long now = System.currentTimeMillis();
         int stepsPassed = 0;
         int stepsTotal = 0;
         java.util.Map<String, java.util.Map<String, Object>> rows = new java.util.LinkedHashMap<>();
@@ -2337,7 +2389,7 @@ public final class HireRegistry {
             String stateAsked = stateThen.get(hire);
             row.put("state", stateAsked);
             row.put("askedAtMillis", askedAt);
-            row.put("facts", facts(hire.planId, now, hire));
+            row.put("facts", factsThen.get(hire));
             Delivery delivery = delivered.get(hire);
             boolean gone = endedThen.get(hire) || delivery == Delivery.REFUSED;
             Optional<int[]> steps = stepsOf(hire.planId);
@@ -2434,22 +2486,16 @@ public final class HireRegistry {
     }
 
     /**
-     * Says in a row of {@link #askTeam} which of its parts is stale against the state taken at the ask (28hb-153): {@code facts} when the hire
-     * ended after the ask or its state is not the one it had then, {@code says} when the question reaches the hire only when its turn ends, and
+     * Says in a row of {@link #askTeam} which of its parts is stale (28hb-153), K5: only what is outside the row's control, as its state and its
+     * facts are both read at the ask, at one instant: {@code says} when the question reaches the hire only when its turn ends, and
      * {@code saidEarlier} always, as it answers an earlier question. {@code stale} and {@code staleBecause} (one sentence per part, in that order)
-     * are put only when a part is stale, and {@code endedSinceAsk} only when the hire ended after the ask.
+     * are put only when a part is stale; {@code endedSinceAsk} is put when the hire ended after the ask, with nothing named stale for it.
      */
     private void nameStaleParts(java.util.Map<String, Object> row, Running hire, String stateAsked, Delivery delivery, boolean saidNow) {
         List<String> stale = new java.util.ArrayList<>();
         List<String> because = new java.util.ArrayList<>();
-        boolean endedAsked = "ended".equals(stateAsked);
-        if (!endedAsked && (hire.closed || !running.contains(hire))) {
+        if (!"ended".equals(stateAsked) && (hire.closed || !running.contains(hire))) {
             row.put("endedSinceAsk", true);
-            stale.add("facts");
-            because.add("the hire ended after the ask: its facts were read when this row was built, not when it was asked");
-        } else if (!endedAsked && !stateAsked.equals(stateOfLive(hire))) {
-            stale.add("facts");
-            because.add("the hire was " + stateAsked + " when it was asked and is " + stateOfLive(hire) + " now: its facts are the later state");
         }
         if (!saidNow && delivery == Delivery.AT_NEXT_PAUSE) {
             stale.add("says");

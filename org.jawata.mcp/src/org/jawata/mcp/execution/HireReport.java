@@ -119,6 +119,16 @@ public final class HireReport {
                 text.append("Record: ").append(record).append("\n");
             }
         }
+        // 28hb-156 K9: a corrected hire keeps no Hire block, but the files it changed stay in the report
+        for (HireRegistry.Event event : allEvents) {
+            JsonNode changed = event.answer().path("changedFiles");
+            if (!events.contains(event) && changed.isArray() && !changed.isEmpty()) {
+                java.util.StringJoiner names = new java.util.StringJoiner(", ");
+                changed.forEach(path -> names.add(path.asText()));
+                text.append("Files changed by corrected hire ").append(event.name()).append(" (").append(event.planId()).append("): ")
+                    .append(changed.size()).append(" (").append(names).append(")\n");
+            }
+        }
         text.append("Still out for you: ").append(stillOut.isEmpty() ? "nothing" : String.join(", ", stillOut));
         return text.toString();
     }
@@ -345,21 +355,15 @@ public final class HireReport {
         for (JsonNode gate : answer.path("gates")) {
             number++;
             text.append("Gate ").append(number).append(": ").append(gate.path("tool").asText()).append(": ");
-            if (!gate.path("answered").asBoolean(false)) {
-                String because = textOf(gate.path("notAnsweredBecause"));
-                text.append("did not answer: ").append(because.isBlank() ? "unknown" : because);
-            } else if (gate.path("errorCount").asInt() > 0 && gate.path("found").asLong(-1) == 0) {
-                // Q11b: a search that found no match is not a count of failures
-                text.append("found no match");
-            } else if (gate.path("errorCount").asInt() > 0) {
-                text.append("failed: ").append(gate.path("errorCount").asInt()).append(" error(s)");
+            // K6 (Q5.2): the gate's own verdict, printed as the row states it
+            String verdict = org.jawata.mcp.step.GateOutcome.verdictOf(gate);
+            text.append(verdict);
+            if (verdict.startsWith(org.jawata.mcp.step.GateOutcome.FAILED_PREFIX)) {
                 // 28h-bugfixes H8 (b): which tests failed, so the lead needs no second hire to learn it
                 String failing = textOf(gate.path("failures"));
                 if (!failing.isBlank()) {
                     text.append("\n  failing: ").append(failing.replace("\n", "\n  failing: "));
                 }
-            } else {
-                text.append("passed");
             }
             text.append("\n");
         }
