@@ -538,6 +538,26 @@ public final class HiredRun {
     }
 
     /**
+     * The violations of the test-first check for a worker's changed files (28hb-191 M2). Stub: today's reading, every changed file unfiltered.
+     *
+     * @param planId        the plan id of the hire
+     * @param calls         the tool calls its brain made
+     * @param changed       the files the census names, relative to the repository root
+     * @param folder        the folder the census ran in
+     * @param changesCode   for a tool's bare name, whether the engine's tool of that name changes code
+     * @param modelSaysTest for a changed file, whether the loaded model marks it as test code
+     */
+    static List<String> unseenWritesOf(String planId, List<ToolCall> calls, Optional<List<String>> changed, Path folder,
+            java.util.function.Function<String, Optional<Boolean>> changesCode,
+            java.util.function.Function<String, Optional<Boolean>> modelSaysTest) {
+        Optional<List<String>> mine = changed.map(files -> files.stream()
+            .filter(file -> HireRegistry.shared().writeRefusal(planId,
+                List.of(folder == null || Path.of(file).isAbsolute() ? Path.of(file) : folder.resolve(file))).isEmpty())
+            .toList());
+        return TestFirst.unseenWrites(calls, mine, changesCode, modelSaysTest);
+    }
+
+    /**
      * The writes a worker's own editor made outside the files its hire claimed, each as the refusal names it (28h-bugfixes H27 (d)); none for
      * a hire that claimed no file. Read from the calls the brain made, which the engine sees whether or not the brain asked to make them.
      *
@@ -652,7 +672,7 @@ public final class HiredRun {
         List<String> notTestFirst = new ArrayList<>();
         if (worker && !Instructions.builds(brief).isEmpty()) {
             notTestFirst.addAll(TestFirst.violations(outcome.toolCalls(), testRuns, base.workingDirectory(), testByModel, testCommandRecognizer));
-            notTestFirst.addAll(TestFirst.unseenWrites(outcome.toolCalls(), changed.changed(), changesCodeOf, testByModel));
+            notTestFirst.addAll(unseenWritesOf(plan.value(), outcome.toolCalls(), changed.changed(), base.workingDirectory(), changesCodeOf, testByModel));
         }
         // 28h-bugfixes H27 (d): a worker writes only inside its claims. A brain may write with its own editor without asking (Claude's adapter
         // does), so the permission check cannot be the only one: the editor calls it made are read here and held to its claims.

@@ -112,4 +112,45 @@ class StopAllTest {
         }
         assertEquals(List.of(), missed, "starts whose detached sleep stop-all did not end, of " + STARTS);
     }
+
+    @Test
+    @DisplayName("stop-all stops a hire whose session has not yet opened its plan, and does not stop a hire under another key")
+    void aHireWhoseSessionHasNotYetOpenedItsPlanIsStoppedByStopAll() throws Exception {
+        HireRegistry hires = HireRegistry.shared();
+        hires.speaksFor("m4-key-3", "m4-chat-3");
+        CountDownLatch registeredFirst = new CountDownLatch(1);
+        Thread first = new Thread(() -> {
+            try (HireRegistry.Registration hire = HireRegistry.shared().begin("developer", "m4 unopened", "", "m4-key-3", Optional.empty())) {
+                registeredFirst.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                // stopped
+            }
+        });
+        first.setDaemon(true);
+        held.add(first);
+        first.start();
+        assertTrue(registeredFirst.await(5, TimeUnit.SECONDS), "the first hire did not register");
+        CountDownLatch registeredOther = new CountDownLatch(1);
+        Thread other = new Thread(() -> {
+            try (HireRegistry.Registration hire = HireRegistry.shared().begin("developer", "m4 other unopened", "", "m4-other-key-3", Optional.empty())) {
+                registeredOther.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                // stopped
+            }
+        });
+        other.setDaemon(true);
+        held.add(other);
+        other.start();
+        assertTrue(registeredOther.await(5, TimeUnit.SECONDS), "the other hire did not register");
+
+        HireRegistry.StoppedAll stopped = hires.stopAll("m4-chat-3");
+        first.join(5_000);
+
+        assertAll(
+            () -> assertEquals(1, stopped.names().size(), "stopped: " + stopped.names()),
+            () -> assertFalse(first.isAlive(), "the hire whose plan is not open is still running after stop-all"),
+            () -> assertTrue(other.isAlive(), "a hire under another key was stopped"));
+    }
 }
