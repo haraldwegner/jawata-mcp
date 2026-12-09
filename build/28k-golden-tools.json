@@ -2845,15 +2845,6 @@
  {
   "inputSchema": {
    "properties": {
-    "action": {
-     "description": "hire (default); ask: put question to every hire under you, needs only question; widen: grow the claims of your hire hireId, refused while another running hire holds one.",
-     "enum": [
-      "hire",
-      "ask",
-      "widen"
-     ],
-     "type": "string"
-    },
     "boardFile": {
      "description": "Sprint ...-plan.md whose plan board is redrawn.",
      "type": "string"
@@ -2877,10 +2868,6 @@
      "description": "Start a clean session, not the seat's earlier one (default false).",
      "type": "boolean"
     },
-    "hireId": {
-     "description": "widen: the hireId of your hire whose claims grow.",
-     "type": "string"
-    },
     "hirer": {
      "description": "Omit unless the engine does not know you.",
      "type": "string"
@@ -2897,10 +2884,6 @@
      "description": "One line why to call despite a surfaced past failure; logged.",
      "type": "string"
     },
-    "question": {
-     "description": "ask: what to ask the team, e.g. what are you doing?",
-     "type": "string"
-    },
     "seat": {
      "description": "Seat name, e.g. test-manager.",
      "type": "string"
@@ -2910,7 +2893,7 @@
      "type": "string"
     },
     "steps": {
-     "description": "REQUIRED when action is hire (ask and widen take none): at least one gate; a hire with none is refused. Gates in order: jawata tool calls {tool, arguments[, expect]}. A search gate passes on at least one match unless expect {\"matches\": N} says otherwise.",
+     "description": "REQUIRED: at least one gate; a hire with none is refused. Gates in order: jawata tool calls {tool, arguments[, expect]}. A search gate passes on at least one match unless expect {\"matches\": N} says otherwise.",
      "items": {
       "properties": {
        "arguments": {
@@ -2937,6 +2920,9 @@
      "type": "string"
     }
    },
+   "required": [
+    "steps"
+   ],
    "type": "object"
   },
   "name": "hire"
@@ -3733,6 +3719,48 @@
    "type": "object"
   },
   "name": "hire_wait"
+ },
+ {
+  "inputSchema": {
+   "properties": {
+    "action": {
+     "description": "ask: put question to every hire under you; widen: grow the claims of your hire hireId.",
+     "enum": [
+      "ask",
+      "widen"
+     ],
+     "type": "string"
+    },
+    "claims": {
+     "description": "widen: paths of the files or folders the hire may now change.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "hireId": {
+     "description": "widen: the hireId of your hire whose claims grow.",
+     "type": "string"
+    },
+    "precedentOverride": {
+     "description": "One line why to call despite a surfaced past failure; logged.",
+     "type": "string"
+    },
+    "question": {
+     "description": "ask: what to ask the team, e.g. what are you doing?",
+     "type": "string"
+    },
+    "workingDirectory": {
+     "description": "widen: the folder relative claims are read against.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "type": "object"
+  },
+  "name": "team"
  },
  {
   "inputSchema": {

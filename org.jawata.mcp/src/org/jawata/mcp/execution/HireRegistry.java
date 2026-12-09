@@ -1251,7 +1251,7 @@ public final class HireRegistry {
             String path = comparable(file.toString());
             if (heldForms.stream().noneMatch(claim -> path.equals(claim) || path.startsWith(claim + "/"))) {
                 return Optional.of(path + " is outside the files this hire claimed (" + String.join(", ", held) + "). Ask your lead to widen "
-                    + "your claim with hire(action=\"widen\", hireId=\"" + callerId + "\", claims=[...]); it can do so only while no other "
+                    + "your claim with team(action=\"widen\", hireId=\"" + callerId + "\", claims=[...]); it can do so only while no other "
                     + "running hire holds that file");
             }
         }

@@ -201,7 +201,7 @@ final class McpStdioBridge {
     }
 
     /** The tools a principal reaches the engine's hires and memory by, which the brain must be given on the first page of the list. */
-    private static final List<String> PRINCIPAL_TOOLS = List.of("hire", "hire_wait", "experience", "files", "lookup", "git", "plan_steps", "plan_board", "brains");
+    private static final List<String> PRINCIPAL_TOOLS = List.of("hire", "hire_wait", "team", "experience", "files", "lookup", "git", "plan_steps", "plan_board", "brains");
 
     /** The tool definitions with those of {@link #PRINCIPAL_TOOLS} first, in that order, and the rest after them in the order given. */
     static List<String> putFirst(List<String> tools) {

@@ -1,5 +1,6 @@
 package org.jawata.mcp.tools;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,8 +22,8 @@ import org.junit.jupiter.api.Test;
 /**
  * 28h-bugfixes row 28hb-141 (S9b, item 1): a lead's first hire call was refused only because it carried no {@code steps}, and the published
  * hire tool never said a hire needs them. The rule is read here the way {@code tools/list} reads it, from the registry's definition of the tool
- * "hire", and not from the tool's own fields. {@code required} cannot hold for {@code steps}: {@code hire(action="ask")} and
- * {@code hire(action="widen")} are the same tool and need none, so the rule is TEXT and the schema's {@code required} must not list it.
+ * "hire", and not from the tool's own fields. Since Phase 2b_1 item 6 asking and widening are the {@code team} tool's, the hire tool only hires,
+ * so {@code required} lists {@code steps}, the steps text says so, and the schema has no {@code action}, {@code hireId} or {@code question}.
  */
 class HireToolPublishesItsStepsRuleTest {
 
@@ -64,7 +65,7 @@ class HireToolPublishesItsStepsRuleTest {
     }
 
     @Test
-    @DisplayName("28hb-141 (1b): the steps parameter is described as REQUIRED when action is hire, and says what a hire needs")
+    @DisplayName("28hb-141 (1b): the steps parameter is described as REQUIRED, and says what a hire needs")
     @SuppressWarnings("unchecked")
     void theStepsParameterIsDescribedAsRequiredForAHire() {
         Map<String, Object> properties = (Map<String, Object>) schemaOfHire().get("properties");
@@ -72,16 +73,22 @@ class HireToolPublishesItsStepsRuleTest {
         assertNotNull(steps, "the schema has a steps property");
         String description = String.valueOf(steps.get("description"));
 
-        assertTrue(description.startsWith("REQUIRED when action is hire"), "it starts with the word REQUIRED, it reads: " + description);
+        assertTrue(description.startsWith("REQUIRED: at least one gate"), "it starts with the word REQUIRED, it reads: " + description);
         assertTrue(description.contains(RULE), "it names the rule, it reads: " + description);
     }
 
     @Test
-    @DisplayName("28hb-141 (1c): no required entry of the schema lists steps, so hire(action=ask) and hire(action=widen) stay valid")
-    void noRequiredEntryListsStepsBecauseAskAndWidenNeedNone() {
-        Object required = schemaOfHire().get("required");
+    @DisplayName("28hb-141 (1c), item 6: steps are required, and the hire tool has no property action, hireId or question: asking and widening are the team tool's")
+    @SuppressWarnings("unchecked")
+    void stepsAreRequiredAndHireHasNoActionProperty() {
+        Map<String, Object> schema = schemaOfHire();
+        Object required = schema.get("required");
+        Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
 
-        assertFalse(required instanceof Collection<?> listed && listed.contains("steps"),
-            "a top-level required [steps] would make every ask and widen call invalid; it reads: " + required);
+        assertAll(
+            () -> assertTrue(required instanceof Collection<?> listed && listed.contains("steps"), "required must list steps; it reads: " + required),
+            () -> assertFalse(properties.containsKey("action"), "the hire tool still has the property action"),
+            () -> assertFalse(properties.containsKey("hireId"), "the hire tool still has the property hireId"),
+            () -> assertFalse(properties.containsKey("question"), "the hire tool still has the property question"));
     }
 }

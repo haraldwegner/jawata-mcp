@@ -3848,7 +3848,7 @@ class HireToolTest {
         developer.start();
         try {
             assertTrue(registered.await(5, java.util.concurrent.TimeUnit.SECONDS), "the hire did not register");
-            HireTool tool = plainToolWithSettings(aHostThatMustNotSpawn(), Map.of());
+            TeamTool tool = new TeamTool();
             ObjectNode ask = JSON.createObjectNode().put("action", "ask").put("question", "what are you doing?");
             ToolResponse answered = org.jawata.mcp.models.CallerIdentity.supplied("h4-ask-main").speaking(() -> tool.execute(ask));
             ToolResponse nobodys = org.jawata.mcp.models.CallerIdentity.supplied("h4-ask-nobody").speaking(() -> tool.execute(ask));

@@ -53,7 +53,6 @@ import org.jawata.spi.lang.SourceUnits;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * One seat hires another: the front door onto {@link HiredRun} (Sprint 28g S16, C16).
@@ -263,11 +262,6 @@ public class HireTool extends NeutralTool {
             turn of the hiring seat (or ask hire_wait): start parallel hires, then end your turn. A hire has no
             limit of time, cost or number of calls.
             A claim overlapping a running hire's is refused.
-
-            hire(action="ask", question="...") asks every hire under you what it is doing: a waiting lead
-            answers in its own words, a working hire is answered from what ran. Starts no hire.
-            hire(action="widen", hireId="...", claims=[...]) grows the claims of a hire under you; refused,
-            naming the holder, while another running hire holds one. A hire writes only inside its claims.
             """;
     }
 
@@ -285,7 +279,7 @@ public class HireTool extends NeutralTool {
         properties.put("brief", Map.of("type", "string",
             "description", "Given to the hired brain verbatim."));
         properties.put("steps", Map.of("type", "array",
-            "description", "REQUIRED when action is hire (ask and widen take none): at least one gate; a hire with none is refused. "
+            "description", "REQUIRED: at least one gate; a hire with none is refused. "
                 + "Gates in order: jawata tool calls {tool, arguments[, expect]}. A search gate passes on at least one "
                 + "match unless expect {\"matches\": N} says otherwise.",
             "items", Map.of("type", "object", "properties", Map.of(
@@ -307,19 +301,11 @@ public class HireTool extends NeutralTool {
             "description", "Paths of the files or folders this hire changes."));
         properties.put("workingDirectory", Map.of("type", "string",
             "description", "Where the brain runs, reads and may write. REQUIRED."));
-        properties.put("action", Map.of("type", "string", "enum", List.of("hire", "ask", "widen"),
-            "description", "hire (default); ask: put question to every hire under you, needs only question; widen: grow the claims of "
-                + "your hire hireId, refused while another running hire holds one."));
-        properties.put("hireId", Map.of("type", "string",
-            "description", "widen: the hireId of your hire whose claims grow."));
-        properties.put("question", Map.of("type", "string",
-            "description", "ask: what to ask the team, e.g. what are you doing?"));
-        // 28h-bugfixes 1b H4: seat, task, brief, steps and workingDirectory are required of a hire, which refuses each one missing by name; an
-        // ask needs none of them, so the schema lists none as required
-        // 28hb-141: `required` was tried for steps and cannot hold, because the actions ask and widen are the same tool and need no steps
+        // seat, task, brief and workingDirectory are required of a hire too, and it refuses each one missing by name; only steps is listed here
         return Map.of(
             "type", "object",
-            "properties", properties);
+            "properties", properties,
+            "required", List.of("steps"));
     }
 
     /**
@@ -343,47 +329,12 @@ public class HireTool extends NeutralTool {
     public ToolResponse execute(JsonNode arguments) {
         // The caller is read here, on the thread the call arrived on: a hire started on an engine thread would find no caller there.
         HireCall call = new HireCall(arguments, org.jawata.mcp.models.CallerIdentity.serving());
-        if (arguments != null && "ask".equals(arguments.path("action").asText("hire"))) {
-            return askTheTeam(arguments, call.getServing());
-        }
-        if (arguments != null && "widen".equals(arguments.path("action").asText("hire"))) {
-            return widenTheClaim(arguments, call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""));
+        String action = arguments == null ? "hire" : arguments.path("action").asText("hire");
+        if ("ask".equals(action) || "widen".equals(action)) {
+            return ToolResponse.invalidParameter("action", "this tool only hires; use the team tool: team(action=\"ask\", question=...) "
+                + "or team(action=\"widen\", hireId=..., claims=[...])");
         }
         return startInBackground(arguments, call);
-    }
-
-    /**
-     * 28h-bugfixes H27 (d): a lead widens the claim of a hire it runs, when that hire was refused a write outside it. Refused when the caller is
-     * not above the hire, and when another running hire holds one of the files, naming it.
-     */
-    private static ToolResponse widenTheClaim(JsonNode arguments, String callerId) {
-        String hireId = arguments.path("hireId").asText("");
-        if (hireId.isBlank()) {
-            return ToolResponse.invalidParameter("hireId", "widen names the hire whose claim grows: the hireId its hire call answered");
-        }
-        String folder = arguments.path("workingDirectory").asText("");
-        List<String> files = new ArrayList<>();
-        for (JsonNode claim : arguments.path("claims")) {
-            if (claim.asText().isBlank()) {
-                continue;
-            }
-            Optional<String> file = folder.isBlank() && !Path.of(claim.asText()).isAbsolute() ? Optional.empty()
-                : HireRegistry.shared().fileClaim(folder.isBlank() ? Path.of("/") : Path.of(folder), claim.asText());
-            if (file.isEmpty()) {
-                return ToolResponse.invalidParameter("claims", "a claim is the absolute path of a file or folder, or one relative to "
-                    + "workingDirectory; '" + claim.asText() + "' is no path to one");
-            }
-            files.add(file.get());
-        }
-        if (files.isEmpty()) {
-            return ToolResponse.invalidParameter("claims", "widen names the files or folders the hire's claim grows by");
-        }
-        Optional<String> refused = HireRegistry.shared().widen(callerId, hireId, files);
-        if (refused.isPresent()) {
-            return ToolResponse.error("CLAIM_REFUSED", "refused: " + refused.get(),
-                "wait for the holder to end, which releases its claim, or let the hire do without that file");
-        }
-        return ToolResponse.success(Map.of("hireId", hireId, "claims", HireRegistry.shared().claimsOf(hireId)));
     }
 
     /** The keys of the projects the gates' registry has loaded, as its project tool lists them; empty when it cannot say, which refuses nothing. */
@@ -405,31 +356,6 @@ public class HireTool extends NeutralTool {
             }
         });
         return keys;
-    }
-
-    /** How long asking the team waits for the waiting leads' own answers: under the minute after which some clients give up on a call. */
-    static final long ASK_WAIT_MILLIS = 45_000;
-
-    /**
-     * Asks every hire under the caller what it is doing (28h-bugfixes 1b H4, his rule: "ask what they are really doing and not what the machine
-     * tells me"): one call of the tool main already holds, so no role file changes. The answer is the engine's: the tree of hires with their
-     * facts and, under them, each waiting lead's own words, and every count filled in by the engine.
-     */
-    private ToolResponse askTheTeam(JsonNode arguments, java.util.Optional<org.jawata.mcp.models.CallerIdentity> serving) {
-        String question = arguments.path("question").asText("").strip();
-        if (question.isEmpty()) {
-            return ToolResponse.invalidParameter("question", "say what to ask the team, for example question=\"what are you doing?\"");
-        }
-        String asker = serving.map(org.jawata.mcp.models.CallerIdentity::id).orElse("");
-        if (asker.isEmpty()) {
-            return ToolResponse.error("CALLER_UNKNOWN", "the engine does not know who is asking, so it cannot tell which hires are yours",
-                "ask from the session that started the hires");
-        }
-        String name = HireRegistry.shared().seatOfCaller(asker).orElse("main");
-        Map<String, Object> answer = new LinkedHashMap<>(HireRegistry.shared().askTeam(asker, name, question, ASK_WAIT_MILLIS));
-        answer.put("next", "Write one summary for the person of who is doing what, from these rows. Take every count from counts and from each"
-            + " row's facts and write none of your own; an agent's words are only what its row says, and a row marked claim not backed is said so.");
-        return ToolResponse.success(answer);
     }
 
     /**
@@ -820,7 +746,7 @@ public class HireTool extends NeutralTool {
             Set<String> read = schemaProperties();
             List<String> unread = new ArrayList<>();
             call.getArguments().fieldNames().forEachRemaining(name -> {
-                if (!read.contains(name)) {
+                if (!read.contains(name) && !"action".equals(name)) {
                     unread.add(name);
                 }
             });

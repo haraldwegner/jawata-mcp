@@ -29,7 +29,7 @@ public final class ToolDefinitionFit {
     public static final String META_TOTAL_KEY = "jawata/maxToolsChars";
 
     /** The tools a chat's principal works with, which are given what is left of a total before the others (the bridge puts them first the same way). */
-    private static final List<String> PRIORITY = List.of("hire", "hire_wait", "experience", "files", "lookup", "git", "plan_steps", "plan_board", "brains", "health_check");
+    private static final List<String> PRIORITY = List.of("hire", "hire_wait", "team", "experience", "files", "lookup", "git", "plan_steps", "plan_board", "brains", "health_check");
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final int TOOL_DESCRIPTION = 700;
     private static final int SHORT_TOOL_DESCRIPTION = 250;
