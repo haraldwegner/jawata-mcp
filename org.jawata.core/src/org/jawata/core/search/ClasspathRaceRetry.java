@@ -33,6 +33,28 @@ public final class ClasspathRaceRetry {
         return run(listing, Thread::sleep);
     }
 
+    /** As {@link #runWithLastResort(Listing, Listing, Sleeper)}, waiting on the real clock between attempts. */
+    public static <T> T runWithLastResort(Listing<T> listing, Listing<T> lastResort) throws JavaModelException {
+        return runWithLastResort(listing, lastResort, Thread::sleep);
+    }
+
+    /**
+     * 28hb-140: runs the listing as {@link #run(Listing, Sleeper)} does; when every attempt failed because a root left the
+     * classpath, lists the last resort once and answers that instead of the failure. Five races in a row mean the classpath keeps
+     * changing, and no number of attempts is sure to win; the last resort is a listing that cannot lose that race (it leaves out
+     * a root that is no longer on the classpath). Any other failure, and a failure on an interrupted thread, is thrown as before.
+     */
+    public static <T> T runWithLastResort(Listing<T> listing, Listing<T> lastResort, Sleeper sleeper) throws JavaModelException {
+        try {
+            return run(listing, sleeper);
+        } catch (JavaModelException e) {
+            if (!rootLeftTheClasspath(e) || Thread.currentThread().isInterrupted()) {
+                throw e;
+            }
+            return lastResort.list();
+        }
+    }
+
     /**
      * Runs the listing up to five times. Only a JavaModelException whose status has the code ELEMENT_NOT_ON_CLASSPATH is retried (a
      * root left the project's classpath while the roots were read), and not once the current thread is interrupted. The wait after
@@ -44,8 +66,7 @@ public final class ClasspathRaceRetry {
             try {
                 return listing.list();
             } catch (JavaModelException e) {
-                boolean rootLeftTheClasspath = e.getJavaModelStatus() != null
-                    && e.getJavaModelStatus().getCode() == IJavaModelStatusConstants.ELEMENT_NOT_ON_CLASSPATH;
+                boolean rootLeftTheClasspath = rootLeftTheClasspath(e);
                 if (!rootLeftTheClasspath || attempt >= ATTEMPTS || Thread.currentThread().isInterrupted()) {
                     throw e;
                 }
@@ -57,5 +78,11 @@ public final class ClasspathRaceRetry {
                 }
             }
         }
+    }
+
+    /** Whether the failure is a root that left the project's classpath while it was read (status code ELEMENT_NOT_ON_CLASSPATH). */
+    public static boolean rootLeftTheClasspath(JavaModelException e) {
+        return e.getJavaModelStatus() != null
+            && e.getJavaModelStatus().getCode() == IJavaModelStatusConstants.ELEMENT_NOT_ON_CLASSPATH;
     }
 }

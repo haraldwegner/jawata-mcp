@@ -96,7 +96,13 @@ class SearchServiceSurvivesAClasspathChangeTest {
                 try {
                     new SearchService(javaProject, failing).searchReferences(target, IJavaSearchConstants.REFERENCES, 100);
                 } catch (CoreException e) {
-                    lost.add(e.getMessage());
+                    // the message and the first frames, so a lost search says where the race reached it
+                    StringBuilder where = new StringBuilder(e.getMessage());
+                    StackTraceElement[] frames = e.getStackTrace();
+                    for (int frame = 0; frame < Math.min(24, frames.length); frame++) {
+                        where.append(frame == 0 ? " — thrown at " : " < ").append(frames[frame]);
+                    }
+                    lost.add(where.toString());
                 } catch (UnsupportedOperationException e) {
                     // a listing that found no unit at that moment rethrows the engine's own failure: not the case under test
                 }

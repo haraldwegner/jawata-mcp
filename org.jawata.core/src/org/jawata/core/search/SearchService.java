@@ -11,6 +11,7 @@ import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.ITypeHierarchy;
+import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
 import org.eclipse.jdt.core.search.IJavaSearchScope;
 import org.eclipse.jdt.core.search.SearchEngine;
@@ -191,13 +192,16 @@ public class SearchService {
             );
         } catch (RuntimeException failure) {
             // z145: JDT's engine can throw on ONE file (an intersection type in a call's inferred type); find that file and keep the rest.
-            List<ICompilationUnit> units = sourceUnitsIn(in);
+            // 28hb-140: the roots and projects the listing had to leave out because they left the classpath while it read them
+            List<String> leftOut = new ArrayList<>();
+            List<ICompilationUnit> units = sourceUnitsIn(in, leftOut);
             if (units.isEmpty()) {
                 throw failure;
             }
             log.warn("Reference search for {} failed in the engine ({}); searching the source files in halves to find the failing one",
                 element.getElementName(), failure.toString());
-            return bisect(pattern, units, maxResults, new int[] { BISECTION_SEARCHES });
+            ReferenceSearch found = bisect(pattern, units, maxResults, new int[] { BISECTION_SEARCHES });
+            return leftOut.isEmpty() ? found : merged(found, new ReferenceSearch(List.of(), 0, leftOut), maxResults);
         }
 
         log.debug("Reference search for {} found {} results ({} kept)",
@@ -245,32 +249,70 @@ public class SearchService {
         }
     }
 
-    /** The source compilation units of the projects the scope names that the scope encloses; jar classes are not among them. */
-    private List<ICompilationUnit> sourceUnitsIn(IJavaSearchScope in) throws CoreException {
+    /**
+     * The source compilation units of the projects the scope names that the scope encloses; jar classes are not among them.
+     *
+     * @param leftOut receives the path of each root or project the listing left out because the classpath kept changing while it
+     *                read them; the answer names them among the files it did not search
+     */
+    private List<ICompilationUnit> sourceUnitsIn(IJavaSearchScope in, List<String> leftOut) throws CoreException {
         // 28hb-140: a root that left the project's classpath while the roots were read (a classpath change right after a load) fails the listing
         // with "<project root> is not on its project's build path"; the listing starts again from the roots the project holds now, a few times.
-        return ClasspathRaceRetry.run(() -> {
-            List<ICompilationUnit> units = new ArrayList<>();
-            for (IPath path : in.enclosingProjectsAndJars()) {
-                IJavaProject named = project.getJavaModel().getJavaProject(path.lastSegment());
-                if (path.segmentCount() != 1 || !named.exists()) {
-                    continue;
+        // When all five attempts lost that race the classpath keeps changing, and the last listing leaves out each root that left it.
+        return ClasspathRaceRetry.runWithLastResort(() -> sourceUnitsListed(in, false, leftOut), () -> sourceUnitsListed(in, true, leftOut));
+    }
+
+    /**
+     * The source units of the scope's projects that the scope encloses. With leaveOutRootsThatLeft a root that is no longer on its
+     * project's classpath when it is read is left out, and so is a project whose roots cannot be read because one of them left
+     * the classpath while the project was opened; each is named in leftOut. Without it, such a root fails the listing.
+     *
+     * @param leftOut receives the path of each root or project left out
+     */
+    private List<ICompilationUnit> sourceUnitsListed(IJavaSearchScope in, boolean leaveOutRootsThatLeft, List<String> leftOut) throws JavaModelException {
+        List<ICompilationUnit> units = new ArrayList<>();
+        for (IPath path : in.enclosingProjectsAndJars()) {
+            IJavaProject named = project.getJavaModel().getJavaProject(path.lastSegment());
+            if (path.segmentCount() != 1 || !named.exists()) {
+                continue;
+            }
+            IPackageFragmentRoot[] roots;
+            try {
+                roots = named.getPackageFragmentRoots();
+            } catch (JavaModelException e) {
+                if (!leaveOutRootsThatLeft || !ClasspathRaceRetry.rootLeftTheClasspath(e)) {
+                    throw e;
                 }
-                for (IPackageFragmentRoot root : named.getPackageFragmentRoots()) {
+                log.warn("The classpath of {} kept changing while its roots were read; the project is left out of the listing", named.getElementName());
+                leftOut.add(named.getPath().toString());
+                continue;
+            }
+            for (IPackageFragmentRoot root : roots) {
+                List<ICompilationUnit> ofThisRoot = new ArrayList<>();
+                try {
                     if (root.getKind() != IPackageFragmentRoot.K_SOURCE) {
                         continue;
                     }
                     for (IJavaElement child : root.getChildren()) {
                         for (ICompilationUnit unit : ((IPackageFragment) child).getCompilationUnits()) {
                             if (in.encloses(unit.getPath().toString())) {
-                                units.add(unit);
+                                ofThisRoot.add(unit);
                             }
                         }
                     }
+                } catch (JavaModelException e) {
+                    if (!leaveOutRootsThatLeft || !ClasspathRaceRetry.rootLeftTheClasspath(e)) {
+                        throw e;
+                    }
+                    log.warn("The classpath of {} kept changing while its source units were listed; {} is left out, it is no longer on the classpath",
+                        named.getElementName(), root.getElementName());
+                    leftOut.add(root.getPath().toString());
+                    continue;
                 }
+                units.addAll(ofThisRoot);
             }
-            return units;
-        });
+        }
+        return units;
     }
 
     /** The two answers as one: the matches kept up to the cap, the totals added, the skipped files joined. */
