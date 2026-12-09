@@ -945,6 +945,10 @@ public final class AcpServer {
      */
     private void jobEnded(String owner, org.jawata.mcp.tools.ShellJobs.Status ended) {
         PrincipalSession session = owner == null ? null : sessions.get(owner);
+        // 28hb-198: the principal's brain calls the engine under a key of its own, not under the session id; a job owned by that key is its chat's
+        if (session == null && owner != null && HireRegistry.shared().isRoot(owner)) {
+            session = sessions.get(HireRegistry.shared().rootOf(owner));
+        }
         if (session == null) {
             return;
         }
