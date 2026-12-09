@@ -1860,7 +1860,13 @@ public final class HireRegistry {
         if (!hire.closed && !hire.facts.waiting && hire.steps.latest().isEmpty() && now - hire.startedAtMs >= KICK_OFF_MS) {
             facts.put("kickOff", "missing: no STEP line in its first " + (now - hire.startedAtMs) / 1000 + " s");
         }
-        lastSentence(hire.facts.textTail).ifPresent(said -> facts.put("lastSaid", said));
+        lastSentence(hire.facts.textTail).ifPresent(said -> {
+            facts.put("lastSaid", said);
+            // 28hb-172: how long ago the brain wrote it, in whole seconds, when the time of its text is known
+            if (hire.facts.lastTextAtMs > 0) {
+                facts.put("lastSaidSeconds", Math.max(0, now - hire.facts.lastTextAtMs) / 1000);
+            }
+        });
         return facts;
     }
 
@@ -2092,6 +2098,16 @@ public final class HireRegistry {
      * what it is doing; no lead's inbox takes it, so no agent is woken by it.
      */
     public void noteText(String chunk) {
+        noteText(chunk, System.currentTimeMillis());
+    }
+
+    /**
+     * As {@link #noteText(String)}, with the time the text was written given, so a test places a line at a chosen time (28hb-172).
+     *
+     * @param chunk what the brain wrote
+     * @param atMs  when it wrote it, in milliseconds
+     */
+    void noteText(String chunk, long atMs) {
         List<Event> told = new java.util.ArrayList<>();
         for (Running hire : running) {
             if (hire.thread == Thread.currentThread()) {
@@ -2101,6 +2117,9 @@ public final class HireRegistry {
                 if (chunk != null) {
                     String tail = hire.facts.textTail + chunk;
                     hire.facts.textTail = tail.length() > TEXT_TAIL ? tail.substring(tail.length() - TEXT_TAIL) : tail;
+                    if (!chunk.isBlank()) {
+                        hire.facts.lastTextAtMs = atMs;
+                    }
                 }
                 hire.lastActivityMs = System.currentTimeMillis();
             }

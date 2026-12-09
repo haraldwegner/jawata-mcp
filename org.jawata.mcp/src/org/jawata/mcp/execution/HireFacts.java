@@ -26,6 +26,8 @@ final class HireFacts {
     volatile long lastCallAtMs;
     /** The end of what this hire's brain has written, enough to hold its last sentence (Phase 1b H3). */
     volatile String textTail;
+    /** When this hire's brain last wrote text that is not blank, in milliseconds; 0 until it has written any (28hb-172). */
+    volatile long lastTextAtMs;
     /** The counts of this hire's last run_tests through jawata, one record so two runs are never mixed (Phase 1b H3, C1b R1); null before its first. */
     volatile TestCounts lastTests;
     /** What this hire last answered, in its own words, when its team was asked (Phase 1b H4); empty before its first answer. */
