@@ -79,6 +79,11 @@ class ToolRegistryTest {
         // A mutating mock whose response carries filesModified — the delta source.
         registry.register(new MockTool("rename_symbol", "mutates") {
             @Override
+            public boolean changesCode() {
+                return true;
+            }
+
+            @Override
             public org.jawata.mcp.models.ToolResponse execute(JsonNode arguments) {
                 return org.jawata.mcp.models.ToolResponse.success(
                     java.util.Map.of("filesModified", java.util.List.of("Seeded.java")));
@@ -329,7 +334,12 @@ class ToolRegistryTest {
     @Test
     @DisplayName("callTool steers a mutating tool toward verification")
     void callTool_steersMutatorToVerify() throws Exception {
-        registry.register(new MockTool("rename_symbol", "mutator"));
+        registry.register(new MockTool("rename_symbol", "mutator") {
+            @Override
+            public boolean changesCode() {
+                return true;
+            }
+        });
 
         ToolResponse r = registry.callTool("rename_symbol", objectMapper.createObjectNode());
 

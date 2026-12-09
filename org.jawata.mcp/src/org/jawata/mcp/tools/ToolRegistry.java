@@ -455,9 +455,14 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
      * The directional next-step nudge for a tool, by category. Reuses
      * {@link #isReadOnly} to split navigate/understand (→ change with a JAWATA
      * refactor tool, not a hand-edit) from mutate (→ verify with the build).
-     * Returns null for session/build/verify tools (see {@link #NO_STEER}).
+     * Returns null for session/build/verify tools (see {@link #NO_STEER}), and for a tool that is not
+     * read-only and changes no code (28h-bugfixes 2b_2 B1): the verify sentence follows what the tool
+     * itself says through {@link Tool#changesCode()}, not a list of names.
+     *
+     * @param name the called tool's name
+     * @param changesCode the called tool's {@link Tool#changesCode()} answer
      */
-    static String steeringFor(String name) {
+    static String steeringFor(String name, boolean changesCode) {
         if (NO_STEER.contains(name)) {
             return null;
         }
@@ -465,6 +470,9 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             return "Grounded next step: change what you found with a JAWATA refactor tool "
                 + "(rename_symbol / extract / move / refactoring(action=plan)) — not a hand-edit "
                 + "(grep and hand-edits miss references).";
+        }
+        if (!changesCode) {
+            return null;
         }
         return "Grounded next step: verify with compile_workspace + get_diagnostics; "
             + "JAWATA changes are reversible (undo / undo_plan).";
@@ -853,7 +861,7 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             }
             // Sprint 22 (POST layer): central steering injection — every success
             // result names the next grounded step (see steeringFor).
-            response.applySteering(steeringFor(name));
+            response.applySteering(steeringFor(name, tool.changesCode()));
             // Sprint 28h S14 (item d): a build file that changed on disk since the last call is NAMED here, with the next step. Not on
             // refresh_workspace's own answer, which is the step. The project is not re-imported: the caller decides.
             if (buildFileNotice != null && !"refresh_workspace".equals(name)) {

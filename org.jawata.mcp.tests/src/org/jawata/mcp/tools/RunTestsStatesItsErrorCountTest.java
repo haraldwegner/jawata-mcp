@@ -80,4 +80,47 @@ class RunTestsStatesItsErrorCountTest {
             () -> assertEquals(false, note.contains("exit"), "a run that forked no runner is given an exit status: " + note),
             () -> assertEquals(OptionalLong.empty(), gateReads(waited), "a run that was not started states an error count"));
     }
+
+    /** A failed test whose message is the compiler's own and whose trace has {@code lines} lines, the line {@code namedAt} (0 for none) naming Broken. */
+    private static ForkedTestRunner.Result failedWithATraceOf(int lines, int namedAt) {
+        StringBuilder trace = new StringBuilder();
+        for (int i = 1; i <= lines; i++) {
+            trace.append(i == namedAt ? "\tat org.jawata.demo.Broken.run(Broken.java:3)" : "\tat frame." + i).append(i < lines ? "\n" : "");
+        }
+        ForkedTestRunner.CaseResult failure = new ForkedTestRunner.CaseResult();
+        failure.testClass = "org.jawata.demo.SomeTest";
+        failure.testMethod = "someTest";
+        failure.status = "FAILED";
+        failure.message = "java.lang.Error: Unresolved compilation problem";
+        failure.stackTrace = trace.toString();
+        ForkedTestRunner.Result run = finished(1, 1);
+        run.failures.add(failure);
+        return run;
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2b_2 B2: a failed test's stack trace is published shortened, not as the whole 100-line trace")
+    @SuppressWarnings("unchecked")
+    void aFailedTestsTraceIsPublishedShortened() {
+        ForkedTestRunner.Result run = failedWithATraceOf(100, 0);
+        String whole = run.failures.get(0).stackTrace;
+        Map<String, Object> data = new LinkedHashMap<>();
+
+        RunTestsTool.appendResult(data, run);
+
+        String published = String.valueOf(((java.util.List<Map<String, Object>>) data.get("failures")).get(0).get("stackTrace"));
+        assertAll(
+            () -> assertEquals(TestFailureTrace.shorten(whole), published, "the published trace is not the shortened one"),
+            () -> assertEquals(true, published.length() < whole.length(), "the published trace is not shorter than the whole one: " + published.length()));
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2b_2 B2: the broken files a run reached are still read from the WHOLE trace, where the file is named past line 15")
+    void theBrokenFilesAreStillReadFromTheWholeTrace() {
+        ForkedTestRunner.Result run = failedWithATraceOf(100, 40);
+        java.util.List<java.nio.file.Path> broken = java.util.List.of(java.nio.file.Path.of("Broken.java"), java.nio.file.Path.of("Other.java"));
+
+        assertEquals(java.util.List.of("Broken.java"), RunTestsTool.brokenFilesReached(run, broken),
+            "the file named on line 40 of the trace was not found, so every broken file was named");
+    }
 }

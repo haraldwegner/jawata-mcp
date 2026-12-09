@@ -32,9 +32,25 @@ cd "$ROOT" || exit 2
 # mode=replace prints the file with those entries set to new.
 POM_AWK='
 function ppath(   i, p) { p = ""; for (i = 1; i <= depth; i++) p = p "/" st[i]; return p }
-BEGIN { depth = 0; hits = 0 }
+# strip(s): s without its XML comments, from <!-- to -->; a comment may run over several lines, and incm carries it over (28hb-208).
+function strip(s,   out, a, b) {
+  out = ""
+  while (1) {
+    if (incm) {
+      b = index(s, "-->")
+      if (b == 0) return out
+      s = substr(s, b + 3); incm = 0
+    } else {
+      a = index(s, "<!--")
+      if (a == 0) return out s
+      out = out substr(s, 1, a - 1)
+      s = substr(s, a + 4); incm = 1
+    }
+  }
+}
+BEGIN { depth = 0; hits = 0; incm = 0 }
 {
-  t = $0
+  t = strip($0)
   sub(/^[ \t]+/, "", t); sub(/[ \t\r]+$/, "", t)
   if (t ~ /^<\//) depth--
   else if (t ~ /^<[A-Za-z]/) {

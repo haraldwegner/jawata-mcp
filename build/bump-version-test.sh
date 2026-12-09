@@ -69,6 +69,97 @@ EOF
         > "$d/org.jawata.x/META-INF/MANIFEST.MF"
     printf 'Manifest-Version: 1.0\nBundle-Version: 1.2.3\n' > "$d/org.other/META-INF/MANIFEST.MF"
     printf 'Release 1.2.3 notes.\n' > "$d/docs/notes.md"
+    # 28hb-208: the three real sample poms (their comment heads copied from HEAD, versions at 1.2.3) and a pom whose comment
+    # opens and closes on one line before <project>, with an opening-looking line in a following multi-line comment.
+    mkdir -p "$d/build/samples/compose-method" "$d/build/samples/replace-pattern-with-idiom" "$d/build/oneline"
+    cat > "$d/build/samples/pom.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sprint 28d Stage 6 / S3: org.jawata.samples — the CURE SPECIMENS, in the
+     upstream pattern repository's own form.
+
+     BUILT, because an address that points at code which does not compile is
+     worse than no address, and the cures ship an address.
+
+     NOT SHIPPED: these artifacts are deliberately absent from build/dist, so
+     the dist-completeness enforcer keeps the product byte-identical. The
+     samples are read on GitHub or in a workspace, never loaded at runtime.
+
+     NO DEPENDENCIES, by design. A specimen that needed the engine to compile
+     would couple the product's dependency graph to demonstration code.
+
+     WHY THIS IS AN AGGREGATOR WITH ONE MODULE PER SLUG, and not one module
+     with build-helper add-source. The upstream form is <slug>/README.md beside
+     <slug>/src/main/java, so two slugs are two source roots, and a Maven
+     module carries exactly one <sourceDirectory>. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.jawata</groupId>
+        <artifactId>org.jawata.build</artifactId>
+        <version>1.2.3</version>
+    </parent>
+    <artifactId>org.jawata.samples</artifactId>
+</project>
+EOF
+    cat > "$d/build/samples/compose-method/pom.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sprint 28d Stage 6 / S3 — the compose-method specimen slug.
+
+     One Maven module per slug, because a module carries exactly one
+     <sourceDirectory> and the upstream form puts src/main/java under each
+     slug. The reason build-helper add-source was rejected instead is recorded
+     once, in the aggregator beside this file. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.jawata</groupId>
+        <artifactId>org.jawata.samples</artifactId>
+        <version>1.2.3</version>
+    </parent>
+
+    <artifactId>org.jawata.samples.composemethod</artifactId>
+</project>
+EOF
+    cat > "$d/build/samples/replace-pattern-with-idiom/pom.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sprint 28d Stage 6 / S3 — the replace-pattern-with-idiom specimen slug.
+
+     One Maven module per slug, because a module carries exactly one
+     <sourceDirectory> and the upstream form puts src/main/java under each
+     slug. The reason build-helper add-source was rejected instead is recorded
+     once, in the aggregator beside this file. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.jawata</groupId>
+        <artifactId>org.jawata.samples</artifactId>
+        <version>1.2.3</version>
+    </parent>
+
+    <artifactId>org.jawata.samples.replacepatternwithidiom</artifactId>
+</project>
+EOF
+    cat > "$d/build/oneline/pom.xml" <<'EOF'
+<!-- a comment that opens and closes on one line -->
+<!-- a comment that runs on
+     <slug>/README.md
+     and only then ends -->
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.jawata</groupId>
+    <artifactId>org.jawata.build</artifactId>
+    <version>1.2.3</version>
+  </parent>
+  <artifactId>oneline</artifactId>
+</project>
+EOF
     git -C "$d" init -q
     git -C "$d" config user.name "bump fixture"
     git -C "$d" config user.email "bump-fixture@example.invalid"
@@ -98,6 +189,10 @@ grep -qx '  <version>1.2.4</version>' "$F1/pom.xml"; check "(1) root pom project
 grep -qx '  <version>1.2.4</version>' "$F1/build/pom.xml"; check "(1) build/pom.xml project version is 1.2.4" "$?"
 grep -qx '    <version>1.2.4</version>' "$F1/build/mod/pom.xml"; check "(1) build/mod/pom.xml parent version is 1.2.4" "$?"
 grep -qx 'Bundle-Version: 1.2.4' "$F1/org.jawata.x/META-INF/MANIFEST.MF"; check "(1) org.jawata.x Bundle-Version is 1.2.4" "$?"
+grep -qx '        <version>1.2.4</version>' "$F1/build/samples/pom.xml"; check "(1) build/samples/pom.xml parent version is 1.2.4" "$?"
+grep -qx '        <version>1.2.4</version>' "$F1/build/samples/compose-method/pom.xml"; check "(1) build/samples/compose-method/pom.xml parent version is 1.2.4" "$?"
+grep -qx '        <version>1.2.4</version>' "$F1/build/samples/replace-pattern-with-idiom/pom.xml"; check "(1) build/samples/replace-pattern-with-idiom/pom.xml parent version is 1.2.4" "$?"
+grep -qx '    <version>1.2.4</version>' "$F1/build/oneline/pom.xml"; check "(1) the single-line-comment pom parent version is 1.2.4" "$?"
 
 grep -qx '      <version>1.2.3</version>' "$F1/pom.xml"; check "(2) root pom dependency version stays 1.2.3" "$?"
 grep -qx '        <version>1.2.3</version>' "$F1/build/mod/pom.xml"; check "(2) module plugin version stays 1.2.3" "$?"
@@ -106,10 +201,10 @@ cmp -s "$F1/org.other/META-INF/MANIFEST.MF" "$SAVE/org.other.MANIFEST.MF"; check
 cmp -s "$F1/docs/notes.md" "$SAVE/notes.md"; check "(2) docs/notes.md is byte for byte unchanged" "$?"
 cmp -s "$F1/untracked.txt" "$SAVE/untracked.txt"; check "(2) the untracked file is byte for byte unchanged" "$?"
 
-# (3) the changed files are exactly the four entry files; the untracked file stays untracked.
+# (3) the changed files are exactly the eight entry files; the untracked file stays untracked.
 STATUS="$(git -C "$F1" status --porcelain | sort)"
-EXPECT="$(printf '%s\n' ' M build/mod/pom.xml' ' M build/pom.xml' ' M org.jawata.x/META-INF/MANIFEST.MF' ' M pom.xml' '?? untracked.txt' | sort)"
-[ "$STATUS" = "$EXPECT" ]; check "(3) git status names exactly the four changed files and the untracked file" "$?"
+EXPECT="$(printf '%s\n' ' M build/mod/pom.xml' ' M build/oneline/pom.xml' ' M build/pom.xml' ' M build/samples/compose-method/pom.xml' ' M build/samples/pom.xml' ' M build/samples/replace-pattern-with-idiom/pom.xml' ' M org.jawata.x/META-INF/MANIFEST.MF' ' M pom.xml' '?? untracked.txt' | sort)"
+[ "$STATUS" = "$EXPECT" ]; check "(3) git status names exactly the eight changed files and the untracked file" "$?"
 
 # (4) malformed versions exit 2 and change nothing.
 F4="$TMP/case4"

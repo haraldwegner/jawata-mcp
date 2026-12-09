@@ -2192,7 +2192,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             f.put("testMethod", c.testMethod);
             f.put("status", c.status);
             if (c.message != null) f.put("message", c.message);
-            if (c.stackTrace != null) f.put("stackTrace", c.stackTrace);
+            if (c.stackTrace != null) f.put("stackTrace", TestFailureTrace.shorten(c.stackTrace));
             f.put("durationMs", c.durationMs);
             failures.add(f);
         }
