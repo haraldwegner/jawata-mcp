@@ -178,3 +178,5 @@ org.jawata.resident.workspace.WorkspaceManager#getSessionId()
 org.jawata.resident.workspace.WorkspaceManager#getWorkspace()
 org.jawata.resident.workspace.WorkspaceManager#projectExists(String)
 org.jawata.resident.workspace.WorkspaceManager#refresh()
+# 28h-bugfixes C2b fix round K8 (row 28hb-180, the architect's Q6), 2026-12-09: SealedSource#folder is a test seam by design. A plain JVM such as the forked runner of run_tests has no OSGi bundle to read the sealed seats from, so the four sealed-seat tests of HireToolTest, SealedSourceTest and SeatSettingsServiceTest hand in a folder of seat files; production reads them only from the bundle (SealedSource#bundleOf). A production caller would be a second, unsealed source of seat files nobody asked for.
+org.jawata.mcp.execution.SealedSource#folder(Path)
