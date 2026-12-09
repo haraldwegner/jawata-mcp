@@ -1,8 +1,8 @@
 package org.jawata.mcp.tools;
 
 import java.nio.file.Files;
-import java.time.Duration;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,6 +11,7 @@ import java.util.Map;
 import org.jawata.core.host.HostCommand;
 import org.jawata.core.host.HostProcessOutcome;
 import org.jawata.core.host.HostProcesses;
+import org.jawata.mcp.execution.SeatToolShapes;
 import org.jawata.mcp.models.ToolResponse;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -23,6 +24,16 @@ public final class LookupTool implements Tool {
 
     private static final long SECONDS = 60;
     private static final int LARGEST_ANSWER = 200_000;
+
+    private final SeatToolShapes seats;
+
+    public LookupTool() {
+        this(null);
+    }
+
+    public LookupTool(SeatToolShapes seats) {
+        this.seats = seats;
+    }
 
     @Override
     public String getName() {
@@ -38,6 +49,9 @@ public final class LookupTool implements Tool {
                    lookup(kind="git_log",    folder="/abs/repo" [, max=30])
                    lookup(kind="git_diff",   folder="/abs/repo" [, staged=true])
                    lookup(kind="processes")
+                   lookup(kind="seat_tools", seat="<seat>")
+
+            seat_tools answers {seat, tools: [{name, description, inputSchema}]}: the shape of each tool that seat holds, as tools/list publishes it.
 
             The git kinds answer {output, truncated}: git's own text (status as `git status --short --branch`, log one line per commit). An
             answer over 200,000 characters is cut and says so. processes answers {processes: [{pid, parent, command}]}.
@@ -47,7 +61,8 @@ public final class LookupTool implements Tool {
     @Override
     public Map<String, Object> getInputSchema() {
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put("kind", Map.of("type", "string", "enum", List.of("git_status", "git_log", "git_diff", "processes"), "description", "What to look up."));
+        properties.put("kind", Map.of("type", "string", "enum", List.of("git_status", "git_log", "git_diff", "processes", "seat_tools"), "description", "What to look up."));
+        properties.put("seat", Map.of("type", "string", "description", "seat_tools: the seat whose tools are read, by its name."));
         properties.put("folder", Map.of("type", "string", "description", "git kinds: the repository, or a folder inside it, as an absolute path."));
         properties.put("max", Map.of("type", "integer", "description", "git_log: how many commits at most (default 30)."));
         properties.put("staged", Map.of("type", "boolean", "description", "git_diff: the staged change instead of the unstaged one."));
@@ -59,6 +74,16 @@ public final class LookupTool implements Tool {
         String kind = arguments.path("kind").asText("");
         if ("processes".equals(kind)) {
             return processes();
+        }
+        if ("seat_tools".equals(kind)) {
+            if (seats == null) {
+                return ToolResponse.error("PRECONDITION_NOT_MET", "no seats are wired", null);
+            }
+            String seat = arguments.path("seat").asText("");
+            if (seat.isBlank()) {
+                return ToolResponse.invalidParameter("seat", "seat_tools needs the seat's name");
+            }
+            return seats.answer(seat);
         }
         List<String> command = switch (kind) {
             case "git_status" -> List.of("status", "--short", "--branch");

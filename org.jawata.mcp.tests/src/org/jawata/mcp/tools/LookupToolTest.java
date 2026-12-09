@@ -75,4 +75,74 @@ class LookupToolTest {
         assertFalse(lookup.changesCode());
         assertFalse(lookup.execute(JSON.createObjectNode().put("kind", "git_push")).isSuccess(), "a write was taken for a lookup");
     }
+
+    @Test
+    @DisplayName("28h 2b_1 item 4 (a): lookup seat_tools answers one row per tool the seat holds, in the seat's order, each with the published shape")
+    @SuppressWarnings("unchecked")
+    void seatToolsAnswersTheSeatsToolsInItsOwnOrder(@TempDir Path seats) throws Exception {
+        Files.writeString(seats.resolve("test-manager.md"), "---\nname: test-manager\ntools: [compile_workspace, get_diagnostics, search_symbols, find_references, find_duplicate_code, find_tests, lookup]\n---\nbody\n");
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new LookupTool());
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+
+        ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "test-manager"));
+        assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
+        List<Map<String, Object>> tools = (List<Map<String, Object>>) ((Map<String, Object>) answer.getData()).get("tools");
+        assertEquals(List.of("compile_workspace", "get_diagnostics", "search_symbols", "find_references", "find_duplicate_code", "find_tests", "lookup"),
+                tools.stream().map(row -> row.get("name")).toList());
+        for (Map<String, Object> row : tools) {
+            if (Boolean.FALSE.equals(row.get("published"))) {
+                continue;
+            }
+            Map<String, Object> schema = (Map<String, Object>) row.get("inputSchema");
+            assertFalse(((Map<String, Object>) schema.get("properties")).isEmpty(), "no properties for " + row.get("name"));
+        }
+        Map<String, Object> lookupSchema = (Map<String, Object>) tools.get(6).get("inputSchema");
+        Map<String, Object> kind = (Map<String, Object>) ((Map<String, Object>) lookupSchema.get("properties")).get("kind");
+        assertTrue(((List<?>) kind.get("enum")).contains("seat_tools"), "the lookup row does not list seat_tools");
+    }
+
+    @Test
+    @DisplayName("28h 2b_1 item 4 (b): an unknown seat is refused, and the refusal names the known seat")
+    void anUnknownSeatIsRefusedAndNamesTheKnownSeat(@TempDir Path seats) throws Exception {
+        Files.writeString(seats.resolve("test-manager.md"), "---\nname: test-manager\ntools: [lookup]\n---\nbody\n");
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new LookupTool());
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+
+        ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "no-such-seat"));
+        assertFalse(answer.isSuccess(), "an unknown seat was answered");
+        assertTrue(String.valueOf(answer.getError()).contains("test-manager"), () -> "the refusal does not name the known seat: " + answer.getError());
+    }
+
+    @Test
+    @DisplayName("28h 2b_1 item 4 (b2): a seat that lists no tools answers an empty list and the note that says so")
+    @SuppressWarnings("unchecked")
+    void aSeatWithNoToolsAnswersAnEmptyListAndSaysSo(@TempDir Path seats) throws Exception {
+        Files.writeString(seats.resolve("quiet.md"), "---\nname: quiet\ntools: []\n---\nbody\n");
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new LookupTool());
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+
+        ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "quiet"));
+        assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
+        Map<String, Object> data = (Map<String, Object>) answer.getData();
+        assertEquals(List.of(), data.get("tools"));
+        assertEquals("the seat lists no tools", data.get("note"));
+    }
+
+    @Test
+    @DisplayName("28h 2b_1 item 4 (b3): asking seat_tools changes neither the registry nor the seat's text")
+    void seatToolsChangesNothing(@TempDir Path seats) throws Exception {
+        String seatText = "---\nname: test-manager\ntools: [lookup]\n---\nbody\n";
+        Files.writeString(seats.resolve("test-manager.md"), seatText);
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new LookupTool());
+        int before = registry.getToolCount();
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+
+        shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "test-manager"));
+        assertEquals(before, registry.getToolCount(), "the kind changed the registry");
+        assertEquals(seatText, Files.readString(seats.resolve("test-manager.md")), "the kind changed the seat's text");
+    }
 }

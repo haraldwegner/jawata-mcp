@@ -11,6 +11,7 @@ import org.jawata.mcp.engine.ProjectLoadingState;
 import org.jawata.mcp.engine.ProviderPorts;
 import org.jawata.mcp.engine.ToolNeeds;
 import org.jawata.mcp.engine.ToolSource;
+import org.jawata.mcp.execution.SeatToolShapes;
 import org.jawata.mcp.execution.SelfEndpoint;
 import org.jawata.mcp.field.InFlightCalls;
 import org.jawata.mcp.knowledge.EmbeddingIndex;
@@ -219,7 +220,7 @@ public final class ShippedTools {
         tools.add(new FilesTool());
         // lookup answers git status, history and diff and the running processes, read-only; git commits a passed step (the pm) and releases
         // on the person's word (main), reading the same plan ledger the hire path opens (28h D57 (j)).
-        tools.add(new LookupTool());
+        tools.add(new LookupTool(SeatToolShapes.forEngine(w.registry(), w.settings())));
         tools.add(new GitTool(planLedger, w.registry()));
         // a hired worker has no shell of its own: it hands the command to this one, so jawata sees who runs what (28h z31)
         tools.add(new org.jawata.mcp.tools.ShellTool());

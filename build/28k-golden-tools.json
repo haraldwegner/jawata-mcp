@@ -3836,7 +3836,8 @@
       "git_status",
       "git_log",
       "git_diff",
-      "processes"
+      "processes",
+      "seat_tools"
      ],
      "type": "string"
     },
@@ -3846,6 +3847,10 @@
     },
     "precedentOverride": {
      "description": "One line why to call despite a surfaced past failure; logged.",
+     "type": "string"
+    },
+    "seat": {
+     "description": "seat_tools: the seat whose tools are read, by its name.",
      "type": "string"
     },
     "staged": {
