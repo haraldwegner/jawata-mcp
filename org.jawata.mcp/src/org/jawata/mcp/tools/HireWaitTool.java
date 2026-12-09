@@ -96,7 +96,7 @@ public final class HireWaitTool implements Tool {
         // 28h-bugfixes H30: a hire waiting here for its own hire reads waiting, with what it waits on, and not working
         String waiter = org.jawata.mcp.models.CallerIdentity.serving().map(org.jawata.mcp.models.CallerIdentity::id).orElse("");
         try (org.jawata.mcp.execution.HireRegistry.Busy waiting = waitSeconds > 0 ? hires.waitingOn(waiter, "its hire " + hires.labelOf(hireId)) : () -> { }) {
-            while (hires.isRunningPlan(hireId) && System.nanoTime() < deadline) {
+            while (hires.isRunningPlan(hireId) && System.nanoTime() < deadline && !hires.hasBeenStopped(waiter)) {
                 try {
                     Thread.sleep(200);
                 } catch (InterruptedException interrupted) {
@@ -107,6 +107,12 @@ public final class HireWaitTool implements Tool {
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("hireId", hireId);
+        // 28hb-190: a stop that reached the lead waiting here ends this wait, whatever became of the hire it waited for
+        if (waitSeconds > 0 && hires.isRunningPlan(hireId) && hires.hasBeenStopped(waiter)) {
+            data.put("state", "stopped");
+            data.put("reason", "the lead that waits here was stopped, so this wait ended");
+            return ToolResponse.success(data);
+        }
         java.util.Optional<JsonNode> report = hires.answerOfPlan(hireId);
         if (hires.isRunningPlan(hireId)) {
             data.put("state", "running");

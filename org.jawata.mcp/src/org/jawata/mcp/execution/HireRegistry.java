@@ -2783,4 +2783,20 @@ public final class HireRegistry {
         }
         return Optional.empty();
     }
+
+    /**
+     * Whether a stop has reached the running hire with this plan id, so a call that hire's thread is serving, such as a lead's wait in
+     * {@code hire_wait}, can end instead of running on after the stop interrupted only the hire's own thread (28hb-190).
+     */
+    public boolean hasBeenStopped(String planId) {
+        if (planId == null || planId.isEmpty()) {
+            return false;
+        }
+        for (Running hire : running) {
+            if (planId.equals(hire.planId) && stopped.contains(hire.thread)) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

@@ -524,4 +524,103 @@ class HireWaitToolTest {
             () -> assertEquals("finished", answer.get("state"), String.valueOf(answer)),
             () -> assertTrue(tookMs < 2_000, "a finished hire was waited for: " + tookMs + " ms"));
     }
+
+    /** A registered hire whose thread notes a stop's interrupt and then goes on, so it stays registered until {@code end} is released. */
+    private Thread swallowingTheStop(String role, String issuedBy, String planId, CountDownLatch end,
+            java.util.concurrent.atomic.AtomicBoolean noted) throws InterruptedException {
+        CountDownLatch registered = new CountDownLatch(1);
+        Thread thread = new Thread(() -> {
+            try (HireRegistry.Registration hire = hires.begin(role, "r190- " + planId, "", issuedBy, Optional.empty())) {
+                hires.planOpened(planId);
+                registered.countDown();
+                while (end.getCount() > 0) {
+                    try {
+                        end.await();
+                    } catch (InterruptedException stop) {
+                        noted.set(true);
+                    }
+                }
+            }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        assertTrue(registered.await(5, TimeUnit.SECONDS), "the hire did not register as running: " + planId);
+        return thread;
+    }
+
+    @Test
+    @DisplayName("28hb-190: a stop that reaches a lead ends the hire_wait call the lead sits in, answering stopped with the reason, though the hire it waits for swallows the stop; the same call of a lead nobody stopped still waits")
+    void aStoppedLeadsWaitEndsAndSaysSo() throws Exception {
+        CountDownLatch end = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean leadNoted = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean hireNoted = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean calmNoted = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread lead = swallowingTheStop("chief-engineer", "", "r190-lead", end, leadNoted);
+        Thread hire = swallowingTheStop("developer", "r190-lead", "r190-hire", end, hireNoted);
+        Thread calmLead = swallowingTheStop("chief-engineer", "", "r190-calm-lead", end, calmNoted);
+        Thread calmHire = swallowingTheStop("developer", "r190-calm-lead", "r190-calm-hire", end, calmNoted);
+        try {
+            ObjectNode waitArgs = JSON.createObjectNode().put("hireId", "r190-hire");
+            waitArgs.put("waitSeconds", 600);
+            java.util.concurrent.CompletableFuture<ToolResponse> call = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> org.jawata.mcp.models.CallerIdentity.supplied("r190-lead").speaking(() -> tool.execute(waitArgs)));
+            Thread.sleep(800);
+            boolean waitingBeforeTheStop = !call.isDone();
+
+            List<String> stoppedNames = hires.stopTree("r190-lead", null);
+
+            ToolResponse answered = call.get(10, TimeUnit.SECONDS);
+            Map<String, Object> data = dataOf(answered);
+
+            long calmStartedAt = System.nanoTime();
+            ObjectNode calmArgs = JSON.createObjectNode().put("hireId", "r190-calm-hire");
+            calmArgs.put("waitSeconds", 1);
+            Map<String, Object> calm = dataOf(org.jawata.mcp.models.CallerIdentity.supplied("r190-calm-lead").speaking(() -> tool.execute(calmArgs)));
+            long calmTookMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - calmStartedAt);
+
+            assertAll(
+                () -> assertTrue(waitingBeforeTheStop, "CONTROL: the lead's call returned before any stop"),
+                () -> assertEquals("stopped", data.get("state"), String.valueOf(data)),
+                () -> assertTrue(String.valueOf(data.get("reason")).contains("lead that waits here was stopped"), "the answer does not say why: " + data),
+                () -> assertEquals(2, stoppedNames.size(), "the stop does not name the lead and the hire under it: " + stoppedNames),
+                () -> assertTrue(stoppedNames.stream().anyMatch(name -> name.contains("chief-engineer"))
+                    && stoppedNames.stream().anyMatch(name -> name.contains("developer")), "the stop names " + stoppedNames),
+                () -> assertTrue(hireNoted.get(), "the hire under the lead was not interrupted by the stop"),
+                () -> assertEquals("running", calm.get("state"), "CONTROL: a lead nobody stopped was answered " + calm),
+                () -> assertTrue(!calm.containsKey("reason"), "CONTROL: a lead nobody stopped was given a reason: " + calm),
+                () -> assertTrue(calmTookMs >= 900, "CONTROL: the call of a lead nobody stopped did not wait: " + calmTookMs + " ms"));
+        } finally {
+            end.countDown();
+            lead.join(5_000);
+            hire.join(5_000);
+            calmLead.join(5_000);
+            calmHire.join(5_000);
+        }
+    }
+
+    @Test
+    @DisplayName("28hb-190: the registry says a running hire has been stopped only after a stop reached it; a hire never stopped, an empty id and an id no hire has are not")
+    void aRunningHireHasBeenStoppedOnlyAfterItsStop() throws Exception {
+        CountDownLatch end = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean noted = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread running = swallowingTheStop("developer", "", "r190-d-running", end, noted);
+        Thread other = swallowingTheStop("developer", "", "r190-d-other", end, noted);
+        try {
+            boolean before = hires.hasBeenStopped("r190-d-running");
+            hires.stopTree("r190-d-running", null);
+            boolean after = hires.hasBeenStopped("r190-d-running");
+            boolean otherHire = hires.hasBeenStopped("r190-d-other");
+
+            assertAll(
+                () -> assertTrue(!before, "a running hire nobody stopped was said to be stopped"),
+                () -> assertTrue(after, "a running hire the stop reached was not said to be stopped"),
+                () -> assertTrue(!otherHire, "CONTROL: a running hire the stop did not reach was said to be stopped"),
+                () -> assertTrue(!hires.hasBeenStopped(""), "CONTROL: an empty plan id was said to be stopped"),
+                () -> assertTrue(!hires.hasBeenStopped("r190-d-nobody"), "CONTROL: a plan id no hire has was said to be stopped"));
+        } finally {
+            end.countDown();
+            running.join(5_000);
+            other.join(5_000);
+        }
+    }
 }
