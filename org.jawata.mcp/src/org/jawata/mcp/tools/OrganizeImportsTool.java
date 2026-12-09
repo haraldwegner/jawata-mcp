@@ -493,7 +493,7 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
             String name = importableName(ast, problem);
             // A refused nested type of the file's superclass resolves by inheritance once the superclass is imported.
             if (name == null || resolvedByRun.contains(name)
-                    || (refusedNested.containsKey(name) && extendsSimpleName(ast, refusedNested.get(name)))
+                    || (refusedNested.containsKey(name) && extendsDeclaringType(cu, ast, edit, refusedNested.get(name)))
                     || !seen.add(name)) {
                 continue;
             }
@@ -550,7 +550,7 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
      * The import lines of this run that name a nested type the file may not import: a
      * protected, package-private or private member type, seen from outside its own package.
      * Such an import never compiles (the import lies outside any subclass body). Each refused
-     * simple name is recorded with the simple name of its declaring type.
+     * simple name is recorded with the fully qualified name of its declaring type.
      */
     private static List<String> refusedNestedImports(ICompilationUnit cu, TextEdit edit,
             Map<String, String> refusedNested) throws Exception {
@@ -568,7 +568,7 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
                 continue;
             }
             refused.add(trimmed);
-            refusedNested.put(type.getElementName(), type.getDeclaringType().getElementName());
+            refusedNested.put(type.getElementName(), type.getDeclaringType().getFullyQualifiedName('.'));
         }
         return refused;
     }
@@ -602,13 +602,42 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
         return new ReplaceEdit(0, original.length(), text);
     }
 
-    /** Whether the file's own type declares a superclass with this simple name. */
-    private static boolean extendsSimpleName(CompilationUnit ast, String simpleName) {
-        for (Object o : ast.types()) {
+    /**
+     * Whether the file's own type extends the type {@code simpleName} (fully qualified) at any depth of its
+     * superclass chain. The written superclass, type arguments ignored, is looked up as written, in the imports
+     * this run leaves, then in the file's own package; where it is not found the written simple name is compared.
+     */
+    private static boolean extendsDeclaringType(ICompilationUnit cu, CompilationUnit ast, TextEdit edit, String declaringName) {        for (Object o : ast.types()) {
             if (o instanceof org.eclipse.jdt.core.dom.TypeDeclaration t && t.getSuperclassType() != null) {
-                String sup = t.getSuperclassType().toString();
-                if (sup.substring(sup.lastIndexOf('.') + 1).equals(simpleName)) {
-                    return true;
+                String written = t.getSuperclassType().toString().replaceAll("<.*>", "").trim();
+                String simple = written.substring(written.lastIndexOf('.') + 1);
+                try {
+                    IJavaProject project = cu.getJavaProject();
+                    IType sup = project.findType(written);
+                    String[] imported = previewImportBlock(cu, edit).split("\n");
+                    for (int i = 0; sup == null && i < imported.length; i++) {
+                        String name = imported[i].replaceFirst("^import\\s+", "").replace(";", "").trim();
+                        sup = name.endsWith("." + simple) ? project.findType(name) : null;
+                    }
+                    if (sup == null) {
+                        sup = project.findType(cu.getParent().getElementName() + "." + simple);
+                    }
+                    if (sup == null) {
+                        if (simple.equals(declaringName.substring(declaringName.lastIndexOf('.') + 1))) {
+                            return true;
+                        }
+                        continue;
+                    }
+                    if (declaringName.equals(sup.getFullyQualifiedName('.'))) {
+                        return true;
+                    }
+                    for (IType above : sup.newSupertypeHierarchy(new NullProgressMonitor()).getAllSuperclasses(sup)) {
+                        if (declaringName.equals(above.getFullyQualifiedName('.'))) {
+                            return true;
+                        }
+                    }
+                } catch (JavaModelException e) {
+                    log.debug("superclass chain of {} not readable: {}", cu.getElementName(), e.getMessage());
                 }
             }
         }

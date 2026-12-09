@@ -139,4 +139,101 @@ class OrganizeImportsInheritedNestedTypeTest {
             () -> assertEquals(false, data.get("hasChanges"), "nothing to change: " + data),
             () -> assertEquals(source, Files.readString(sub), "the file is untouched"));
     }
+
+    @Test
+    @DisplayName("28hb-127 (1): a nested type the superclass supplies is not reported as unresolved")
+    @SuppressWarnings("unchecked")
+    void aNestedTypeTheSuperclassSuppliesIsNotReportedUnresolved() throws Exception {
+        JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
+        write(service, "p/Base.java", BASE);
+        Path sub = write(service, "q/Sub.java", """
+            package q;
+
+            public class Sub extends Base {
+                Inner inner;
+                Hook hook;
+            }
+            """);
+
+        ToolResponse response = organize(service, sub);
+
+        assertTrue(response.isSuccess(), "got: " + response.getError());
+        Map<String, Object> data = (Map<String, Object>) response.getData();
+        String unresolved = String.valueOf(data.get("unresolved"));
+        assertAll(
+            () -> assertFalse(unresolved.contains("name=Inner"), "Inner comes by inheritance: " + data),
+            () -> assertFalse(unresolved.contains("name=Hook"), "Hook comes by inheritance: " + data));
+    }
+
+    @Test
+    @DisplayName("28hb-127 (2): a superclass written with type arguments still supplies the nested type")
+    @SuppressWarnings("unchecked")
+    void aGenericSuperclassSuppliesTheNestedType() throws Exception {
+        JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
+        write(service, "p/Base.java", """
+            package p;
+
+            public class Base<T> {
+                protected static class Gadget {
+                }
+            }
+            """);
+        Path sub = write(service, "q/Sub2.java", """
+            package q;
+
+            public class Sub2<T> extends Base<T> {
+                Gadget gadget;
+            }
+            """);
+
+        ToolResponse response = organize(service, sub);
+
+        String after = Files.readString(sub);
+        Map<String, Object> data = (Map<String, Object>) response.getData();
+        assertAll(
+            () -> assertTrue(response.isSuccess(), "got: " + response.getError()),
+            () -> assertTrue(after.contains("import p.Base;"), "the superclass is imported: " + after),
+            () -> assertFalse(after.contains("import p.Base.Gadget;"), "the nested type is not imported: " + after),
+            () -> assertFalse(String.valueOf(data.get("unresolved")).contains("name=Gadget"),
+                "Gadget comes by inheritance: " + data));
+    }
+
+    @Test
+    @DisplayName("28hb-127 (2): a nested type of a superclass two levels up is supplied through the middle class")
+    @SuppressWarnings("unchecked")
+    void aNestedTypeTwoLevelsUpIsSuppliedThroughTheMiddleClass() throws Exception {
+        JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
+        write(service, "p/Base.java", """
+            package p;
+
+            public class Base {
+                protected static class Gadget {
+                }
+            }
+            """);
+        write(service, "p/Mid.java", """
+            package p;
+
+            public class Mid extends Base {
+            }
+            """);
+        Path sub = write(service, "q/Sub3.java", """
+            package q;
+
+            public class Sub3 extends Mid {
+                Gadget gadget;
+            }
+            """);
+
+        ToolResponse response = organize(service, sub);
+
+        String after = Files.readString(sub);
+        Map<String, Object> data = (Map<String, Object>) response.getData();
+        assertAll(
+            () -> assertTrue(response.isSuccess(), "got: " + response.getError()),
+            () -> assertTrue(after.contains("import p.Mid;"), "the middle class is imported: " + after),
+            () -> assertFalse(after.contains("import p.Base.Gadget;"), "the nested type is not imported: " + after),
+            () -> assertFalse(String.valueOf(data.get("unresolved")).contains("name=Gadget"),
+                "Gadget comes by inheritance: " + data));
+    }
 }
