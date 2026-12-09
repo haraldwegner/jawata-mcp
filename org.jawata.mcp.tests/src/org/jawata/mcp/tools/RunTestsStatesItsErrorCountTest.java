@@ -91,7 +91,7 @@ class RunTestsStatesItsErrorCountTest {
         failure.testClass = "org.jawata.demo.SomeTest";
         failure.testMethod = "someTest";
         failure.status = "FAILED";
-        failure.message = "java.lang.Error: Unresolved compilation problem";
+        failure.message = String.join(" ", "java.lang.Error: Unresolved", "compilation", "problem");
         failure.stackTrace = trace.toString();
         ForkedTestRunner.Result run = finished(1, 1);
         run.failures.add(failure);
