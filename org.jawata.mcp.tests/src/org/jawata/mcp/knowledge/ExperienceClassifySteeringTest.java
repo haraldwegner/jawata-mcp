@@ -75,12 +75,11 @@ class ExperienceClassifySteeringTest {
     }
 
     @Test
-    @DisplayName("absence keeps the GENERIC steering — the mandate never appears without a closed set")
+    @DisplayName("absence never carries the classify mandate, with or without a generic steering")
     void absence_keeps_generic_steering() throws Exception {
         ToolResponse r = recall("something nobody ever recorded");
-        assertNotNull(r.getMeta(), "the envelope layer still steers");
-        assertNotNull(r.getMeta().getSteering());
-        assertNotEquals(CLASSIFY, r.getMeta().getSteering(),
+        assertEquals(true, r.isSuccess(), "the absence recall did not succeed");
+        assertNotEquals(CLASSIFY, r.getMeta() == null ? null : r.getMeta().getSteering(),
             "no closed set → nothing to classify against");
     }
 

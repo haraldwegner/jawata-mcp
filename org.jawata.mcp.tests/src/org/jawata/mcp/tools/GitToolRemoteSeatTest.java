@@ -132,9 +132,7 @@ class GitToolRemoteSeatTest {
             for (String action : NOT_DISCARD) {
                 ToolResponse answer = callAs(seat, "p4-" + seat + "-" + action, arguments(action));
 
-                if (!answer.isSuccess()) {
-                    assertNotEquals("SEAT_NOT_ALLOWED", answer.getError().getCode(), "a " + seat + " hire was refused " + action + " by its seat");
-                }
+                assertNotEquals("SEAT_NOT_ALLOWED", answer.isSuccess() ? "" : answer.getError().getCode(), "a " + seat + " hire was refused " + action + " by its seat");
             }
         }
         assertEquals("start", run(repo, "log", "-1", "--format=%s"), "a commit was made");
@@ -148,9 +146,7 @@ class GitToolRemoteSeatTest {
         for (String action : NOT_DISCARD) {
             ToolResponse answer = git.execute(arguments(action));
 
-            if (!answer.isSuccess()) {
-                assertNotEquals("SEAT_NOT_ALLOWED", answer.getError().getCode(), "a caller with no hire was refused " + action + " by a seat");
-            }
+            assertNotEquals("SEAT_NOT_ALLOWED", answer.isSuccess() ? "" : answer.getError().getCode(), "a caller with no hire was refused " + action + " by a seat");
         }
         assertEquals(List.of(), ghWrites(), "gh was asked something that changes GitHub: " + ghCalls());
     }
