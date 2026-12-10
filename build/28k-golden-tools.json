@@ -3902,8 +3902,30 @@
       "commit",
       "release",
       "discard",
-      "bump"
+      "bump",
+      "push",
+      "fetch",
+      "merge",
+      "ci_runs",
+      "ci_log",
+      "ci_rerun",
+      "latest_release",
+      "issue_create",
+      "issue_comment",
+      "issue_close",
+      "pr_create",
+      "pr_comment",
+      "pr_close",
+      "delete_ref"
      ],
+     "type": "string"
+    },
+    "base": {
+     "description": "pr_create: the branch the pull request is to be merged into.",
+     "type": "string"
+    },
+    "body": {
+     "description": "issue_create, issue_comment, pr_create, pr_comment: the text.",
      "type": "string"
     },
     "files": {
@@ -3917,13 +3939,29 @@
      "description": "The repository, or a folder inside it, as an absolute path.",
      "type": "string"
     },
+    "force": {
+     "description": "push: force-push with lease, only on his word /force-push.",
+     "type": "boolean"
+    },
+    "head": {
+     "description": "pr_create: the branch that holds the changes.",
+     "type": "string"
+    },
     "message": {
      "description": "commit: the commit message.",
+     "type": "string"
+    },
+    "name": {
+     "description": "delete_ref: the ref to delete, only on his word `/delete <name>`.",
      "type": "string"
     },
     "notes": {
      "description": "release: the release notes, also the tag's message.",
      "type": "string"
+    },
+    "number": {
+     "description": "issue_comment, issue_close, pr_comment, pr_close: the number of the issue or pull request.",
+     "type": "integer"
     },
     "planId": {
      "description": "commit, discard: the plan id of the hire whose step is committed, or whose files are put back.",
@@ -3941,8 +3979,29 @@
      "description": "commit: when checks of the plan did not pass, run those checks again on the files as they stand; commit if they all pass.",
      "type": "boolean"
     },
+    "refKind": {
+     "description": "delete_ref: what kind of ref is deleted.",
+     "enum": [
+      "tag",
+      "branch",
+      "release"
+     ],
+     "type": "string"
+    },
+    "runId": {
+     "description": "ci_log, ci_rerun: the id of the CI run.",
+     "type": "integer"
+    },
+    "sha": {
+     "description": "ci_runs: the commit whose runs are listed (default HEAD).",
+     "type": "string"
+    },
     "tag": {
      "description": "release: the tag to make, such as v1.2.3.",
+     "type": "string"
+    },
+    "title": {
+     "description": "issue_create, pr_create: the title.",
      "type": "string"
     },
     "version": {

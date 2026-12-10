@@ -80,6 +80,11 @@ public final class PersonsWords {
         return word.tag().map(named -> withoutV(named).equals(withoutV(tag))).orElse(true);
     }
 
+    /** Whether the person's last message to the principal presenting this key, stripped, is exactly this text. */
+    public static boolean gaveTheOrder(String caller, String exactText) {
+        return lastSaid(caller).map(text -> text.strip().equals(exactText)).orElse(false);
+    }
+
     /** Removes the release word recorded for this key: a release uses it once. */
     public static void consumeRecordedWord(String brainKey) {
         if (brainKey != null) {
