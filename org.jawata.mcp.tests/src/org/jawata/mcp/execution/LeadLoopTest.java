@@ -807,9 +807,15 @@ class LeadLoopTest {
     void aLeadStoppedByItsCostCeilingNamesItsRunningHires() throws Exception {
         String lead = "z109-lead-cost";
         HireRegistry.Inbox inbox = HireRegistry.shared().inboxFor(lead);
-        aHireIsOut(lead, "z109-child", "done", 3_000, null);
+        CountDownLatch hireMayEnd = new CountDownLatch(1);
+        aHireIsOut(lead, "z109-child", "done", 0, hireMayEnd);
 
-        HiredBrain.Outcome capped = runAsLead("SPEND", new HiredBrain.Ceilings(Duration.ofSeconds(60), 0, 0.0001), lead, inbox);
+        HiredBrain.Outcome capped;
+        try {
+            capped = runAsLead("SPEND", new HiredBrain.Ceilings(Duration.ofSeconds(60), 0, 0.0001), lead, inbox);
+        } finally {
+            hireMayEnd.countDown();
+        }
 
         String stopped = capped.stoppedBy().orElse("");
         assertAll(
