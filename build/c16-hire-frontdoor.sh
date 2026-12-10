@@ -47,7 +47,7 @@ cat > "$WS/cataloguer.md" <<'SEAT'
 ---
 name: cataloguer
 model: claude-sonnet-5
-kind: code
+about: A seat of this probe.
 effort: medium
 tools: [inspect, search_symbols, analyze, experience]
 gates: []

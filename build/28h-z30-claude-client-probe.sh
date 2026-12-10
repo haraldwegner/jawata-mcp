@@ -33,7 +33,7 @@ cat > "$WS/pm.md" <<'SEAT'
 ---
 name: pm
 model: claude-sonnet-5
-kind: code
+about: A seat of this probe.
 effort: medium
 tools: [inspect, hire]
 gates: []

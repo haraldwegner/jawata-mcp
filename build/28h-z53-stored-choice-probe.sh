@@ -35,7 +35,7 @@ trap cleanup EXIT INT TERM HUP
 cat > "$WS/pm.md" <<'SEAT'
 ---
 name: pm
-kind: code
+about: A seat of this probe.
 effort: medium
 tools: [inspect, hire]
 gates: []

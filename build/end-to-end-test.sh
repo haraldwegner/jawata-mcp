@@ -408,8 +408,8 @@ esac
 # not carry the ground, or a hire that put the map in every seat's prompt would pass.
 GROUND_JOB="$(call experience '{"kind":"record","type":"job","symbol":"com.e2e.Ground#carry","summary":"E13 the quokka ground carrier hands the settlement ledger its window"}')"
 answered "area-ground" "$GROUND_JOB"
-printf -- '---\nname: e2e-ground-code\nbrain: claude-code\nchanges_code: true\naccepts_uncontained_writes: true\nttl_secs: 30\n---\n\nYou are the e2e ground seat.\n' > "$WS/e2e-ground-code.md"
-printf -- '---\nname: e2e-ground-read\nbrain: claude-code\naccepts_uncontained_writes: true\nttl_secs: 30\n---\n\nYou are the e2e reading seat.\n' > "$WS/e2e-ground-read.md"
+printf -- '---\nname: e2e-ground-code\nabout: The e2e seat that changes code.\nbrain: claude-code\ntools: [@editors]\naccepts_uncontained_writes: true\nttl_secs: 30\n---\n\nYou are the e2e ground seat.\n' > "$WS/e2e-ground-code.md"
+printf -- '---\nname: e2e-ground-read\nabout: The e2e seat that only reads.\nbrain: claude-code\ntools: [@readers]\naccepts_uncontained_writes: true\nttl_secs: 30\n---\n\nYou are the e2e reading seat.\n' > "$WS/e2e-ground-read.md"
 GROUND_BRIEF="Change how the quokka ground carrier hands the settlement ledger its window."
 rm -f "$WS/ground-argv"
 G_CODE="$(call hire "{\"hirer\":\"main\",\"seat\":\"e2e-ground-code\",\"seatFile\":\"$WS/e2e-ground-code.md\",\"task\":\"the end-to-end check\",\"brief\":\"$GROUND_BRIEF\",\"steps\":[{\"tool\":\"health_check\",\"arguments\":{}}],\"workingDirectory\":\"$WS\"}")"

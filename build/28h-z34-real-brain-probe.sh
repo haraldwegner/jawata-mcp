@@ -36,7 +36,7 @@ cat > "$WS/pm.md" <<'SEAT'
 ---
 name: pm
 model: claude-haiku-5-5
-kind: code
+about: A seat of this probe.
 effort: medium
 tools: [inspect, hire]
 gates: []
@@ -75,7 +75,7 @@ if [ -n "${Z34_ACP:-}" ]; then
     sed -i 's/^model: claude-haiku-5-5/model: Haiku 5.5/' "$WS/test-manager.md"
 fi
 # The developer seat is the test manager's file (the REAL Claude, and the ACP model name when that is switched on) with a changing tool.
-sed 's/^name: test-manager$/name: developer/; s/^tools: .*/tools: [inspect, rename_symbol]\nchanges_code: true/' "$WS/test-manager.md" > "$WS/developer.md"
+sed 's/^name: test-manager$/name: developer/; s/^tools: .*/tools: [inspect, rename_symbol, @editors]/' "$WS/test-manager.md" > "$WS/developer.md"
 # shellcheck disable=SC2086
 java $VECTOR ${ACP_PROP:+"$ACP_PROP"} -Djawata.experience.shared.dir="$STORE" -Djawata.hire.stallSeconds=3 -Djawata.hire.stallStopSeconds=0 \
      -jar "$JAR" -data "$WS/ws" -port "$PORT" -token "$TOKEN" > "$LOG" 2>&1 &
