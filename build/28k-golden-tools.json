@@ -2277,7 +2277,7 @@
      "type": "boolean"
     },
     "diff": {
-     "description": "Default worktree.",
+     "description": "Default worktree. coverage_mutation: the diff whose changed lines are mutated.",
      "enum": [
       "worktree",
       "staged",

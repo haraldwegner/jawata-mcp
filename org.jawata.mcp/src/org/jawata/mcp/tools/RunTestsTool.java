@@ -174,7 +174,8 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
               otherArtifactId), coverage_import (execFile).
             - coverage_tests_covering (target), coverage_of_test (test), coverage_impacted_tests (symbols or diff,
               forScope): needs attribution; narrow a run only if mayNarrow is true.
-            - coverage_mutation (targetClasses; targetTests, timeoutSeconds).
+            - coverage_mutation (targetClasses; targetTests, timeoutSeconds, diff, range): mutates only the lines the diff changed;
+              a survivor is a hint under hints, never an error.
 
             A package run is narrowed by default to the tests the coverage evidence says your changes reach
             (reported under `selection`). evidenceFinalized=false: counts are partial.
@@ -248,7 +249,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             "description", "coverage_impacted_tests: whole-suite (default) or package:com.foo."));
         properties.put("diff", Map.of("type", "string",
             "enum", List.of("worktree", "staged", "range"),
-            "description", "Default worktree."));
+            "description", "Default worktree. coverage_mutation: the diff whose changed lines are mutated."));
         properties.put("range", Map.of("type", "string",
             "description", "diff=range: e.g. HEAD~1..HEAD."));
         properties.put("name", Map.of("type", "string",
@@ -1898,9 +1899,20 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             // a client that gives a call 300 s gives up on it in silence (seen 2026-12-04: a mutation call on AcpServer, aborted at 300 s, no answer)
             int timeout = Math.min(600, Math.max(30,
                 getIntParam(arguments, "timeoutSeconds", 240)));
+            // Row 28hb-225: the lines the diff changed are read BEFORE the run, so PIT mutates only those (the same diff, by the same arguments, as
+            // coverage_impacted_tests takes). A diff that cannot be read leaves them unknown, and every mutant of the classes runs, as before.
+            // 28h-bugfixes H20 (d), H8: the gate asks for no survivor in the lines the change touched; survivors elsewhere in the class are
+            // reported and not counted, and with no changed line in the classes' files the whole class is judged, as before
+            Map<String, java.util.Set<Integer>> changedLines = null;
+            String unreadDiff = null;
+            try {
+                changedLines = org.jawata.mcp.coverage.GitDiff.read(Path.of(String.valueOf(tests.workingFolder(projectName))),
+                    getStringParam(arguments, "diff", "worktree"), getStringParam(arguments, "range")).changedLinesByFile;
+            } catch (java.io.IOException | RuntimeException diffFailed) {
+                unreadDiff = diffFailed.getMessage();
+            }
             org.jawata.mcp.coverage.MutationService.Result r =
-                new org.jawata.mcp.coverage.MutationService().run(projectName, tests.runtimeClasspath(projectName),
-                    tests.workingFolder(projectName), targetClasses, targetTests, sourceRoots, timeout);
+                new org.jawata.mcp.coverage.MutationService().run(projectName, tests.runtimeClasspath(projectName), tests.workingFolder(projectName), targetClasses, targetTests, sourceRoots, timeout, changedLines);
 
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("operation", "run_tests");
@@ -1908,6 +1920,25 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             data.put("targetClasses", targetClasses);
             data.put("targetTests", targetTests);
             data.put("timeMs", r.timeMs);
+            data.put("reportDir", String.valueOf(r.reportDir));
+            if (r.noChangedLine) {
+                // PIT was not started: no target class has a line the diff changed, so there is nothing to mutate and nothing to judge
+                data.put("mutantsRun", 0);
+                Map<String, Object> none = new LinkedHashMap<>();
+                none.put("killed", 0);
+                none.put("survived", 0);
+                none.put("abortConverted", 0);
+                none.put("timedOutMutations", 0);
+                none.put("noCoverage", 0);
+                data.put("summary", none);
+                data.put("errorCount", 0);
+                data.put("judged", "changed lines");
+                data.put("verdict", "no changed line in the target classes");
+                data.put("hints", List.of());
+                data.put("survivors", List.of());
+                data.put("abortConversions", List.of());
+                return ToolResponse.success(data, ResponseMeta.builder().totalCount(0).returnedCount(0).build());
+            }
             if (!r.ran) {
                 data.put("state", "no-result");
                 data.put("note", r.note);
@@ -1921,35 +1952,27 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             summary.put("timedOutMutations", r.timedOutMutations);
             summary.put("noCoverage", r.noCoverage);
             data.put("summary", summary);
-            // The one count a hire gate reads: the mutations nothing rejected, i.e. the survivors (changes
-            // no test noticed) and the abort conversions (changes a test aborted under instead of failing,
-            // which PIT itself counts as survivors). Absent on the no-result path above ON PURPOSE — a run
+            data.put("mutantsRun", r.mutationsConsidered());
+            // The one count a hire gate reads: the abort conversions (changes a test aborted under instead of
+            // failing, which PIT itself counts as survivors). A survivor (a change no test noticed) is a hint
+            // under `hints` and never counted. Absent on the no-result path above ON PURPOSE — a run
             // that produced nothing must read as "did not answer", never as zero.
-            // 28h-bugfixes H20 (d), H8: the gate asks for no survivor in the lines the change touched; survivors elsewhere in the class are
-            // reported and not counted, and with no changed line in the classes' files the whole class is judged, as before
-            Map<String, java.util.Set<Integer>> changedLines = Map.of();
-            String unreadDiff = null;
-            try {
-                changedLines = org.jawata.mcp.coverage.GitDiff.read(Path.of(String.valueOf(tests.workingFolder(projectName))), "worktree", null)
-                    .changedLinesByFile;
-            } catch (java.io.IOException | RuntimeException diffFailed) {
-                unreadDiff = diffFailed.getMessage();
-            }
-            org.jawata.mcp.coverage.MutationVerdict verdict =
-                org.jawata.mcp.coverage.MutationVerdict.of(r.survivors, r.abortConversions, changedLines);
+            org.jawata.mcp.coverage.MutationVerdict verdict = org.jawata.mcp.coverage.MutationVerdict.of(r.survivors, r.abortConversions,
+                changedLines == null ? Map.of() : changedLines);
             data.put("errorCount", verdict.errorCount());
             data.put("judged", unreadDiff == null ? verdict.judged() : "whole class (the changed lines could not be read: " + unreadDiff + ")");
-            data.put("verdict", r.survived + " of " + r.mutationsConsidered() + " mutants survived, " + r.abortConverted
-                + " converted to an abort; the gate counts " + verdict.errorCount() + " of them, judged on the "
+            data.put("verdict", r.survived + " of " + r.mutationsConsidered() + " mutants survived (listed under hints, never counted as errors), "
+                + r.abortConverted + " converted to an abort; errorCount counts the aborts: " + verdict.errorCount() + ", judged on the "
                 + (unreadDiff == null ? verdict.judged() : "whole class") + (verdict.elsewhere() > 0 ? "; " + verdict.elsewhere()
-                + " lie outside the changed lines and are listed under survivors" : ""));
-            data.put("survivorsInChangedLines", verdict.inChangedLines());
+                + " lie outside the changed lines and are listed under survivors, not under hints" : ""));
+            data.put("hints", verdict.hints());
             data.put("survivors", r.survivors);
             data.put("abortConversions", r.abortConversions);
             StringBuilder note = new StringBuilder();
             if (r.survived > 0) {
                 note.append("SURVIVING mutations = code changes no test noticed — each "
-                    + "survivor carries a candidate missing-assertion location. ");
+                    + "survivor carries a candidate missing-assertion location. A survivor is a hint for the author "
+                    + "(add a test, or write one line why none is needed), never an error. ");
             }
             if (r.abortConverted > 0) {
                 note.append("ABORT-CONVERTED mutations = a test that passed before the change ABORTED under it "

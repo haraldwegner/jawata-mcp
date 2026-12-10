@@ -148,7 +148,7 @@ class ChildJvmTest {
         List<Path> pit = List.of(Path.of("/t/pit.jar"));
         Set<String> projectCp = new LinkedHashSet<>(List.of("/p/classes", "/p/test-classes"));
         Path reportDir = Path.of("/r");
-        List<String> before = MutationService.command(null, pit, projectCp, reportDir, List.of("a.B"), List.of("a.BTest"), List.of("/p/src"));
+        List<String> before = MutationService.command(null, pit, projectCp, reportDir, List.of("a.B"), List.of("a.BTest"), List.of("/p/src"), null);
 
         assertEquals(engineJava(), before.get(0));
         assertEquals("-cp", before.get(1));
@@ -156,11 +156,11 @@ class ChildJvmTest {
         assertTrue(before.contains("--targetClasses"));
 
         hostThatKnowsAlpha(new AtomicInteger());
-        List<String> withHost = MutationService.command("alpha", pit, projectCp, reportDir, List.of("a.B"), List.of("a.BTest"), List.of("/p/src"));
+        List<String> withHost = MutationService.command("alpha", pit, projectCp, reportDir, List.of("a.B"), List.of("a.BTest"), List.of("/p/src"), null);
         List<String> expected = new ArrayList<>(before);
         expected.set(0, HOST_JRE.resolve("bin").resolve("java").toString());
         assertEquals(expected, withHost);
-        assertEquals(before, MutationService.command("beta", pit, projectCp, reportDir, List.of("a.B"), List.of("a.BTest"), List.of("/p/src")));
+        assertEquals(before, MutationService.command("beta", pit, projectCp, reportDir, List.of("a.B"), List.of("a.BTest"), List.of("/p/src"), null));
     }
 
     @Test

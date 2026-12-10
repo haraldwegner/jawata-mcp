@@ -45,8 +45,19 @@ public final class MutationService {
     static final String ABORT_BASELINE_PROPERTY = "jawata.pit.abortBaseline";
     static final String ABORT_MARK = " [ABORTED UNDER MUTATION]";
 
+    /**
+     * The system property the engine names the changed-lines file in, and the PIT plugin's ChangedLinesInterceptor reads. It must stand
+     * between the java binary and {@code -cp}: PIT's {@code --jvmArgs} reaches only its child JVMs, and the interceptors run in the parent.
+     * Written twice, once on each side of a jar boundary; CoverageMutationChangedLinesTest is what fails if the two drift.
+     */
+    static final String CHANGED_LINES_PROPERTY = "jawata.pit.changedLines";
+
     public static final class Result {
         public boolean ran;
+        /** The folder PIT's report goes to (and the changed-lines file); set in every case. */
+        public Path reportDir;
+        /** True when no target class has a changed line, so PIT was not started; {@link #ran} is true and no mutant ran. */
+        public boolean noChangedLine;
         public String note;
         public int killed;
         public int survived;
@@ -89,12 +100,17 @@ public final class MutationService {
      * @param targetClasses production classes to mutate
      * @param targetTests   the exercising tests
      * @param sourceRoots   where the project's sources are
+     * @param changedLinesFile the file of the changed lines the PIT plugin's filter reads, or null for no filter (the command is then what it
+     *                         was before the filter existed)
      * @return the command, program first
      */
     public static List<String> command(String projectName, List<Path> toolClasspath, Set<String> projectCp, Path reportDir,
-                                       List<String> targetClasses, List<String> targetTests, List<String> sourceRoots) {
+                                       List<String> targetClasses, List<String> targetTests, List<String> sourceRoots, Path changedLinesFile) {
         List<String> cmd = new ArrayList<>();
         cmd.add(ChildJvm.binary(projectName, "java").toString());
+        if (changedLinesFile != null) {
+            cmd.add("-D" + CHANGED_LINES_PROPERTY + "=" + changedLinesFile.toAbsolutePath());
+        }
         cmd.add("-cp");
         cmd.add(String.join(File.pathSeparator,
             toolClasspath.stream().map(Path::toString).toList())
@@ -127,11 +143,21 @@ public final class MutationService {
      * @param targetTests      the exercising tests (from attribution or explicit)
      * @param sourceRoots      where the project's sources are
      * @param timeoutSeconds   how long PIT may run before it is reaped
+     * @param changedLinesByFile the lines the git diff changed, by repository-relative path; null when they are not known, and then every
+     *                         mutant of the target classes runs. When it is not null and no target class (none a glob) has a changed line,
+     *                         PIT is not started and the result says so ({@link Result#noChangedLine})
      */
-    public Result run(String projectName, List<String> projectClasspath, java.nio.file.Path projectFolder, List<String> targetClasses, List<String> targetTests, List<String> sourceRoots, int timeoutSeconds)
+    public Result run(String projectName, List<String> projectClasspath, java.nio.file.Path projectFolder, List<String> targetClasses, List<String> targetTests, List<String> sourceRoots, int timeoutSeconds, java.util.Map<String, java.util.Set<Integer>> changedLinesByFile)
             throws Exception {
         Result result = new Result();
         Path reportDir = Files.createTempDirectory("jawata-pit-");
+        result.reportDir = reportDir;
+
+        if (changedLinesByFile != null && noTargetClassHasAChangedLine(targetClasses, changedLinesByFile)) {
+            result.ran = true;
+            result.noChangedLine = true;
+            return result;
+        }
 
         // PIT JVM classpath: the PIT toolchain + the UNFILTERED project
         // classpath (PIT drives the project's own test engine).
@@ -152,7 +178,8 @@ public final class MutationService {
         cp.add(RunnerClasspath.toolJar("commons-lang3-"));
         Set<String> projectCp = new LinkedHashSet<>(projectClasspath);
 
-        List<String> cmd = command(projectName, cp, projectCp, reportDir, targetClasses, targetTests, sourceRoots);
+        Path changedLinesFile = changedLinesByFile == null ? null : writeChangedLines(reportDir.resolve("changed-lines.txt"), changedLinesByFile);
+        List<String> cmd = command(projectName, cp, projectCp, reportDir, targetClasses, targetTests, sourceRoots, changedLinesFile);
 
         long start = System.nanoTime();
         // The SPAWN crosses the boundary; the two streams stay here, because
@@ -204,6 +231,30 @@ public final class MutationService {
         }
         result.ran = true;
         return result;
+    }
+
+    /**
+     * True when PIT has nothing to mutate: every target class is named (a glob may match anything, so it counts as having a changed line) and
+     * none of them has a changed line. The mapping from a class to its changed lines is MutationVerdict's, not a second one.
+     */
+    private static boolean noTargetClassHasAChangedLine(List<String> targetClasses, Map<String, Set<Integer>> changedLinesByFile) {
+        for (String targetClass : targetClasses) {
+            if (targetClass.contains("*") || !MutationVerdict.changedLinesOf(Map.<String, Object>of("symbol", targetClass), changedLinesByFile).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Writes one line per changed Java file: its repository-relative path, a tab and its changed lines, comma-separated; the PIT plugin reads it. */
+    private static Path writeChangedLines(Path file, Map<String, Set<Integer>> changedLinesByFile) throws java.io.IOException {
+        List<String> lines = new ArrayList<>();
+        for (Map.Entry<String, Set<Integer>> one : new java.util.TreeMap<>(changedLinesByFile).entrySet()) {
+            if (one.getKey().endsWith(".java")) {
+                lines.add(one.getKey() + "\t" + one.getValue().stream().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
+            }
+        }
+        return Files.write(file, lines, StandardCharsets.UTF_8);
     }
 
     private static void parse(Path mutationsXml, Result result) throws Exception {

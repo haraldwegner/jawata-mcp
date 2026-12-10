@@ -77,12 +77,15 @@ class CoverageMutationTest {
         assertTrue(((Number) weak.get("timeMs")).longValue() < bound * 1000L,
             "within the declared bound; got: " + weak.get("timeMs") + " ms");
         // The gate contract (a hired run's step answers only with an errorCount): the count a
-        // mutation run publishes is its SURVIVORS, the changes no test noticed. Without it a
-        // mutation step in a hire reads "did not answer" however well the run went.
-        assertEquals(((Number) weakSummary.get("survived")).intValue()
-                + ((Number) weakSummary.get("abortConverted")).intValue(),
+        // mutation run publishes counts the abort conversions only; a survivor is a hint under
+        // hints. Without the count a mutation step in a hire reads "did not answer" however well
+        // the run went.
+        assertEquals(((Number) weakSummary.get("abortConverted")).intValue(),
             ((Number) weak.get("errorCount")).intValue(),
-            "errorCount IS the survivors plus the abort conversions (none here); got: " + weak);
+            "errorCount counts the abort conversions only (none here); a survivor is a hint; got: " + weak);
+        assertTrue(cast(weak.get("hints")).stream()
+                .anyMatch(s -> String.valueOf(s.get("symbol")).equals("com.example.cov.Weak#plus")),
+            "the survivor of the weak class is also under hints; got: " + weak);
 
         // Well-tested: CoveredTest asserts alwaysCalled's value — mutants die.
         Map<String, Object> strong = mutation("com.example.cov.Covered",
@@ -95,10 +98,9 @@ class CoverageMutationTest {
             "no survivor may hide in the value-asserted method; got: " + strong.get("survivors"));
         assertTrue(((Number) strong.get("timeMs")).longValue() < bound * 1000L,
             "within the declared bound; got: " + strong.get("timeMs") + " ms");
-        assertEquals(((Number) strongSummary.get("survived")).intValue()
-                + ((Number) strongSummary.get("abortConverted")).intValue(),
+        assertEquals(((Number) strongSummary.get("abortConverted")).intValue(),
             ((Number) strong.get("errorCount")).intValue(),
-            "the well-tested class publishes its own (smaller) count; got: " + strong);
+            "the well-tested class publishes its abort conversions only; got: " + strong);
     }
 
     private Map<String, Object> mutation(String targetClass, List<String> targetTests, int bound) {

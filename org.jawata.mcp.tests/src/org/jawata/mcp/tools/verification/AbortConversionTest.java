@@ -73,10 +73,9 @@ class AbortConversionTest {
         assertTrue(rows(data.get("survivors")).stream()
                 .noneMatch(s -> String.valueOf(s.get("symbol")).equals("com.example.abort.Swallowed#plus")),
             "an abort is NOT a survivor; got survivors: " + data.get("survivors"));
-        assertEquals(((Number) summary.get("survived")).intValue()
-                + ((Number) summary.get("abortConverted")).intValue(),
+        assertEquals(((Number) summary.get("abortConverted")).intValue(),
             ((Number) data.get("errorCount")).intValue(),
-            "a gate swallowing a defect blocks like a survivor does; got: " + data);
+            "only an abort conversion counts; a survivor is a hint; got: " + data);
     }
 
     @Test
