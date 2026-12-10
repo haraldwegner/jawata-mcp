@@ -53,7 +53,7 @@ class EveryToolRefusalNamesItsParameterTest {
 
     @Test
     @DisplayName("28hb-20: every shipped tool that requires a parameter names one of its parameters when called without it or with a wrong name")
-    void everyRefusalNamesItsParameter() {
+    void everyRefusalNamesItsParameter() throws Exception {
         List<Tool> tools = loadedTools(service);
         List<String> failures = new ArrayList<>();
         int called = 0;
@@ -81,6 +81,8 @@ class EveryToolRefusalNamesItsParameterTest {
         assertTrue(called > 0, "no tool was called: the check has nothing to judge");
         assertTrue(tools.stream().anyMatch(tool -> tool.getName().equals("refactoring") && !namesIn(tool, "required").isEmpty()),
             "refactoring is not among the tools called, so the defect this test once exempted is no longer judged");
+        assertTrue(tools.stream().anyMatch(tool -> tool.getName().equals("hire") && !namesIn(tool, "required").isEmpty()),
+            "the hire tool is no longer judged by this guard (it publishes no required parameter), so a hire that drops out of the judged set goes unseen");
         assertTrue(failures.isEmpty(), counts + "\n" + String.join("\n", failures));
     }
 
@@ -88,11 +90,14 @@ class EveryToolRefusalNamesItsParameterTest {
      * The tools the product ships, built the way the application builds them, over a model that holds {@code loaded}; so each tool
      * answers for a loaded project.
      */
-    private static List<Tool> loadedTools(JdtServiceImpl loaded) {
+    private static List<Tool> loadedTools(JdtServiceImpl loaded) throws Exception {
         HeadlessModelSource model = new HeadlessModelSource();
         model.install(loaded);
         ToolRegistry registry = new ToolRegistry();
         Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
+        // 28hb-222: the hire tool refuses a resident with no journal before it reads a parameter, so the stand-in has one.
+        org.jawata.mcp.knowledge.LearnerEventStore learnerEvents = new org.jawata.mcp.knowledge.LearnerEventStore(
+            org.jawata.mcp.knowledge.H2ExperienceStore.openMemory());
         ShippedTools.Wiring wiring = new ShippedTools.Wiring(
             new ResidentHostWorkspace(model),
             () -> false,
@@ -106,7 +111,7 @@ class EveryToolRefusalNamesItsParameterTest {
             () -> null,
             () -> null,
             new RuntimeSessionRegistry(),
-            () -> null,
+            () -> learnerEvents,
             () -> registry,
             () -> null,
             List::of,
