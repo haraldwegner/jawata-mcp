@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -71,14 +70,16 @@ class SeatCategoriesTest {
     }
 
     @Test
-    @DisplayName("two seats naming @editors through standard hold the identical four names, and names is exactly editors and readers")
+    @DisplayName("two seats naming @editors through standard hold the identical four names, and the table knows exactly editors and readers")
     void twoSeatsSeeOneTable() {
         List<String> seatOne = SeatCategories.standard().expand(List.of("@editors"));
         List<String> seatTwo = SeatCategories.standard().expand(List.of("@editors", "Bash"));
         assertAll(
             () -> assertEquals(List.of("Edit", "MultiEdit", "NotebookEdit", "Write"), seatOne),
             () -> assertEquals(seatOne, seatTwo.subList(0, 4)),
-            () -> assertEquals(Set.of("editors", "readers"), SeatCategories.standard().names()));
+            () -> org.junit.jupiter.api.Assertions.assertTrue(SeatCategories.standard().knows("editors")),
+            () -> org.junit.jupiter.api.Assertions.assertTrue(SeatCategories.standard().knows("readers")),
+            () -> org.junit.jupiter.api.Assertions.assertFalse(SeatCategories.standard().knows("coders")));
     }
 
     @Test

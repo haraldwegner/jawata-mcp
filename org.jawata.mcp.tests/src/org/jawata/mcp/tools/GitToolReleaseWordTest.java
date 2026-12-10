@@ -7,19 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.jawata.mcp.execution.PersonsWords;
 import org.jawata.mcp.learn.PlanLedger;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,8 +33,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 class GitToolReleaseWordTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-
-    private static final Instant T = Instant.parse("2026-12-09T10:00:00Z");
 
     @TempDir
     Path work;
@@ -75,12 +70,6 @@ class GitToolReleaseWordTest {
         run(repo, "commit", "-q", "-m", "unpushed");
         git = new GitTool(new PlanLedger());
         key = "principal-" + System.nanoTime();
-        PersonsWords.setClock(Clock.fixed(T, ZoneOffset.UTC));
-    }
-
-    @AfterEach
-    void theSystemClockIsPutBack() {
-        PersonsWords.setClock(Clock.systemUTC());
     }
 
     /** The person's own message to the principal of this test's caller, recorded as the host does. */
@@ -160,9 +149,8 @@ class GitToolReleaseWordTest {
     @Test
     @DisplayName("28h-bugfixes 2b_1 item 7: a recorded release word is still accepted at 23 hours 59 minutes")
     void aRecordedWordIsAcceptedJustInsideTwentyFourHours() throws Exception {
-        personSays("release");
+        PersonsWords.said(key, "release", Instant.now().minus(Duration.ofHours(23).plusMinutes(59)));
         personSays("carry on");
-        PersonsWords.setClock(Clock.fixed(T.plus(Duration.ofHours(23).plusMinutes(59)), ZoneOffset.UTC));
 
         ToolResponse answer = release("v1.0.1");
 
@@ -173,9 +161,8 @@ class GitToolReleaseWordTest {
     @Test
     @DisplayName("28h-bugfixes 2b_1 item 7: a recorded release word is refused NO_RELEASE_WORD at 24 hours 1 minute")
     void aRecordedWordIsRefusedAfterTwentyFourHours() throws Exception {
-        personSays("release");
+        PersonsWords.said(key, "release", Instant.now().minus(Duration.ofHours(24).plusMinutes(1)));
         personSays("carry on");
-        PersonsWords.setClock(Clock.fixed(T.plus(Duration.ofHours(24).plusMinutes(1)), ZoneOffset.UTC));
 
         ToolResponse answer = release("v1.0.1");
 

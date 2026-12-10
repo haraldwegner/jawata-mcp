@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import org.jawata.mcp.execution.SeatToolShapes;
 import org.jawata.mcp.knowledge.H2ExperienceStore;
 import org.jawata.mcp.knowledge.LearnerEventStore;
 import org.jawata.mcp.models.CallerIdentity;
@@ -41,7 +40,7 @@ class ASeatToolsReadByALeadAreNotCalledByItTest {
         Files.writeString(seats.resolve("test-manager.md"), "---\nname: test-manager\ntools: [compile_workspace, get_diagnostics, search_symbols, find_references, find_duplicate_code, find_tests, lookup]\n---\nbody\n");
         ToolRegistry registry = new ToolRegistry();
         registry.register(new LookupTool());
-        ToolResponse shape = new LookupTool(SeatToolShapes.overFolder(seats, () -> registry))
+        ToolResponse shape = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.forEngine(() -> registry, () -> key -> org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING.equals(key) ? java.util.Optional.of(seats.toString()) : java.util.Optional.empty()))
                 .execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "test-manager"));
         assertTrue(shape.isSuccess(), () -> String.valueOf(shape.getError()));
         @SuppressWarnings("unchecked")

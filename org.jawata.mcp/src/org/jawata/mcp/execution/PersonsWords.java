@@ -17,14 +17,6 @@ public final class PersonsWords {
 
     private static final Map<String, String> LAST = new ConcurrentHashMap<>();
 
-    /** The clock the age of a recorded release word is read by; a test sets it and puts the system clock back (28h-bugfixes 2b_1 item 7). */
-    private static volatile java.time.Clock clock = java.time.Clock.systemUTC();
-
-    /** Sets the clock the recorded release word's age is read by; the system clock is the default. */
-    public static void setClock(java.time.Clock to) {
-        clock = to;
-    }
-
     /** The release word the engine recorded for one key: when the person gave it, and the tag it named, if any. */
     private record Word(Instant at, Optional<String> tag) {
     }
@@ -50,10 +42,15 @@ public final class PersonsWords {
 
     /** Records the message the person typed to the conversation whose principal brain presents this key. */
     public static void said(String brainKey, String text) {
+        Instant at = Instant.now();
+        said(brainKey, text, at);
+    }
+
+    public static void said(String brainKey, String text, Instant at) {
         if (brainKey != null && !brainKey.isBlank() && text != null) {
             LAST.put(brainKey, text);
             if (RELEASE.matcher(text.toLowerCase(Locale.ROOT)).find()) {
-                RECORD.put(brainKey, new Word(clock.instant(), tagIn(text)));
+                RECORD.put(brainKey, new Word(at, tagIn(text)));
             }
         }
     }
@@ -74,7 +71,7 @@ public final class PersonsWords {
      */
     public static boolean recordedWordFits(String brainKey, String tag) {
         Word word = brainKey == null ? null : RECORD.get(brainKey);
-        if (word == null || !clock.instant().isBefore(word.at().plus(LIFETIME))) {
+        if (word == null || !Instant.now().isBefore(word.at().plus(LIFETIME))) {
             return false;
         }
         return word.tag().map(named -> withoutV(named).equals(withoutV(tag))).orElse(true);

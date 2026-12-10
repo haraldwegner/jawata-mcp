@@ -42,11 +42,6 @@ public final class SeatToolShapes {
         }, registry);
     }
 
-    /** The seats of one folder, as a test or a host without settings reads them. */
-    public static SeatToolShapes overFolder(Path seatsFolder, Supplier<ToolRegistry> registry) {
-        return new SeatToolShapes(() -> Optional.of(SeatFiles.read(seatsFolder)), registry);
-    }
-
     /** Answers the tools of the named seat, or the refusal that says why not. */
     public ToolResponse answer(String seat) {
         Optional<SeatFiles.Listing> listing = seats.get();

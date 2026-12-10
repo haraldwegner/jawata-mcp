@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The table of the named lists a seat's tools may name as a category.
@@ -15,7 +14,7 @@ import java.util.Set;
 public final class SeatCategories {
 
     /** The one shared table of the standard categories. */
-    private static final SeatCategories STANDARD = new SeatCategories(standardTable());
+    private static final SeatCategories STANDARD = of(standardTable());
 
     /** The named lists, keyed by category name without the at sign. */
     private final Map<String, List<String>> table;
@@ -79,10 +78,5 @@ public final class SeatCategories {
     /** Says whether the table holds the category. */
     public boolean knows(String category) {
         return category != null && table.containsKey(category);
-    }
-
-    /** Returns the category names, without the at sign. */
-    public Set<String> names() {
-        return Set.copyOf(table.keySet());
     }
 }

@@ -83,7 +83,7 @@ class LookupToolTest {
         Files.writeString(seats.resolve("test-manager.md"), "---\nname: test-manager\ntools: [compile_workspace, get_diagnostics, search_symbols, find_references, find_duplicate_code, find_tests, lookup]\n---\nbody\n");
         ToolRegistry registry = new ToolRegistry();
         registry.register(new LookupTool());
-        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.forEngine(() -> registry, () -> key -> org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING.equals(key) ? java.util.Optional.of(seats.toString()) : java.util.Optional.empty()));
 
         ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "test-manager"));
         assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
@@ -109,7 +109,7 @@ class LookupToolTest {
         Files.writeString(seats.resolve("mixed.md"), "---\nname: mixed\ntools: [lookup, @readers, Edit]\n---\nbody\n");
         ToolRegistry registry = new ToolRegistry();
         registry.register(new LookupTool());
-        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.forEngine(() -> registry, () -> key -> org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING.equals(key) ? java.util.Optional.of(seats.toString()) : java.util.Optional.empty()));
 
         ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "mixed"));
         assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
@@ -134,7 +134,7 @@ class LookupToolTest {
         Files.writeString(seats.resolve("odd.md"), "---\nname: odd\ntools: [zzz_unknown]\n---\nbody\n");
         ToolRegistry registry = new ToolRegistry();
         registry.register(new LookupTool());
-        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.forEngine(() -> registry, () -> key -> org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING.equals(key) ? java.util.Optional.of(seats.toString()) : java.util.Optional.empty()));
 
         ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "odd"));
         assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
@@ -148,7 +148,7 @@ class LookupToolTest {
         Files.writeString(seats.resolve("odd.md"), "---\nname: odd\ntools: [@nope]\n---\nbody\n");
         ToolRegistry registry = new ToolRegistry();
         registry.register(new LookupTool());
-        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.forEngine(() -> registry, () -> key -> org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING.equals(key) ? java.util.Optional.of(seats.toString()) : java.util.Optional.empty()));
 
         ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "odd"));
         assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
@@ -161,7 +161,7 @@ class LookupToolTest {
         Files.writeString(seats.resolve("test-manager.md"), "---\nname: test-manager\ntools: [lookup]\n---\nbody\n");
         ToolRegistry registry = new ToolRegistry();
         registry.register(new LookupTool());
-        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.forEngine(() -> registry, () -> key -> org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING.equals(key) ? java.util.Optional.of(seats.toString()) : java.util.Optional.empty()));
 
         ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "no-such-seat"));
         assertFalse(answer.isSuccess(), "an unknown seat was answered");
@@ -175,7 +175,7 @@ class LookupToolTest {
         Files.writeString(seats.resolve("quiet.md"), "---\nname: quiet\ntools: []\n---\nbody\n");
         ToolRegistry registry = new ToolRegistry();
         registry.register(new LookupTool());
-        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.forEngine(() -> registry, () -> key -> org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING.equals(key) ? java.util.Optional.of(seats.toString()) : java.util.Optional.empty()));
 
         ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "quiet"));
         assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
@@ -192,7 +192,7 @@ class LookupToolTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new LookupTool());
         int before = registry.getToolCount();
-        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.forEngine(() -> registry, () -> key -> org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING.equals(key) ? java.util.Optional.of(seats.toString()) : java.util.Optional.empty()));
 
         shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "test-manager"));
         assertEquals(before, registry.getToolCount(), "the kind changed the registry");
