@@ -2,6 +2,7 @@ package org.jawata.mcp.agent;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -31,13 +32,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * 28hb-216 (piece CAP): records the engine's own card sequence and team-list answers for a pm, its chief engineer and a developer, so the
  * Agent Control panel can be tested against real engine output. The stand-ins are threads that make the registry calls the engine makes for
  * them, in the engine's order; the principal's hire call is an echo streamed by the stand-in brain. Written without helper methods, by the
- * duplicate gate's instruction.
+ * duplicate gate's instruction. By default the captured sequence is compared with the tracked chat-view fixture (located by the property
+ * jawata.capture.fixture, else ../jawata-chat relative to the checkout root) and the test is skipped when that fixture is absent; the fixture
+ * is written only when the property jawata.capture.regenerate is true. Within one scenario the captured names are aliases of the fixture's names,
+ * one to one; the alias maps are cleared at each scenario, because each scenario draws its own names.
  */
 class EngineCardSequenceCaptureTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Path TEST_FOLDER = Path.of("/home/harald/CursorProjects/jawata-chat/packages/chat-view/test");
-    private static final String FIXTURE_NAME = "engine-card-sequence.jsonl";
     private static final String[] FIELDS = {"planId", "parentPlanId", "enginePlan", "seat", "name", "task", "state"};
 
     @Test
@@ -229,26 +231,17 @@ class EngineCardSequenceCaptureTest {
             }
         }
 
-        Path file;
-        if (Files.isDirectory(TEST_FOLDER)) {
-            file = TEST_FOLDER.resolve("fixtures").resolve(FIXTURE_NAME);
-            Files.createDirectories(file.getParent());
-        } else {
-            file = Files.createTempDirectory("engine-card-sequence").resolve(FIXTURE_NAME);
-            System.out.println("The chat-view test folder is absent: the sequence is written to " + file);
-        }
+        List<String> captured = new ArrayList<>();
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < lines.size(); i++) {
             lines.get(i).put("seq", i);
-            out.append(json.writeValueAsString(lines.get(i))).append('\n');
+            String text = json.writeValueAsString(lines.get(i));
+            captured.add(text);
+            out.append(text).append('\n');
         }
-        Files.writeString(file, out.toString(), StandardCharsets.UTF_8);
-
         List<JsonNode> rows = new ArrayList<>();
-        for (String text : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-            if (!text.isBlank()) {
-                rows.add(json.readTree(text));
-            }
+        for (String text : captured) {
+            rows.add(json.readTree(text));
         }
         boolean newPm = false;
         boolean newCe = false;
@@ -319,5 +312,74 @@ class EngineCardSequenceCaptureTest {
                     }
                 }
             });
+
+        Path path;
+        String override = System.getProperty("jawata.capture.fixture");
+        if (override != null && !override.isBlank()) {
+            path = Path.of(override);
+        } else {
+            Path root = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+            Path checkout = root;
+            while (checkout != null && !Files.isDirectory(checkout.resolve("org.jawata.mcp.tests"))) {
+                checkout = checkout.getParent();
+            }
+            path = (checkout == null ? root : checkout)
+                .resolve("../jawata-chat/packages/chat-view/test/fixtures/engine-card-sequence.jsonl").normalize();
+        }
+        if ("true".equals(System.getProperty("jawata.capture.regenerate"))) {
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, out.toString(), StandardCharsets.UTF_8);
+        }
+        assumeTrue(Files.isRegularFile(path), "fixture not found at " + path);
+        List<String> expected = Files.readAllLines(path, StandardCharsets.UTF_8);
+        int shared = Math.min(expected.size(), captured.size());
+        String failure = "";
+        Map<String, String> aliasFwd = new LinkedHashMap<>();
+        Map<String, String> aliasBack = new LinkedHashMap<>();
+        String previousScenario = null;
+        for (int i = 0; i < shared && failure.isEmpty(); i++) {
+            JsonNode wantLine = JSON.readTree(expected.get(i));
+            String scenarioHere = wantLine.path("scenario").asText();
+            if (!scenarioHere.equals(previousScenario)) {
+                aliasFwd.clear();
+                aliasBack.clear();
+                previousScenario = scenarioHere;
+            }
+            JsonNode wantNode = wantLine.path("name");
+            JsonNode gotNode = JSON.readTree(captured.get(i)).path("name");
+            String wantName = wantNode.isTextual() ? wantNode.asText() : "";
+            String gotName = gotNode.isTextual() ? gotNode.asText() : "";
+            if (!wantName.isBlank() && !gotName.isBlank()) {
+                String seenAs = aliasFwd.putIfAbsent(gotName, wantName);
+                String seenBy = aliasBack.putIfAbsent(wantName, gotName);
+                if (seenAs != null && !seenAs.equals(wantName)) {
+                    failure = "captured name [" + gotName + "] meets two fixture names [" + seenAs + "] and [" + wantName
+                        + "] at line " + (i + 1);
+                } else if (seenBy != null && !seenBy.equals(gotName)) {
+                    failure = "fixture name [" + wantName + "] meets two captured names [" + seenBy + "] and [" + gotName
+                        + "] at line " + (i + 1);
+                }
+            }
+            String aligned = captured.get(i);
+            if (failure.isEmpty() && !aliasFwd.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(" + String.join("|",
+                    aliasFwd.keySet().stream().map(java.util.regex.Pattern::quote).toList()) + ")\\b").matcher(aligned);
+                while (m.find()) {
+                    m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(aliasFwd.get(m.group(1))));
+                }
+                m.appendTail(sb);
+                aligned = sb.toString();
+            }
+            if (failure.isEmpty() && !expected.get(i).equals(aligned)) {
+                failure = "captured sequence differs from the fixture at line " + (i + 1)
+                    + ": expected [" + expected.get(i) + "] actual [" + aligned + "]";
+            }
+        }
+        if (failure.isEmpty() && expected.size() != captured.size()) {
+            failure = "captured sequence has " + captured.size() + " lines, the fixture " + expected.size()
+                + " (difference " + (captured.size() - expected.size()) + ")";
+        }
+        assertTrue(failure.isEmpty(), failure);
     }
 }

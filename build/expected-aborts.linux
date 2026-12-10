@@ -69,3 +69,6 @@ Gradle Tooling API tests skipped via jawata.skip.gradle=true
 #
 # DELETE THIS ENTRY when #18 is fixed. A green run then means something.
 [mcp#18] NOT RUN
+
+# 28hb-217: EngineCardSequenceCaptureTest skips when the jawata-chat fixture is not beside this checkout (CI has none); the skip is stated, not hidden.
+fixture not found at

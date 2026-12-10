@@ -17,3 +17,6 @@
 # point - a new skip is a decision, read before it is accepted.
 no embedder
 embedder unavailable
+
+# 28hb-217: EngineCardSequenceCaptureTest skips when the jawata-chat fixture is not beside this checkout (CI has none); the skip is stated, not hidden.
+fixture not found at

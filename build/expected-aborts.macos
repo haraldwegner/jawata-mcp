@@ -70,3 +70,6 @@ Mach-O/lldb unimplemented
 # Linux only (StopAllTest, the detached-script case). The cost, stated: here a program that detached itself survives stop-all,
 # which the 4.6.20 release notes say under known limits. Linux runs it.
 the marks are read on Linux
+
+# 28hb-217: EngineCardSequenceCaptureTest skips when the jawata-chat fixture is not beside this checkout (CI has none); the skip is stated, not hidden.
+fixture not found at

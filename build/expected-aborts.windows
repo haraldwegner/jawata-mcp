@@ -150,3 +150,6 @@ the marks are read on Linux
 # test run is TestCommands.runsTests, which TestCommandsTest runs on every system; Linux and macOS run the three cells.
 the stub is a POSIX script
 ls is a POSIX command
+
+# 28hb-217: EngineCardSequenceCaptureTest skips when the jawata-chat fixture is not beside this checkout (CI has none); the skip is stated, not hidden.
+fixture not found at
