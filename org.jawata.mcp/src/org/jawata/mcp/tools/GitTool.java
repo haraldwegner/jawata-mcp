@@ -238,6 +238,9 @@ public final class GitTool implements Tool {
             file.path("cleanBefore").asBoolean(false))));
         List<String> omitted = new ArrayList<>();
         answer.get().path("changesOmitted").forEach(name -> omitted.add(name.asText()));
+        List<TreeAttribution.OmittedFile> omittedFiles = new ArrayList<>();
+        answer.get().path(TreeAttribution.OmittedFile.ANSWER_KEY).forEach(row -> TreeAttribution.OmittedFile.fromAnswer(row)
+            .filter(one -> named.contains(one.path())).ifPresent(omittedFiles::add));
         List<String> strangers = named.stream()
             .filter(file -> changes.stream().noneMatch(change -> change.path().equals(file)) && !omitted.contains(file)).toList();
         if (!strangers.isEmpty()) {
@@ -245,7 +248,7 @@ public final class GitTool implements Tool {
                 "Nothing was thrown away.");
         }
         TakeBack.Result result = TakeBack.of(HostProcesses.system(), folder.toString(),
-            changes.stream().filter(change -> named.contains(change.path())).toList(), omitted.stream().filter(named::contains).toList());
+            changes.stream().filter(change -> named.contains(change.path())).toList(), omitted.stream().filter(named::contains).toList(), omittedFiles);
         Path top = Path.of(git(folder, "rev-parse", "--show-toplevel"));
         for (String file : result.putBack()) {
             org.jawata.mcp.execution.WrittenFiles.shared().forget(planId, top, file);

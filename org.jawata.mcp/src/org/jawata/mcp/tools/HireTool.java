@@ -39,6 +39,7 @@ import org.jawata.mcp.execution.SeatTree;
 import org.jawata.mcp.execution.SeatTree.Loaded;
 import org.jawata.mcp.execution.SelfEndpoint;
 import org.jawata.mcp.execution.ToolGateRunner;
+import org.jawata.mcp.execution.TreeAttribution;
 import org.jawata.mcp.execution.WriteContainment;
 import org.jawata.mcp.knowledge.ExperienceRetrieval.AreaMap;
 import org.jawata.mcp.knowledge.ExperienceStore;
@@ -1303,6 +1304,7 @@ public class HireTool extends NeutralTool {
                 return file;
             }).toList());
             data.put("changesOmitted", changes.omitted());
+                data.put(TreeAttribution.OmittedFile.ANSWER_KEY, changes.omittedFiles().stream().map(TreeAttribution.OmittedFile::toAnswer).toList());
         });
         // WHAT THE BRAIN DID, and the three absences are reported as absences. A brain that
         // published no dollar cost is not a brain that cost nothing — only one of the four does —
@@ -1532,7 +1534,7 @@ public class HireTool extends NeutralTool {
             changed.changed().map(files -> files.stream().filter(file -> !paths.contains(file)).toList()),
             changed.basis(),
             changed.changes().map(changes -> new org.jawata.mcp.execution.TreeAttribution.Changes(
-                changes.shown().stream().filter(row -> !paths.contains(row.path())).toList(), changes.omitted())));
+                changes.shown().stream().filter(row -> !paths.contains(row.path())).toList(), changes.omitted(), changes.omittedFiles())));
     }
 
     /**

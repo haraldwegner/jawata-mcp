@@ -39,6 +39,14 @@ public record GatedStep(int index, String tool, JsonNode gateArguments, JsonNode
         }
         Objects.requireNonNull(gateArguments,
             "gate arguments must be declared; pass an empty object to mean the tool name alone");
+        if (expect == null && gateArguments.isObject() && gateArguments.path("expect").isObject()) {
+            JsonNode inside = gateArguments.get("expect");
+            com.fasterxml.jackson.databind.node.ObjectNode kept =
+                ((com.fasterxml.jackson.databind.node.ObjectNode) gateArguments).deepCopy();
+            kept.remove("expect");
+            expect = inside;
+            gateArguments = kept;
+        }
     }
 
     public GatedStep(int index, String tool, JsonNode gateArguments) {

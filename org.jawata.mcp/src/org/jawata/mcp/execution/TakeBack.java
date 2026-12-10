@@ -56,6 +56,17 @@ public final class TakeBack {
      * @param omitted   the names of the files too large to carry
      */
     public static Result of(HostProcesses host, String directory, java.util.List<TreeAttribution.FileChange> changes, List<String> omitted) {
+        return of(host, directory, changes, omitted, List.of());
+    }
+
+    /**
+     * Puts back what the proposal's files allow, and decides each omitted file that has a row in {@code omittedFiles} by its git blob id: the
+     * file as it lies on disk now must be the file the hire left. An omitted file with no row is kept as too large to compare.
+     *
+     * @param omittedFiles what is known of the omitted files, one row per file, as the hire's answer holds them
+     */
+    public static Result of(HostProcesses host, String directory, java.util.List<TreeAttribution.FileChange> changes, List<String> omitted,
+        List<TreeAttribution.OmittedFile> omittedFiles) {
         List<String> putBack = new ArrayList<>();
         List<String> kept = new ArrayList<>();
         Path ran = null;
@@ -79,8 +90,62 @@ public final class TakeBack {
                 }
             }
         }
-        omitted.forEach(file -> kept.add(file + " (too large to compare, put it back yourself)"));
+        for (String file : omitted) {
+            java.util.Optional<TreeAttribution.OmittedFile> row = omittedFiles.stream().filter(one -> one.path().equals(file)).findFirst();
+            if (row.isEmpty()) {
+                kept.add(file + " (too large to compare, put it back yourself)");
+                continue;
+            }
+            String why = putBackOmitted(host, root, row.get());
+            if (why.isEmpty()) {
+                putBack.add(file);
+            } else {
+                kept.add(file + " (" + why + ")");
+            }
+        }
         return new Result(List.copyOf(putBack), List.copyOf(kept));
+    }
+
+    /** What stands for the blob id of a file whose id git could not give; it equals no blob id. */
+    private static final String UNREADABLE = "<git could not hash it>";
+
+    /**
+     * Puts back one omitted file whose facts the hire's answer holds, deciding by blob id; the empty string when it was, otherwise the reason it
+     * was not.
+     */
+    private static String putBackOmitted(HostProcesses host, Path root, TreeAttribution.OmittedFile row) {
+        if (root == null || !Files.isDirectory(root)) {
+            return "the folder the hire ran in is not known";
+        }
+        if (!row.cleanBefore()) {
+            return "you had changes in it before the hire ran";
+        }
+        Path file = root.resolve(row.path()).normalize();
+        if (!file.startsWith(root.normalize())) {
+            return "its path leaves the hire's folder";
+        }
+        try {
+            String now = null;
+            if (Files.isRegularFile(file)) {
+                HostProcessOutcome hashed = host.run(HostCommand.of(List.of("git", "hash-object", "--", row.path())).in(root));
+                now = hashed.succeeded() && !hashed.output().trim().isEmpty() ? hashed.output().trim() : UNREADABLE;
+            }
+            if (UNREADABLE.equals(now) || !java.util.Objects.equals(now, row.blobAfter())) {
+                return "it has changed since the hire";
+            }
+            if (row.createdByRun()) {
+                Files.deleteIfExists(file);
+                return "";
+            }
+            HostProcessOutcome outcome = host.run(HostCommand.of(List.of("git", "checkout", "HEAD", "--", row.path())).in(root));
+            return outcome.succeeded() ? "" : "git could not put it back";
+        } catch (IOException | RuntimeException e) {
+            log.log(Level.WARNING, "could not put back " + row.path() + " in " + root, e);
+            return "git could not put it back";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "it was interrupted";
+        }
     }
 
     /** Puts one file back; the empty string when it was, otherwise the reason it was not. */

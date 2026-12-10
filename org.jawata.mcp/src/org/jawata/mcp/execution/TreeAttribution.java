@@ -130,7 +130,42 @@ public final class TreeAttribution {
     }
 
     /** What the run changed file by file: the files whose texts fit, and the names of those that did not (too large, or not text). */
-    public record Changes(List<FileChange> shown, List<String> omitted) {
+    public record Changes(List<FileChange> shown, List<String> omitted, List<OmittedFile> omittedFiles) {
+
+        public Changes(List<FileChange> shown, List<String> omitted) {
+            this(shown, omitted, List.of());
+        }
+    }
+
+    /**
+     * What is known about one changed file whose text is too large to carry, taken when the hire ends: whether the file held nothing but HEAD
+     * before the run ({@code cleanBefore}: the census had no entry for it), whether the run created it (its census reading starts with
+     * {@code ??}), and its git blob id as the run left it ({@code blobAfter}, null when the file is gone or git could not say).
+     */
+    public record OmittedFile(String path, boolean cleanBefore, boolean createdByRun, String blobAfter) {
+
+        /** The key of the hire's answer that holds one row per omitted file. */
+        public static final String ANSWER_KEY = "changesOmittedFiles";
+
+        /** This record as one row of the hire's answer. */
+        public Map<String, Object> toAnswer() {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("path", path);
+            row.put("cleanBefore", cleanBefore);
+            row.put("createdByRun", createdByRun);
+            row.put("blobAfter", blobAfter);
+            return row;
+        }
+
+        /** The record a row of the hire's answer holds, or empty when the row names no path. */
+        public static Optional<OmittedFile> fromAnswer(com.fasterxml.jackson.databind.JsonNode row) {
+            if (row == null || row.path("path").asText("").isBlank()) {
+                return Optional.empty();
+            }
+            com.fasterxml.jackson.databind.JsonNode blob = row.path("blobAfter");
+            return Optional.of(new OmittedFile(row.path("path").asText(), row.path("cleanBefore").asBoolean(false),
+                row.path("createdByRun").asBoolean(false), blob.isMissingNode() || blob.isNull() ? null : blob.asText()));
+        }
     }
 
     /**
@@ -143,6 +178,7 @@ public final class TreeAttribution {
         }
         List<FileChange> shown = new ArrayList<>();
         List<String> omitted = new ArrayList<>();
+        List<OmittedFile> omittedFiles = new ArrayList<>();
         Path root = repositoryRoot(host, directory);
         for (String path : changed) {
             String reading = now.get(path);
@@ -153,6 +189,7 @@ public final class TreeAttribution {
                 newText = Files.exists(file) ? Files.readString(file) : null;
             } catch (java.io.IOException | RuntimeException e) {
                 omitted.add(path);
+                omittedFiles.add(omittedFileOf(path, reading, root));
                 continue;
             }
             boolean fits = (oldText == null || oldText.length() <= FILE_TEXT_LIMIT) && (newText == null || newText.length() <= FILE_TEXT_LIMIT);
@@ -161,9 +198,33 @@ public final class TreeAttribution {
                 shown.add(new FileChange(path, oldText, newText, !before.containsKey(path)));
             } else {
                 omitted.add(path);
+                omittedFiles.add(omittedFileOf(path, reading, root));
             }
         }
-        return Optional.of(new Changes(List.copyOf(shown), List.copyOf(omitted)));
+        return Optional.of(new Changes(List.copyOf(shown), List.copyOf(omitted), List.copyOf(omittedFiles)));
+    }
+
+    /** The facts kept about a changed file that is not shown: clean before the run, created by it, and its blob id as the run left it. */
+    private OmittedFile omittedFileOf(String path, String reading, Path root) {
+        return new OmittedFile(path, !before.containsKey(path), reading != null && reading.startsWith("??"), blobAfter(path, root));
+    }
+
+    /** The git blob id of the file as it lies now, from {@code git hash-object} in the top folder; null when the file is gone or git cannot say. */
+    private String blobAfter(String path, Path root) {
+        try {
+            if (!Files.isRegularFile(root.resolve(path))) {
+                return null;
+            }
+            HostProcessOutcome outcome = host.run(HostCommand.of(List.of("git", "hash-object", "--", path)).in(root));
+            String blob = outcome.succeeded() ? outcome.output().trim() : "";
+            return blob.isEmpty() ? null : blob;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "could not hash " + path + " in " + root, e);
+            return null;
+        }
     }
 
     /**
@@ -307,7 +368,7 @@ public final class TreeAttribution {
                 .map(one -> one.replace('\\', '/'))
                 .anyMatch(one -> one.equals(path) || one.endsWith("/" + path));
             return new Attribution(changed.map(files -> files.stream().filter(named).toList()), basis,
-                changes.map(rows -> new Changes(rows.shown().stream().filter(row -> named.test(row.path())).toList(), rows.omitted())));
+                changes.map(rows -> new Changes(rows.shown().stream().filter(row -> named.test(row.path())).toList(), rows.omitted(), rows.omittedFiles())));
         }
     }
 }
