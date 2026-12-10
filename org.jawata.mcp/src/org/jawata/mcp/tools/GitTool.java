@@ -30,7 +30,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 /**
  * Committing a finished step and releasing (Sprint 28h, D57 (j)). His words: <i>"Commit, push or tag code changes -> Who does this? I do not
  * want to use gh by myself?"</i> The pm commits each step through this tool, only after the step's checks passed and only the files the step's
- * hire produced; main releases through it, only on his release word: the branch is pushed, the tag made and pushed, and the release published.
+ * hire produced, or, with files instead of a plan id, exactly the files named; main releases through it, only on his release word: the branch is pushed, the tag made and pushed, and the release published.
  * Both refuse an AI agent as author or co-author, because an attribution that reaches the remote cannot be taken back. A third action, discard,
  * puts back single files a hire changed, for the caller that issued the hire.
  */
@@ -75,6 +75,7 @@ public final class GitTool implements Tool {
             Commit a step that passed its checks, or release on the person's release word. No other git write.
 
             USAGE: git(action="commit",  folder="/abs/repo", planId="<the hire's plan id>", message="...")
+                   git(action="commit",  folder="/abs/repo", files=["path", ...], message="...")
                    git(action="release", folder="/abs/repo", tag="v1.2.3", notes="..." [, publish=true])
                    git(action="discard", folder="/abs/repo-or-hire-folder", planId="<the hire's plan id>", files=["path", ...])
                    git(action="bump", folder="/abs/repo", version="4.6.37")
@@ -86,6 +87,7 @@ public final class GitTool implements Tool {
             fromCensus; one another hire wrote or another running hire claims stays uncommitted, listed under leftOut, and a change the hire
             did not report is never taken. One that another hire still running also wrote refuses the commit. The author is the repository's own configured person. A refusal names each check that
             did not pass; recheck=true runs the open checks again on the files as they stand and commits when they pass.
+            commit with files=[...] instead of planId: commits exactly the named files (absolute, or from the repository's top folder), whether or not a hire wrote them; refused for a path outside the repository or one git shows no change for.
             release: only when the person's own last message is the order, "/release" (with a tag or notes after it) or the word "release"
             alone (at most with "please", "it" or "now"), never a sentence that only mentions a release; refused while any unpushed commit names an AI agent as author
             or co-author. Pushes the branch to its upstream, makes the annotated tag and pushes it, and with publish (default true) publishes
@@ -106,7 +108,7 @@ public final class GitTool implements Tool {
         properties.put("planId", Map.of("type", "string", "description", "commit, discard: the plan id of the hire whose step is committed, or whose files are put back."));
         properties.put("message", Map.of("type", "string", "description", "commit: the commit message."));
         properties.put("files", Map.of("type", "array", "items", Map.of("type", "string"), "description",
-            "discard: the files to put back, as the hire's changes name them (paths from the repository's top folder)."));
+            "commit: with files instead of planId, the files to commit, exactly those (absolute paths or paths from the repository's top folder); discard: the files to put back, as the hire's changes name them (paths from the repository's top folder)."));
         properties.put("recheck", Map.of("type", "boolean", "description",
             "commit: when checks of the plan did not pass, run those checks again on the files as they stand; commit if they all pass."));
         properties.put("tag", Map.of("type", "string", "description", "release: the tag to make, such as v1.2.3."));
@@ -240,6 +242,17 @@ public final class GitTool implements Tool {
     private ToolResponse commit(Path folder, JsonNode arguments) throws IOException, InterruptedException {
         String planId = arguments.path("planId").asText("");
         String message = arguments.path("message").asText("");
+        JsonNode named = arguments.path("files");
+        boolean withFiles = named.isArray() && !named.isEmpty();
+        if (withFiles && !planId.isBlank()) {
+            return ToolResponse.invalidParameter("files", "a commit takes either the plan id or the files to commit, not both: give the plan id, or the files");
+        }
+        if (withFiles && message.isBlank()) {
+            return ToolResponse.invalidParameter("message", "a commit needs a message");
+        }
+        if (withFiles) {
+            return commitNamed(folder, named, message);
+        }
         if (planId.isBlank() || message.isBlank()) {
             return ToolResponse.invalidParameter(planId.isBlank() ? "planId" : "message", "a commit needs the hire's plan id and a message");
         }
@@ -355,6 +368,56 @@ public final class GitTool implements Tool {
         if (!fromCensus.isEmpty()) {
             data.put("fromCensus", fromCensus);
         }
+        return ToolResponse.success(data);
+    }
+
+    /**
+     * Commits exactly the named files (28hb-218), whether or not a hire wrote them: no plan is read and no hire's checks are asked. Each entry
+     * is an absolute path or a path from the repository's top folder. One path outside the repository, or one git shows no change for, refuses
+     * the whole call.
+     */
+    private ToolResponse commitNamed(Path folder, JsonNode named, String message) throws IOException, InterruptedException {
+        Optional<String> attributed = agentIn(message);
+        if (attributed.isPresent()) {
+            return refused("AGENT_ATTRIBUTION", "the message names an AI agent as co-author: " + attributed.get());
+        }
+        Optional<String> author = agentAuthor(folder);
+        if (author.isPresent()) {
+            return refused("AGENT_ATTRIBUTION", "the repository's configured author is an AI agent: " + author.get());
+        }
+        Path top = Path.of(git(folder, "rev-parse", "--show-toplevel"));
+        List<String> own = new ArrayList<>();
+        for (JsonNode entry : named) {
+            Path resolved = top.resolve(entry.asText()).normalize();
+            if (!resolved.startsWith(top)) {
+                return refused("OUTSIDE_REPOSITORY", entry.asText() + " lies outside the repository " + top + ", so nothing is committed");
+            }
+            own.add(top.relativize(resolved).toString().replace('\\', '/'));
+        }
+        List<String> untracked = lines(git(top, "ls-files", "--others", "--exclude-standard"));
+        List<String> changed = new ArrayList<>(lines(git(top, "diff", "--name-only", "HEAD")));
+        changed.addAll(untracked);
+        for (String file : own) {
+            if (!changed.contains(file)) {
+                return refused("NOT_A_CHANGE", file + " is not a change git knows (it is not modified, deleted or new and unignored), so nothing is committed");
+            }
+        }
+        List<String> changedOutside = new ArrayList<>(changed);
+        changedOutside.removeAll(own);
+        Optional<CommitCompiles.Refusal> notCompiling = CommitCompiles.refusal(engineTools.get(), top, own, changedOutside,
+            file -> untracked.contains(file) ? null : changedLines(git(top, "diff", "-U0", "HEAD", "--", file)));
+        if (notCompiling.isPresent()) {
+            return refused(notCompiling.get().code(), notCompiling.get().why());
+        }
+        List<String> add = new ArrayList<>(List.of("add", "--"));
+        add.addAll(own);
+        git(top, add.toArray(String[]::new));
+        List<String> commit = new ArrayList<>(List.of("commit", "-q", "-m", message, "--"));
+        commit.addAll(own);
+        git(top, commit.toArray(String[]::new));
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("commit", git(top, "rev-parse", "HEAD"));
+        data.put("files", own);
         return ToolResponse.success(data);
     }
 

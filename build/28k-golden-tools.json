@@ -3907,7 +3907,7 @@
      "type": "string"
     },
     "files": {
-     "description": "discard: the files to put back, as the hire's changes name them (paths from the repository's top folder).",
+     "description": "commit: with files instead of planId, the files to commit, exactly those (absolute paths or paths from the repository's top folder); discard: the files to put back, as the hire's changes name them (paths from the repository's top folder).",
      "items": {
       "type": "string"
      },
