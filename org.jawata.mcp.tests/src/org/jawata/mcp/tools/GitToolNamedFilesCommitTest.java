@@ -186,4 +186,21 @@ class GitToolNamedFilesCommitTest {
         assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
         assertEquals("D\ta.txt", gitIn("show", "--name-status", "--format=", "HEAD"), "the commit did not delete the file");
     }
+
+    @Test
+    @DisplayName("28hb-219: a named-files commit with a blank message is refused as an invalid parameter naming message, and nothing is committed")
+    void aBlankMessageIsRefusedForNamedFiles() throws Exception {
+        Files.writeString(repo.resolve("b.txt"), "main's note\n");
+        String before = gitIn("rev-parse", "HEAD");
+
+        ObjectNode arguments = JSON.createObjectNode().put("action", "commit").put("folder", repo.toString()).put("message", "");
+        arguments.putArray("files").add("b.txt");
+        ToolResponse refused = tool.execute(arguments);
+
+        assertFalse(refused.isSuccess());
+        assertEquals("INVALID_PARAMETER", refused.getError().getCode());
+        assertTrue(refused.getError().getMessage().contains("message"), "the answer does not name message: " + refused.getError().getMessage());
+        assertEquals(before, gitIn("rev-parse", "HEAD"), "a commit was made with a blank message");
+        assertTrue(gitIn("status", "--porcelain").contains("b.txt"), "the changed file is no longer uncommitted");
+    }
 }

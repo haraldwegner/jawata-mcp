@@ -1409,9 +1409,10 @@ public final class HireRegistry {
      * id is its own plan id, so a lead stops the hires under it and never another lead's.
      */
     public boolean mayBeStoppedBy(String planId, String callerId) {
+        String session = callerId != null && isRoot(callerId) ? issuedBy.get(callerId) : null;
         String above = issuedBy.get(planId);
         for (int steps = 0; steps < 16 && above != null; steps++) {
-            if (above.equals(callerId)) {
+            if (above.equals(callerId) || (session != null && !session.isEmpty() && above.equals(session))) {
                 return true;
             }
             above = above.isEmpty() ? null : issuedBy.get(above);
