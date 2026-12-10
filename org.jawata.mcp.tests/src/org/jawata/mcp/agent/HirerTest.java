@@ -136,6 +136,30 @@ class HirerTest {
     }
 
     @Test
+    @DisplayName("28hb-202 P2: the allowlist of a developer holds every engine tool and each of the four editors of the one table, NotebookEdit among them")
+    void aDeveloperHoldsEveryEditorOfTheOneTable() {
+        List<String> developer = hirer(Map.of()).allowlist("developer", ENGINE_TOOLS);
+
+        assertTrue(developer.containsAll(ENGINE_TOOLS), developer.toString());
+        for (String editor : List.of("Edit", "Write", "MultiEdit", "NotebookEdit")) {
+            assertTrue(developer.contains(editor), "a developer has no " + editor + ": " + developer);
+        }
+    }
+
+    @Test
+    @DisplayName("28hb-202 P2: the allowlist of a lead or a reviewer holds none of the four editors")
+    void leadsAndReviewersHoldNoEditor() {
+        Hirer hirer = hirer(Map.of());
+
+        for (String seat : List.of("chief-engineer", "architect")) {
+            List<String> allowed = hirer.allowlist(seat, ENGINE_TOOLS);
+            for (String editor : List.of("Edit", "Write", "MultiEdit", "NotebookEdit")) {
+                assertFalse(allowed.contains(editor), seat + " was given " + editor + ": " + allowed);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("D10: per-role figures are totals over the hire records, and only the two edit measures count anything against a role")
     void figuresAreComputedPerRoleFromTheRecords() {
         List<RoleFigures> figures = RoleFigures.of(List.of(

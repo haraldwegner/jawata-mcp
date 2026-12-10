@@ -21,7 +21,7 @@ class SeatChainReadinessTest {
 
     private static SeatSettings.Seat seat(String name, boolean on) {
         return new SeatSettings.Seat(name, Optional.empty(), "", on, "", Optional.empty(), Optional.of("pm"), "worker", Optional.empty(), "", false,
-            false, false, false);
+            false, false, false, "", List.of());
     }
 
     private static Map<String, String> choice(String seat, String brain) {

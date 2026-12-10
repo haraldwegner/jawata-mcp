@@ -28,11 +28,19 @@ public interface SeatSettings {
      * @param placed      whether the person gave it a place in the workflow: what a screen's Back to default takes back
      * @param acceptsUncontainedWrites whether the seat's file accepts a brain whose writes are held only by an instruction to the model;
      *                    the seat file's own word, read when a brain is picked per run; a stored choice of such a brain is taken as the consent (28h z56)
-     * @param changesCode whether the seat's file says the seat changes code: a screen warns that a brain whose writes only an instruction holds
-     *                    cannot be kept from writing, on a seat for which this is false, and offers the brain all the same
+     * @param editsFiles  whether the seat's effective tool list holds one of the program's own file editors: a screen warns that a brain whose
+     *                    writes only an instruction holds cannot be kept from writing, on a seat for which this is false, and offers the brain all the same
+     * @param about       the short explanation of the seat for the person, from the seat file's about line, unquoted; empty when the file has none;
+     *                    it decides nothing
+     * @param tools       the seat file's tools list as written, categories not expanded; immutable
      */
     record Seat(String name, Optional<String> command, String purpose, boolean on, String brain, Optional<String> model, Optional<String> parent,
-        String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean changesCode) {
+        String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean editsFiles, String about, List<String> tools) {
+
+        /** The list is copied, so a seat is not changed by whoever built it. */
+        public Seat {
+            tools = List.copyOf(tools);
+        }
     }
 
     /**

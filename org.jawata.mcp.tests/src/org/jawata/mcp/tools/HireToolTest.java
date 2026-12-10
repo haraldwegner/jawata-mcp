@@ -88,7 +88,9 @@ class HireToolTest {
     /** The same seat, switched to the brain that CANNOT be told which tools to attach. */
     /** A brain whose writes are held only by an instruction: the hire runs and its answer carries a warning. */
     private static final String CURSOR_SEAT_WITHOUT_OPT_IN = CATALOGUER_SEAT
-        .replace("brain: claude-code", "brain: cursor");
+        .replace("brain: claude-code", "brain: cursor")
+        .replace("tools: [inspect, search_symbols, analyze, experience]",
+            "tools: [inspect, search_symbols, analyze]");
 
     private static final String CURSOR_SEAT = CURSOR_SEAT_WITHOUT_OPT_IN
         .replace("brain: cursor", "brain: cursor\naccepts_uncontained_writes: true");
@@ -858,14 +860,17 @@ class HireToolTest {
     @Test
     @DisplayName("S18a (D51): a seat tree that breaks a rule is refused as a whole: the hire goes by the signed tree and its answer names the broken rule")
     void aRefusedTreeIsNamedInTheHireAnswer() throws Exception {
-        String lead = CATALOGUER_SEAT.replaceFirst("---\n", "---\nparent: pm\nrole: lead\ntools: [rename_symbol]\nchanges_code: true\n");
+        // The fixture's own tools line is replaced (with two such lines the file's last one wins). The registry here publishes no
+        // code-changing tool, so the broken rule is the brain's own editor Write in a lead's list, which needs none.
+        String lead = CATALOGUER_SEAT.replaceFirst("(?m)^tools:.*$", "tools: [Write]").replaceFirst("---\n", "---\nparent: pm\nrole: lead\n");
+        assertTrue(lead.contains("tools: [Write]"), "premise: the fixture has a tools line to replace");
         ObjectNode args = (ObjectNode) hireArgs(seatFile(lead));
         args.put("hirer", "chief-engineer");
 
         ToolResponse response = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate()).execute(args);
 
         assertTrue(response.isSuccess(), "the signed tree is in force, and by it the chief engineer hires the cataloguer: " + response.getError());
-        assertTrue(String.valueOf(dataOf(response).get("seatTreeRefused")).contains("changes_code"), String.valueOf(dataOf(response)));
+        assertTrue(String.valueOf(dataOf(response).get("seatTreeRefused")).contains("'Write', a tool that changes code"), String.valueOf(dataOf(response)));
     }
 
     @Test
@@ -1389,8 +1394,7 @@ class HireToolTest {
         // THE CONTROL: a seat that says it changes code and names the changing tool itself keeps it.
         StandsIn spy2 = new StandsIn(host, aBrainThatAnswers());
         toolWith(spy2, events, aRegistryWithAChangingOperation()).execute(hireArgs(seatFile(
-            CATALOGUER_SEAT.replace("tools: [inspect,", "tools: [extract, inspect,")
-                .replace("name: cataloguer", "name: cataloguer\nchanges_code: true"))));
+            CATALOGUER_SEAT.replace("tools: [inspect,", "tools: [extract, inspect, Edit,"))));
 
         // ... and one that does NOT say so loses it even though its list names it (architect watch, C10:
         // the seat answers for what it may change, so a tool list cannot grant it).
@@ -1399,9 +1403,12 @@ class HireToolTest {
             CATALOGUER_SEAT.replace("tools: [inspect,", "tools: [extract, inspect,"))));
 
         assertAll(
-            () -> assertTrue(spy3.asked().indexOf("--disallowedTools") >= 0
+            // a seat that names a changing tool is shown it, whether or not it edits: the list is the only input (the changes_code flag is gone)
+            () -> assertFalse(spy3.asked().indexOf("--disallowedTools") >= 0
                     && spy3.asked().lastIndexOf("mcp__jawata__extract") > spy3.asked().indexOf("--disallowedTools"),
-                "a seat not declared as changing code loses the tool it names: " + spy3.asked()),
+                "a seat that names a changing tool hides it: " + spy3.asked()),
+            () -> assertTrue(spy3.asked().contains("mcp__jawata__extract"),
+                "a seat that names a changing tool is shown it: " + spy3.asked()),
             () -> assertTrue(hidden >= 0, "the changing fixture 'extract' is hidden: " + argv),
             () -> assertEquals("mcp__jawata__extract", argv.get(hidden + 1), argv.toString()),
             () -> assertFalse(argv.contains("mcp__jawata__compile_workspace")
@@ -1450,8 +1457,11 @@ class HireToolTest {
         ToolResponse refusedOrRan = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate())
             .execute(hireArgs(seatFile(agy)));
         Map<String, Object> antigravity = refusedOrRan.isSuccess() ? dataOf(refusedOrRan) : Map.of();
+        // experience takes a seat out of plan mode (SeatHire#planMode), and plan mode is what contains claude here
+        String claudeSeat = CATALOGUER_SEAT.replace("tools: [inspect, search_symbols, analyze, experience]",
+            "tools: [inspect, search_symbols, analyze]");
         Map<String, Object> claude = dataOf(toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate())
-            .execute(hireArgs(seatFile(CATALOGUER_SEAT))));
+            .execute(hireArgs(seatFile(claudeSeat))));
 
         assertAll(
             () -> assertTrue(refusedOrRan.isSuccess(), "the hire on antigravity was refused: " + refusedOrRan.getError()),

@@ -88,7 +88,7 @@ public final class SeatTree {
         }
     }
 
-    private static final Set<String> BRAIN_EDITORS = Set.of("Edit", "Write", "MultiEdit");
+    private static final Set<String> BRAIN_EDITORS = ProgramOwnTools.EDITORS;
 
     private static final java.util.logging.Logger LOG = java.util.logging.Logger.getLogger(SeatTree.class.getName());
 
@@ -256,7 +256,10 @@ public final class SeatTree {
         return false;
     }
 
-    /** A seat that is not a worker lists no tool that changes code and does not set {@code changes_code}. */
+    /**
+     * A seat that is not a worker lists no tool that changes code, neither by name nor through a category it names; its {@code tools} list
+     * is the one rule and {@code changes_code} is not read. A category the table does not hold is refused by name.
+     */
     private static void checkCode(Map<String, Declaration> declared, Map<String, SeatFiles.SeatFile> files, Set<String> codeChangingTools,
             List<String> refusals) {
         for (Map.Entry<String, Declaration> entry : declared.entrySet()) {
@@ -265,11 +268,11 @@ public final class SeatTree {
                 continue;
             }
             String role = entry.getValue().role().spelling();
-            if (Frontmatter.readSwitch("changes_code", file.front().get("changes_code"), false)) {
-                refusals.add(entry.getKey() + ": it is a " + role + " and its file sets changes_code, but only a worker may change code");
-            }
+            java.util.function.Predicate<String> holdsCode = name -> codeChangingTools.contains(name) || BRAIN_EDITORS.contains(name);
             for (String tool : Frontmatter.list(file.front().get("tools"))) {
-                if (codeChangingTools.contains(tool) || BRAIN_EDITORS.contains(tool)) {
+                if (tool.startsWith("@") && !SeatCategories.standard().knows(tool.substring(1))) {
+                    refusals.add(entry.getKey() + ": unknown category " + tool);
+                } else if (SeatCategories.standard().expand(List.of(tool)).stream().anyMatch(holdsCode)) {
                     refusals.add(entry.getKey() + ": it is a " + role + " and its file lists '" + tool + "', a tool that changes code, but only a worker may hold one");
                 }
             }

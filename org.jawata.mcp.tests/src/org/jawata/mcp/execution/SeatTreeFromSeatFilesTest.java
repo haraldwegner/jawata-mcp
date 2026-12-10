@@ -139,15 +139,67 @@ class SeatTreeFromSeatFilesTest {
     }
 
     @Test
-    @DisplayName("a reviewer that sets changes_code or lists the brain's editor is refused")
+    @DisplayName("a reviewer that lists the brain's editor is refused")
     void aReviewerChangesNoCode() throws IOException {
-        seat("architect", "changes_code: true\n");
         seat("ux", "tools: [Write]\n");
 
         SeatTree.Loaded loaded = load();
 
-        assertTrue(loaded.refusals().stream().anyMatch(line -> line.startsWith("architect:") && line.contains("changes_code")), loaded.refusals().toString());
         assertTrue(loaded.refusals().stream().anyMatch(line -> line.startsWith("ux:") && line.contains("Write")), loaded.refusals().toString());
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4b1: changes_code is ignored, a reviewer's list is the one rule: changes_code true with no editor listed is not refused")
+    void changesCodeIsNoLongerRead() throws IOException {
+        seat("architect", "changes_code: true\ntools: [inspect]\n");
+
+        SeatTree.Loaded loaded = load();
+
+        assertFalse(loaded.refused(), loaded.refusals().toString());
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4b1: a reviewer whose tools list the category @editors is refused, naming the entry as written")
+    void aReviewerListingTheEditorsCategoryIsRefused() throws IOException {
+        seat("ux", "tools: [@editors]\n");
+
+        SeatTree.Loaded loaded = load();
+
+        assertTrue(loaded.refused(), loaded.refusals().toString());
+        assertTrue(loaded.refusals().stream().anyMatch(line -> line.startsWith("ux:") && line.contains("@editors")), loaded.refusals().toString());
+        assertEquals(SeatTree.standard().declarations(), loaded.tree().declarations(), "a refused tree is replaced by the signed one");
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4b1: a lead whose tools list the category @readers is not refused")
+    void aLeadListingTheReadersCategoryIsNotRefused() throws IOException {
+        seat("pm", "tools: [@readers]\n");
+
+        SeatTree.Loaded loaded = load();
+
+        assertFalse(loaded.refused(), loaded.refusals().toString());
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4b1: a reviewer whose tools list a category the table does not hold is refused with its name, and no exception escapes")
+    void anUnknownCategoryInAReviewersToolsIsRefused() throws IOException {
+        seat("ux", "tools: [@nope]\n");
+
+        SeatTree.Loaded loaded = load();
+
+        assertTrue(loaded.refused(), loaded.refusals().toString());
+        assertTrue(loaded.refusals().stream().anyMatch(line -> line.startsWith("ux:") && line.contains("unknown category @nope")), loaded.refusals().toString());
+    }
+
+    @Test
+    @DisplayName("28hb-202 P2: a reviewer whose tools list NotebookEdit, an editor of the one table, is refused like one that lists Write")
+    void aReviewerListingNotebookEditIsRefused() throws IOException {
+        seat("ux", "tools: [NotebookEdit]\n");
+
+        SeatTree.Loaded loaded = load();
+
+        assertTrue(loaded.refused(), loaded.refusals().toString());
+        assertTrue(loaded.refusals().stream().anyMatch(line -> line.startsWith("ux:") && line.contains("NotebookEdit")), loaded.refusals().toString());
     }
 
     @Test

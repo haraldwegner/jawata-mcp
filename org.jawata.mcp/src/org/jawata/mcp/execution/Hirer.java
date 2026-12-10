@@ -96,10 +96,10 @@ public final class Hirer {
         }
     }
 
-    private static final Set<String> BRAIN_EDITORS = Set.of("Edit", "Write", "MultiEdit");
+    private static final Set<String> BRAIN_EDITORS = ProgramOwnTools.EDITORS;
 
     /** The web tools only main, the principal seat, is allowed besides the engine's tools: a web search and a page fetch, never a shell. */
-    private static final Set<String> MAIN_WEB_TOOLS = Set.of("WebSearch", "WebFetch");
+    private static final Set<String> MAIN_WEB_TOOLS = ProgramOwnTools.WEB;
 
     private final SeatTree tree;
     private final Map<String, Brain> brains;

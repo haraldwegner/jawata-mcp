@@ -103,6 +103,59 @@ class LookupToolTest {
     }
 
     @Test
+    @DisplayName("28hb-202 P5 (E): a category in a seat's list answers its names as own rows marked with the category, beside a published tool and a plain own name")
+    @SuppressWarnings("unchecked")
+    void aCategoryInTheListAnswersItsNamesAsOwnRowsMarkedWithTheCategory(@TempDir Path seats) throws Exception {
+        Files.writeString(seats.resolve("mixed.md"), "---\nname: mixed\ntools: [lookup, @readers, Edit]\n---\nbody\n");
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new LookupTool());
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+
+        ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "mixed"));
+        assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
+        Map<String, Object> data = (Map<String, Object>) answer.getData();
+        List<Map<String, Object>> tools = (List<Map<String, Object>>) data.get("tools");
+        assertEquals(List.of("lookup", "Read", "Glob", "Grep", "Edit"), tools.stream().map(row -> row.get("name")).toList());
+        assertEquals(5, data.get("count"));
+        assertTrue(tools.get(0).containsKey("inputSchema"), "a published tool keeps its published shape");
+        assertFalse(tools.get(0).containsKey("fromCategory"));
+        for (int i = 1; i <= 3; i++) {
+            assertEquals("own", tools.get(i).get("kind"), String.valueOf(tools.get(i)));
+            assertEquals("@readers", tools.get(i).get("fromCategory"), String.valueOf(tools.get(i)));
+        }
+        assertEquals("own", tools.get(4).get("kind"));
+        assertFalse(tools.get(4).containsKey("fromCategory"), "Edit was written by name");
+    }
+
+    @Test
+    @DisplayName("28hb-202 P5 (F): a name nobody publishes and the program does not own is still answered as not published")
+    @SuppressWarnings("unchecked")
+    void aNameNobodyPublishesIsStillAnsweredAsNotPublished(@TempDir Path seats) throws Exception {
+        Files.writeString(seats.resolve("odd.md"), "---\nname: odd\ntools: [zzz_unknown]\n---\nbody\n");
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new LookupTool());
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+
+        ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "odd"));
+        assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
+        assertEquals(List.of(Map.of("name", "zzz_unknown", "published", false)), ((Map<String, Object>) answer.getData()).get("tools"));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P5 (G): a category the table does not know is answered as an unknown category row and does not throw")
+    @SuppressWarnings("unchecked")
+    void anUnknownCategoryIsAnsweredAsARowAndDoesNotThrow(@TempDir Path seats) throws Exception {
+        Files.writeString(seats.resolve("odd.md"), "---\nname: odd\ntools: [@nope]\n---\nbody\n");
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new LookupTool());
+        LookupTool shaped = new LookupTool(org.jawata.mcp.execution.SeatToolShapes.overFolder(seats, () -> registry));
+
+        ToolResponse answer = shaped.execute(JSON.createObjectNode().put("kind", "seat_tools").put("seat", "odd"));
+        assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
+        assertEquals(List.of(Map.of("name", "@nope", "kind", "category", "known", false)), ((Map<String, Object>) answer.getData()).get("tools"));
+    }
+
+    @Test
     @DisplayName("28h 2b_1 item 4 (b): an unknown seat is refused, and the refusal names the known seat")
     void anUnknownSeatIsRefusedAndNamesTheKnownSeat(@TempDir Path seats) throws Exception {
         Files.writeString(seats.resolve("test-manager.md"), "---\nname: test-manager\ntools: [lookup]\n---\nbody\n");

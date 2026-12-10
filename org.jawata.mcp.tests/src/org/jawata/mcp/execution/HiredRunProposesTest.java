@@ -831,7 +831,7 @@ class HiredRunProposesTest {
         List.of(GROUND_MEMBER));
 
     private static final String CODE_SEAT = "---\nname: worker\nbrain: claude-code\nchanges_code: true\naccepts_uncontained_writes: true\n"
-        + "ttl_secs: 30\n---\n\nYou are the worker.\n";
+        + "tools: [Edit]\nttl_secs: 30\n---\n\nYou are the worker.\n";
 
     private static final String READING_SEAT = "---\nname: pm\nbrain: claude-code\naccepts_uncontained_writes: true\n"
         + "ttl_secs: 30\n---\n\nYou are the pm.\n";

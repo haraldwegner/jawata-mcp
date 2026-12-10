@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
@@ -65,17 +66,28 @@ public final class SeatToolShapes {
             publishedByName.put(String.valueOf(definition.get("name")), definition);
         }
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (String name : new LinkedHashSet<>(SeatHire.read(text).tools())) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            Map<String, Object> definition = publishedByName.get(name);
-            row.put("name", name);
-            if (definition == null) {
-                row.put("published", false);
+        SeatCategories categories = SeatCategories.standard();
+        Set<String> seen = new LinkedHashSet<>();
+        for (String entry : Frontmatter.list(Frontmatter.frontmatter(text).get("tools"))) {
+            if (!entry.startsWith("@")) {
+                if (seen.add(entry)) {
+                    rows.add(toolRow(entry, null, publishedByName));
+                }
+            } else if (!categories.knows(entry.substring(1))) {
+                if (seen.add(entry)) {
+                    Map<String, Object> unknown = new LinkedHashMap<>();
+                    unknown.put("name", entry);
+                    unknown.put("kind", "category");
+                    unknown.put("known", false);
+                    rows.add(unknown);
+                }
             } else {
-                row.put("description", definition.get("description"));
-                row.put("inputSchema", definition.get("inputSchema"));
+                for (String name : categories.expand(List.of(entry))) {
+                    if (seen.add(name)) {
+                        rows.add(toolRow(name, entry, publishedByName));
+                    }
+                }
             }
-            rows.add(row);
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("seat", seat);
@@ -85,5 +97,24 @@ public final class SeatToolShapes {
             data.put("note", "the seat lists no tools");
         }
         return ToolResponse.success(data);
+    }
+
+    /** One row: the published shape of a name the registry publishes, kind own for the program's own tools, else not published. */
+    private static Map<String, Object> toolRow(String name, String fromCategory, Map<String, Map<String, Object>> publishedByName) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        Map<String, Object> definition = publishedByName.get(name);
+        row.put("name", name);
+        if (definition != null) {
+            row.put("description", definition.get("description"));
+            row.put("inputSchema", definition.get("inputSchema"));
+        } else if (ProgramOwnTools.isOwn(name)) {
+            row.put("kind", "own");
+        } else {
+            row.put("published", false);
+        }
+        if (fromCategory != null) {
+            row.put("fromCategory", fromCategory);
+        }
+        return row;
     }
 }

@@ -125,7 +125,7 @@ public final class ClaudeCodeDialect implements BrainDialect {
      * not the cut, writing is, so these are the three that only read and never Bash, Edit, Write,
      * NotebookEdit or Agent.
      */
-    public static final List<String> READ_ONLY_BUILT_INS = List.of("Read", "Glob", "Grep");
+    public static final List<String> READ_ONLY_BUILT_INS = ProgramOwnTools.READERS;
 
     /**
      * @param builtIns the CLI's own tools to offer the brain, by name; empty for none, which is what

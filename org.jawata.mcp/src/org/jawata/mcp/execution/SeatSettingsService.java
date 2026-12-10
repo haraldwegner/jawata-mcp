@@ -383,18 +383,20 @@ public final class SeatSettingsService implements SeatSettings {
         String brain = picked != null ? picked[0]
             : declaredBrain == null ? "" : SeatHire.Brain.named(declaredBrain).map(SeatHire.Brain::label).orElse(declaredBrain);
         Optional<String> model = picked != null ? Optional.ofNullable(picked[1]) : textOf(front, "model");
+        List<String> tools = Frontmatter.list(front.get("tools"));
         return new Seat(name, textOf(front, "command"), textOf(front, "purpose").orElse(""), on, brain, model, tree.parentOf(name),
             tree.roleOf(name).map(SeatTree.Role::spelling).orElse(""), tree.escalatesTo(name), textOf(front, "fires").orElse(""),
             overrides.off().contains(name) || overrides.brains().containsKey(name), overrides.workflow().containsKey(name),
-            acceptsUncontained(name, front, errors), changesCode(front));
+            acceptsUncontained(name, front, errors), editsFiles(name, tools, errors), textOf(front, "about").orElse(""), tools);
     }
 
-    /** Whether the seat's file says the seat changes code, which is what decides that a screen warns about a brain that cannot be kept from writing. */
-    private static boolean changesCode(Map<String, String> front) {
+    /** Whether the seat's effective tool list holds one of the program's own file editors; a category the table does not know is named in the errors and counts for none. */
+    private static boolean editsFiles(String name, List<String> tools, List<String> errors) {
         try {
-            return Frontmatter.readSwitch("changes_code", front.get("changes_code"), false);
-        } catch (IllegalArgumentException misspelled) {
-            return false; // a hire of the seat refuses the misspelling by name; a screen only needs to know it does not say yes
+            return ProgramOwnTools.holdsEditor(SeatCategories.standard().expand(tools));
+        } catch (IllegalArgumentException unknownCategory) {
+            errors.add(name + ": " + unknownCategory.getMessage());
+            return false;
         }
     }
 

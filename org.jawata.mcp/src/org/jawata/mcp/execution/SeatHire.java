@@ -61,15 +61,15 @@ import org.jawata.mcp.access.LookupDriver;
  *     {@link HiredRun#issue(SeatHire, HireSite, String, java.util.List,
  *     HiredRun.GateRunner, java.util.List)} enforces it, whichever caller — the hire tool, a
  *     scheduler — reaches it with a seat.
- * @param writesStore the seat's own word, {@code writes_store: true}, that its job is to read and
- *     write the knowledge store through its tool. It is hired outside plan mode, which refuses the
- *     {@code experience} tool wholesale, and keeps every code-changing tool hidden and every
- *     built-in tool of the CLI unoffered. Not the same as {@code changes_code}, and not combinable
- *     with it.
+ *
+ * <p>The effective {@code tools} list decides what the seat may use (28hb-202): a list that holds an own editor lets its brain keep the
+ * program's editors and takes it out of plan mode, one that holds {@code experience} takes it out of plan mode too, the readers a list names
+ * are the built-ins it is offered, and the engine's code-changing tools it names are the ones it keeps. The keys {@code kind},
+ * {@code changes_code}, {@code reads_files} and {@code writes_store} are not read.</p>
  */
 public record SeatHire(String seat, Brain brain, String model, List<String> tools,
                        HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script,
-                       boolean acceptsUncontainedWrites, boolean changesCode, boolean readsFiles, List<String> activities, boolean writesStore, String command, String launchModel, String effort, long replaceAtTokens) {
+                       boolean acceptsUncontainedWrites, List<String> activities, String command, String launchModel, String effort, long replaceAtTokens) {
 
     /**
      * The brains this product has a dialect for, each with the facts of its program (28h step 13): what a person calls it, how it is started
@@ -102,9 +102,9 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         public enum Can {
             /** A hire passes it a model on its command line; the others route or configure their own. */
             TAKE_A_MODEL,
-            /** It has a mode that changes code and writes the store ({@code changes_code}, {@code writes_store}). */
+            /** It has a mode that changes code, so a seat's list may name the program's own editors. */
             CHANGE_CODE,
-            /** It has a built-in file reader that can be offered alone ({@code reads_files}). */
+            /** It has a built-in file reader that can be offered alone, so a seat's list may name the program's own readers. */
             READ_FILES,
             /** No mechanism refuses its writes: Cursor's are held by an instruction to the model, Antigravity's by nothing usable (measured 2026-11-23). */
             WRITE_UNHELD,
@@ -225,6 +225,14 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
     }
 
     /**
+     * Whether this seat may use its program's own file editors. It is derived from the effective tool list and from nothing else: the
+     * list holds Edit, Write, MultiEdit or NotebookEdit, directly or through a category.
+     */
+    public boolean editsFiles() {
+        return ProgramOwnTools.holdsEditor(tools);
+    }
+
+    /**
      * Read a seat definition's frontmatter.
      *
      * @param markdown the seat file's whole text
@@ -232,6 +240,17 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
      *     declares no name
      */
     public static SeatHire read(String markdown) {
+        return read(markdown, SeatCategories.standard());
+    }
+
+    /**
+     * Read a seat definition's frontmatter against a given category table.
+     *
+     * @param markdown   the seat file's whole text
+     * @param categories the table of {@code @name} categories its {@code tools:} line may use
+     * @throws IllegalArgumentException as {@link #read(String)} does
+     */
+    public static SeatHire read(String markdown, SeatCategories categories) {
         Map<String, String> front = Frontmatter.frontmatter(markdown);
 
         String declared = front.get("brain");
@@ -263,52 +282,21 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
                 + " or remove the line");
         }
 
-        // A switch a dialect cannot carry is refused, as a script line on another brain is: the seat
-        // would be told its job is to change code and meet a brain that never heard of it. A seat
-        // that names no brain yet is not checked here: the stored choice is not known, and treating
-        // the blank as Claude would accept a switch that brain cannot carry.
-        boolean changesCode = Frontmatter.readSwitch("changes_code", front.get("changes_code"), false);
-        if (brain != null && changesCode && !brain.can(Brain.Can.CHANGE_CODE)) {
-            throw new IllegalArgumentException("seat declares changes_code: true on brain '"
-                + brain.spellings.get(0) + "', whose dialect has no write-capable mode to select, so the"
-                + " declaration would be IGNORED. Only claude-code and cursor carry it");
-        }
-        // The same refusal for the same reason: the read-only built-ins are a claude start-up
-        // choice, and a seat on another brain would be told it can read and never be offered it.
-        boolean readsFiles = Frontmatter.readSwitch("reads_files", front.get("reads_files"), false);
-        if (brain != null && readsFiles && !brain.can(Brain.Can.READ_FILES)) {
-            throw new IllegalArgumentException("seat declares reads_files: true on brain '"
-                + brain.spellings.get(0) + "', whose dialect has no built-in file reader to offer, so"
-                + " the declaration would be IGNORED. Only claude-code carries it");
-        }
-        if (readsFiles && changesCode) {
-            throw new IllegalArgumentException("seat declares both reads_files and changes_code: a"
-                + " seat that changes code does so through the engine's tools, and offering it the"
-                + " CLI's own file tools as well would open the editors the hire keeps closed");
-        }
-
-        // A seat whose whole job is to read and write the knowledge store through its own tool. Plan
-        // mode refuses every `experience` call, reads included (measured 2026-10-19: a real rottenmeier
-        // hire could read none of his turns and wrote no rule), and it bounds nothing else — the
-        // bound on the CLI's own file tools is that none are offered. So this seat is hired outside
-        // plan mode, with every code-changing tool still hidden and no built-in tool offered.
-        boolean writesStore = Frontmatter.readSwitch("writes_store", front.get("writes_store"), false);
-        if (brain != null && writesStore && !brain.can(Brain.Can.CHANGE_CODE)) {
-            throw new IllegalArgumentException("seat declares writes_store: true on brain '"
-                + brain.spellings.get(0) + "', whose dialect has no mode outside plan mode to select, so"
-                + " the declaration would be IGNORED. Only claude-code and cursor carry it");
-        }
-        if (writesStore && changesCode) {
-            throw new IllegalArgumentException("seat declares both writes_store and changes_code: a seat"
-                + " that changes code through the engine already writes the store, so the second"
-                + " declaration says nothing and hides which of the two the seat means");
+        // The list decides what a seat may use (28hb-202): the keys kind, changes_code, reads_files and writes_store are no longer read, so a
+        // seat file that still carries them loads. What a list names that the brain's dialect cannot carry is refused, as a script line on
+        // another brain is. A seat that names no brain yet is not checked here: the stored choice is not known, and treating the blank as
+        // Claude would accept a tool that brain cannot carry.
+        List<String> tools = categories.expand(Frontmatter.list(front.get("tools")));
+        if (brain != null) {
+            refuseWhatTheBrainCannotCarry(tools, brain);
         }
 
         return new SeatHire(
             front.getOrDefault("name", ""),
             brain,
             Frontmatter.emptyToNull(front.get("model")),
-            Frontmatter.list(front.get("tools")),
+            // the effective list: each @category in the line is replaced by that category's names, so a seat's tools decide what it may use
+            tools,
             // 28h z132: a hire has no limit of time, cost or calls, whatever its seat file still says. What it spends is counted and reported
             // to the lead, who controls it.
             HiredBrain.Ceilings.none(),
@@ -319,13 +307,10 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
             // The same strict reader as every other switch: this one used to read loosely, so a
             // value of yes was silently no. Absent means NO — the default is the refusal.
             Frontmatter.readSwitch("accepts_uncontained_writes", front.get("accepts_uncontained_writes"), false),
-            changesCode,
-            readsFiles,
             // The activity labels this seat carries beyond its own name (D45): a rule anchored to
             // one of them binds this seat. Declared here, once, so a label is asked for by a file
             // a person can read rather than by code that has to be searched.
             Frontmatter.list(front.get("activities")),
-            writesStore,
             // The slash command a person types for this seat (architect is /refactor), written once in the seat's own file so that the
             // studio's command table and the Agent Control panel read the same word. A seat with no command of its own leaves it out.
             Frontmatter.emptyToNull(front.get("command")),
@@ -363,16 +348,15 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
     }
 
     /**
-     * The resident's code-changing tools this seat's brain must not be offered (REL44-6): all of them
-     * when the seat does not change code, even one its tool list names, and only the ones it did not
-     * name when it does. The seat answers for itself, so the hire does not weigh its tool list.
+     * The resident's code-changing tools this seat's brain must not be offered (REL44-6): the ones its effective tool list does not name.
+     * A named one is shown, whether or not the list holds an own editor.
      *
      * @param engineCodeChangingTools the names of every tool the engine flags as changing code
      * @return those names, sorted
      */
     public List<String> toolsToHide(Collection<String> engineCodeChangingTools) {
         return engineCodeChangingTools.stream()
-            .filter(name -> !changesCode || !tools.contains(name))
+            .filter(name -> !tools.contains(name))
             .sorted()
             .toList();
     }
@@ -414,10 +398,10 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         // HOW A BRAIN LOOKS THINGS UP (Sprint 28h, S14, D22): a seat that changes code is refused a shell text search over Java source where the
         // engine answers its permission requests, and a refused permission carries no words, so the rule is said here, once, in the one channel the
         // brain reads.
-        if (changesCode) {
+        if (editsFiles()) {
             text.append("## How you look things up\n\n").append(LookupDriver.RULE).append("\n\n---\n\n");
         }
-        if (stance.isEmpty() && rules.isEmpty() && known.isEmpty() && !changesCode) {
+        if (stance.isEmpty() && rules.isEmpty() && known.isEmpty() && !editsFiles()) {
             return asked;
         }
         return text.append("## Your brief\n\n").append(asked).toString();
@@ -439,23 +423,26 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         if (picked == Brain.SCRIPT && (script == null || script.isBlank())) {
             throw new IllegalArgumentException("seat '" + seat + "' is set to run on 'script' and names no script to run");
         }
-        if (changesCode && !picked.can(Brain.Can.CHANGE_CODE)) {
-            throw new IllegalArgumentException("seat '" + seat + "' is set to run on '" + picked.label()
-                + "', which cannot carry changes_code");
-        }
-        if (readsFiles && !picked.can(Brain.Can.READ_FILES)) {
-            throw new IllegalArgumentException("seat '" + seat + "' is set to run on '" + picked.label()
-                + "', which cannot carry reads_files");
-        }
-        if (writesStore && !picked.can(Brain.Can.CHANGE_CODE)) {
-            throw new IllegalArgumentException("seat '" + seat + "' is set to run on '" + picked.label()
-                + "', which cannot carry writes_store");
-        }
+        refuseWhatTheBrainCannotCarry(tools, picked);
         // The stored choice is the person's own word, and it is also the consent a brain held only by an instruction needs: the Seats page used
         // to write accepts_uncontained_writes into the seat file when a person chose such a brain, and a seat file is no longer where the brain
         // is chosen. Without this, a person who chose Cursor for a seat was refused at the hire, by a rule they had just answered.
         return new SeatHire(seat, picked, shown, tools, ceilings, stance, answerGates, enabled, script, true,
-            changesCode, readsFiles, activities, writesStore, command, launched, effort, replaceAtTokens);
+            activities, command, launched, effort, replaceAtTokens);
+    }
+
+    /**
+     * Refuses a list that names a tool the brain's dialect cannot carry: an own editor on a brain that cannot change code, or an own reader
+     * on a brain that offers no built-in reader. The first offending name, in list order, is the one the sentence names.
+     */
+    private static void refuseWhatTheBrainCannotCarry(List<String> names, Brain brain) {
+        for (String name : names) {
+            boolean cannot = ProgramOwnTools.isEditor(name) && !brain.can(Brain.Can.CHANGE_CODE)
+                || ProgramOwnTools.isReader(name) && !brain.can(Brain.Can.READ_FILES);
+            if (cannot) {
+                throw new IllegalArgumentException("seat lists " + name + " on brain " + brain.label() + ", whose dialect cannot carry it");
+            }
+        }
     }
 
     /**
@@ -472,9 +459,9 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         }
         String flag = launchModel != null && !launchModel.isBlank() ? launchModel : model;
         return switch (brain) {
-            case CLAUDE_CODE -> new ClaudeCodeDialect("claude", 0, flag, !(changesCode || writesStore), self,
-                hiddenTools, readsFiles ? ClaudeCodeDialect.READ_ONLY_BUILT_INS : List.of()).withEffort(effort);
-            case CURSOR -> new CursorDialect("cursor-agent", !(changesCode || writesStore), flag);
+            case CLAUDE_CODE -> new ClaudeCodeDialect("claude", 0, flag, planMode(), self,
+                hiddenTools, ProgramOwnTools.READERS.stream().filter(tools::contains).toList()).withEffort(effort);
+            case CURSOR -> new CursorDialect("cursor-agent", planMode(), flag);
             // Neither of these takes a model from this product: copilot ROUTES its own (its
             // auto_mode_resolved event reports which it chose and why), and codex's is set in its
             // config, out of band. Passing one would be a flag invented rather than measured.
@@ -483,6 +470,14 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
             case ANTIGRAVITY -> new AntigravityDialect("agy", flag);
             case SCRIPT -> new ScriptDialect(script, List.of());
         };
+    }
+
+    /**
+     * Whether the hire runs in its program's plan mode, where nothing is written: true unless the effective list holds an own editor or the
+     * {@code experience} tool, which plan mode refuses wholesale.
+     */
+    private boolean planMode() {
+        return !(editsFiles() || tools.contains("experience"));
     }
 
     public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance) {
@@ -498,30 +493,18 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
     }
 
     public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites) {
-        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, false);
+        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, List.of());
     }
 
-    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, boolean changesCode) {
-        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, changesCode, false);
+    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, List<String> activities) {
+        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, activities, null, null);
     }
 
-    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, boolean changesCode, boolean readsFiles) {
-        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, changesCode, readsFiles, List.of());
+    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, List<String> activities, String command, String launchModel) {
+        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, activities, command, launchModel, null);
     }
 
-    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, boolean changesCode, boolean readsFiles, List<String> activities) {
-        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, changesCode, readsFiles, activities, false);
-    }
-
-    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, boolean changesCode, boolean readsFiles, List<String> activities, boolean writesStore) {
-        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, changesCode, readsFiles, activities, writesStore, null, null);
-    }
-
-    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, boolean changesCode, boolean readsFiles, List<String> activities, boolean writesStore, String command, String launchModel) {
-        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, changesCode, readsFiles, activities, writesStore, command, launchModel, null);
-    }
-
-    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, boolean changesCode, boolean readsFiles, List<String> activities, boolean writesStore, String command, String launchModel, String effort) {
-        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, changesCode, readsFiles, activities, writesStore, command, launchModel, effort, 0L);
+    public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, List<String> activities, String command, String launchModel, String effort) {
+        this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, activities, command, launchModel, effort, 0L);
     }
 }

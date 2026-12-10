@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 
+import org.jawata.mcp.access.LookupDriver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -425,74 +426,27 @@ class SeatHireTest {
         return argv.get(argv.indexOf("--permission-mode") + 1);
     }
 
-    @Test
-    @DisplayName("S10-8, architect watch: the seat decides which code-changing tools the brain loses, so a seat that does not change code keeps none even if its tool list names one")
-    void theSeatDecidesWhichCodeChangingToolsTheBrainLoses() {
-        List<String> engineChanges = List.of("rename_symbol", "extract", "format");
-        SeatHire reader = SeatHire.read("---\nname: r\ntools: [search_symbols, rename_symbol]\n---\n");
-        SeatHire writer = SeatHire.read("---\nname: w\nchanges_code: true\ntools: [search_symbols, rename_symbol]\n---\n");
-        assertAll(
-            () -> assertEquals(List.of("extract", "format", "rename_symbol"), reader.toolsToHide(engineChanges),
-                "a seat not declared as changing code loses every code-changing tool, the one it names included"),
-            () -> assertEquals(List.of("extract", "format"), writer.toolsToHide(engineChanges),
-                "a seat declared as changing code loses only the ones it did not name"));
-    }
+    // 28hb-202 P4a2: theSeatDecidesWhichCodeChangingToolsTheBrainLoses, changesCodeOnABrainThatCannotCarryItIsRefused and
+    // aSeatThatChangesCodeIsTheOnlyOneNotHiredReadOnly pinned the changes_code flag; the list now decides, and
+    // theListDecidesWhichCodeChangingToolsAreHidden (C1), aListNamingAToolItsBrainCannotCarryIsRefused (F1),
+    // theOldKeysLoadAndDecideNothing (G1) and thePermissionModeFollowsTheList (E1) pin the same behaviours through it.
 
     @Test
-    @DisplayName("S10-8, architect watch: changes_code on a brain whose dialect cannot carry it is refused, as a script line on another brain is")
-    void changesCodeOnABrainThatCannotCarryItIsRefused() {
-        String seat = "---\nname: s\nbrain: %s\nchanges_code: true\n---\n";
-        assertAll(
-            () -> assertTrue(SeatHire.read(seat.formatted("claude")).changesCode()),
-            () -> assertTrue(SeatHire.read(seat.formatted("cursor")).changesCode()),
-            () -> assertThrows(IllegalArgumentException.class, () -> SeatHire.read(seat.formatted("copilot"))),
-            () -> assertThrows(IllegalArgumentException.class, () -> SeatHire.read(seat.formatted("codex"))),
-            () -> assertThrows(IllegalArgumentException.class,
-                () -> SeatHire.read("---\nname: s\nbrain: script\nscript: /bin/true\nchanges_code: true\n---\n")));
-    }
-
-    @Test
-    @DisplayName("S10-8: a seat that says it changes code is hired in a mode that can, every other seat stays read-only, and a misspelling is refused")
-    void aSeatThatChangesCodeIsTheOnlyOneNotHiredReadOnly() {
-        String worker = "---\nname: worker\nbrain: claude-code\nchanges_code: true\n---\n";
-        assertAll(
-            () -> assertEquals("plan", permissionModeOf("---\nname: pm\nbrain: claude-code\n---\n"),
-                "no declaration is read-only: the hire path's contract is that an unattended run proposes"),
-            () -> assertEquals("plan", permissionModeOf("---\nname: pm\nbrain: claude-code\nchanges_code: false\n---\n")),
-            () -> assertEquals("manual", permissionModeOf(worker),
-                "a worker that must change code through the engine's tools cannot be hired in plan mode"),
-            () -> assertTrue(SeatHire.read(worker).changesCode()),
-            () -> assertFalse(SeatHire.read("---\nname: pm\nbrain: claude-code\n---\n").changesCode()),
-            () -> assertThrows(IllegalArgumentException.class,
-                () -> SeatHire.read("---\nname: worker\nchanges_code: yes\n---\n"),
-                "a switch that grants writes is read strictly, not guessed"));
-    }
-
-    @Test
-    @DisplayName("S24 R4: a seat that writes only the store is hired outside plan mode, which blocks the experience tool wholesale, and keeps no code-changing tool and no built-in one")
-    void aSeatThatWritesOnlyTheStoreIsNotHiredInPlanModeAndStillChangesNoCode() {
-        String governess = "---\nname: rottenmeier\nbrain: claude-code\nwrites_store: true\ntools: [experience, rename_symbol]\n---\n";
+    @DisplayName("S24 R4: a seat whose list holds the experience tool is hired outside plan mode, which blocks that tool wholesale, and edits no files and is offered no built-in one")
+    void aSeatListingTheExperienceToolIsNotHiredInPlanModeAndStillEditsNoFiles() {
+        String governess = "---\nname: rottenmeier\nbrain: claude-code\ntools: [experience, rename_symbol]\n---\n";
         List<String> engineChanges = List.of("rename_symbol", "extract");
         assertAll(
             () -> assertEquals("manual", permissionModeOf(governess),
                 "measured 2026-10-19: in plan mode every experience call was refused, reads included, "
                     + "so the seat could read none of his turns and write no rule"),
-            () -> assertTrue(SeatHire.read(governess).writesStore()),
-            () -> assertFalse(SeatHire.read(governess).changesCode(),
-                "writing the store is not changing code, and the seat's code-change score stays zero"),
-            () -> assertEquals(List.of("extract", "rename_symbol"), SeatHire.read(governess).toolsToHide(engineChanges),
-                "every code-changing tool is still taken away, the one the seat names included"),
+            () -> assertFalse(SeatHire.read(governess).editsFiles(),
+                "reading and writing the store is not editing files"),
+            () -> assertEquals(List.of("extract"), SeatHire.read(governess).toolsToHide(engineChanges),
+                "a code-changing tool the list does not name is still taken away"),
             () -> assertEquals("", builtInsOf(governess), "and no built-in tool of the CLI's own is offered"),
-            () -> assertEquals("plan", permissionModeOf("---\nname: pm\nbrain: claude-code\nwrites_store: false\n---\n"),
-                "THE CONTROL: without the switch the seat is still hired in plan mode"),
-            () -> assertThrows(IllegalArgumentException.class,
-                () -> SeatHire.read("---\nname: s\nwrites_store: yes\n---\n"), "read strictly, not guessed"),
-            () -> assertThrows(IllegalArgumentException.class,
-                () -> SeatHire.read("---\nname: s\nbrain: copilot\nwrites_store: true\n---\n"),
-                "a brain whose dialect has no such mode would ignore it"),
-            () -> assertThrows(IllegalArgumentException.class,
-                () -> SeatHire.read("---\nname: s\nchanges_code: true\nwrites_store: true\n---\n"),
-                "a seat that changes code through the engine already writes the store; declaring both says nothing"));
+            () -> assertEquals("plan", permissionModeOf("---\nname: pm\nbrain: claude-code\ntools: [rename_symbol]\n---\n"),
+                "THE CONTROL: without the experience tool the seat is still hired in plan mode"));
     }
 
     /** The value after {@code --tools} in the argv a claude seat's hire starts with, given an endpoint. */
@@ -502,39 +456,9 @@ class SeatHireTest {
         return argv.get(argv.indexOf("--tools") + 1);
     }
 
-    @Test
-    @DisplayName("S10-12: a seat that says reads_files is offered the three read-only built-ins and no writing one; every other seat still gets none")
-    void aSeatThatReadsFilesIsOfferedOnlyTheReadOnlyBuiltIns() {
-        assertAll(
-            () -> assertEquals("Read,Glob,Grep", builtInsOf("---\nname: ux\nbrain: claude-code\nreads_files: true\n---\n"),
-                "the UX seat must open the component it is asked about"),
-            () -> assertEquals("", builtInsOf("---\nname: pm\nbrain: claude-code\n---\n"),
-                "a seat that does not say it reads is still offered none"),
-            () -> assertEquals("", builtInsOf("---\nname: pm\nbrain: claude-code\nreads_files: false\n---\n")),
-            () -> assertEquals("", builtInsOf("---\nname: worker\nbrain: claude-code\nchanges_code: true\n---\n"),
-                "and a seat that changes code through the engine is not handed the CLI's editors either"),
-            () -> assertFalse(builtInsOf("---\nname: ux\nbrain: claude-code\nreads_files: true\n---\n").contains("Bash"),
-                "reading is not the cut: Bash is not a reader"),
-            () -> assertFalse(builtInsOf("---\nname: ux\nbrain: claude-code\nreads_files: true\n---\n").contains("Write")),
-            () -> assertFalse(builtInsOf("---\nname: ux\nbrain: claude-code\nreads_files: true\n---\n").contains("Edit")));
-    }
-
-    @Test
-    @DisplayName("S10-12: reads_files is read strictly and refused where the brain cannot carry it or where it would sit beside changes_code")
-    void readsFilesIsStrictAndRefusedWhereItCannotBeHonoured() {
-        assertAll(
-            () -> assertTrue(SeatHire.read("---\nname: ux\nbrain: claude-code\nreads_files: true\n---\n").readsFiles()),
-            () -> assertFalse(SeatHire.read("---\nname: pm\nbrain: claude-code\n---\n").readsFiles()),
-            () -> assertThrows(IllegalArgumentException.class,
-                () -> SeatHire.read("---\nname: ux\nreads_files: yes\n---\n"),
-                "a switch that widens what a brain holds is not guessed from a misspelling"),
-            () -> assertThrows(IllegalArgumentException.class,
-                () -> SeatHire.read("---\nname: ux\nbrain: cursor\nreads_files: true\n---\n"),
-                "a dialect with no built-in reader to offer would ignore the line"),
-            () -> assertThrows(IllegalArgumentException.class,
-                () -> SeatHire.read("---\nname: ux\nreads_files: true\nchanges_code: true\n---\n"),
-                "a seat that changes code does not also get the CLI's own file tools"));
-    }
+    // 28hb-202 P4a2: aSeatThatReadsFilesIsOfferedOnlyTheReadOnlyBuiltIns and readsFilesIsStrictAndRefusedWhereItCannotBeHonoured pinned the
+    // reads_files flag; theBuiltInsOfferedAreTheReadersTheListNames (B1) and aListNamingAToolItsBrainCannotCarryIsRefused (F1) pin
+    // the same behaviours through the list.
 
     @Test
     @DisplayName("S10-12: the dialect refuses a built-in that can write, so no caller can widen the offer into the editors")
@@ -572,9 +496,9 @@ class SeatHireTest {
     @DisplayName("28h z132: no hired claude seat is started with a turn limit, whether it reads files or not and whatever its file says")
     void noClaudeSeatIsGivenATurnLimit() {
         assertAll(
-            () -> assertFalse(argvOf("---\nname: ux\nbrain: claude-code\nreads_files: true\nmax_tool_steps: 60\n---\n")
+            () -> assertFalse(argvOf("---\nname: ux\nbrain: claude-code\ntools: [Read, Glob, Grep]\nmax_tool_steps: 60\n---\n")
                 .contains("--max-turns")),
-            () -> assertFalse(argvOf("---\nname: ux\nbrain: claude-code\nreads_files: true\n---\n").contains("--max-turns")),
+            () -> assertFalse(argvOf("---\nname: ux\nbrain: claude-code\ntools: [Read, Glob, Grep]\n---\n").contains("--max-turns")),
             () -> assertFalse(argvOf("---\nname: pm\nbrain: claude-code\nmax_tool_steps: 5\n---\n").contains("--max-turns")));
     }
 
@@ -605,7 +529,7 @@ class SeatHireTest {
     @Test
     @DisplayName("S10-13: every on/off switch in a seat file is read by the one strict reader, so a misspelling is refused for each by name")
     void everySwitchIsReadStrictlyByTheSameReader() {
-        for (String key : List.of("enabled", "changes_code", "reads_files", "accepts_uncontained_writes")) {
+        for (String key : List.of("enabled", "accepts_uncontained_writes")) {
             String seat = "---\nname: x\nbrain: claude-code\n" + key + ": yes\n---\nbody";
             IllegalArgumentException refused = org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class, () -> SeatHire.read(seat), key + ": yes is not read as either answer");
@@ -617,8 +541,6 @@ class SeatHireTest {
         SeatHire bare = SeatHire.read("---\nname: x\nbrain: claude-code\n---\nbody");
         assertAll(
             () -> assertTrue(bare.enabled(), "absent enabled reads as on"),
-            () -> assertFalse(bare.changesCode(), "absent changes_code reads as no"),
-            () -> assertFalse(bare.readsFiles(), "absent reads_files reads as no"),
             () -> assertFalse(bare.acceptsUncontainedWrites(), "absent accepts_uncontained_writes reads as no"),
             () -> assertTrue(SeatHire.read("---\nname: x\nbrain: claude-code\naccepts_uncontained_writes: true\n---\nb")
                 .acceptsUncontainedWrites(), "and true is true"));
@@ -650,6 +572,146 @@ class SeatHireTest {
             () -> assertEquals(java.util.List.of(), SeatHire.Brain.programs().stream().filter(brain -> brain != SeatHire.Brain.CLAUDE_CODE)
                 .filter(SeatHire.Brain::takesACompactionSize).toList(), "a program described as taking a size nobody measured"),
             () -> assertEquals(Map.of(), SeatHire.Brain.CURSOR.compactionAt(256_000L), "a program that takes none was given one"));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a1 A1: a seat whose list holds no editor edits no files, and its program's own editors are withheld")
+    void aSeatWithoutAnEditorInItsListGetsNoEditor() {
+        SeatHire seat = SeatHire.read("---\nname: r\ntools: [search_symbols, rename_symbol]\n---\n");
+        assertAll(
+            () -> assertFalse(seat.editsFiles()),
+            () -> assertEquals(AcpBrainSession.OwnTools.WITHHELD, HiredRun.ownToolsFor(seat.editsFiles())));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a1 A2: a seat whose list holds Edit edits files, and its program's own editors are kept")
+    void aSeatWithEditInItsListKeepsItsEditors() {
+        SeatHire seat = SeatHire.read("---\nname: w\ntools: [search_symbols, Edit]\n---\n");
+        assertAll(
+            () -> assertTrue(seat.editsFiles()),
+            () -> assertEquals(AcpBrainSession.OwnTools.KEPT, HiredRun.ownToolsFor(seat.editsFiles())));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a1 A3: the editors category in a list gives the four editors beside the other names, and the readers category gives no editor")
+    void aCategoryOfEditorsInTheListGivesTheEditors() {
+        SeatHire editors = SeatHire.read("---\nname: w\ntools: [@editors, inspect]\n---\n");
+        SeatHire readers = SeatHire.read("---\nname: r\ntools: [@readers]\n---\n");
+        assertAll(
+            () -> assertTrue(editors.editsFiles()),
+            () -> assertEquals(java.util.Set.of("Edit", "MultiEdit", "NotebookEdit", "Write", "inspect"), java.util.Set.copyOf(editors.tools())),
+            () -> assertEquals(5, editors.tools().size()),
+            () -> assertFalse(readers.editsFiles()),
+            () -> assertEquals(List.of("Read", "Glob", "Grep"), readers.tools()));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a1 B: an unknown category in a seat's tools is refused by name")
+    void anUnknownCategoryInTheToolsIsRefused() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+            () -> SeatHire.read("---\nname: s\ntools: [@nope]\n---\n"));
+        assertEquals("unknown category @nope", refused.getMessage());
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a1 C: the category table reaches exactly the seats that name it, and a changed table changes only them")
+    void theCategoryTableReachesExactlyTheSeatsNamingIt() {
+        SeatCategories two = SeatCategories.of(Map.of("coders", List.of("a", "b"), "viewers", List.of("v")));
+        SeatCategories three = SeatCategories.of(Map.of("coders", List.of("a", "b", "c"), "viewers", List.of("v")));
+        String one = "---\nname: one\ntools: [@coders]\n---\n";
+        String withX = "---\nname: two\ntools: [@coders, x]\n---\n";
+        String viewers = "---\nname: three\ntools: [@viewers]\n---\n";
+        assertAll(
+            () -> assertEquals(List.of("a", "b"), SeatHire.read(one, two).tools()),
+            () -> assertEquals(List.of("a", "b", "x"), SeatHire.read(withX, two).tools()),
+            () -> assertEquals(List.of("v"), SeatHire.read(viewers, two).tools()),
+            () -> assertEquals(List.of("a", "b", "c"), SeatHire.read(one, three).tools()),
+            () -> assertEquals(List.of("a", "b", "c", "x"), SeatHire.read(withX, three).tools()),
+            () -> assertEquals(List.of("v"), SeatHire.read(viewers, three).tools()));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a2 B1: the built-ins a claude hire is offered are the readers its tool list names, in reader order, and never an editor")
+    void theBuiltInsOfferedAreTheReadersTheListNames() {
+        String head = "---\nname: s\nbrain: claude-code\ntools: [";
+        assertAll(
+            () -> assertEquals("Read,Glob,Grep", builtInsOf(head + "Read, Glob, Grep]\n---\n")),
+            () -> assertEquals("Read,Glob,Grep", builtInsOf(head + "@readers]\n---\n")),
+            () -> assertEquals("Glob", builtInsOf(head + "Glob]\n---\n")),
+            () -> assertEquals("", builtInsOf(head + "search_symbols]\n---\n")),
+            () -> assertEquals("", builtInsOf(head + "Edit]\n---\n"), "an editor is never offered through --tools"));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a2 C1: a seat's list shows the engine code-changing tools it names and hides the rest")
+    void theListDecidesWhichCodeChangingToolsAreHidden() {
+        List<String> engineChanges = List.of("extract", "format", "rename_symbol");
+        assertAll(
+            () -> assertEquals(List.of("extract", "format"),
+                SeatHire.read("---\nname: r\ntools: [search_symbols, rename_symbol]\n---\n").toolsToHide(engineChanges),
+                "a named tool is shown, also for a seat with no editor"),
+            () -> assertEquals(List.of("extract", "format", "rename_symbol"),
+                SeatHire.read("---\nname: r\ntools: [search_symbols]\n---\n").toolsToHide(engineChanges)),
+            () -> assertEquals(List.of("extract", "format"),
+                SeatHire.read("---\nname: r\ntools: [Edit, rename_symbol]\n---\n").toolsToHide(engineChanges)));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a2 D1: the lookup rule is in the prompt of a seat whose list holds an editor and not in the prompt of one whose list holds only engine tools")
+    void theLookupRuleFollowsTheEditorInTheList() {
+        String withEdit = SeatHire.read("---\nname: w\ntools: [search_symbols, Edit]\n---\n").prompt("brief", List.of(), "");
+        String without = SeatHire.read("---\nname: r\ntools: [search_symbols]\n---\n").prompt("brief", List.of(), "");
+        assertAll(
+            () -> assertTrue(withEdit.contains("## How you look things up\n\n" + LookupDriver.RULE), withEdit),
+            () -> assertFalse(without.contains("## How you look things up"), without),
+            () -> assertEquals("brief", without));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a2 E1: a claude hire is in plan mode unless its list holds an own editor or the experience tool")
+    void thePermissionModeFollowsTheList() {
+        String head = "---\nname: s\nbrain: claude-code\ntools: [";
+        assertAll(
+            () -> assertEquals("plan", permissionModeOf(head + "search_symbols, rename_symbol]\n---\n")),
+            () -> assertEquals("manual", permissionModeOf(head + "search_symbols, Write]\n---\n")),
+            () -> assertEquals("manual", permissionModeOf(head + "experience]\n---\n")),
+            () -> assertFalse(SeatHire.read(head + "experience]\n---\n").editsFiles(), "the experience tool grants no editor"),
+            () -> assertEquals("manual", permissionModeOf(head + "@editors]\n---\n")));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a2 F1: a list that names a tool its brain's dialect cannot carry is refused in one sentence, at read and at apply")
+    void aListNamingAToolItsBrainCannotCarryIsRefused() {
+        String sentence = "seat lists %s on brain %s, whose dialect cannot carry it";
+        assertAll(
+            () -> assertEquals(sentence.formatted("Edit", "codex"), assertThrows(IllegalArgumentException.class,
+                () -> SeatHire.read("---\nname: s\nbrain: codex\ntools: [Edit]\n---\n")).getMessage()),
+            () -> assertEquals(sentence.formatted("Edit", "copilot"), assertThrows(IllegalArgumentException.class,
+                () -> SeatHire.read("---\nname: s\nbrain: copilot\ntools: [Edit]\n---\n")).getMessage()),
+            () -> assertEquals(sentence.formatted("Edit", "antigravity"), assertThrows(IllegalArgumentException.class,
+                () -> SeatHire.read("---\nname: s\nbrain: antigravity\ntools: [Edit]\n---\n")).getMessage()),
+            () -> assertEquals(sentence.formatted("Edit", "script"), assertThrows(IllegalArgumentException.class,
+                () -> SeatHire.read("---\nname: s\nbrain: script\nscript: /bin/true\ntools: [Edit]\n---\n")).getMessage()),
+            () -> assertEquals(sentence.formatted("Read", "cursor"), assertThrows(IllegalArgumentException.class,
+                () -> SeatHire.read("---\nname: s\nbrain: cursor\ntools: [Read]\n---\n")).getMessage()),
+            () -> assertEquals(List.of("Edit", "Read"), SeatHire.read("---\nname: s\nbrain: claude-code\ntools: [Edit, Read]\n---\n").tools()),
+            () -> assertEquals(List.of("Edit"), SeatHire.read("---\nname: s\nbrain: cursor\ntools: [Edit]\n---\n").tools()),
+            () -> assertEquals(List.of("Edit"), SeatHire.read("---\nname: s\ntools: [Edit]\n---\n").tools()),
+            () -> assertEquals(sentence.formatted("Write", "copilot"), assertThrows(IllegalArgumentException.class,
+                () -> SeatHire.read("---\nname: s\ntools: [Write]\n---\n").apply(SeatHire.Brain.COPILOT, "m", "m")).getMessage()));
+    }
+
+    @Test
+    @DisplayName("28hb-202 P4a2 G1: the keys kind, changes_code, reads_files and writes_store are no longer read, so a seat file still carrying them loads and they decide nothing")
+    void theOldKeysLoadAndDecideNothing() {
+        SeatHire carrying = SeatHire.read("---\nname: s\nkind: text\nchanges_code: yes\nreads_files: maybe\nwrites_store: 1\n---\n");
+        SeatHire onCodex = SeatHire.read("---\nname: s\nbrain: codex\nchanges_code: true\n---\n");
+        assertAll(
+            () -> assertEquals("s", SeatHire.read("---\nname: s\n---\n").seat()),
+            () -> assertEquals("s", carrying.seat()),
+            () -> assertFalse(carrying.editsFiles()),
+            () -> assertEquals("s", onCodex.seat()),
+            () -> assertFalse(onCodex.editsFiles(), "the flag decides nothing"));
     }
 
     @Test

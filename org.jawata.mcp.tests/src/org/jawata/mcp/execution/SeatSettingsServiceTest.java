@@ -298,10 +298,38 @@ class SeatSettingsServiceTest {
     }
 
     @Test
-    void aSeatFileSaysWhetherTheSeatChangesCodeSoAScreenWarnsOnlyForTheOthers() throws IOException {
-        Files.writeString(folder.resolve("developer.md"), "---\nname: developer\nchanges_code: true\n---\nbody\n");
-        assertTrue(seat("developer").changesCode());
-        assertFalse(seat("architect").changesCode(), "a file that says nothing does not change code");
+    void aSeatsListWithAnEditorSaysItEditsFilesAndKeepsItsAboutLineAndListAsWritten() throws IOException {
+        Files.writeString(folder.resolve("developer.md"), "---\nname: developer\nabout: A dev writes code.\ntools: [inspect, @editors]\n---\nbody\n");
+        SeatSettings.Seat developer = seat("developer");
+        assertTrue(developer.editsFiles(), "an @editors entry stands for the four editors");
+        assertEquals("A dev writes code.", developer.about());
+        assertEquals(List.of("inspect", "@editors"), developer.tools(), "the list as written, the category not expanded");
+        assertEquals(List.of(), door().seats().errors());
+    }
+
+    @Test
+    void aSeatWithNoAboutLineHasAnEmptyAboutAndAListOfOnlyJawataToolsEditsNoFiles() throws IOException {
+        Files.writeString(folder.resolve("developer.md"), "---\nname: developer\ntools: [inspect, rename_symbol]\n---\nbody\n");
+        SeatSettings.Seat developer = seat("developer");
+        assertEquals("", developer.about(), "no about line is the empty string");
+        assertFalse(developer.editsFiles());
+        assertEquals(List.of("inspect", "rename_symbol"), developer.tools());
+    }
+
+    @Test
+    void theOldChangesCodeKeyDecidesNothingTheListDoes() throws IOException {
+        Files.writeString(folder.resolve("developer.md"), "---\nname: developer\nchanges_code: true\ntools: [inspect]\n---\nbody\n");
+        assertFalse(seat("developer").editsFiles(), "changes_code: true with no editor in the list is not an editor");
+    }
+
+    @Test
+    void anUnknownCategoryInASeatsListDoesNotThrowAndIsNamedInTheViewsErrors() throws IOException {
+        Files.writeString(folder.resolve("developer.md"), "---\nname: developer\ntools: [@nope]\n---\nbody\n");
+        SeatSettings.View view = door().seats();
+        SeatSettings.Seat developer = view.seats().stream().filter(row -> row.name().equals("developer")).findFirst().orElseThrow();
+        assertFalse(developer.editsFiles());
+        assertTrue(view.errors().stream().anyMatch(line -> line.startsWith("developer") && line.contains("unknown category @nope")),
+            "the errors name the seat and the category: " + view.errors());
     }
 
     @Test

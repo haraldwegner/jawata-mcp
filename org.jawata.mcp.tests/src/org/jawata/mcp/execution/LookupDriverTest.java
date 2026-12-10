@@ -78,7 +78,7 @@ class LookupDriverTest {
     @Test
     @DisplayName("the brain reads the rule in the prompt it is hired with when its seat changes code, and a seat that does not is asked exactly what it was")
     void aCodeChangingSeatIsToldTheRuleInItsHirePrompt() {
-        SeatHire worker = SeatHire.read("---\nname: worker\nchanges_code: true\n---\nYou are the worker.");
+        SeatHire worker = SeatHire.read("---\nname: worker\ntools: [Edit]\n---\nYou are the worker.");
         SeatHire reader = SeatHire.read("---\nname: pm\n---\n");
 
         String told = worker.prompt("rename it", java.util.List.of(), "");
