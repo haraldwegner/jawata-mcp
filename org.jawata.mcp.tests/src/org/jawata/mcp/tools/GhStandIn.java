@@ -35,7 +35,10 @@ final class GhStandIn {
         Optional<Path> bash = ScriptBash.gitForWindowsBash(Path.of(GitTool.git(folder, "--exec-path")));
         assertTrue(bash.isPresent(), "no bash of Git for Windows was found to run the stand-in gh with");
         Path launcher = folder.resolve(name + ".cmd");
-        Files.writeString(launcher, "@\"" + bash.get() + "\" \"" + inScript(script) + "\" %*\r\n");
+        // MSYS=noglob: started from cmd, Git for Windows' bash expands the arguments itself like file patterns, so an unquoted
+        // repos/{owner}/{repo}/releases/latest arrived as repos/owner/repo/releases/latest (jawata-mcp CI #199); real gh is not a
+        // bash program and receives them as written. CYGWIN carries the same switch for a Cygwin-built bash.
+        Files.writeString(launcher, "@set MSYS=noglob\r\n@set CYGWIN=noglob\r\n@\"" + bash.get() + "\" \"" + inScript(script) + "\" %*\r\n");
         return launcher;
     }
 }
