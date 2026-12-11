@@ -230,6 +230,29 @@ public final class AcpBrainSession {
      * differ (Cursor's agent offers {@code grok-4.5[effort=high,fast=true]} as "grok-4.5"), and the value is the one that is sent back.
      */
     public record Model(String value, String name) {
+
+        /**
+         * The id the program's own model list ({@code agent --list-models}) prints for this model, which a person or a panel may ask for in
+         * place of the value (28hb-237): the value's base, then {@code -<effort>}, then {@code -fast} when it says {@code fast=true}, so
+         * {@code grok-4.7[effort=medium,fast=true]} is {@code grok-4.7-medium-fast}. A value that names neither is known by itself.
+         */
+        public String listedId() {
+            int open = value.indexOf('[');
+            if (open < 0 || !value.endsWith("]")) {
+                return value;
+            }
+            String effort = "";
+            boolean fast = false;
+            for (String part : value.substring(open + 1, value.length() - 1).split(",")) {
+                String[] pair = part.split("=", 2);
+                if (pair.length == 2 && "effort".equals(pair[0].strip())) {
+                    effort = pair[1].strip();
+                } else if (pair.length == 2 && "fast".equals(pair[0].strip())) {
+                    fast = "true".equalsIgnoreCase(pair[1].strip());
+                }
+            }
+            return effort.isEmpty() && !fast ? value : value.substring(0, open) + (effort.isEmpty() ? "" : "-" + effort) + (fast ? "-fast" : "");
+        }
     }
 
     /**
@@ -888,7 +911,8 @@ public final class AcpBrainSession {
             boolean newest = asked.regionMatches(true, 0, LATEST, 0, LATEST.length());
             String family = newest ? asked.substring(LATEST.length()).strip() : "";
             Optional<Model> found = newest ? newestOf(family) : models.stream().filter(model -> model.value().equalsIgnoreCase(asked)).findFirst()
-                .or(() -> models.stream().filter(model -> model.name().equalsIgnoreCase(asked)).findFirst());
+                .or(() -> models.stream().filter(model -> model.name().equalsIgnoreCase(asked)).findFirst())
+                .or(() -> models.stream().filter(model -> model.listedId().equalsIgnoreCase(asked)).findFirst());
             if (found.isEmpty()) {
                 return answered(false, "The brain offers no " + (newest ? "model of the family \"" + family + "\"" : "model \"" + asked + "\"")
                     + "; the session stays on " + onNow() + ". It offers " + models.stream().map(Model::name).toList() + ".");

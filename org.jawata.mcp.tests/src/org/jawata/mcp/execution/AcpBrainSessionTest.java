@@ -671,6 +671,74 @@ class AcpBrainSessionTest {
         }
     }
 
+    /** Cursor's agent offers one name per family and the effort in the value (28hb-237); {@code grok-4.5[effort=high,fast=true]} is the shape the class's own record documents. */
+    private static List<AcpBrainSession.Model> cursorGrokOffer() {
+        return List.of(
+            new AcpBrainSession.Model("grok-4.7[effort=low,fast=false]", "grok-4.7"),
+            new AcpBrainSession.Model("grok-4.7[effort=medium,fast=false]", "grok-4.7"),
+            new AcpBrainSession.Model("grok-4.7[effort=high,fast=false]", "grok-4.7"),
+            new AcpBrainSession.Model("grok-4.7[effort=xhigh,fast=false]", "grok-4.7"),
+            new AcpBrainSession.Model("grok-4.7[effort=low,fast=true]", "grok-4.7"),
+            new AcpBrainSession.Model("grok-4.7[effort=medium,fast=true]", "grok-4.7"),
+            new AcpBrainSession.Model("grok-4.7[effort=high,fast=true]", "grok-4.7"),
+            new AcpBrainSession.Model("grok-4.7[effort=xhigh,fast=true]", "grok-4.7"));
+    }
+
+    @Test
+    @DisplayName("28hb-237: the model the program prints as grok-4.7-medium is the offered value grok-4.7[effort=medium,fast=false], and its -fast variant the one with fast=true")
+    void aValueWithAnEffortIsKnownByTheIdTheProgramsListPrints() {
+        List<String> listed = cursorGrokOffer().stream().map(AcpBrainSession.Model::listedId).toList();
+        assertEquals(List.of("grok-4.7-low", "grok-4.7-medium", "grok-4.7-high", "grok-4.7-xhigh",
+            "grok-4.7-low-fast", "grok-4.7-medium-fast", "grok-4.7-high-fast", "grok-4.7-xhigh-fast"), listed);
+    }
+
+    /**
+     * A conversation with the stand-in agent offering Cursor's models as the program reports them, then {@code chooseModel(wanted)}. The stand-in
+     * splits its model list on commas and equals signs, which a value such as {@code grok-4.7[effort=medium,fast=false]} holds, so the copy of it
+     * in this test's folder (the resource itself is not touched) splits on {@code |} between models and {@code ~} between value and name.
+     */
+    private Asked askedCursorGrok(String wanted) throws Exception {
+        String source = Files.readString(dir.resolve("FakeAcpAgent.java"));
+        String patched = source.replace("System.getenv(\"FAKE_ACP_MODELS\").split(\",\")", "System.getenv(\"FAKE_ACP_MODELS\").split(\"\\\\|\")")
+            .replace("offeredModels[0].split(\"=\")[0]", "offeredModels[0].split(\"~\")[0]")
+            .replace("offered.split(\"=\", 2)", "offered.split(\"~\", 2)")
+            .replace("m.split(\"=\")[0].equals(wanted)", "m.split(\"~\")[0].equals(wanted)");
+        assertFalse(source.equals(patched), "CONTROL: the stand-in's model list handling was not found, so it was not patched");
+        Files.writeString(dir.resolve("FakeAcpAgent.java"), patched);
+        String models = cursorGrokOffer().stream().map(model -> model.value() + "~" + model.name()).collect(java.util.stream.Collectors.joining("|"));
+        AcpBrainSession.Program withModels = new AcpBrainSession.Program(agent.command(), Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_MODELS", models));
+        HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
+        try (AcpBrainSession.Conversation chat = AcpBrainSession.Conversation.start(host, withModels, HireSite.in(dir), null, List.of(),
+                Optional.empty(), ceilings, AcpBrainSession.OwnTools.KEPT)) {
+            AcpBrainSession.ModelChoice choice = chat.chooseModel(wanted);
+            return new Asked(choice, chat.prompt("WHICHMODEL", List.of(), ceilings, piece -> { }, null, null).text().strip());
+        }
+    }
+
+    @Test
+    @DisplayName("28hb-237: with the program offering grok-4.7 as four efforts and their fast variants, asking for grok-4.7-medium moves the session to the value grok-4.7[effort=medium,fast=false]")
+    void theIdTheProgramsListPrintsMovesTheSession() throws Exception {
+        Asked medium = askedCursorGrok("grok-4.7-medium");
+        assertTrue(medium.choice().moved(), "grok-4.7-medium was refused: " + medium.choice().said());
+        assertEquals("grok-4.7[effort=medium,fast=false]", medium.which(), "the brain itself is not on the medium model");
+    }
+
+    @Test
+    @DisplayName("28hb-237: with the same list a made-up id grok-9 is still refused and the session stays where it was")
+    void aMadeUpIdIsStillRefusedWithCursorsList() throws Exception {
+        Asked made = askedCursorGrok("grok-9");
+        assertFalse(made.choice().moved(), "grok-9 was accepted: " + made.choice().said());
+        assertEquals("grok-4.7[effort=low,fast=false]", made.which(), "the brain left the model it started on");
+    }
+
+    @Test
+    @DisplayName("28hb-237: a made-up id such as grok-9 is none of the ids the offered values are known by, and a value with no effort is known by itself")
+    void aMadeUpIdIsNoOfferedModelsListedId() {
+        assertFalse(cursorGrokOffer().stream().map(AcpBrainSession.Model::listedId).anyMatch("grok-9"::equalsIgnoreCase));
+        assertEquals("opus", new AcpBrainSession.Model("opus", "Opus 5.5").listedId());
+        assertEquals("default", new AcpBrainSession.Model("default", "Default").listedId());
+    }
+
     @Test
     @DisplayName("z38: a brain asked for \"latest:grok\" is moved to the offered model of that family with the highest version, whatever order the brain lists them in")
     void theLatestOfAFamilyIsTheOneWithTheHighestVersion() throws Exception {
