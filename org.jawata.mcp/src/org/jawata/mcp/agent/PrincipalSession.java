@@ -20,6 +20,15 @@ public final class PrincipalSession {
     private final boolean side;
     private final boolean consult;
     private volatile boolean autonomy;
+    private volatile Mode mode = Mode.SINGLE;
+
+    /** How the chat is run (Sprint 28i, 1.5 (a1)): TEAM is the chat that works with hires, SINGLE the chat that works alone. */
+    public enum Mode {
+        /** The team: today's autonomy ON. */
+        TEAM,
+        /** Single: today's autonomy OFF. */
+        SINGLE
+    }
 
     /**
      * @param id  the ACP session id
@@ -80,5 +89,24 @@ public final class PrincipalSession {
         }
         autonomy = granted;
         return true;
+    }
+
+    /**
+     * Sets the mode of the chat. Only the person's channel may: a call from a hired agent is refused and the mode stays as it was.
+     * The mode holds until the person sets it again.
+     *
+     * @return whether the call was accepted
+     */
+    public boolean setMode(Channel from, Mode mode) {
+        if (from != Channel.HOST) {
+            return false;
+        }
+        this.mode = Objects.requireNonNull(mode, "a chat with no mode");
+        return true;
+    }
+
+    /** The mode of the chat; a new session is in Single, the mode that matches the autonomy flag's default (off). */
+    public Mode mode() {
+        return mode;
     }
 }
