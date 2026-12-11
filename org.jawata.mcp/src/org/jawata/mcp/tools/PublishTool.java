@@ -122,7 +122,8 @@ public final class PublishTool implements Tool {
 
     /**
      * The release gate: the repository's build/release-gate.sh, started as a background job of this engine on the chat's open release order,
-     * and not while a suite already runs in the job registry. The gate does not use the order; only a release does.
+     * and not while a suite already runs in the job registry. The gate does not use the order; only a release does. A gate that ends with a
+     * non-zero exit (a stopped job included) ends the open order, with the reason in the history; a green gate leaves it open.
      */
     ToolResponse gate(Path folder) {
         String caller = CallerIdentity.serving().map(CallerIdentity::id).orElse("");
@@ -143,7 +144,25 @@ public final class PublishTool implements Tool {
         // the same environment hygiene as a shell command in the background: forbidden variables unset, the AppImage launcher's cleaned
         List<String> forbidden = new java.util.ArrayList<>(org.jawata.mcp.access.AccessCheck.environmentToRemove());
         Map<String, String> given = ShellTool.cleanedEnvironment(environment, forbidden);
-        return ShellTool.startedJob(jobs, command, folder, ShellTool.argvOf(command, forbidden), given, ShellTool.DEFAULT_BACKGROUND_SECONDS);
+        // subscribed before the job starts, so a gate that ends at once is not missed; the first end of this chat's own gate unsubscribes
+        Runnable unsubscribe[] = new Runnable[1];
+        unsubscribe[0] = jobs.whenAJobEnds((owner, status) -> {
+            if (!caller.equals(owner) || !command.equals(status.command())) {
+                return;
+            }
+            unsubscribe[0].run();
+            Integer exit = status.exitCode();
+            if (exit != null && exit != 0 && orderOf != null) {
+                orderOf.endReleaseOrder("the release gate went red: " + command + " ended " + status.state() + " with exit code " + exit
+                    + "; its output is in " + status.outputFile());
+            }
+        });
+        ToolResponse started = ShellTool.startedJob(jobs, command, folder, ShellTool.argvOf(command, forbidden), given,
+            ShellTool.DEFAULT_BACKGROUND_SECONDS);
+        if (!started.isSuccess()) {
+            unsubscribe[0].run();
+        }
+        return started;
     }
 
     /**
