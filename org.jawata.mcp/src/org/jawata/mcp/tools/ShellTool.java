@@ -126,12 +126,17 @@ public final class ShellTool implements Tool {
         if (seat.isEmpty()) {
             return Caller.NO_ROLE;
         }
-        Optional<Boolean> mainsSwitch = seat.filter(SeatTree.TOP::equals)
-            .flatMap(main -> CallerIdentity.serving().flatMap(caller -> org.jawata.mcp.execution.PrincipalGrant.of(caller.id())));
-        if (mainsSwitch.isPresent()) {
-            return mainsSwitch.get() ? Caller.MAIN_AUTOCONTINUE_ON : Caller.MAIN_AUTOCONTINUE_OFF;
+        Optional<org.jawata.mcp.execution.Mode> mainsMode = seat.filter(SeatTree.TOP::equals)
+            .flatMap(main -> CallerIdentity.serving().flatMap(caller -> org.jawata.mcp.execution.PrincipalGrant.modeOf(caller.id())));
+        if (mainsMode.isPresent()) {
+            return callerOf(mainsMode.get());
         }
         return SeatTree.standard().isLead(seat.get()) ? Caller.LEAD : Caller.HIRED;
+    }
+
+    /** Main by its mode: Team is the caller with autocontinue on, Single the caller with it off. */
+    private static Caller callerOf(org.jawata.mcp.execution.Mode mode) {
+        return mode == org.jawata.mcp.execution.Mode.TEAM ? Caller.MAIN_AUTOCONTINUE_ON : Caller.MAIN_AUTOCONTINUE_OFF;
     }
 
     private static int secondsOf(JsonNode arguments) {

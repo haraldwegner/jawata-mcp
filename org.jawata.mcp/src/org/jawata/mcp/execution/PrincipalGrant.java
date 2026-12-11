@@ -25,7 +25,7 @@ import org.jawata.mcp.execution.SeatTree.Role;
  */
 public final class PrincipalGrant {
 
-    private static final Map<String, Boolean> GRANTS = new ConcurrentHashMap<>();
+    private static final Map<String, Mode> GRANTS = new ConcurrentHashMap<>();
     /** The brain's own editors, which main keeps while autocontinue is off (Decision F); its own shell is withheld either way. */
     private static final List<String> EDITORS = List.of("Edit", "Write", "MultiEdit");
 
@@ -34,9 +34,7 @@ public final class PrincipalGrant {
 
     /** Records the switch of the principal brain that presents {@code callerKey}. */
     public static void set(String callerKey, boolean autonomy) {
-        if (callerKey != null && !callerKey.isBlank()) {
-            GRANTS.put(callerKey, autonomy);
-        }
+        set(callerKey, autonomy ? Mode.TEAM : Mode.SINGLE);
     }
 
     /** Forgets the key, when its conversation closes. */
@@ -48,13 +46,50 @@ public final class PrincipalGrant {
 
     /** The switch of the principal brain that presents {@code callerKey}; none for any other caller. */
     public static Optional<Boolean> of(String callerKey) {
-        return callerKey == null ? Optional.empty() : Optional.ofNullable(GRANTS.get(callerKey));
+        return modeOf(callerKey).map(mode -> mode == Mode.TEAM);
     }
 
     /** Main's tools for the switch: off adds the shell and the editors and keeps hire, for reviewers; on drops the shell and the editors. */
     public static List<String> mainTools(List<String> allowlist, boolean autonomy) {
+        return mainTools(allowlist, autonomy ? Mode.TEAM : Mode.SINGLE);
+    }
+
+    /** Why the shell is refused to this caller, when its switch is on. */
+    public static Optional<String> refuseShell(String callerKey) {
+        return modeOf(callerKey).flatMap(mode -> refuseShell(mode));
+    }
+
+    /**
+     * Why the hire of a seat is refused to this caller, when its switch is off: only a reviewer, which changes no code, is hired then.
+     *
+     * @param callerKey the key the principal brain presents
+     * @param hired     the role of the seat to hire as the seat tree declares it; none when the tree does not know the seat
+     */
+    public static Optional<String> refuseHire(String callerKey, Optional<Role> hired) {
+        return modeOf(callerKey).flatMap(mode -> refuseHire(mode, hired));
+    }
+
+    /** The tools left out of the list this caller is sent: the shell while its switch is on; none while it is off, and none for another caller. */
+    public static Set<String> hidden(String callerKey) {
+        return modeOf(callerKey).map(mode -> hidden(mode)).orElse(Set.of());
+    }
+
+    /** Records the mode of the principal brain that presents {@code callerKey}; Team is the switch on, Single the switch off. */
+    public static void set(String callerKey, Mode mode) {
+        if (callerKey != null && !callerKey.isBlank()) {
+            GRANTS.put(callerKey, mode);
+        }
+    }
+
+    /** The mode of the principal brain that presents {@code callerKey}; none for any other caller. */
+    public static Optional<Mode> modeOf(String callerKey) {
+        return callerKey == null ? Optional.empty() : Optional.ofNullable(GRANTS.get(callerKey));
+    }
+
+    /** Main's tools for the mode: Single adds the shell and the editors and keeps hire, for reviewers; Team drops the shell and the editors. */
+    public static List<String> mainTools(List<String> allowlist, Mode mode) {
         List<String> tools = new ArrayList<>(allowlist);
-        if (autonomy) {
+        if (mode == Mode.TEAM) {
             tools.remove("shell");
             tools.removeAll(EDITORS);
         } else {
@@ -70,26 +105,25 @@ public final class PrincipalGrant {
         return tools;
     }
 
-    /** Why the shell is refused to this caller, when its switch is on. */
-    public static Optional<String> refuseShell(String callerKey) {
-        return of(callerKey).filter(on -> on).map(on -> "autocontinue is on: main works the plan through its project manager and has no shell; "
+    /** Why the shell is refused in this mode: in Team; none in Single. */
+    public static Optional<String> refuseShell(Mode mode) {
+        return Optional.of(mode).filter(m -> m == Mode.TEAM).map(m -> "autocontinue is on: main works the plan through its project manager and has no shell; "
             + "switch autocontinue off to work yourself");
     }
 
     /**
-     * Why the hire of a seat is refused to this caller, when its switch is off: only a reviewer, which changes no code, is hired then.
+     * Why the hire of a seat is refused in this mode: in Single, every seat but a reviewer; none in Team.
      *
-     * @param callerKey the key the principal brain presents
-     * @param hired     the role of the seat to hire as the seat tree declares it; none when the tree does not know the seat
+     * @param hired the role of the seat to hire as the seat tree declares it; none when the tree does not know the seat
      */
-    public static Optional<String> refuseHire(String callerKey, Optional<Role> hired) {
-        return of(callerKey).filter(on -> !on).filter(off -> hired.filter(role -> role == Role.REVIEWER).isEmpty())
-            .map(off -> "autocontinue is off: main changes code itself, with the shell, and hires only the seats whose role is reviewer, which "
+    public static Optional<String> refuseHire(Mode mode, Optional<Role> hired) {
+        return Optional.of(mode).filter(m -> m == Mode.SINGLE).filter(m -> hired.filter(role -> role == Role.REVIEWER).isEmpty())
+            .map(m -> "autocontinue is off: main changes code itself, with the shell, and hires only the seats whose role is reviewer, which "
                 + "change none; switch autocontinue on to work the plan through a project manager");
     }
 
-    /** The tools left out of the list this caller is sent: the shell while its switch is on; none while it is off, and none for another caller. */
-    public static Set<String> hidden(String callerKey) {
-        return of(callerKey).filter(on -> on).map(on -> Set.of("shell")).orElse(Set.of());
+    /** The tools left out of the list sent in this mode: the shell in Team; none in Single. */
+    public static Set<String> hidden(Mode mode) {
+        return mode == Mode.TEAM ? Set.of("shell") : Set.of();
     }
 }

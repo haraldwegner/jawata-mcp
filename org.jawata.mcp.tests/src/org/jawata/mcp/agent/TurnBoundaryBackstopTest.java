@@ -124,11 +124,13 @@ class TurnBoundaryBackstopTest {
 
     @Test
     @DisplayName("28h Stage 28 (i) M1: with autonomy on, a step open, a plan that can go on and no own hire running, the turn end resumes and counts one try")
-    void aPlanThatCanGoOnResumesAndCountsOneTry() {
-        TurnBoundary boundary = new TurnBoundary(waitingWith(true, null, null), new AttemptLedger(), s -> false);
+    void aPlanThatCanGoOnResumesAndCountsOneTry(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        TurnBoundary boundary = new TurnBoundary(waitingWith(true, null, null), new AttemptLedger(), s -> false, s -> Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
+        PrincipalSession person = ResumableRunFixture.startRun(session(false));
 
-        TurnBoundary.Verdict first = boundary.atTurnEnd(session(true));
-        TurnBoundary.Verdict second = boundary.atTurnEnd(session(true));
+        TurnBoundary.Verdict first = boundary.atTurnEnd(person);
+        TurnBoundary.Verdict second = boundary.atTurnEnd(person);
 
         assertAll(
             () -> assertEquals(TurnBoundary.Kind.RESUME, first.kind()),
@@ -138,13 +140,15 @@ class TurnBoundaryBackstopTest {
 
     @Test
     @DisplayName("28h Stage 28 (i) M1: the same state with an own hire running forwards the turn and counts no try")
-    void aRunningOwnHireForwardsAndCountsNoTry() {
+    void aRunningOwnHireForwardsAndCountsNoTry(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         AtomicBoolean running = new AtomicBoolean(true);
-        TurnBoundary boundary = new TurnBoundary(waitingWith(true, null, null), new AttemptLedger(), s -> running.get());
+        TurnBoundary boundary = new TurnBoundary(waitingWith(true, null, null), new AttemptLedger(), s -> running.get(), s -> Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
+        PrincipalSession person = ResumableRunFixture.startRun(session(false));
 
-        TurnBoundary.Verdict whileRunning = boundary.atTurnEnd(session(true));
+        TurnBoundary.Verdict whileRunning = boundary.atTurnEnd(person);
         running.set(false);
-        TurnBoundary.Verdict afterwards = boundary.atTurnEnd(session(true));
+        TurnBoundary.Verdict afterwards = boundary.atTurnEnd(person);
 
         assertAll(
             () -> assertEquals(TurnBoundary.Kind.FORWARD, whileRunning.kind()),
@@ -168,20 +172,22 @@ class TurnBoundaryBackstopTest {
 
     @Test
     @DisplayName("28h-bugfixes 1a M3: while a hire of the session's runs nobody is sent on, with or without an own plan")
-    void aRunningHireSendsNobodyOnWithoutAnOwnPlanEither() {
-        TurnBoundary boundary = new TurnBoundary(new Waiting(), new AttemptLedger(), s -> true);
+    void aRunningHireSendsNobodyOnWithoutAnOwnPlanEither(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        TurnBoundary boundary = new TurnBoundary(new Waiting(), new AttemptLedger(), s -> true, s -> Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
 
-        TurnBoundary.Verdict verdict = boundary.atTurnEnd(session(true));
+        TurnBoundary.Verdict verdict = boundary.atTurnEnd(ResumableRunFixture.startRun(session(false)));
 
         assertEquals(TurnBoundary.Kind.FORWARD, verdict.kind(), verdict.text());
     }
 
     @Test
     @DisplayName("28h-bugfixes 1a M3: a reached checkpoint alone does not stop the lead; it is sent on and told the checkpoint")
-    void aReachedCheckpointDoesNotStopTheLead() {
-        TurnBoundary boundary = new TurnBoundary(waitingWith(false, "Checkpoint A", null), new AttemptLedger(), s -> false);
+    void aReachedCheckpointDoesNotStopTheLead(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        TurnBoundary boundary = new TurnBoundary(waitingWith(false, "Checkpoint A", null), new AttemptLedger(), s -> false, s -> Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
 
-        TurnBoundary.Verdict verdict = boundary.atTurnEnd(session(true));
+        TurnBoundary.Verdict verdict = boundary.atTurnEnd(ResumableRunFixture.startRun(session(false)));
 
         assertAll(
             () -> assertEquals(TurnBoundary.Kind.RESUME, verdict.kind(), verdict.text()),
@@ -190,10 +196,11 @@ class TurnBoundaryBackstopTest {
 
     @Test
     @DisplayName("28h Stage 28 (i) M2: with autonomy on and a step of the person next the turn is reported with the plan's standing and the person's step")
-    void aStepOfThePersonIsReported() {
-        TurnBoundary boundary = new TurnBoundary(waitingWith(false, null, "Sign the release"), new AttemptLedger(), s -> false);
+    void aStepOfThePersonIsReported(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        TurnBoundary boundary = new TurnBoundary(waitingWith(false, null, "Sign the release"), new AttemptLedger(), s -> false, s -> Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
 
-        TurnBoundary.Verdict verdict = boundary.atTurnEnd(session(true));
+        TurnBoundary.Verdict verdict = boundary.atTurnEnd(ResumableRunFixture.startRun(session(false)));
 
         assertAll(
             () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind()),

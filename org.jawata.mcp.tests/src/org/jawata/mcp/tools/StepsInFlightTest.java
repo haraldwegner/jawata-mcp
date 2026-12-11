@@ -48,11 +48,13 @@ class StepsInFlightTest {
 
     @Test
     @DisplayName("a turn ends with a step in flight and no try is spent on it; a step nobody is working on is resumed or reported as before")
-    void aStepInFlightIsNotAStepLeftBehind() {
-        PrincipalSession session = new PrincipalSession("m11-session", "/w", false);
-        session.setAutonomy(org.jawata.mcp.agent.Channel.HOST, true);
-        TurnBoundary working = new TurnBoundary(s -> List.of(new StepLedger.Pending("plan-working", 0, "compile_workspace", true)), new AttemptLedger());
-        TurnBoundary stuck = new TurnBoundary(s -> List.of(new StepLedger.Pending("plan-stuck", 0, "compile_workspace", false)), new AttemptLedger());
+    void aStepInFlightIsNotAStepLeftBehind(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        PrincipalSession session = org.jawata.mcp.agent.ResumableRunFixture.startRun(new PrincipalSession("m11-session", "/w", false));
+        var record = org.jawata.mcp.agent.ResumableRunFixture.supplying(org.jawata.mcp.agent.ResumableRunFixture.markedStageWithWork(scratch));
+        TurnBoundary working = new TurnBoundary(s -> List.of(new StepLedger.Pending("plan-working", 0, "compile_workspace", true)), new AttemptLedger(),
+            s -> false, s -> Optional.empty(), record);
+        TurnBoundary stuck = new TurnBoundary(s -> List.of(new StepLedger.Pending("plan-stuck", 0, "compile_workspace", false)), new AttemptLedger(),
+            s -> false, s -> Optional.empty(), record);
 
         // Five turn ends in a row: a step in flight spends no try; a step nobody works on is resumed twice and then reported (28hb-134).
         List<TurnBoundary.Kind> whileWorking = new java.util.ArrayList<>();

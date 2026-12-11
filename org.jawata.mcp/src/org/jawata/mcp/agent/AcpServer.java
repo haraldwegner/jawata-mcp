@@ -1571,6 +1571,11 @@ public final class AcpServer {
         return sessionId == null ? null : sessions.get(sessionId);
     }
 
+    /** The session of this connection with that id, or null when it holds none; here for the tests of the routes to see what a request did to a chat. */
+    PrincipalSession sessionById(String sessionId) {
+        return sessions.get(sessionId);
+    }
+
     private static String textField(JsonNode params, String name) {
         return params != null && params.hasNonNull(name) ? params.get(name).asText() : null;
     }
@@ -1795,6 +1800,26 @@ public final class AcpServer {
             return JsonRpcMessage.successResponse(id, JSON.createObjectNode().put("ok", false).put("refused", NO_PROJECT_RECORD));
         }
         String name = textField(params, "name");
-        return JsonRpcMessage.successResponse(id, held.command(from, name == null ? "" : name, params == null ? null : params.get("arguments")));
+        ObjectNode answer = held.command(from, name == null ? "" : name, params == null ? null : params.get("arguments"));
+        if ("run".equals(name) && answer.path("ok").asBoolean()) {
+            startOrResumeTheRunOf(sessionOf(params));
+        }
+        return JsonRpcMessage.successResponse(id, answer);
+    }
+
+    /**
+     * Gives the chat the run his command {@code run} asks for, after the record accepted it: a chat with no run gets a new one, a chat whose run is
+     * paused has the pause ended on that same run, and a run that is going is left as it is. A command that named no chat of this connection
+     * starts nothing.
+     */
+    private void startOrResumeTheRunOf(PrincipalSession session) {
+        if (session == null) {
+            return;
+        }
+        if (session.run() == null) {
+            session.startRun();
+        } else {
+            session.run().resume();
+        }
     }
 }

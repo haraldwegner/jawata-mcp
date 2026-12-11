@@ -135,13 +135,14 @@ class PlanRecordPinTest {
 
     @Test
     @DisplayName("the turn boundary sends main back to the plan of an ended pm (no hire running, no step passed) RESUMPTIONS_WITHOUT_MOVE times, then reports it")
-    void theTurnBoundaryResumesAnEndedPmsPlanUpToTheConstantThenReports() throws ReflectiveOperationException {
+    void theTurnBoundaryResumesAnEndedPmsPlanUpToTheConstantThenReports(@TempDir Path scratch) throws ReflectiveOperationException {
         PlanLedger ledger = new PlanLedger();
         PlanId id = ledger.openSprint("pm plan", "", List.of(checked("First", "compile_workspace", false), checked("Second", "run_tests", false)));
         ledger.ownedBy(id, OWNER);
-        TurnBoundary boundary = new TurnBoundary(new ToolStepLedger(toolsOver(ledger), java.util.Optional.of(OWNER)), new AttemptLedger(), session -> false);
-        PrincipalSession main = new PrincipalSession("s1", "/w", false);
-        main.setAutonomy(Channel.HOST, true);
+        TurnBoundary boundary = new TurnBoundary(new ToolStepLedger(toolsOver(ledger), java.util.Optional.of(OWNER)), new AttemptLedger(), session -> false,
+            session -> java.util.Optional.empty(),
+            org.jawata.mcp.agent.ResumableRunFixture.supplying(org.jawata.mcp.agent.ResumableRunFixture.markedStageWithWork(scratch)));
+        PrincipalSession main = org.jawata.mcp.agent.ResumableRunFixture.startRun(new PrincipalSession("s1", "/w", false));
         int limit = resumptionsWithoutMove();
 
         List<TurnBoundary.Kind> kinds = new ArrayList<>();

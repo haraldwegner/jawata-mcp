@@ -401,6 +401,34 @@ class ShellToolTest {
         }
     }
 
+    @Test
+    @DisplayName("1.5 a2: main's shell by mode: Single runs it as autonomy off does, Team refuses it by name as autonomy on does, with no mode known it is refused")
+    void theModeDecidesMainsShell() {
+        String key = "principal-a2-shell-mode";
+        HireRegistry.shared().speaksFor(key, "a2-shell-mode-chat");
+        try {
+            ToolResponse unknown = asCaller(key, command("echo hi"));
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
+            ToolResponse single = asCaller(key, command("echo hi"));
+            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            ToolResponse off = asCaller(key, command("echo hi"));
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.TEAM);
+            ToolResponse team = asCaller(key, command("echo hi"));
+            org.jawata.mcp.execution.PrincipalGrant.set(key, true);
+            ToolResponse on = asCaller(key, command("echo hi"));
+            assertAll(
+                () -> assertEquals("SHELL_NOT_ALLOWED", code(unknown), "main with no mode known ran the shell"),
+                () -> assertEquals("success", code(single), "main in Single was refused the shell"),
+                () -> assertEquals(code(off), code(single), "Single is not what autonomy off gives"),
+                () -> assertEquals("SHELL_NOT_ALLOWED", code(team), "main in Team ran the shell"),
+                () -> assertEquals(code(on), code(team), "Team is not what autonomy on gives"),
+                () -> assertTrue(team.getError().getMessage().contains("autocontinue is on"), "the refusal in Team does not name the switch"),
+                () -> assertEquals(on.getError().getMessage(), team.getError().getMessage(), "Team and autonomy on refuse in different words"));
+        } finally {
+            org.jawata.mcp.execution.PrincipalGrant.remove(key);
+        }
+    }
+
     private static ObjectNode in(Path folder, String line) {
         return JSON.createObjectNode().put("command", line).put("folder", folder.toString());
     }

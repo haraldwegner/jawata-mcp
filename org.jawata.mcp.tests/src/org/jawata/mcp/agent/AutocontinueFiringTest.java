@@ -63,6 +63,17 @@ class AutocontinueFiringTest {
         return new TurnBoundary(over(ledger, key), new AttemptLedger(), session -> hireRuns, session -> managerFailed);
     }
 
+    /** The boundary over a project record: with a run started on the session and work in the record, a pending step is resumed. */
+    private static TurnBoundary boundary(PlanLedger ledger, String key, boolean hireRuns, Optional<String> managerFailed,
+            java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record) {
+        return new TurnBoundary(over(ledger, key), new AttemptLedger(), session -> hireRuns, session -> managerFailed, record);
+    }
+
+    /** A session with a run started on it, the run rule's condition where the old tests switched autonomy on. */
+    private static PrincipalSession running(String id) {
+        return ResumableRunFixture.startRun(new PrincipalSession(id, "/w", false));
+    }
+
     @Test
     @DisplayName("a plan nobody in this session entered never sends main on")
     void anUnownedPlanSendsNobodyOn() {
@@ -76,13 +87,14 @@ class AutocontinueFiringTest {
 
     @Test
     @DisplayName("the plan main's project manager entered is the session's: main is sent on with its next step")
-    void theProjectManagersPlanIsTheSessions() {
+    void theProjectManagersPlanIsTheSessions(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         HireRegistry.shared().speaksFor("m3-key-b", "m3-chat-b");
         HireRegistry.shared().startedBy("plan-m3-pm-b", "m3-key-b");
         PlanLedger ledger = new PlanLedger();
         sprint(ledger, "pm plan", "plan-m3-pm-b", false);
 
-        TurnBoundary.Verdict verdict = boundary(ledger, "m3-key-b", false, Optional.empty()).atTurnEnd(granted("m3-chat-b"));
+        TurnBoundary.Verdict verdict = boundary(ledger, "m3-key-b", false, Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch))).atTurnEnd(running("m3-chat-b"));
 
         assertAll(
             () -> assertEquals(TurnBoundary.Kind.RESUME, verdict.kind(), verdict.text()),
@@ -91,13 +103,15 @@ class AutocontinueFiringTest {
 
     @Test
     @DisplayName("a reached checkpoint does not stop main: the project manager's next task is given; while a hire of main's runs nobody is sent on")
-    void aCheckpointAloneDoesNotStopMain() {
+    void aCheckpointAloneDoesNotStopMain(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         PlanLedger ledger = new PlanLedger();
         PlanId id = sprint(ledger, "checkpointed", "m3-key-c", true);
         ledger.advanceIfGatePassed(id, new GateOutcome("compile_workspace", JSON.createObjectNode(), 0, true));
 
-        TurnBoundary.Verdict after = boundary(ledger, "m3-key-c", false, Optional.empty()).atTurnEnd(granted("m3-chat-c"));
-        TurnBoundary.Verdict running = boundary(ledger, "m3-key-c", true, Optional.empty()).atTurnEnd(granted("m3-chat-c"));
+        java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record =
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
+        TurnBoundary.Verdict after = boundary(ledger, "m3-key-c", false, Optional.empty(), record).atTurnEnd(running("m3-chat-c"));
+        TurnBoundary.Verdict running = boundary(ledger, "m3-key-c", true, Optional.empty(), record).atTurnEnd(running("m3-chat-c"));
 
         assertAll(
             () -> assertEquals(TurnBoundary.Kind.RESUME, after.kind(), after.text()),
@@ -107,11 +121,12 @@ class AutocontinueFiringTest {
 
     @Test
     @DisplayName("a project manager that failed or was stopped is a showstopper: main is told and not sent on")
-    void aFailedProjectManagerStopsMain() {
+    void aFailedProjectManagerStopsMain(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         PlanLedger ledger = new PlanLedger();
         sprint(ledger, "failed", "m3-key-d", false);
 
-        TurnBoundary.Verdict verdict = boundary(ledger, "m3-key-d", false, Optional.of("stopped: by the person")).atTurnEnd(granted("m3-chat-d"));
+        TurnBoundary.Verdict verdict = boundary(ledger, "m3-key-d", false, Optional.of("stopped: by the person"),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch))).atTurnEnd(running("m3-chat-d"));
 
         assertAll(
             () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), verdict.text()),

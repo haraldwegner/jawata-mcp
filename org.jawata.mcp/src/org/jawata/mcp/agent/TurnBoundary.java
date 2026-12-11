@@ -46,6 +46,7 @@ public final class TurnBoundary {
 
     private final java.util.function.Predicate<PrincipalSession> ownHireRuns;
     private final java.util.function.Function<PrincipalSession, java.util.Optional<String>> managerFailed;
+    private final java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record;
 
     /** A boundary that knows of no hire running: the two-argument form means that nothing of the session's own is out. */
     public TurnBoundary(StepLedger steps, AttemptLedger attempts) {
@@ -66,10 +67,21 @@ public final class TurnBoundary {
      */
     public TurnBoundary(StepLedger steps, AttemptLedger attempts, java.util.function.Predicate<PrincipalSession> ownHireRuns,
             java.util.function.Function<PrincipalSession, java.util.Optional<String>> managerFailed) {
+        this(steps, attempts, ownHireRuns, managerFailed, () -> null);
+    }
+
+    /**
+     * @param record the project record that says whether a run can go on (sprint 28i, 1.5 (b2)); a null supplier, or one answering null,
+     *               means no run can go on, so a pending step ends the turn with a report
+     */
+    public TurnBoundary(StepLedger steps, AttemptLedger attempts, java.util.function.Predicate<PrincipalSession> ownHireRuns,
+            java.util.function.Function<PrincipalSession, java.util.Optional<String>> managerFailed,
+            java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record) {
         this.steps = steps;
         this.attempts = attempts;
         this.ownHireRuns = ownHireRuns;
         this.managerFailed = managerFailed;
+        this.record = record;
     }
 
     /** A boundary that never finds a step pending, for a face with no step state behind it. */
@@ -129,8 +141,15 @@ public final class TurnBoundary {
         return steps.ownPlan(session).map(own -> own.planStanding().path("personStep")).filter(JsonNode::isTextual).map(JsonNode::asText);
     }
 
+    /** Whether the project record says {@code session}'s run can go on: a record is supplied, a run is started on the session, and the record finds work for it. */
+    private boolean runGoesOn(PrincipalSession session) {
+        org.jawata.mcp.learn.ProjectRecord held = record == null ? null : record.get();
+        return held != null && held.resumable(session.run());
+    }
+
     /**
-     * Decides what to do with the end of the turn a brain just made in {@code session}. With the grant on, the lead is sent on only when a
+     * Decides what to do with the end of the turn a brain just made in {@code session}. While the project record says the session's run
+     * can go on (no autonomy flag is read, 28i 1.5 (b2)), the lead is sent on only when a
      * step of a plan it or its project manager entered is open, no hire of its own runs, that step is not the person's and the last project
      * manager did not fail (28h-bugfixes 1a, M3). A reached checkpoint alone does not stop it.
      */
@@ -144,7 +163,7 @@ public final class TurnBoundary {
         }
         StepLedger.Pending step = waiting.get(0);
         String named = "step " + step.index() + " of plan " + step.planId() + " (its gate is " + step.gateTool() + ")";
-        if (!session.autonomy()) {
+        if (!runGoesOn(session)) {
             // 4.6.32, his words: "My agent I pay for ... tells me 'do it yourself then!'". The person is never told to do the agent's work: the
             // line says why the agent stopped and how it goes on.
             return new Verdict(Kind.REPORT, "The turn ended with " + named + " still open. Autocontinue is off, so the agent does not go on by"

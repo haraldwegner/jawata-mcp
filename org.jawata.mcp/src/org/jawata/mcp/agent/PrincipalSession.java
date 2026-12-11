@@ -2,6 +2,8 @@ package org.jawata.mcp.agent;
 
 import java.util.Objects;
 
+import org.jawata.mcp.execution.Mode;
+import org.jawata.mcp.learn.Run;
 import org.jawata.mcp.models.CallerIdentity;
 
 /**
@@ -21,14 +23,7 @@ public final class PrincipalSession {
     private final boolean consult;
     private volatile boolean autonomy;
     private volatile Mode mode = Mode.SINGLE;
-
-    /** How the chat is run (Sprint 28i, 1.5 (a1)): TEAM is the chat that works with hires, SINGLE the chat that works alone. */
-    public enum Mode {
-        /** The team: today's autonomy ON. */
-        TEAM,
-        /** Single: today's autonomy OFF. */
-        SINGLE
-    }
+    private volatile Run run;
 
     /**
      * @param id  the ACP session id
@@ -108,5 +103,27 @@ public final class PrincipalSession {
     /** The mode of the chat; a new session is in Single, the mode that matches the autonomy flag's default (off). */
     public Mode mode() {
         return mode;
+    }
+
+    /** The run of the marked stages the person started in this chat, or null when none is held. */
+    public Run run() {
+        return run;
+    }
+
+    /**
+     * Starts a run owned by this chat's session id and holds it, replacing any run held before: the new run is not paused whatever the
+     * old one was. Not restricted by channel here; the host command that calls it is the person's.
+     *
+     * @return the new run
+     */
+    public Run startRun() {
+        Run started = new Run(id);
+        run = started;
+        return started;
+    }
+
+    /** Ends the chat's run: {@link #run()} answers null afterwards. */
+    public void endRun() {
+        run = null;
     }
 }

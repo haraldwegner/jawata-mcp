@@ -1,6 +1,5 @@
 package org.jawata.mcp.learn;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -38,8 +37,7 @@ public final class ProjectSnapshot {
      */
     public static ObjectNode of(ProjectRecord record) {
         synchronized (record) {
-            Map<PlanId, PlanLedger.PlanView> held = new HashMap<>();
-            record.ledger().view().forEach(plan -> held.put(plan.id(), plan));
+            Map<PlanId, PlanLedger.PlanView> held = StageProgress.held(record);
             ObjectNode snapshot = PlanLedger.JSON.createObjectNode();
             snapshot.put("format", FORMAT);
             snapshot.put("fileState", record.fileState());
@@ -66,8 +64,7 @@ public final class ProjectSnapshot {
                     counted.remove("allPassed");
                     if (stage.getsRelease()) {
                         ObjectNode row = releases.addObject().put("sprint", sprint.name()).put("stage", stage.id());
-                        boolean ordered = record.releaseOrders().stream()
-                            .anyMatch(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id()));
+                        boolean ordered = record.released(sprint.name(), stage.id());
                         row.put("state", ordered ? "ordered" : allPassed ? "ready" : "waiting");
                         if (!ordered && allPassed) {
                             waiting.add(row.deepCopy());
@@ -107,25 +104,19 @@ public final class ProjectSnapshot {
         Optional<ProjectRecord.ReleaseChoice> choice = stage.releaseChoice();
         release.put("choice", choice.map(chosen -> chosen.release() ? "yes" : "no").orElse(null));
         release.put("row", stage.getsRelease());
-        int passed = 0;
-        int entered = 0;
-        boolean running = false;
         ArrayNode plans = PlanLedger.JSON.createArrayNode();
         List<PlanId> under = record.plansUnder(sprint, stage.id());
+        StageProgress progress = StageProgress.of(under, held);
         for (PlanId id : under) {
-            PlanLedger.PlanView plan = held.get(id);
-            if (plan == null) {
+            if (held.get(id) == null) {
                 continue;
             }
             planRow(plans.addObject(), record, held, id);
-            passed += plan.passedStep() + 1;
-            entered += plan.steps().size();
-            running |= !plan.closed() && plan.passedStep() + 1 < plan.steps().size();
         }
-        shown.putObject("bar").put("passed", passed).put("entered", entered);
-        shown.put("running", running);
+        shown.putObject("bar").put("passed", progress.passed()).put("entered", progress.entered());
+        shown.put("running", progress.running());
         shown.set("plans", plans);
-        shown.put("allPassed", !under.isEmpty() && passed == entered);
+        shown.put("allPassed", progress.allPassed());
         return shown;
     }
 

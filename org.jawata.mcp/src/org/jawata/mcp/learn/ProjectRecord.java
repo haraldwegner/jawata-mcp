@@ -622,6 +622,21 @@ public final class ProjectRecord {
         return new Answer(true, "");
     }
 
+    /**
+     * His command to run the marked stages: takes no argument and changes nothing in the record but its history, where it is kept with the
+     * time and the hash like the others. Only HOST. Starting the run is the work of the chat the command came from, not of the record.
+     */
+    public synchronized Answer run(Channel from) {
+        String refusal = hisCommandOnly("run", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        save();
+        recorded("run", PlanLedger.JSON.createObjectNode(), from);
+        publish("run of the marked stages ordered");
+        return new Answer(true, "");
+    }
+
     /** The commands of the person that were applied, oldest first, the last 200 at most. Caller arrives in 1.4c (the snapshot). */
     public synchronized List<CommandEntry> history() {
         return List.copyOf(history);
@@ -657,9 +672,13 @@ public final class ProjectRecord {
         orders.addAll(restored);
     }
 
+    /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
+    public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
+        "close_plan", "remove_stage", "release_order", "run");
+
     /**
      * Routes a command of the person by its name to its method: mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan,
-     * remove_stage, release_order. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
+     * remove_stage, release_order, run. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
      */
     public ObjectNode command(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
         String refusal = hisCommandOnly(name, from);
@@ -687,6 +706,7 @@ public final class ProjectRecord {
             case "approve_plan" -> reasonOf(approvePlan(from, sprint));
             case "close_plan" -> reasonOf(closePlan(from, new PlanId(arguments.path("plan").asText())));
             case "release_order" -> reasonOf(releaseOrder(from, sprint, stage));
+            case "run" -> reasonOf(run(from));
             case "sign_off" -> {
                 try {
                     yield reasonOf(signOff(from, sprint, Phase.valueOf(arguments.path("phase").asText())));
@@ -694,7 +714,7 @@ public final class ProjectRecord {
                     yield "no phase " + arguments.path("phase").asText();
                 }
             }
-            default -> "no command named " + name + "; his commands are mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order";
+            default -> "no command named " + name + "; his commands are " + String.join(", ", HIS_COMMANDS);
         };
     }
 
@@ -817,5 +837,53 @@ public final class ProjectRecord {
                 PlanLedger.LOG.warn("a listener of the project record failed: {}", failed.toString());
             }
         }
+    }
+
+    /**
+     * Whether the run can go on, read now from the marks and the plans: true exactly when the run is not null and not paused, and some stage that
+     * is marked, lies at or before the barrier, and has work.
+     *
+     * <ul>
+     * <li>A stage <em>has work</em> when it is not finished; finished is what {@link StageProgress} says (plans are attached under it and every
+     * check they entered passed), so a stage with no plans yet has work.</li>
+     * <li>A stage is <em>released</em> when a release order for its sprint and stage was recorded ({@link #releaseOrders()}).</li>
+     * <li>The <em>barrier</em> is the first stage, over all sprints in the record's order and each sprint's stages in stage order, that gets a
+     * release and has no order. Stages up to and including it may count; stages after it do not. With no such stage there is no barrier.</li>
+     * </ul>
+     *
+     * Marks are read at each call, so a stage marked during the run joins it and a stage unmarked ends its part in it.
+     *
+     * @param run the run asking; null or paused is never resumable
+     * @return whether a marked stage with work lies at or before the barrier
+     */
+    public synchronized boolean resumable(Run run) {
+        if (run == null || run.paused()) {
+            return false;
+        }
+        Map<PlanId, PlanLedger.PlanView> held = StageProgress.held(this);
+        for (Sprint sprint : sprints()) {
+            for (Stage stage : sprint.stages()) {
+                boolean hasWork = !StageProgress.of(plansUnder(sprint.name(), stage.id()), held).allPassed();
+                if (stage.toDo().marked() && hasWork) {
+                    return true;
+                }
+                if (stage.getsRelease() && !released(sprint.name(), stage.id())) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the release of a stage is ordered: a release order for that sprint and stage was recorded. The one place that says what
+     * "released" means; the barrier of {@link #resumable} and the release rows of {@link ProjectSnapshot} both read it.
+     *
+     * @param sprint the name of the sprint
+     * @param stage  the id of the stage in it
+     * @return whether an order for the stage exists
+     */
+    synchronized boolean released(String sprint, String stage) {
+        return releaseOrders().stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage));
     }
 }

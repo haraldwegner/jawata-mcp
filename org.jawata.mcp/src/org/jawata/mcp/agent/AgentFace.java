@@ -210,7 +210,9 @@ public final class AgentFace implements RoutedFace {
         }
         TurnBoundary boundary = new TurnBoundary(new ToolStepLedger(attached.tools(), brain.toolSessionKey()), new AttemptLedger(),
             session -> ownHireRuns(brain.toolSessionKey(), session),
-            session -> org.jawata.mcp.execution.HireRegistry.shared().failedManager(session.id()));
+            session -> org.jawata.mcp.execution.HireRegistry.shared().failedManager(session.id()),
+            // 28i 1.5 (b2): a turn is resumed only while the project record, the one the server's project routes read, says the run goes on
+            attached::projectRecord);
         String recording = attached.settings() == null ? null : attached.settings().get(AgentRecorder.SETTING).orElse(null);
         AgentRecorder recorder = new AgentRecorder(attached.tools(), AgentRecorder.Depth.of(recording));
         Supplier<List<AdvertisedCommand>> advertised = commands != null ? commands : () -> servedSeats(attached);

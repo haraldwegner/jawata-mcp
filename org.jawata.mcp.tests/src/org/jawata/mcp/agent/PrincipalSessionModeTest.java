@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.jawata.mcp.agent.PrincipalSession.Mode;
+import org.jawata.mcp.execution.Mode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -87,6 +87,16 @@ class PrincipalSessionModeTest {
         }
 
         assertEquals(Mode.TEAM, session.mode());
+    }
+
+    @Test
+    @DisplayName("the mode type of the execution package has Team and then Single, in that order")
+    void theModeEnumHasTeamThenSingle() {
+        org.jawata.mcp.execution.Mode[] values = org.jawata.mcp.execution.Mode.values();
+
+        assertEquals(2, values.length, "the number of modes");
+        assertEquals("TEAM", values[0].name(), "the first mode");
+        assertEquals("SINGLE", values[1].name(), "the second mode");
     }
 
     @Test

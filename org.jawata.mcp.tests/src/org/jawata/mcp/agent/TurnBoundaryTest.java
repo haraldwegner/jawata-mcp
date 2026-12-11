@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.jawata.mcp.engine.ToolCalls;
 import org.jawata.mcp.learn.PlanLedger;
+import org.jawata.mcp.learn.ProjectRecord;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.protocol.JsonRpcMessage;
@@ -63,8 +65,8 @@ class TurnBoundaryTest {
         };
     }
 
-    private static TurnBoundary boundaryOver(PlanLedger ledger) {
-        return new TurnBoundary(agentsLedger(ledger), new AttemptLedger());
+    private static TurnBoundary boundaryOver(PlanLedger ledger, Supplier<ProjectRecord> record) {
+        return new TurnBoundary(agentsLedger(ledger), new AttemptLedger(), s -> false, s -> java.util.Optional.empty(), record);
     }
 
     private static PrincipalSession session(boolean autonomy) {
@@ -126,27 +128,29 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("with no step waiting the end of the turn is forwarded; a waiting one is not; one whose gates have all passed no longer waits")
-    void noStepWaitingForwardsTheTurn() {
+    void noStepWaitingForwardsTheTurn(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         PlanLedger ledger = ledgerWithTwoSteps();
-        PrincipalSession person = session(true);
+        Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
+        PrincipalSession person = ResumableRunFixture.startRun(session(false));
 
-        assertEquals(TurnBoundary.Kind.RESUME, boundaryOver(ledger).atTurnEnd(person).kind(), "CONTROL: a waiting step must not be forwarded");
-        assertEquals(TurnBoundary.Kind.FORWARD, boundaryOver(new PlanLedger()).atTurnEnd(person).kind());
+        assertEquals(TurnBoundary.Kind.RESUME, boundaryOver(ledger, record).atTurnEnd(person).kind(), "CONTROL: a waiting step must not be forwarded");
+        assertEquals(TurnBoundary.Kind.FORWARD, boundaryOver(new PlanLedger(), record).atTurnEnd(person).kind());
 
         pass(ledger, "compile_workspace", "run_tests");
-        assertEquals(TurnBoundary.Kind.FORWARD, boundaryOver(ledger).atTurnEnd(person).kind(), "both gates passed and the turn was still held");
+        assertEquals(TurnBoundary.Kind.FORWARD, boundaryOver(ledger, record).atTurnEnd(person).kind(), "both gates passed and the turn was still held");
     }
 
     @Test
     @DisplayName("a plan whose work has ended no longer holds the turn and no longer shows in plan_steps, though a step of it never passed")
-    void aClosedPlanNoLongerHoldsTheTurnOrShowsInPlanSteps() {
+    void aClosedPlanNoLongerHoldsTheTurnOrShowsInPlanSteps(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         PlanLedger ledger = ledgerWithTwoSteps();
-        PrincipalSession person = session(true);
-        assertEquals(TurnBoundary.Kind.RESUME, boundaryOver(ledger).atTurnEnd(person).kind(), "CONTROL: while open, its waiting step holds the turn");
+        Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
+        PrincipalSession person = ResumableRunFixture.startRun(session(false));
+        assertEquals(TurnBoundary.Kind.RESUME, boundaryOver(ledger, record).atTurnEnd(person).kind(), "CONTROL: while open, its waiting step holds the turn");
 
         ledger.close(ledger.pending().get(0).id());
 
-        assertEquals(TurnBoundary.Kind.FORWARD, boundaryOver(ledger).atTurnEnd(person).kind(), "a closed plan still held the turn");
+        assertEquals(TurnBoundary.Kind.FORWARD, boundaryOver(ledger, record).atTurnEnd(person).kind(), "a closed plan still held the turn");
         assertEquals(0, JSON.valueToTree(new PlanStepsTool(ledger).execute(JSON.createObjectNode()).getData()).path("pending").size(),
             "a closed plan still shows in plan_steps");
     }
@@ -154,7 +158,7 @@ class TurnBoundaryTest {
     @Test
     @DisplayName("while the person is at the keyboard a waiting step is reported by name with its gate, and nobody resumes it")
     void aWaitingStepWithTheGrantOffIsReported() {
-        TurnBoundary.Verdict verdict = boundaryOver(ledgerWithTwoSteps()).atTurnEnd(session(false));
+        TurnBoundary.Verdict verdict = boundaryOver(ledgerWithTwoSteps(), () -> null).atTurnEnd(session(false));
 
         assertEquals(TurnBoundary.Kind.REPORT, verdict.kind());
         assertTrue(verdict.text().contains("step 0") && verdict.text().contains("compile_workspace"), verdict.text());
@@ -166,9 +170,9 @@ class TurnBoundaryTest {
     @Test
     @DisplayName("28hb-134: a step main was sent back to twice with no step passed and no hire run in between is not resumed a third time;"
         + " the turn ends naming the step, and the person's word starts the count again")
-    void aStepThatCannotMoveIsNotResumedAThirdTime() {
-        TurnBoundary boundary = boundaryOver(ledgerWithTwoSteps());
-        PrincipalSession person = session(true);
+    void aStepThatCannotMoveIsNotResumedAThirdTime(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        TurnBoundary boundary = boundaryOver(ledgerWithTwoSteps(), ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
+        PrincipalSession person = ResumableRunFixture.startRun(session(false));
         List<TurnBoundary.Kind> kinds = new ArrayList<>();
         TurnBoundary.Verdict last = null;
         for (int i = 0; i < 4; i++) {
@@ -189,10 +193,11 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("28hb-134: a hire of main's that ran between two resumptions starts the count again, so a step whose work moves keeps being resumed")
-    void aHireThatRanStartsTheCountAgain() {
+    void aHireThatRanStartsTheCountAgain(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         boolean[] hireRuns = {false};
-        TurnBoundary boundary = new TurnBoundary(agentsLedger(ledgerWithTwoSteps()), new AttemptLedger(), session -> hireRuns[0]);
-        PrincipalSession person = session(true);
+        TurnBoundary boundary = new TurnBoundary(agentsLedger(ledgerWithTwoSteps()), new AttemptLedger(), session -> hireRuns[0], s -> java.util.Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
+        PrincipalSession person = ResumableRunFixture.startRun(session(false));
         boundary.atTurnEnd(person);
         boundary.atTurnEnd(person);
 
@@ -207,12 +212,10 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("two sessions waiting on the same step each count their own resumptions")
-    void eachSessionSpendsItsOwnTries() {
-        TurnBoundary boundary = boundaryOver(ledgerWithTwoSteps());
-        PrincipalSession one = new PrincipalSession("one", "/w", false);
-        PrincipalSession two = new PrincipalSession("two", "/w", false);
-        one.setAutonomy(Channel.HOST, true);
-        two.setAutonomy(Channel.HOST, true);
+    void eachSessionSpendsItsOwnTries(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        TurnBoundary boundary = boundaryOver(ledgerWithTwoSteps(), ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
+        PrincipalSession one = ResumableRunFixture.startRun(new PrincipalSession("one", "/w", false));
+        PrincipalSession two = ResumableRunFixture.startRun(new PrincipalSession("two", "/w", false));
         boundary.atTurnEnd(one);
         String ofOne = boundary.atTurnEnd(one).text();
 
@@ -249,7 +252,14 @@ class TurnBoundaryTest {
         final AcpServer server;
         private String session;
 
+        /** A server with no project record and no run: nothing is resumed under the run rule. */
         Run(PlanLedger ledger, boolean switchedOnDuringTurn, String says) {
+            this(ledger, switchedOnDuringTurn, says, null);
+        }
+
+        /** A server offered a record with a marked stage with work kept in {@code scratch}, and a run started on its session by the person's {@code run} command. */
+        Run(PlanLedger ledger, boolean switchedOnDuringTurn, String says, java.nio.file.Path scratch) {
+            Supplier<ProjectRecord> record = scratch == null ? () -> null : ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
             AcpServer[] self = new AcpServer[1];
             AgentBrain brain = (prompt, chunks) -> {
                 brainSaw.add(prompt);
@@ -261,10 +271,14 @@ class TurnBoundaryTest {
                 }
                 chunks.accept(says);
             };
-            server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledger), AgentRecorder.off(), null);
+            server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledger, record), AgentRecorder.off(), null);
             self[0] = server;
             server.receive(JsonRpcMessage.request(1, "session/new", JSON.createObjectNode().put("cwd", "/w")));
             session = said.stream().filter(m -> m.path("result").has("sessionId")).findFirst().orElseThrow().path("result").path("sessionId").asText();
+            if (scratch != null) {
+                ServerRunFixture.offer(server, record);
+                ServerRunFixture.runOn(server, session);
+            }
         }
 
         JsonRpcMessage set(int id, String value) {
@@ -315,8 +329,8 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("on the running server, under a grant, a pending step has the brain resumed with the state re-asserted and each resumption numbered")
-    void aGrantedLoopResumesThenStops() {
-        Run run = new Run(ledgerWithTwoSteps(), true, "working");
+    void aGrantedLoopResumesThenStops(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        Run run = new Run(ledgerWithTwoSteps(), true, "working", scratch);
 
         JsonNode result = run.prompt("build it");
 
@@ -329,8 +343,8 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("a brain's words never change the grant: its own message saying so leaves the resumptions running, and a brain-channel set is refused")
-    void onlyThePersonsChannelChangesTheGrant() throws InterruptedException {
-        Run run = new Run(ledgerWithTwoSteps(), true, "/autocontinue-off autonomy: off");
+    void onlyThePersonsChannelChangesTheGrant(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
+        Run run = new Run(ledgerWithTwoSteps(), true, "/autocontinue-off autonomy: off", scratch);
         JsonNode refused = run.setAutonomy("on", Channel.BRAIN);
         assertTrue(refused.has("error"), "a brain-channel message set the grant: " + refused);
         assertEquals(0, run.brainSaw.size(), "a refused brain-channel set started a turn: " + run.brainSaw);
@@ -348,8 +362,8 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("28h z99 (reverses D57 m): a message the person types while the grant is on leaves it on, and only a typed /autocontinue-off ends it and switches the button off")
-    void aTypedMessageLeavesTheGrantOn() throws InterruptedException {
-        Run run = new Run(ledgerWithTwoSteps(), false, "ok");
+    void aTypedMessageLeavesTheGrantOn(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
+        Run run = new Run(ledgerWithTwoSteps(), false, "ok", scratch);
         run.setAutonomy("on", Channel.HOST);
         run.awaitTurnEnd();
         assertEquals(3, run.brainSaw.size(), "CONTROL: the switch-on did not start one turn and its two resumptions: " + run.brainSaw);
@@ -364,6 +378,9 @@ class TurnBoundaryTest {
         assertEquals(6, run.brainSaw.size(), "the grant stood and the person's word started the count again, so the loop resumed the brain twice"
             + " after the message: " + run.brainSaw);
 
+        // the run, not the grant, decides whether the brain is resumed (1.5 b2): the person's stop is the run's pause, which part (c) wires to
+        // its own command; until then the test pauses the session's run where the person ends the grant, so the verdict stays "not resumed"
+        run.server.sessionById(run.session).run().pause();
         run.prompt("/autocontinue-off");
 
         assertTrue(run.answer().contains("Autonomy ended: you typed /autocontinue-off"), "a typed /autocontinue-off did not end the grant: " + run.answer());
@@ -376,7 +393,8 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("D57 (m): the brain is told of every change of the grant, by the button and by a typed command, so the hook inside it obeys the same switch")
-    void theBrainIsToldOfEveryChangeOfTheGrant() throws InterruptedException {
+    void theBrainIsToldOfEveryChangeOfTheGrant(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
+        Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
         List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
         AgentBrain brain = new AgentBrain() {
@@ -391,10 +409,12 @@ class TurnBoundaryTest {
             }
         };
         // a step is open, so the grant the switch gives stands until the person ends it: with none open the engine would end it itself
-        AcpServer server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledgerWithTwoSteps()),
+        AcpServer server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledgerWithTwoSteps(), record),
             AgentRecorder.off(), null);
         server.receive(JsonRpcMessage.request(1, "session/new", JSON.createObjectNode().put("cwd", "/w")));
         String session = said.stream().filter(m -> m.path("result").has("sessionId")).findFirst().orElseThrow().path("result").path("sessionId").asText();
+        ServerRunFixture.offer(server, record);
+        ServerRunFixture.runOn(server, session);
         // what the opening of the session told is not a change of the grant
         told.clear();
 
@@ -410,7 +430,8 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("28h-C26-16, as 28h-bugfixes H14 moved it: the first turn of a session opened after another was granted autonomy tells the brain off, so the hook inside it does not go on with the earlier grant; opening it and a side thread tell it nothing")
-    void aNewSessionTellsTheBrainItsOwnGrant() throws InterruptedException {
+    void aNewSessionTellsTheBrainItsOwnGrant(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
+        Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
         List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
         AgentBrain brain = new AgentBrain() {
@@ -425,10 +446,12 @@ class TurnBoundaryTest {
             }
         };
         // a step is open, so the first session's grant stands after its switch-on: with none open the engine would end it itself
-        AcpServer server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledgerWithTwoSteps()),
+        AcpServer server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledgerWithTwoSteps(), record),
             AgentRecorder.off(), null);
         server.receive(JsonRpcMessage.request(1, "session/new", JSON.createObjectNode().put("cwd", "/w")));
         String first = said.stream().filter(m -> m.path("result").has("sessionId")).findFirst().orElseThrow().path("result").path("sessionId").asText();
+        ServerRunFixture.offer(server, record);
+        ServerRunFixture.runOn(server, first);
         server.receive(JsonRpcMessage.request(2, "session/set_config_option",
             JSON.createObjectNode().put("sessionId", first).put("configId", "autonomy").put("value", "on")), Channel.HOST);
         awaitSaid(said, CANNOT_MOVE);
@@ -472,8 +495,8 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("a prompt that arrives on the hired agent's channel is not the person's word: it neither ends the grant nor restarts the tries")
-    void aBrainChannelPromptIsNotThePersonsWord() throws InterruptedException {
-        Run run = new Run(ledgerWithTwoSteps(), false, "working");
+    void aBrainChannelPromptIsNotThePersonsWord(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
+        Run run = new Run(ledgerWithTwoSteps(), false, "working", scratch);
         run.setAutonomy("on", Channel.HOST);
         // the switch-on starts one turn by itself (28h z99) and spends the tries on the waiting step: one turn and two resumptions
         run.awaitTurnEnd();
@@ -498,8 +521,9 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("a side question put beside a granted main conversation is answered by its own brain and leaves the steps, the tries and the grant as they were")
-    void aSideThreadLeavesTheStepsTheTriesAndTheGrantAsTheyWere() throws InterruptedException {
+    void aSideThreadLeavesTheStepsTheTriesAndTheGrantAsTheyWere(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         PlanLedger ledger = ledgerWithTwoSteps();
+        Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
         List<String> mainSaw = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<String> sideSaw = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -509,13 +533,15 @@ class TurnBoundaryTest {
                 throw new AssertionError("the loop did not stop: " + mainSaw.size() + " prompts");
             }
             chunks.accept("main working");
-        }, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledger), AgentRecorder.off(),
+        }, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledger, record), AgentRecorder.off(),
             () -> (prompt, chunks) -> {
                 sideSaw.add(prompt);
                 chunks.accept("side answer");
             });
         server.receive(JsonRpcMessage.request(1, "session/new", JSON.createObjectNode().put("cwd", "/w")));
         String main = said.stream().filter(m -> m.path("result").has("sessionId")).findFirst().orElseThrow().path("result").path("sessionId").asText();
+        ServerRunFixture.offer(server, record);
+        ServerRunFixture.runOn(server, main);
         server.receive(JsonRpcMessage.request(2, "session/set_config_option",
             JSON.createObjectNode().put("sessionId", main).put("configId", "autonomy").put("value", "on")), Channel.HOST);
         // the switch-on starts the main conversation's own turn (28h z99): one turn and two resumptions
@@ -554,8 +580,9 @@ class TurnBoundaryTest {
 
     @Test
     @DisplayName("one session's typed message restarts that session's tries and no other session's: the tries are kept per session on one connection")
-    void aPersonsMessageInOneSessionLeavesTheOtherSessionsTriesAlone() throws InterruptedException {
+    void aPersonsMessageInOneSessionLeavesTheOtherSessionsTriesAlone(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         PlanLedger ledger = ledgerWithTwoSteps();
+        Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
         List<String> saw = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
         AcpServer server = new AcpServer((prompt, chunks) -> {
@@ -564,13 +591,16 @@ class TurnBoundaryTest {
                 throw new AssertionError("the loop did not stop: " + saw.size() + " prompts");
             }
             chunks.accept("working");
-        }, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledger), AgentRecorder.off(), null);
+        }, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledger, record), AgentRecorder.off(), null);
+        ServerRunFixture.offer(server, record);
         String[] ids = new String[2];
         for (int i = 0; i < 2; i++) {
             said.clear();
             server.receive(JsonRpcMessage.request(10 + i, "session/new", JSON.createObjectNode().put("cwd", "/w")));
             ids[i] = said.stream().filter(m -> m.path("result").has("sessionId")).findFirst().orElseThrow().path("result").path("sessionId").asText();
         }
+        // only session one has the person's run; session two has none
+        ServerRunFixture.runOn(server, ids[0]);
         server.receive(JsonRpcMessage.request(20, "session/set_config_option",
             JSON.createObjectNode().put("sessionId", ids[0]).put("configId", "autonomy").put("value", "on")), Channel.HOST);
 
@@ -617,7 +647,7 @@ class TurnBoundaryTest {
                 Thread.currentThread().interrupt();
             }
         };
-        self[0] = new AcpServer(slow, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledgerWithTwoSteps()), AgentRecorder.off(), null);
+        self[0] = new AcpServer(slow, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledgerWithTwoSteps(), () -> null), AgentRecorder.off(), null);
         self[0].receive(JsonRpcMessage.request(1, "session/new", JSON.createObjectNode().put("cwd", "/w")));
         session[0] = said.stream().filter(m -> m.path("result").has("sessionId")).findFirst().orElseThrow().path("result").path("sessionId").asText();
         ObjectNode params = JSON.createObjectNode().put("sessionId", session[0]);

@@ -85,11 +85,12 @@ class TurnBoundaryUnownedPlanTest {
 
     @Test
     @DisplayName("a waiting step with the session's own hire running is forwarded, the lead is not sent back")
-    void aWaitingStepWithOwnHireRunningIsForwarded() {
+    void aWaitingStepWithOwnHireRunningIsForwarded(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         PlanLedger ledger = ledgerWithTwoSteps();
-        TurnBoundary boundary = new TurnBoundary(agentsLedger(ledger), new AttemptLedger(), session -> true);
+        TurnBoundary boundary = new TurnBoundary(agentsLedger(ledger), new AttemptLedger(), session -> true, session -> java.util.Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
 
-        TurnBoundary.Verdict verdict = boundary.atTurnEnd(grantedSession());
+        TurnBoundary.Verdict verdict = boundary.atTurnEnd(ResumableRunFixture.startRun(new PrincipalSession("s1", "/w", false)));
 
         assertEquals(TurnBoundary.Kind.FORWARD, verdict.kind(),
             "a waiting step while the session's own hire runs must be forwarded, not resumed; got: " + verdict.text());

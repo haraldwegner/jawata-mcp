@@ -14,9 +14,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.jawata.mcp.engine.ToolCalls;
 import org.jawata.mcp.learn.PlanLedger;
+import org.jawata.mcp.learn.ProjectRecord;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.protocol.JsonRpcMessage;
@@ -116,13 +118,21 @@ class AcpServerAutocontinueTest {
         private final AtomicInteger ids = new AtomicInteger(100);
 
         Wire() {
-            this(null);
+            this(null, null);
         }
 
-        /** A connection whose boundary reads {@code ledger}, or the test's own {@link Plan} when that is null. */
-        Wire(StepLedger ledger) {
+        /**
+         * A connection whose boundary reads {@code ledger}, or the test's own {@link Plan} when that is null.
+         *
+         * @param record the project record the boundary reads to decide whether a run goes on; null means the boundary has none, so no run
+         *               resumes a turn
+         */
+        Wire(StepLedger ledger, Supplier<ProjectRecord> record) {
             server = new AcpServer(brain, List::of, message -> sent.add(JSON.valueToTree(message)),
-                new TurnBoundary(ledger == null ? plan : ledger, new AttemptLedger()), AgentRecorder.off(), null);
+                record == null
+                    ? new TurnBoundary(ledger == null ? plan : ledger, new AttemptLedger())
+                    : new TurnBoundary(ledger == null ? plan : ledger, new AttemptLedger(), s -> false, s -> java.util.Optional.empty(), record),
+                AgentRecorder.off(), null);
             opened.add(this);
             JsonNode created = send("session/new", JSON.createObjectNode().put("cwd", "/workspace"));
             session = created.path("result").path("sessionId").asText();
@@ -241,8 +251,13 @@ class AcpServerAutocontinueTest {
 
     @Test
     @DisplayName("v4.6.28 release run: a turn that autonomy keeps resuming on a step whose gate never passes ends when the connection closes")
-    void aClosedConnectionEndsTheTurnAutonomyResumes() {
-        Wire wire = new Wire();
+    void aClosedConnectionEndsTheTurnAutonomyResumes(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        // the run rule resumes the turn, not the flag: a record with a marked stage that has work, and a run started on the conversation
+        java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record =
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
+        Wire wire = new Wire(null, record);
+        ServerRunFixture.offer(wire.server, record);
+        ServerRunFixture.runOn(wire.server, wire.session);
         wire.plan.open = List.of(new StepLedger.Pending("plan-endless", 0, "compile_workspace"));
         wire.setAutonomy("on");
         assertTrue(wire.waitFor(() -> wire.brain.prompts.size() >= 3, 3_000), "CONTROL: the turn was not resumed: " + wire.brain.prompts.size());
@@ -414,7 +429,7 @@ class AcpServerAutocontinueTest {
                 return List.of();
             }
         };
-        Wire wire = new Wire(new ToolStepLedger(calls));
+        Wire wire = new Wire(new ToolStepLedger(calls), null);
 
         wire.setAutonomy("on");
 

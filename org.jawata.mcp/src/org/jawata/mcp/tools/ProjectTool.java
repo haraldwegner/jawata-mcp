@@ -25,8 +25,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 public class ProjectTool implements Tool {
 
     /** His commands: given on the person's channel in the view; this tool, which agents call, refuses each and never applies one. */
-    private static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "release_order");
+    private static final List<String> HIS_COMMANDS = ProjectRecord.HIS_COMMANDS;
 
     private static final List<String> ACTIONS = java.util.stream.Stream.concat(
         List.of("list", "add", "remove", "sprint_add", "stage_add", "status").stream(), HIS_COMMANDS.stream()).toList();
@@ -82,7 +81,7 @@ public class ProjectTool implements Tool {
                            'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason.
             - status     — read the sprints with their stages (mark, release advice and choice, plans under each), the plans not
                            attached, the file state and the push state. (no params)
-            - mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order — his commands, given by
+            - mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order, run — his commands, given by
                            the person on his channel in the view. Refused for agents: a call of one changes nothing.
 
             (Use load_project to (re)install the workspace.) Requires a loaded workspace.
@@ -97,7 +96,7 @@ public class ProjectTool implements Tool {
         Map<String, Object> action = new LinkedHashMap<>();
         action.put("type", "string");
         action.put("enum", ACTIONS);
-        action.put("description", "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage and release_order are his commands: refused for agents, they change nothing.");
+        action.put("description", "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order and run are his commands: refused for agents, they change nothing.");
         properties.put("action", action);
         properties.put("projectPath", Map.of("type", "string", "description", "add: absolute path of the project to add."));
         properties.put("projectKey", Map.of("type", "string", "description", "remove: key of the project to drop."));
