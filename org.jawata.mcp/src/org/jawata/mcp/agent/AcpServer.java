@@ -39,6 +39,8 @@ public final class AcpServer {
     static final String AGENT_VERSION = versionOfThisBundle();
     /** The id of the select config option that carries the grant of autonomy (agreed with the 28i chat). */
     static final String AUTONOMY = "autonomy";
+    /** The id of the select config option that carries the chat's mode, team or single (sprint 28i, 1.5 (c), C1a). */
+    static final String MODE = "mode";
     /** The id of the select config option that shows the principal's brain and changes it from the next message (D53 (i)). */
     static final String PRINCIPAL_BRAIN = "principal-brain";
 
@@ -580,6 +582,7 @@ public final class AcpServer {
     private ArrayNode configOptions(PrincipalSession session) {
         ArrayNode options = JSON.createArrayNode();
         addAutonomy(options, session);
+        addMode(options, session);
         brain.currentBrain().ifPresent(current -> addPrincipalBrain(options, current));
         return options;
     }
@@ -655,13 +658,46 @@ public final class AcpServer {
         autonomy.put("id", AUTONOMY);
         autonomy.put("name", "Autonomy");
         autonomy.put("description", "on: main takes the next open step of its plan, or of its project manager's, by itself once the project manager "
-            + "is done; it stops at a step of yours or when the project manager fails. It ends only when you switch it off (this option or "
-            + "/autocontinue-off) or when no step is open. Esc and the chat's Stop end the turn only. Messages you type do not end it.");
+            + "is done; it stops at a step of yours or when the project manager fails. It ends only when you set this option to off "
+            + "or when no step is open. Esc and the chat's Stop end the turn only. Messages you type do not end it.");
         autonomy.put("type", "select");
         autonomy.put("currentValue", session.autonomy() ? "on" : "off");
         ArrayNode values = autonomy.putArray("options");
         values.addObject().put("value", "off").put("name", "Stop at each turn");
         values.addObject().put("value", "on").put("name", "Carry on");
+    }
+
+    /** The select {@code mode} as the host shows it: the session's mode is its current value, in the shape of the {@code autonomy} option. */
+    private static void addMode(ArrayNode options, PrincipalSession session) {
+        ObjectNode mode = options.addObject();
+        mode.put("id", MODE);
+        mode.put("name", "Mode");
+        mode.put("description", "team: main leads and hires; single: main works with its own shell and editors. Only you change it, and it "
+            + "holds until you do. Messages you type do not change it.");
+        mode.put("type", "select");
+        mode.put("currentValue", session.mode() == org.jawata.mcp.execution.Mode.TEAM ? "team" : "single");
+        ArrayNode values = mode.putArray("options");
+        values.addObject().put("value", "team").put("name", "Team");
+        values.addObject().put("value", "single").put("name", "Single");
+    }
+
+    /**
+     * Sets the session's mode from the option {@code mode} (sprint 28i, 1.5 (c), C1a). Only the person's channel may; the autonomy flag is kept in
+     * step, and the brain told, through {@link #grant} until the flag is removed. It starts no turn and checks no plan: that is the run's job.
+     */
+    private JsonRpcMessage switchMode(Object id, PrincipalSession session, String value, Channel from) {
+        if (!"team".equals(value) && !"single".equals(value)) {
+            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "Mode is team or single, not: " + value, null);
+        }
+        boolean team = "team".equals(value);
+        if (!session.setMode(from, team ? org.jawata.mcp.execution.Mode.TEAM : org.jawata.mcp.execution.Mode.SINGLE)) {
+            return JsonRpcMessage.errorResponse(id, NOT_PERMITTED,
+                "Only the person sets the mode; a message from a hired agent does not change it.", null);
+        }
+        grant(session, from, team);
+        ObjectNode result = JSON.createObjectNode();
+        result.set("configOptions", configOptions(session));
+        return JsonRpcMessage.successResponse(id, result);
     }
 
     /** What the conversation is told when the chat switched autocontinue (28h-bugfixes H14), with on or off. */
@@ -676,6 +712,9 @@ public final class AcpServer {
         if (PRINCIPAL_BRAIN.equals(configId)) {
             return setPrincipalBrain(id, session, textField(params, "value"), from, params.path("_meta").path("jawata/restore").asBoolean(false));
         }
+        if (MODE.equals(configId)) {
+            return switchMode(id, session, textField(params, "value"), from);
+        }
         if (!AUTONOMY.equals(configId)) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "Unknown config option: " + configId, null);
         }
@@ -688,13 +727,15 @@ public final class AcpServer {
             return JsonRpcMessage.errorResponse(id, NOT_PERMITTED,
                 "Only the person sets autonomy; a message from a hired agent does not change it.", null);
         }
+        // the two options never disagree: on is team, off is single (removed with the option autonomy, sprint 28i 1.5 (d))
+        session.setMode(from, "on".equals(value) ? org.jawata.mcp.execution.Mode.TEAM : org.jawata.mcp.execution.Mode.SINGLE);
         if (session.autonomy() != wasOn) {
             // 28h-bugfixes H14: every switch the chat sends is said in the conversation, so one nobody remembers pressing is no ghost
             update(session.id(), messageChunk("agent_message_chunk", SWITCHED_BY_THE_CHAT.formatted(session.autonomy() ? "on" : "off"),
                 "msg_" + UUID.randomUUID()));
         }
         if (session.autonomy() && !wasOn) {
-            startATurnByItself(session);
+            startATurnByItself(session, false);
         }
         ObjectNode result = JSON.createObjectNode();
         result.set("configOptions", configOptions(session));
@@ -993,7 +1034,7 @@ public final class AcpServer {
                 // empty when an earlier delivery took this one into its turn
                 if (!taken.isEmpty()) {
                     conductTurn(JSON.createObjectNode(), session, "msg_" + UUID.randomUUID(), String.join(" ", taken.stream().map(WaitingTurn::shown).toList()),
-                        textOf(taken));
+                        textOf(taken), false);
                     taken.forEach(one -> one.given().run());
                 }
             } catch (RuntimeException failed) {
@@ -1097,7 +1138,7 @@ public final class AcpServer {
     }
 
     /**
-     * Ends the session's autonomy the way {@code /autocontinue-off} does (28h z99): the grant is cleared, the brain and the chat are told, and the
+     * Ends the session's autonomy when the engine finds no step open (28h z99; the typed {@code /autocontinue-off} that once did it is gone, 1.5 C1b): the grant is cleared, the brain and the chat are told, and the
      * chat is given the reason as an agent message.
      */
     private void switchAutonomyOff(PrincipalSession session, String reason, String messageId) {
@@ -1111,8 +1152,13 @@ public final class AcpServer {
      * open step of the plan. It is built the way {@link #deliver} builds a report's turn. A turn that is already running starts no second one: it
      * carries on at its own end, as autonomy always did. The plan is read when the turn is taken, so a step that was cleared while the turn waited
      * is not asked for: with no step open the chat is told and autonomy ends, and with no plan entered the chat is told so and no turn starts.
+     * <p>The person's command {@code run} starts the same turn (1.5 C2b, {@code ofTheRun}): the header and the words to the chat name the run, and
+     * where autonomy would end because no step is open the run stays, since it has no switch to end.
+     *
+     * @param session  the chat whose turn starts
+     * @param ofTheRun whether the person's command {@code run} starts the turn and not the option autonomy
      */
-    private void startATurnByItself(PrincipalSession session) {
+    private void startATurnByItself(PrincipalSession session, boolean ofTheRun) {
         java.util.concurrent.locks.ReentrantLock turn = turnLocks.computeIfAbsent(session.id(), key -> new java.util.concurrent.locks.ReentrantLock());
         if (turn.isLocked()) {
             return;
@@ -1125,6 +1171,11 @@ public final class AcpServer {
                 String messageId = "msg_" + UUID.randomUUID();
                 TurnBoundary.Opening opening = boundary.openingOf(session);
                 if (opening.standing() == TurnBoundary.Standing.NONE_OPEN) {
+                    if (ofTheRun) {
+                        // the run has no switch to end: the chat is told, nothing is started, and the run stays
+                        update(session.id(), messageChunk("agent_message_chunk", "The run is on, but no step is open, so nothing was started.\n\n", messageId));
+                        return;
+                    }
                     switchAutonomyOff(session, "Autonomy ended: no step is open.\n\n", messageId);
                     return;
                 }
@@ -1135,23 +1186,24 @@ public final class AcpServer {
                     Optional<HireEntry> hire = hires.entry(step.planId());
                     String who = hire.flatMap(HireEntry::name).orElseGet(() -> hire.map(HireEntry::seat).orElse(step.planId()));
                     update(session.id(), messageChunk("agent_message_chunk",
-                        "Autonomy on: waiting for " + who + " to finish step " + step.index() + " of plan " + step.planId() + ".\n\n", messageId));
+                        (ofTheRun ? "The run is on: waiting for " : "Autonomy on: waiting for ") + who + " to finish step " + step.index() + " of plan " + step.planId() + ".\n\n", messageId));
                     return;
                 }
                 if (opening.standing() == TurnBoundary.Standing.YOURS) {
-                    update(session.id(), messageChunk("agent_message_chunk", "Autonomy on: the next step is yours: "
+                    update(session.id(), messageChunk("agent_message_chunk", (ofTheRun ? "The run is on: the next step is yours: " : "Autonomy on: the next step is yours: ")
                         + boundary.personStep(session).orElse("a step of yours") + ".\n\n", messageId));
                     return;
                 }
                 if (opening.standing() == TurnBoundary.Standing.NO_PLAN) {
                     // No plan is entered (28h Stage 28 (i), M5): nothing is started, no brain is asked, and autonomy stays on.
-                    update(session.id(), messageChunk("agent_message_chunk", "Autonomy is on, but no plan is entered, so nothing was started.\n\n", messageId));
+                    update(session.id(), messageChunk("agent_message_chunk",
+                        (ofTheRun ? "The run is on" : "Autonomy is on") + ", but no plan is entered, so nothing was started.\n\n", messageId));
                     return;
                 }
-                String text = "[jawata] autonomy: on\nTake the next open step of the sprint plan: step " + opening.step().index() + " of plan "
+                String text = (ofTheRun ? "[jawata] run: started" : "[jawata] autonomy: on") + "\nTake the next open step of the sprint plan: step " + opening.step().index() + " of plan "
                     + opening.step().planId() + " (its gate is " + opening.step().gateTool() + "). Carry on until it passes, and run "
                     + opening.step().gateTool() + " to show that it has.";
-                conductTurn(JSON.createObjectNode(), session, messageId, "[autonomy: on]", text);
+                conductTurn(JSON.createObjectNode(), session, messageId, ofTheRun ? "[run: started]" : "[autonomy: on]", text, false);
             } catch (RuntimeException failed) {
                 java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING, "the turn autonomy starts could not be conducted", failed);
             } finally {
@@ -1225,6 +1277,7 @@ public final class AcpServer {
         String messageId = "msg_" + UUID.randomUUID();
         String typed = textOf(params.get("prompt"));
         String text = expanded(typed);
+        boolean pausesTheRun = false;
         if (from == Channel.HOST) {
             // Only the person's message is the person's word: it restarts the tries. The same call from a hired agent does not.
             boundary.personSpoke(session);
@@ -1232,19 +1285,12 @@ public final class AcpServer {
             HireRegistry.shared().messageBegins(session.id());
             // 28h D57 (j): his message is what a release is checked against; only this path, the host's, writes it.
             brain.toolSessionKey().ifPresent(key -> org.jawata.mcp.execution.PersonsWords.said(key, typed));
-            // D57 (m): the grant is ONE state, switched by the button or by his typed /autocontinue and /autocontinue-off alike. A message
-            // he types is not an ending of it (28h z99): it ends by the switch, by /autocontinue-off, by Stop, or when no step is open. A typed
-            // /autocontinue is itself the turn that begins the work, so it does not start a second one.
-            String command = typed == null ? "" : typed.strip();
-            if ("/autocontinue".equals(command) && !session.autonomy()) {
-                grant(session, Channel.HOST, true);
-                update(session.id(), messageChunk("agent_message_chunk", "Autonomy on: you typed /autocontinue.\n\n", messageId));
-                update(session.id(), configOptionUpdate(session));
-                text = "[jawata] autonomy: on (the person typed /autocontinue)\n" + text;
-            } else if (session.autonomy() && "/autocontinue-off".equals(command)) {
-                switchAutonomyOff(session, "Autonomy ended: you typed /autocontinue-off.\n\n", messageId);
-                text = "[jawata] autonomy: off (the person typed /autocontinue-off)\n" + text;
-            }
+            // 1.5 C2a-2 (D3): his go on ends the pause of the chat's run before the turn runs; any other message of his pauses the run, in Single, once
+            // the brain has answered it. Decided here, at his message and by the mode it finds; the engine's own turns never come through here.
+            resumeOnGoOn(session, typed);
+            pausesTheRun = messagePausesTheRun(session, typed);
+            // 1.5 C1b: no message he types is a command to the grant or to the mode: a typed /autocontinue and /autocontinue-off are ordinary
+            // messages and reach the brain as typed. The grant changes by the option autonomy, the mode by the option mode (his channel only).
         }
         java.util.concurrent.locks.ReentrantLock turn = turnLocks.computeIfAbsent(session.id(), key -> new java.util.concurrent.locks.ReentrantLock());
         String stopReason;
@@ -1261,7 +1307,7 @@ public final class AcpServer {
             }
         }
         try {
-            stopReason = conductTurn(params, session, messageId, typed, text);
+            stopReason = conductTurn(params, session, messageId, typed, text, pausesTheRun);
         } finally {
             turn.unlock();
         }
@@ -1270,7 +1316,7 @@ public final class AcpServer {
         return JsonRpcMessage.successResponse(id, result);
     }
 
-    private String conductTurn(JsonNode params, PrincipalSession session, String messageId, String typed, String text) {
+    private String conductTurn(JsonNode params, PrincipalSession session, String messageId, String typed, String text, boolean pausesTheRun) {
         StringBuilder said = new StringBuilder();
         // The main seat's text reaches the person as the brain writes it. The review before sending (S11, D25) was removed by D56 (a): it
         // doubled every turn's time and rewrote plain answers into decisions; a lead puts its hires' results into the reader's terms instead.
@@ -1322,7 +1368,7 @@ public final class AcpServer {
             }
             brain.attachImages(imagesOf(params.get("prompt")));
             comeIntoTheConversationOf(session);
-            stopReason = answerUntilTheTurnEnds(session, text, chunks, toolCalls, stopReason);
+            stopReason = answerUntilTheTurnEnds(session, text, chunks, toolCalls, stopReason, pausesTheRun);
             tellOptionsIfChanged(session);
             tellLoadFailure(session.id(), "main", brain.loadFailure().orElse(""));
         } finally {
@@ -1346,9 +1392,15 @@ public final class AcpServer {
     }
 
     private String answerUntilTheTurnEnds(PrincipalSession session, String text, Consumer<String> chunks,
-            Consumer<JsonNode> toolCalls, String stopReason) {
+            Consumer<JsonNode> toolCalls, String stopReason, boolean pausesTheRun) {
         while (true) {
             brain.answer(text, chunks, toolCalls, thought -> update(session.id(), ((ObjectNode) thought).deepCopy()));
+            // 1.5 C2a-2 (D3): the person's message in Single pauses the run once the brain has answered it, whether the turn ended by the answer
+            // or by Stop, and before the boundary asks whether the run goes on; the resumptions that follow are the engine's own, not his
+            if (pausesTheRun) {
+                pauseTheRunOf(session);
+                pausesTheRun = false;
+            }
             // v4.6.28's release run: a step whose gate never passes resumed the turn without end after the connection had closed, until the
             // test JVM ran out of memory; a closed connection ends the turn as Stop does
             if (cancelled.contains(session.id()) || connectionClosed) {
@@ -1367,6 +1419,27 @@ public final class AcpServer {
             break;
         }
         return stopReason;
+    }
+
+    /** 1.5 C2a-2 (D3): his typed go on, the whole message and nothing else in it, ends the pause of the chat's run in either mode; the message still reaches the brain as typed. */
+    private static void resumeOnGoOn(PrincipalSession session, String typed) {
+        org.jawata.mcp.learn.Run run = session.run();
+        if (run != null && org.jawata.mcp.execution.PersonsWords.saidGoOn(typed)) {
+            run.resume();
+        }
+    }
+
+    /** Whether the message he typed pauses the chat's run once the brain has answered it: a run is going, the mode is Single, and the message is not the go on. */
+    private static boolean messagePausesTheRun(PrincipalSession session, String typed) {
+        return session.run() != null && session.mode() == org.jawata.mcp.execution.Mode.SINGLE && !org.jawata.mcp.execution.PersonsWords.saidGoOn(typed);
+    }
+
+    /** Pauses the chat's run, when it has one: the turn boundary then does not send the brain on until his command run or his go on. */
+    private static void pauseTheRunOf(PrincipalSession session) {
+        org.jawata.mcp.learn.Run run = session.run();
+        if (run != null) {
+            run.pause();
+        }
     }
 
     /** Where the text of a seat's or a skill's word comes from; none offered leaves every prompt as it was typed. */
@@ -1802,7 +1875,12 @@ public final class AcpServer {
         String name = textField(params, "name");
         ObjectNode answer = held.command(from, name == null ? "" : name, params == null ? null : params.get("arguments"));
         if ("run".equals(name) && answer.path("ok").asBoolean()) {
-            startOrResumeTheRunOf(sessionOf(params));
+            PrincipalSession session = sessionOf(params);
+            startOrResumeTheRunOf(session);
+            if (session != null) {
+                // 1.5 C2b: the command starts a turn by itself, as switching autonomy on does; it is the engine's own turn, so it never pauses the run
+                startATurnByItself(session, true);
+            }
         }
         return JsonRpcMessage.successResponse(id, answer);
     }

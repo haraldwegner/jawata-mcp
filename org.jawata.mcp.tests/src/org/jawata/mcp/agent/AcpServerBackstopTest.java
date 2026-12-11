@@ -73,7 +73,7 @@ class AcpServerBackstopTest {
         final String session;
         private final AtomicInteger ids = new AtomicInteger(100);
 
-        Wire() {
+        Wire(java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record) {
             PlanStepsTool steps = new PlanStepsTool(plans);
             ToolCalls calls = new ToolCalls() {
                 @Override public ToolResponse callTool(String name, JsonNode arguments, CallerIdentity caller) {
@@ -84,7 +84,7 @@ class AcpServerBackstopTest {
                 }
             };
             TurnBoundary boundary = new TurnBoundary(new ToolStepLedger(calls, brain.toolSessionKey()), new AttemptLedger(),
-                s -> !org.jawata.mcp.execution.HireRegistry.shared().runningNamesFor(s.id()).isEmpty());
+                s -> !org.jawata.mcp.execution.HireRegistry.shared().runningNamesFor(s.id()).isEmpty(), s -> Optional.empty(), record);
             server = new AcpServer(brain, List::of, message -> sent.add(JSON.valueToTree(message)), boundary, AgentRecorder.off(), () -> {
                 otherAgentsStarted.incrementAndGet();
                 return brain;
@@ -148,6 +148,11 @@ class AcpServerBackstopTest {
         }
     }
 
+    /** The run rule resumes the turn, not the flag: a record with a marked stage that has work, which the boundary and the server both read. */
+    private static java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> recordIn(java.nio.file.Path scratch) {
+        return ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
+    }
+
     private static void pause(long millis) {
         try {
             Thread.sleep(millis);
@@ -158,8 +163,11 @@ class AcpServerBackstopTest {
 
     @Test
     @DisplayName("28h Stage 28 (i) M1: with autonomy on and a plan entered, the brain that ends its turn with a step open and no hire running is prompted again with no message of the person's, at each turn end until the step passes, and no other agent starts")
-    void aBrainThatEndsItsTurnWithAStepOpenIsSentBackUntilTheStepPasses() {
-        Wire wire = new Wire();
+    void aBrainThatEndsItsTurnWithAStepOpenIsSentBackUntilTheStepPasses(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record = recordIn(scratch);
+        Wire wire = new Wire(record);
+        ServerRunFixture.offer(wire.server, record);
+        ServerRunFixture.runOn(wire.server, wire.session);
         PlanId id = wire.enter(false, "compile_workspace");
         wire.brain.afterAnswer = () -> {
             if (wire.brain.prompts.size() == 3) {
@@ -179,8 +187,11 @@ class AcpServerBackstopTest {
 
     @Test
     @DisplayName("28h-bugfixes 1a M3: a passed checkpoint does not stop main: it is sent on with the next step, until that passes")
-    void aReachedCheckpointDoesNotStopMain() {
-        Wire wire = new Wire();
+    void aReachedCheckpointDoesNotStopMain(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
+        java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record = recordIn(scratch);
+        Wire wire = new Wire(record);
+        ServerRunFixture.offer(wire.server, record);
+        ServerRunFixture.runOn(wire.server, wire.session);
         PlanId id = wire.enter(true, "compile_workspace", "run_tests");
         wire.pass(id, "compile_workspace");
         wire.brain.afterAnswer = () -> {

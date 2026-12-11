@@ -33,7 +33,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Sprint 28h, plan row z99: autonomy switched on starts a turn by itself, and a message the person types no longer ends it. Autonomy ends
- * only when the person switches it off (the option or a typed {@code /autocontinue-off}), presses Stop, or when no step is open.
+ * only when the person switches it off (the option; a typed {@code /autocontinue-off} is an ordinary message since 1.5 C1b), or when no step is open.
  *
  * <p>The server is built through its six-argument constructor over a recording brain, a boundary whose open step the test controls, and a
  * sink that collects everything the server sends. Every message is the host's.</p>
@@ -336,8 +336,8 @@ class AcpServerAutocontinueTest {
     }
 
     @Test
-    @DisplayName("z99 (c), 28h-bugfixes 1a M3: the option set to off and a typed /autocontinue-off end autonomy; Stop and Esc end the turn only and leave the switch on")
-    void autonomyEndsOnOffAndOnTheTypedOffAndStaysOnStop() {
+    @DisplayName("z99 (c), 28h-bugfixes 1a M3, 1.5 C1b: the option set to off ends autonomy (a typed /autocontinue-off no longer does); Stop and Esc end the turn only and leave the switch on")
+    void autonomyEndsOnTheOptionOffAndStaysOnStop() {
         Wire stopped = new Wire();
         stopped.switchOnAndLetTheFirstTurnEnd();
         stopped.stop();
@@ -345,7 +345,42 @@ class AcpServerAutocontinueTest {
         assertEquals("on", stopped.autonomyNow(), "Stop switched autonomy off");
         assertEquals(0, stopped.brain.toldOff(), "Stop told the brain autonomy ended: " + stopped.brain.autonomyTold);
         assertEnds("the option set to off", wire -> wire.setAutonomy("off"));
-        assertEnds("a typed /autocontinue-off", wire -> wire.type("/autocontinue-off"));
+    }
+
+    @Test
+    @DisplayName("1.5 C1b: a typed /autocontinue and a typed /autocontinue-off are ordinary messages: each reaches the brain as typed, changes neither the flag nor the mode, says nothing of a switch and tells the brain nothing about a grant")
+    void aTypedAutocontinueCommandIsAnOrdinaryMessage() {
+        Wire off = new Wire();
+        PrincipalSession withoutGrant = off.server.sessionById(off.session);
+
+        off.type("/autocontinue");
+        off.type("/autocontinue-off");
+        pause(300);
+
+        assertEquals(List.of("/autocontinue", "/autocontinue-off"), off.brain.prompts, "the typed commands did not reach the brain as typed");
+        assertFalse(withoutGrant.autonomy(), "a typed command switched the flag on");
+        assertEquals(org.jawata.mcp.execution.Mode.SINGLE, withoutGrant.mode(), "a typed command changed the mode");
+        assertFalse(off.agentSaid().contains("Autonomy on") || off.agentSaid().contains("Autonomy ended"), "a typed command was answered as a switch: " + off.agentSaid());
+        assertFalse(off.brain.autonomyTold.contains(Boolean.TRUE), "the brain was told a grant began: " + off.brain.autonomyTold);
+
+        Wire on = new Wire();
+        PrincipalSession withGrant = on.server.sessionById(on.session);
+        on.switchOnAndLetTheFirstTurnEnd();
+        assertEquals("on", on.autonomyNow(), "CONTROL: autonomy was not on before the typed commands");
+        org.jawata.mcp.execution.Mode modeWhileOn = withGrant.mode();
+        int before = on.brain.prompts.size();
+
+        on.type("/autocontinue-off");
+        on.type("/autocontinue");
+        pause(300);
+
+        assertEquals("on", on.autonomyNow(), "a typed /autocontinue-off ended autonomy");
+        assertTrue(withGrant.autonomy(), "a typed command changed the flag");
+        assertEquals(modeWhileOn, withGrant.mode(), "a typed command changed the mode");
+        assertEquals(0, on.brain.toldOff(), "the brain was told autonomy ended: " + on.brain.autonomyTold);
+        assertEquals("/autocontinue-off", on.brain.prompts.get(before), "a typed /autocontinue-off did not reach the brain as typed: " + on.brain.prompts);
+        assertEquals("/autocontinue", on.brain.prompts.get(before + 1), "a typed /autocontinue did not reach the brain as typed: " + on.brain.prompts);
+        assertFalse(on.agentSaid().contains("Autonomy ended"), "a typed command was answered as a switch: " + on.agentSaid());
     }
 
     private void assertEnds(String how, Consumer<Wire> ending) {
@@ -468,6 +503,8 @@ class AcpServerAutocontinueTest {
         String description = option.path("description").asText();
         assertFalse(description.matches("(?is).*message[^.]*you type[^.]*\\bends\\b.*"), "it still says a typed message ends autonomy: " + description);
         assertTrue(description.contains("ends only when"), "it does not say when autonomy ends: " + description);
+        assertFalse(description.contains("/autocontinue"), "it still names a typed command: " + description);
+        assertTrue(description.contains("set this option to off"), "it does not say the option set to off ends autonomy: " + description);
         assertTrue(description.contains("Esc") && description.contains("Stop"), "it does not name Esc and Stop: " + description);
         assertTrue(description.contains("no step is open"), "it does not name the end when no step is open: " + description);
     }

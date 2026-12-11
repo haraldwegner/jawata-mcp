@@ -37,6 +37,9 @@ public final class PersonsWords {
      */
     private static final Pattern RELEASE = Pattern.compile("^\\s*(?:/release(?:\\s.*)?|(?:please\\s+)?release(?:\\s+it)?(?:\\s+now)?(?:\\s+v?\\d[\\w.\\-]*)?)\\s*[.!]?\\s*$", Pattern.DOTALL);
 
+    /** The person's go on, the whole message and nothing else in it: shaped like {@link #RELEASE}, with the two words in place of the release order. */
+    private static final Pattern GO_ON = Pattern.compile("^\\s*go\\s+on\\s*[.!]?\\s*$", Pattern.DOTALL);
+
     private PersonsWords() {
     }
 
@@ -49,7 +52,7 @@ public final class PersonsWords {
     public static void said(String brainKey, String text, Instant at) {
         if (brainKey != null && !brainKey.isBlank() && text != null) {
             LAST.put(brainKey, text);
-            if (RELEASE.matcher(text.toLowerCase(Locale.ROOT)).find()) {
+            if (isWholeWord(RELEASE, text)) {
                 RECORD.put(brainKey, new Word(at, tagIn(text)));
             }
         }
@@ -62,7 +65,7 @@ public final class PersonsWords {
 
     /** Whether the person's last message to the principal presenting this key gives the release word. */
     public static boolean gaveTheReleaseWord(String brainKey) {
-        return lastSaid(brainKey).map(text -> RELEASE.matcher(text.toLowerCase(Locale.ROOT)).find()).orElse(false);
+        return lastSaid(brainKey).map(text -> isWholeWord(RELEASE, text)).orElse(false);
     }
 
     /**
@@ -96,5 +99,18 @@ public final class PersonsWords {
 
     private static String withoutV(String tag) {
         return tag.startsWith("v") ? tag.substring(1) : tag;
+    }
+
+    /**
+     * Whether the person's whole message is the two words "go on" (28i D3): matched the way the release word is, by {@link #isWholeWord}, in
+     * any case, with whitespace around it and at most one "." or "!" after it. A message that only contains "go on" is not the word.
+     */
+    public static boolean saidGoOn(String message) {
+        return isWholeWord(GO_ON, message);
+    }
+
+    /** The one rule both words are matched by: the pattern, which anchors the whole message, is run on the lower-cased text; null never matches. */
+    private static boolean isWholeWord(Pattern word, String text) {
+        return text != null && word.matcher(text.toLowerCase(Locale.ROOT)).find();
     }
 }

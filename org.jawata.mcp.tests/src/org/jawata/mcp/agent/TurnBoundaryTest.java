@@ -249,6 +249,8 @@ class TurnBoundaryTest {
         // the turn that switching autonomy on starts runs on the server's own thread, so what it records is read from another
         final List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<String> brainSaw = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** What the brain was told of the grant, in order (true = on). */
+        final List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         final AcpServer server;
         private String session;
 
@@ -261,15 +263,23 @@ class TurnBoundaryTest {
         Run(PlanLedger ledger, boolean switchedOnDuringTurn, String says, java.nio.file.Path scratch) {
             Supplier<ProjectRecord> record = scratch == null ? () -> null : ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
             AcpServer[] self = new AcpServer[1];
-            AgentBrain brain = (prompt, chunks) -> {
-                brainSaw.add(prompt);
-                if (brainSaw.size() > 12) {
-                    throw new AssertionError("the loop did not stop: the brain has been prompted " + brainSaw.size() + " times");
+            AgentBrain brain = new AgentBrain() {
+                @Override
+                public void answer(String prompt, java.util.function.Consumer<String> chunks) {
+                    brainSaw.add(prompt);
+                    if (brainSaw.size() > 12) {
+                        throw new AssertionError("the loop did not stop: the brain has been prompted " + brainSaw.size() + " times");
+                    }
+                    if (switchedOnDuringTurn) {
+                        self[0].receive(set(100 + brainSaw.size(), "on"), Channel.HOST);
+                    }
+                    chunks.accept(says);
                 }
-                if (switchedOnDuringTurn) {
-                    self[0].receive(set(100 + brainSaw.size(), "on"), Channel.HOST);
+
+                @Override
+                public void autonomyChanged(boolean on) {
+                    told.add(on);
                 }
-                chunks.accept(says);
             };
             server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledger, record), AgentRecorder.off(), null);
             self[0] = server;
@@ -288,6 +298,12 @@ class TurnBoundaryTest {
 
         JsonNode setAutonomy(String value, Channel from) {
             return call(7, set(7, value), from);
+        }
+
+        /** The person's own end of the grant: the option {@code mode} set to {@code value} (team or single). */
+        JsonNode setMode(String value, Channel from) {
+            return call(8, JsonRpcMessage.request(8, "session/set_config_option",
+                JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", value)), from);
         }
 
         JsonNode prompt(String text) {
@@ -331,6 +347,8 @@ class TurnBoundaryTest {
     @DisplayName("on the running server, under a grant, a pending step has the brain resumed with the state re-asserted and each resumption numbered")
     void aGrantedLoopResumesThenStops(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         Run run = new Run(ledgerWithTwoSteps(), true, "working", scratch);
+        // the meaning is "the grant is on and the loop goes on": a new chat is in Single, where his message would pause the run (C2a-2), so the mode is Team
+        run.setMode("team", Channel.HOST);
 
         JsonNode result = run.prompt("build it");
 
@@ -344,7 +362,7 @@ class TurnBoundaryTest {
     @Test
     @DisplayName("a brain's words never change the grant: its own message saying so leaves the resumptions running, and a brain-channel set is refused")
     void onlyThePersonsChannelChangesTheGrant(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
-        Run run = new Run(ledgerWithTwoSteps(), true, "/autocontinue-off autonomy: off", scratch);
+        Run run = new Run(ledgerWithTwoSteps(), true, "autonomy: off", scratch);
         JsonNode refused = run.setAutonomy("on", Channel.BRAIN);
         assertTrue(refused.has("error"), "a brain-channel message set the grant: " + refused);
         assertEquals(0, run.brainSaw.size(), "a refused brain-channel set started a turn: " + run.brainSaw);
@@ -361,7 +379,7 @@ class TurnBoundaryTest {
     }
 
     @Test
-    @DisplayName("28h z99 (reverses D57 m): a message the person types while the grant is on leaves it on, and only a typed /autocontinue-off ends it and switches the button off")
+    @DisplayName("28h z99 (reverses D57 m): a message the person types while the grant is on leaves it on, and only the person's option (mode set to single) ends it and switches the button off")
     void aTypedMessageLeavesTheGrantOn(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         Run run = new Run(ledgerWithTwoSteps(), false, "ok", scratch);
         run.setAutonomy("on", Channel.HOST);
@@ -378,21 +396,23 @@ class TurnBoundaryTest {
         assertEquals(6, run.brainSaw.size(), "the grant stood and the person's word started the count again, so the loop resumed the brain twice"
             + " after the message: " + run.brainSaw);
 
-        // the run, not the grant, decides whether the brain is resumed (1.5 b2): the person's stop is the run's pause, which part (c) wires to
-        // its own command; until then the test pauses the session's run where the person ends the grant, so the verdict stays "not resumed"
-        run.server.sessionById(run.session).run().pause();
-        run.prompt("/autocontinue-off");
+        // the run, not the grant, decides whether the brain is resumed (1.5 b2, C2a-2): the person's option mode single ends the grant, and his
+        // next message ("Next" below) pauses the run in Single after the brain has answered it, so the verdict stays "not resumed"
+        run.setMode("single", Channel.HOST);
 
-        assertTrue(run.answer().contains("Autonomy ended: you typed /autocontinue-off"), "a typed /autocontinue-off did not end the grant: " + run.answer());
-        assertTrue(run.said.stream().anyMatch(m -> "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText())
-            && "off".equals(m.path("params").path("update").path("configOptions").get(0).path("currentValue").asText())),
-            "a typed /autocontinue-off did not switch the button off: " + run.said);
-        assertTrue(run.brainSaw.get(6).startsWith("[jawata] autonomy: off"), "the brain was not told the grant ended: " + run.brainSaw.get(6));
+        // the option's own answer carries the whole list: its first entry is the button
+        assertTrue(run.said.stream().anyMatch(m -> "off".equals(m.path("result").path("configOptions").path(0).path("currentValue").asText())),
+            "the person's option (mode single) did not switch the button off: " + run.said);
+        assertFalse(run.server.sessionById(run.session).autonomy(), "the person's option (mode single) did not end the grant");
+        assertEquals(Boolean.FALSE, run.told.get(run.told.size() - 1), "the brain was not told the grant ended: " + run.told);
+        run.prompt("Next");
+        assertEquals("Next", run.brainSaw.get(6), "the brain was told something else than the message: " + run.brainSaw.get(6));
         assertEquals(7, run.brainSaw.size(), "with the grant ended the brain was resumed: " + run.brainSaw);
+        assertTrue(run.server.sessionById(run.session).run().paused(), "the person's message in Single did not pause the run, so it is not why the brain was not resumed");
     }
 
     @Test
-    @DisplayName("D57 (m): the brain is told of every change of the grant, by the button and by a typed command, so the hook inside it obeys the same switch")
+    @DisplayName("D57 (m): the brain is told of every change of the grant, by the button and by the option mode, so the hook inside it obeys the same switch")
     void theBrainIsToldOfEveryChangeOfTheGrant(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
         List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -421,11 +441,10 @@ class TurnBoundaryTest {
         server.receive(JsonRpcMessage.request(2, "session/set_config_option",
             JSON.createObjectNode().put("sessionId", session).put("configId", "autonomy").put("value", "on")), Channel.HOST);
         awaitSaid(said, CANNOT_MOVE);
-        ObjectNode off = JSON.createObjectNode().put("sessionId", session);
-        off.putArray("prompt").addObject().put("type", "text").put("text", "/autocontinue-off");
-        server.receive(JsonRpcMessage.request(3, "session/prompt", off), Channel.HOST);
+        server.receive(JsonRpcMessage.request(3, "session/set_config_option",
+            JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", "single")), Channel.HOST);
 
-        assertEquals(List.of(true, false), told, "the brain was not told of the button's switch and the typed /autocontinue-off");
+        assertEquals(List.of(true, false), told, "the brain was not told of the button's switch and of the option mode set to single");
     }
 
     @Test
@@ -474,23 +493,54 @@ class TurnBoundaryTest {
     }
 
     @Test
-    @DisplayName("D57 (m): a typed /autocontinue switches the grant on and /autocontinue-off switches it off, exactly as the button does, and both are shown")
-    void aTypedAutocontinueSwitchesTheGrantLikeTheButton() {
+    @DisplayName("1.5 C1b: a typed /autocontinue and a typed /autocontinue-off are ordinary messages: each reaches the brain as typed and changes neither the flag nor the mode, with the grant off and with it on, and the brain is told nothing about a grant")
+    void aTypedAutocontinueIsAnOrdinaryMessage(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         Run run = new Run(new PlanLedger(), false, "ok");
+        PrincipalSession plain = run.server.sessionById(run.session);
 
         run.prompt("/autocontinue");
-        assertTrue(run.said.stream().anyMatch(m -> "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText())
-            && "on".equals(m.path("params").path("update").path("configOptions").get(0).path("currentValue").asText())),
-            "a typed /autocontinue did not switch the button on: " + run.said);
-        assertTrue(run.brainSaw.get(0).startsWith("[jawata] autonomy: on"), "the brain was not told the grant began: " + run.brainSaw.get(0));
+        assertEquals("/autocontinue", run.brainSaw.get(0), "a typed /autocontinue did not reach the brain as typed: " + run.brainSaw);
+        org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue with the grant off",
+            () -> assertFalse(plain.autonomy(), "a typed /autocontinue switched the flag on"),
+            () -> assertEquals(org.jawata.mcp.execution.Mode.SINGLE, plain.mode(), "a typed /autocontinue changed the mode"),
+            () -> assertTrue(run.said.stream().noneMatch(m -> "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText())),
+                "a typed /autocontinue changed the button: " + run.said),
+            () -> assertFalse(run.answer().contains("Autonomy on"), "a typed /autocontinue was answered as a switch: " + run.answer()),
+            () -> assertFalse(run.told.contains(Boolean.TRUE), "the brain was told a grant began: " + run.told));
 
-        run.said.clear();
         run.prompt("/autocontinue-off");
-        assertTrue(run.said.stream().anyMatch(m -> "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText())
-            && "off".equals(m.path("params").path("update").path("configOptions").get(0).path("currentValue").asText())),
-            "a typed /autocontinue-off did not switch the button off: " + run.said);
-        assertTrue(run.brainSaw.get(run.brainSaw.size() - 1).startsWith("[jawata] autonomy: off"),
-            "the brain was not told the grant ended: " + run.brainSaw);
+        assertEquals("/autocontinue-off", run.brainSaw.get(1), "a typed /autocontinue-off did not reach the brain as typed: " + run.brainSaw);
+        org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue-off with the grant off",
+            () -> assertFalse(plain.autonomy(), "a typed /autocontinue-off changed the flag"),
+            () -> assertEquals(org.jawata.mcp.execution.Mode.SINGLE, plain.mode(), "a typed /autocontinue-off changed the mode"),
+            () -> assertFalse(run.answer().contains("Autonomy ended"), "a typed /autocontinue-off was answered as a switch: " + run.answer()),
+            () -> assertFalse(run.told.contains(Boolean.TRUE), "the brain was told a grant began: " + run.told));
+
+        // with the grant ON, a typed /autocontinue-off does not end it, and a typed /autocontinue changes nothing either
+        Run granted = new Run(ledgerWithTwoSteps(), false, "ok", scratch);
+        PrincipalSession held = granted.server.sessionById(granted.session);
+        granted.setAutonomy("on", Channel.HOST);
+        granted.awaitTurnEnd();
+        assertEquals(3, granted.brainSaw.size(), "CONTROL: the switch-on did not start one turn and its two resumptions: " + granted.brainSaw);
+        assertTrue(held.autonomy(), "CONTROL: the grant was not on");
+        org.jawata.mcp.execution.Mode modeWhileGranted = held.mode();
+        int toldWhenGranted = granted.told.size();
+
+        granted.prompt("/autocontinue-off");
+        assertEquals("/autocontinue-off", granted.brainSaw.get(3), "a typed /autocontinue-off did not reach the brain as typed: " + granted.brainSaw);
+        org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue-off with the grant on",
+            () -> assertTrue(held.autonomy(), "a typed /autocontinue-off ended the grant"),
+            () -> assertEquals(modeWhileGranted, held.mode(), "a typed /autocontinue-off changed the mode"),
+            () -> assertFalse(granted.answer().contains("Autonomy ended"), "a typed /autocontinue-off was answered as a switch: " + granted.answer()),
+            () -> assertFalse(granted.told.subList(toldWhenGranted, granted.told.size()).contains(Boolean.FALSE),
+                "the brain was told the grant ended: " + granted.told));
+
+        int promptsBefore = granted.brainSaw.size();
+        granted.prompt("/autocontinue");
+        assertEquals("/autocontinue", granted.brainSaw.get(promptsBefore),"a typed /autocontinue did not reach the brain as typed: " + granted.brainSaw);
+        org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue with the grant on",
+            () -> assertTrue(held.autonomy(), "a typed /autocontinue changed the flag"),
+            () -> assertEquals(modeWhileGranted, held.mode(), "a typed /autocontinue changed the mode"));
     }
 
     @Test
@@ -515,8 +565,9 @@ class TurnBoundaryTest {
         assertEquals("a subagent reports back", run.brainSaw.get(3));
         assertTrue(run.answer().contains(CANNOT_MOVE), "the grant did not stand, or the count was restarted: " + run.answer());
 
-        run.prompt("/autocontinue-off");
-        assertTrue(run.answer().contains("Autonomy ended"), "CONTROL: the person's own /autocontinue-off must still end the grant: " + run.answer());
+        run.setMode("single", Channel.HOST);
+        assertFalse(run.server.sessionById(run.session).autonomy(), "CONTROL: the person's own option (mode single) must still end the grant");
+        assertEquals(Boolean.FALSE, run.told.get(run.told.size() - 1), "CONTROL: the brain was not told the person's option ended the grant: " + run.told);
     }
 
     @Test

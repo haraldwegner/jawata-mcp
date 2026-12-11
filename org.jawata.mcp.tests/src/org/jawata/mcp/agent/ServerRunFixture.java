@@ -26,8 +26,23 @@ final class ServerRunFixture {
         server.offerProjectRecord(record);
     }
 
-    /** Sends the person's command {@code run} for the chat {@code chat} on the person's channel and answers the chat's session. */
+    /**
+     * Arranges that the chat {@code chat} holds a going run and answers its session: a chat with no run gets one, a paused run is resumed. It
+     * sends no command and so starts no turn (since 1.5 C2b the command {@code run} starts a turn by itself); a test whose subject is the
+     * command uses {@link #runCommandOn}.
+     */
     static PrincipalSession runOn(AcpServer server, String chat) {
+        PrincipalSession session = server.sessionById(chat);
+        if (session.run() == null) {
+            session.startRun();
+        } else {
+            session.run().resume();
+        }
+        return session;
+    }
+
+    /** Sends the person's command {@code run} for the chat {@code chat} on the person's channel, as the real command, and answers the chat's session. */
+    static PrincipalSession runCommandOn(AcpServer server, String chat) {
         server.receive(JsonRpcMessage.request(NEXT_ID.incrementAndGet(), "_jawata/project/command",
             new ObjectMapper().createObjectNode().put("name", "run").put("sessionId", chat)), Channel.HOST);
         return server.sessionById(chat);

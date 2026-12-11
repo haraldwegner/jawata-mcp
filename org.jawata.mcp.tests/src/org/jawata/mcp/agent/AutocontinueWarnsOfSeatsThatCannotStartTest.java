@@ -118,14 +118,15 @@ class AutocontinueWarnsOfSeatsThatCannotStartTest {
     }
 
     @Test
-    @DisplayName("28hb-135: a typed /autocontinue warns the same way")
-    void aTypedAutocontinueWarnsToo() throws Exception {
+    @DisplayName("28hb-135, 1.5 C1b: a typed /autocontinue is an ordinary message: it switches nothing on, so it starts no warning (the option's warning is pinned by the other tests of the class)")
+    void aTypedAutocontinueIsOrdinaryAndWarnsOfNothing() throws Exception {
         connect(TESTER_HAS_NONE);
         ObjectNode params = JSON.createObjectNode().put("sessionId", session);
         params.putArray("prompt").addObject().put("type", "text").put("text", "/autocontinue");
         send("session/prompt", params);
 
-        assertTrue(waitForNotice("tester"), "a typed /autocontinue did not warn: " + notices());
+        assertFalse(waitForNotice("tester"), "a typed /autocontinue warned, so it switched autocontinue on: " + notices());
+        assertEquals(List.of(), notices(), "a typed /autocontinue started a notice: " + notices());
     }
 
     @Test
