@@ -223,6 +223,25 @@ class ReleaseManagerHireTest {
     }
 
     @Test
+    @DisplayName("the release order command of the view opens the one order: before it main's hire of release-manager is refused, after it the hire goes on")
+    void aReleaseOrderCommandOfTheViewLetsMainHireTheReleaseManager() throws Exception {
+        ProjectRecord record = ProjectRecord.inMemory();
+        record.addSprint("28i").addStage("1.9", "", "release", "from the plan", "", true, "the person sees it");
+
+        Hired before = hireBy(chat -> record, Mode.TEAM, "release-manager");
+        ObjectNode sent = JSON.createObjectNode().put("sprint", "28i").put("stage", "1.9");
+        boolean ordered = record.command(Channel.HOST, "release_order", sent).path("ok").asBoolean();
+        Hired after = hireBy(chat -> record, Mode.TEAM, "release-manager");
+
+        assertAll(saidBy(after),
+            () -> assertRefusedByTheOrder(before, "none is held"),
+            () -> assertTrue(ordered, "CONTROL: the command release_order was refused"),
+            () -> assertFalse(saidBy(after).contains("a release order is needed"), saidBy(after)),
+            () -> assertFalse(saidBy(after).startsWith("HIRE_NOT_ALLOWED"), saidBy(after)),
+            () -> assertEquals(1, after.brainsStarted(), "the hire did not go on to start its brain"));
+    }
+
+    @Test
     @DisplayName("the autonomy mode does not decide: no order refuses and an OPEN order goes on, the same in Single and in Team")
     void theModeDoesNotDecideTheReleaseManagersHire() throws Exception {
         for (Mode mode : Mode.values()) {

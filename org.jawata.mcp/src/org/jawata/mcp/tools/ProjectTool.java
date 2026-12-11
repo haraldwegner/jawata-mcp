@@ -81,7 +81,7 @@ public class ProjectTool implements Tool {
                            'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason.
             - status     — read the sprints with their stages (mark, release advice and choice, plans under each), the plans not
                            attached, the file state and the push state. (no params)
-            - mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order, release_open, run — his commands, given by
+            - mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order, run — his commands, given by
                            the person on his channel in the view. Refused for agents: a call of one changes nothing.
 
             (Use load_project to (re)install the workspace.) Requires a loaded workspace.
@@ -96,7 +96,7 @@ public class ProjectTool implements Tool {
         Map<String, Object> action = new LinkedHashMap<>();
         action.put("type", "string");
         action.put("enum", ACTIONS);
-        action.put("description", "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order, release_open and run are his commands: refused for agents, they change nothing.");
+        action.put("description", "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order and run are his commands: refused for agents, they change nothing.");
         properties.put("action", action);
         properties.put("projectPath", Map.of("type", "string", "description", "add: absolute path of the project to add."));
         properties.put("projectKey", Map.of("type", "string", "description", "remove: key of the project to drop."));

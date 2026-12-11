@@ -100,6 +100,11 @@ public final class PublishTool implements Tool {
         if (orderRefusal != null) {
             return GitTool.refused("NO_RELEASE_WORD", "a release is the person's decision and is made only on his release order, which a typed word alone does not give: " + orderRefusal);
         }
+        String head = GitTool.git(folder, "rev-parse", "HEAD");
+        if (!head.equals(orderOf.releaseOrder().map(org.jawata.mcp.learn.ReleaseOrder::gateGreenAt).orElse(""))) {
+            return GitTool.refused("NO_GATE_RUN", "this order's release gate has not ended green at this commit (" + head
+                + "): run publish action=gate first, and release when it ends green");
+        }
         String upstream = GitTool.git(folder, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}");
         List<String> attributed = GitTool.unpushedAgentCommits(folder, upstream);
         if (!attributed.isEmpty()) {
@@ -144,6 +149,16 @@ public final class PublishTool implements Tool {
         // the same environment hygiene as a shell command in the background: forbidden variables unset, the AppImage launcher's cleaned
         List<String> forbidden = new java.util.ArrayList<>(org.jawata.mcp.access.AccessCheck.environmentToRemove());
         Map<String, String> given = ShellTool.cleanedEnvironment(environment, forbidden);
+        // the commit the gate runs on, read before the job starts; empty when the folder's HEAD cannot be read, and then no green fact is kept
+        String commit = "";
+        try {
+            commit = GitTool.git(folder, "rev-parse", "HEAD");
+        } catch (IOException unreadable) {
+            commit = "";
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        String gateCommit = commit;
         // subscribed before the job starts, so a gate that ends at once is not missed; the first end of this chat's own gate unsubscribes
         Runnable unsubscribe[] = new Runnable[1];
         unsubscribe[0] = jobs.whenAJobEnds((owner, status) -> {
@@ -152,6 +167,9 @@ public final class PublishTool implements Tool {
             }
             unsubscribe[0].run();
             Integer exit = status.exitCode();
+            if (exit != null && exit == 0 && orderOf != null && !gateCommit.isEmpty()) {
+                orderOf.gateWentGreen(gateCommit);
+            }
             if (exit != null && exit != 0 && orderOf != null) {
                 orderOf.endReleaseOrder("the release gate went red: " + command + " ended " + status.state() + " with exit code " + exit
                     + "; its output is in " + status.outputFile());
@@ -203,7 +221,8 @@ public final class PublishTool implements Tool {
 
             release: only on the person's release order, which the chat's project record holds (given when he types the order or in the
             release view), used once, with the tag the order names or any tag when it names none; a typed word the host did not turn into an
-            order gives nothing. Refused while any unpushed commit names an AI agent as author or co-author. Pushes the branch to its
+            order gives nothing. Refused NO_GATE_RUN unless this order's gate (publish action=gate) ended green at the folder's current HEAD commit,
+            which the order keeps across a restart. Refused while any unpushed commit names an AI agent as author or co-author. Pushes the branch to its
             upstream, makes the annotated tag and pushes it, and with publish (default true) publishes the GitHub release marked latest through gh.
             push: force=true force-pushes with lease only on his message "/force-push". An AI agent as author refuses push.
             ci_rerun: through gh, starts the failed jobs of the run again.

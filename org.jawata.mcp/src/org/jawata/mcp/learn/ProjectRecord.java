@@ -76,8 +76,7 @@ public final class ProjectRecord {
     private final Map<PlanId, Attachment> attachments = new LinkedHashMap<>();
     private static final int HISTORY_LIMIT = 200;
     private final List<CommandEntry> history = new ArrayList<>();
-    private final List<ReleaseOrder> orders = new ArrayList<>();
-    private org.jawata.mcp.learn.ReleaseOrder heldOrder;
+    private final List<org.jawata.mcp.learn.ReleaseOrder> givenOrders = new ArrayList<>();
     private final java.util.List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile ObjectNode shape;
     private volatile String fileState = "in memory: no file";
@@ -507,17 +506,6 @@ public final class ProjectRecord {
     public record CommandEntry(String name, ObjectNode arguments, String channel, Instant at, String hash) {
     }
 
-    /**
-     * An order to release a stage: only the record of the order.
-     *
-     * @param sprint  the sprint of the stage
-     * @param stage   the stage's id
-     * @param channel the channel the order arrived on
-     * @param at      when it was given
-     */
-    public record ReleaseOrder(String sprint, String stage, Channel channel, Instant at) {
-    }
-
     /** The plan's release advice of every stage of the sprint whose release choice he has not made becomes his choice. Only HOST. Caller arrives in 1.4b-3 (the dispatcher). */
     public synchronized Answer approvePlan(Channel from, String sprint) {
         if (from != Channel.HOST) {
@@ -584,7 +572,10 @@ public final class ProjectRecord {
         return from == Channel.HOST ? null : name + " is his command, given on his channel; the " + from + " channel changes nothing";
     }
 
-    /** Records an order to release the stage; refused for a stage he chose no release for. Only HOST. */
+    /**
+     * The view's order to release the stage: opens the one order, bound to that sprint and stage, given in the view with no tag named (any tag
+     * fits); refused for a stage he chose no release for, and while an order is open. Only HOST.
+     */
     public synchronized Answer releaseOrder(Channel from, String sprint, String stage) {
         String refusal = hisCommandOnly("release_order", from);
         if (refusal != null) {
@@ -601,11 +592,8 @@ public final class ProjectRecord {
         if (found.get().releaseChoice != null && !found.get().releaseChoice.release()) {
             return new Answer(false, "stage " + stage + " has no release: he chose no release for it");
         }
-        orders.add(new ReleaseOrder(sprint, stage, from, clock.instant()));
-        save();
-        recorded("release_order", PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("stage", stage), from);
-        publish("release of stage " + stage + " ordered");
-        return new Answer(true, "");
+        return open(from, sprint, stage, "", org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant(), "release_order",
+            PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("stage", stage), "release of stage " + stage + " ordered");
     }
 
     /**
@@ -647,20 +635,9 @@ public final class ProjectRecord {
         changed();
     }
 
-    /** The orders to release a stage that were recorded, oldest first. Only the record of the order; caller arrives in 1.9 (the release manager). */
-    public synchronized List<ReleaseOrder> releaseOrders() {
-        return List.copyOf(orders);
-    }
-
-    /** Puts back the orders the file held; the file is the only caller, and it saves nothing while it does. */
-    synchronized void restoreOrders(List<ReleaseOrder> restored) {
-        orders.clear();
-        orders.addAll(restored);
-    }
-
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "release_order", "release_open", "run");
+        "close_plan", "remove_stage", "release_order", "run");
 
     /**
      * Routes a command of the person by its name to its method: mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan,
@@ -692,7 +669,6 @@ public final class ProjectRecord {
             case "approve_plan" -> reasonOf(approvePlan(from, sprint));
             case "close_plan" -> reasonOf(closePlan(from, new PlanId(arguments.path("plan").asText())));
             case "release_order" -> reasonOf(releaseOrder(from, sprint, stage));
-            case "release_open" -> releaseOpen(from, stage);
             case "run" -> reasonOf(run(from));
             case "sign_off" -> {
                 try {
@@ -716,14 +692,6 @@ public final class ProjectRecord {
 
     private static String reasonOf(Answer answer) {
         return answer.applied() ? null : answer.reason();
-    }
-
-    /** His order to release, given by his command: the order names the stage it is for, and is given as the view gives it. */
-    private String releaseOpen(Channel from, String releaseStage) {
-        if (releaseStage.isBlank()) {
-            return "a release order needs a stage";
-        }
-        return reasonOf(openReleaseOrder(from, releaseStage, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant()));
     }
 
     /**
@@ -841,9 +809,9 @@ public final class ProjectRecord {
      * <ul>
      * <li>A stage <em>has work</em> when it is not finished; finished is what {@link StageProgress} says (plans are attached under it and every
      * check they entered passed), so a stage with no plans yet has work.</li>
-     * <li>A stage is <em>released</em> when a release order for its sprint and stage was recorded ({@link #releaseOrders()}).</li>
+     * <li>A stage is <em>released</em> when a given order bound to its sprint and stage is open or used ({@link #released}).</li>
      * <li>The <em>barrier</em> is the first stage, over all sprints in the record's order and each sprint's stages in stage order, that gets a
-     * release and has no order. Stages up to and including it may count; stages after it do not. With no such stage there is no barrier.</li>
+     * release and is not released. Stages up to and including it may count; stages after it do not. With no such stage there is no barrier.</li>
      * </ul>
      *
      * Marks are read at each call, so a stage marked during the run joins it and a stage unmarked ends its part in it.
@@ -871,20 +839,38 @@ public final class ProjectRecord {
     }
 
     /**
-     * Whether the release of a stage is ordered: a release order for that sprint and stage was recorded. The one place that says what
-     * "released" means; the barrier of {@link #resumable} and the release rows of {@link ProjectSnapshot} both read it.
+     * Whether the release of a stage is ordered: a given order bound to that sprint and stage is open or used. An ended order does not release
+     * the stage, and an unbound order releases none. The one place that says what "released" means; the barrier of {@link #resumable} and the
+     * release rows of {@link ProjectSnapshot} both read it.
      *
      * @param sprint the name of the sprint
      * @param stage  the id of the stage in it
-     * @return whether an order for the stage exists
+     * @return whether an open or used order is bound to the stage
      */
     synchronized boolean released(String sprint, String stage) {
-        return releaseOrders().stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage));
+        return givenOrders.stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage)
+            && order.state() != org.jawata.mcp.learn.ReleaseOrder.State.ENDED);
     }
 
     /**
-     * His one order to release (28i 1.9 (a)): stored open, saved with the record, recorded in the history and published. Only HOST; refused
-     * while an order is still open, so the first order stays as it was.
+     * The barrier stage of the record: the first stage that gets a release and is not released, over the sprints in the record's order and each
+     * sprint's stages in stage order; empty when every release stage is released.
+     */
+    private Optional<Attachment> barrierStage() {
+        for (Sprint sprint : sprints.values()) {
+            for (Stage stage : sprint.stages) {
+                if (stage.getsRelease() && !released(sprint.name, stage.id)) {
+                    return Optional.of(new Attachment(sprint.name, stage.id));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * His order to release (28i 1.9 (a)), given by his typed word: opened, saved with the record, recorded in the history and published. Only
+     * HOST; refused while an order is still open, so the first order stays as it was. The record binds the order to its barrier stage, the first
+     * release stage that has no open or used order; with no such stage the order is bound to none.
      */
     public synchronized Answer openReleaseOrder(Channel from, String releaseStage, org.jawata.mcp.learn.ReleaseOrder.How how,
             Instant at) {
@@ -892,20 +878,38 @@ public final class ProjectRecord {
         if (refusal != null) {
             return new Answer(false, refusal);
         }
-        if (heldOrder != null && heldOrder.state() == org.jawata.mcp.learn.ReleaseOrder.State.OPEN) {
+        String tag = releaseStage == null ? "" : releaseStage;
+        Optional<Attachment> barrier = barrierStage();
+        return open(from, barrier.map(Attachment::sprint).orElse(""), barrier.map(Attachment::stage).orElse(""), tag, how, at,
+            "release order given", PlanLedger.JSON.createObjectNode().put("releaseStage", tag).put("how", how.name()).put("given", at.toString()),
+            "release order given");
+    }
+
+    /**
+     * The one place an order is opened, for the typed word and for the view's command alike: refused while the latest order is open, else the
+     * order is added open, saved, recorded in the history under {@code entry} with {@code arguments}, and published with the message
+     * {@code published}.
+     */
+    private Answer open(Channel from, String sprint, String stage, String releaseStage, org.jawata.mcp.learn.ReleaseOrder.How how, Instant at,
+            String entry, ObjectNode arguments, String published) {
+        if (latestOrderIsOpen()) {
             return new Answer(false, "a release order is already open");
         }
-        heldOrder = new org.jawata.mcp.learn.ReleaseOrder(releaseStage, at, how, org.jawata.mcp.learn.ReleaseOrder.State.OPEN);
+        givenOrders.add(new org.jawata.mcp.learn.ReleaseOrder(sprint, stage, releaseStage, at, how, org.jawata.mcp.learn.ReleaseOrder.State.OPEN));
         save();
-        recorded("release order given", PlanLedger.JSON.createObjectNode().put("releaseStage", heldOrder.releaseStage())
-            .put("how", how.name()).put("given", at.toString()), from);
-        publish("release order given");
+        recorded(entry, arguments, from);
+        publish(published);
         return new Answer(true, "");
+    }
+
+    /** Whether the latest given order is open; false before any order was given. */
+    private boolean latestOrderIsOpen() {
+        return !givenOrders.isEmpty() && givenOrders.get(givenOrders.size() - 1).state() == org.jawata.mcp.learn.ReleaseOrder.State.OPEN;
     }
 
     /** The latest release order in any state; empty before the first one was given. */
     public synchronized Optional<org.jawata.mcp.learn.ReleaseOrder> releaseOrder() {
-        return Optional.ofNullable(heldOrder);
+        return givenOrders.isEmpty() ? Optional.empty() : Optional.of(givenOrders.get(givenOrders.size() - 1));
     }
 
     /** Turns the open release order used; false when none is open. */
@@ -921,18 +925,45 @@ public final class ProjectRecord {
 
     /** Moves the open release order to the state, saves, records and publishes; false, with nothing changed, when none is open. */
     private boolean leaveOpen(org.jawata.mcp.learn.ReleaseOrder.State to, String name, ObjectNode arguments) {
-        if (heldOrder == null || heldOrder.state() != org.jawata.mcp.learn.ReleaseOrder.State.OPEN) {
+        if (!latestOrderIsOpen()) {
             return false;
         }
-        heldOrder = new org.jawata.mcp.learn.ReleaseOrder(heldOrder.releaseStage(), heldOrder.given(), heldOrder.how(), to);
+        int latest = givenOrders.size() - 1;
+        org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
+        givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(), to,
+            open.gateGreenAt()));
         save();
         recorded(name, arguments, Channel.HOST);
         publish(name);
         return true;
     }
 
-    /** Puts back the release order the file held; the file is the only caller, and it saves nothing while it does. */
-    synchronized void restoreHeldOrder(org.jawata.mcp.learn.ReleaseOrder restored) {
-        heldOrder = restored;
+    /** The orders to release that were given, oldest first, each bound to the sprint and stage whose barrier it lifts (or to none). */
+    public synchronized java.util.List<org.jawata.mcp.learn.ReleaseOrder> givenOrders() {
+        return List.copyOf(givenOrders);
+    }
+
+    /** Puts back the given orders the file held; the file is the only caller, and it saves nothing while it does. */
+    synchronized void restoreGivenOrders(List<org.jawata.mcp.learn.ReleaseOrder> restored) {
+        givenOrders.clear();
+        givenOrders.addAll(restored);
+    }
+
+    /**
+     * Notes that this order's release gate ended green on the commit: the open order keeps it as its {@code gateGreenAt}, saved with the record,
+     * with a history entry {@code release gate green}; false, with nothing changed, when no order is open.
+     */
+    public synchronized boolean gateWentGreen(String commit) {
+        if (!latestOrderIsOpen()) {
+            return false;
+        }
+        int latest = givenOrders.size() - 1;
+        org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
+        givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
+            open.state(), commit));
+        save();
+        recorded("release gate green", PlanLedger.JSON.createObjectNode().put("commit", commit), Channel.HOST);
+        publish("release gate green");
+        return true;
     }
 }

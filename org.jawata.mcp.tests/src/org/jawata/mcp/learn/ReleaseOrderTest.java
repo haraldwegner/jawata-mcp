@@ -175,8 +175,9 @@ class ReleaseOrderTest {
 
         assertTrue(sprint.mark(Channel.HOST, "1.9"));
 
-        assertEquals(new ReleaseOrder("4.6.36", GIVEN, How.VIEW, State.OPEN), record.releaseOrder().orElseThrow());
-        assertEquals(new ReleaseOrder("4.6.36", GIVEN, How.VIEW, State.OPEN), freshRecord().releaseOrder().orElseThrow());
+        ReleaseOrder bound = new ReleaseOrder("28i", "1.9", "4.6.36", GIVEN, How.VIEW, State.OPEN);
+        assertEquals(bound, record.releaseOrder().orElseThrow());
+        assertEquals(bound, freshRecord().releaseOrder().orElseThrow());
     }
 
     @Test
@@ -225,5 +226,31 @@ class ReleaseOrderTest {
         assertEquals(List.of("release order given", "release order used", "release order given", "release order ended"), namesOf(record));
         assertEquals("a gate was red", record.history().get(3).arguments().path("reason").asText());
         assertEquals("4.6.36", record.history().get(0).arguments().path("releaseStage").asText());
+    }
+
+    @Test
+    @DisplayName("a typed release word lifts the barrier of the stage it is bound to and of no other: the first release stage with no open or used order")
+    void aTypedReleaseWordLiftsTheBarrierOfTheStageItIsBoundToAndOfNoOther() {
+        ProjectRecord record = freshRecord();
+        ProjectRecord.Sprint sprint = record.addSprint("28i");
+        sprint.addStage("1", "", "One", "from the plan", "", true, "the person sees it");
+        sprint.addStage("2", "1", "Two", "from the plan", "", true, "the person sees it");
+
+        boolean first = record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, GIVEN).applied();
+        boolean oneAfterTheFirst = record.released("28i", "1");
+        boolean twoAfterTheFirst = record.released("28i", "2");
+        boolean used = record.useReleaseOrder();
+        boolean second = record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, GIVEN.plusSeconds(1)).applied();
+        boolean oneAfterTheSecond = record.released("28i", "1");
+        boolean twoAfterTheSecond = record.released("28i", "2");
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(first, "the first typed word was refused"),
+            () -> assertTrue(oneAfterTheFirst, "the first word is bound to stage 1, the barrier: stage 1 is released"),
+            () -> assertFalse(twoAfterTheFirst, "the order bound to stage 1 does not release stage 2"),
+            () -> assertTrue(used, "the first order was not used"),
+            () -> assertTrue(second, "the second typed word was refused"),
+            () -> assertTrue(oneAfterTheSecond, "a used order for stage 1 still releases stage 1"),
+            () -> assertTrue(twoAfterTheSecond, "stage 1 holds a used order, so the second word is bound to stage 2"));
     }
 }

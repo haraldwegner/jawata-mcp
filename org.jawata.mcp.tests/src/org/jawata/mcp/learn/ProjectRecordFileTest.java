@@ -147,21 +147,85 @@ class ProjectRecordFileTest {
     }
 
     @Test
-    @DisplayName("1.4b-3: the orders to release a stage are saved in the file and restored from it, in order, with their channel and time")
-    void theReleaseOrdersSurviveASaveAndARestore() throws IOException {
+    @DisplayName("T1: the given release orders are saved in the file and restored from it, oldest first, with their stage binding and their state")
+    void theGivenOrdersSurviveASaveAndARestoreWithTheirStageAndState() throws IOException {
         Path file = folder.resolve("project-control.json");
         ProjectRecord record = ProjectRecord.keptInFile(file, null);
         Sprint sprint = record.addSprint("28i");
         sprint.addStage("1.4", "", "A", "from the plan", "", true, "");
         sprint.addStage("1.5", "1.4", "B", "from the plan", "", true, "");
-        assertTrue(record.releaseOrder(Channel.HOST, "28i", "1.5").applied());
-        assertTrue(record.releaseOrder(Channel.HOST, "28i", "1.4").applied());
+        sprint.addStage("1.6", "1.5", "C", "from the plan", "", true, "");
+        boolean first = record.releaseOrder(Channel.HOST, "28i", "1.5").applied();
+        boolean used = record.useReleaseOrder();
+        boolean second = record.releaseOrder(Channel.HOST, "28i", "1.4").applied();
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
-        assertEquals(2, restored.releaseOrders().size());
-        assertEquals(record.releaseOrders(), restored.releaseOrders());
-        assertEquals("1.5", restored.releaseOrders().get(0).stage());
-        assertEquals(Channel.HOST, restored.releaseOrders().get(1).channel());
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(first, "the first order was refused"),
+            () -> assertTrue(used, "the first order was not used"),
+            () -> assertTrue(second, "the second order was refused"),
+            () -> assertEquals(2, restored.givenOrders().size()),
+            () -> assertEquals(record.givenOrders(), restored.givenOrders()),
+            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.USED, restored.givenOrders().get(0).state()),
+            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, restored.givenOrders().get(1).state()),
+            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.VIEW, restored.givenOrders().get(1).how()),
+            () -> assertTrue(restored.released("28i", "1.5"), "the used order of 1.5 releases it"),
+            () -> assertTrue(restored.released("28i", "1.4"), "the open order of 1.4 releases it"),
+            () -> assertFalse(restored.released("28i", "1.6"), "no order is bound to 1.6"));
+    }
+
+    @Test
+    @DisplayName("T2: the commit a gate ended green on is kept in the open order across a save and a restore; a file written without the key restores an empty gateGreenAt")
+    void theGreenGateFactSurvivesASaveAndARestore() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        boolean opened = record.openReleaseOrder(Channel.HOST, "v9.9.9", ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
+        boolean marked = record.gateWentGreen("abc123");
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
+
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
+        for (com.fasterxml.jackson.databind.JsonNode order : root.path("givenOrders")) {
+            ((com.fasterxml.jackson.databind.node.ObjectNode) order).remove("gateGreenAt");
+        }
+        Path withoutTheKey = folder.resolve("without-the-key.json");
+        Files.write(withoutTheKey, json.writeValueAsBytes(root));
+        ProjectRecord plain = ProjectRecord.keptInFile(withoutTheKey, null);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(opened, "CONTROL: the order was not opened"),
+            () -> assertTrue(marked, "the green gate was not taken by the open order"),
+            () -> assertEquals("abc123", record.releaseOrder().orElseThrow().gateGreenAt()),
+            () -> assertEquals("abc123", restored.releaseOrder().orElseThrow().gateGreenAt()),
+            () -> assertEquals(ReleaseOrder.State.OPEN, restored.releaseOrder().orElseThrow().state()),
+            () -> assertEquals(1, plain.givenOrders().size(), "CONTROL: the file without the key lost the order"),
+            () -> assertEquals("", plain.releaseOrder().orElseThrow().gateGreenAt()));
+    }
+
+    @Test
+    @DisplayName("T1: a file that holds the old releaseOrders array restores no order for any stage and no exception, and the rest of the record is restored")
+    void aFileWithTheOldReleaseOrdersArrayRestoresNoOrderForAnyStage() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        Sprint sprint = record.addSprint("28i");
+        sprint.addStage("1.4", "", "A", "from the plan", "", true, "");
+        sprint.addStage("1.5", "1.4", "B", "from the plan", "", true, "");
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
+        com.fasterxml.jackson.databind.node.ArrayNode old = root.putArray("releaseOrders");
+        old.addObject().put("sprint", "28i").put("stage", "1.4").put("channel", "HOST").put("at", "2026-12-11T10:15:30Z");
+        old.addObject().put("sprint", "28i").put("stage", "1.5").put("channel", "HOST").put("at", "2026-12-11T10:16:30Z");
+        Files.write(file, json.writeValueAsBytes(root));
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertFalse(restored.released("28i", "1.4"), "an old order of 1.4 released it"),
+            () -> assertFalse(restored.released("28i", "1.5"), "an old order of 1.5 released it"),
+            () -> assertTrue(restored.releaseOrder().isEmpty(), "an old order was restored as the held order"),
+            () -> assertTrue(restored.givenOrders().isEmpty(), "an old order was restored as a given order"),
+            () -> assertEquals(2, restored.sprint("28i").orElseThrow().stages().size(), "the sprints were not restored"));
     }
 }

@@ -167,6 +167,38 @@ class ProjectRecordResumableTest {
     }
 
     @Test
+    @DisplayName("an ended release order bars the run at its release row again, and a new order for the same stage lifts the bar")
+    void anEndedReleaseOrderBarsTheRunAtItsReleaseRowAgain() {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.addStage("1", "", "One", "from the plan", "", false, "");
+        sprint.addStage("2", "1", "Two", "from the plan", "", true, "the person sees the page");
+        sprint.addStage("3", "2", "Three", "from the plan", "", false, "");
+        sprint.mark(Channel.HOST, "1");
+        sprint.mark(Channel.HOST, "3");
+        record.attach(planOf(record, "work one", 2, 2), "28j", "1");
+        record.attach(planOf(record, "work three", 2, 0), "28j", "3");
+        Run run = new Run();
+
+        boolean beforeTheOrder = record.resumable(run);
+        boolean ordered = record.releaseOrder(Channel.HOST, "28j", "2").applied();
+        boolean pastTheRow = record.resumable(run);
+        boolean ended = record.endReleaseOrder("a red gate");
+        boolean afterTheEnd = record.resumable(run);
+        boolean orderedAgain = record.releaseOrder(Channel.HOST, "28j", "2").applied();
+        boolean afterTheNewOrder = record.resumable(run);
+
+        assertAll(
+            () -> assertFalse(beforeTheOrder, "stage 1 is finished and the release row of stage 2 has no order: stage 3 lies after the barrier"),
+            () -> assertTrue(ordered, "the view's order was refused"),
+            () -> assertTrue(pastTheRow, "the order of stage 2 lifts its row: stage 3 counts"),
+            () -> assertTrue(ended, "the open order was not ended"),
+            () -> assertFalse(afterTheEnd, "an ended order does not release stage 2: the run is barred at its row again"),
+            () -> assertTrue(orderedAgain, "the new order for the same stage was refused"),
+            () -> assertTrue(afterTheNewOrder, "the new order lifts the row again"));
+    }
+
+    @Test
     @DisplayName("the stage that gets the release and has no order counts itself when it is marked and has work")
     void theBarrierStageItselfCounts() {
         ProjectRecord record = record();

@@ -96,10 +96,98 @@ class PublishReleaseOrderTest {
         assertTrue(record.openReleaseOrder(Channel.HOST, stage, ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "CONTROL: the order was not opened");
     }
 
+    /** Runs the chat's gate through publish action=gate: build/release-gate.sh is a stand-in that exits with the code given; waits until the job has ended. */
+    private void theGateRunsAndEndsWith(int exitCode) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(org.jawata.core.host.HostOS.current().isWindows(), "the stand-in gate is a POSIX shell script");
+        Files.createDirectories(repo.resolve("build"));
+        Files.writeString(repo.resolve("build").resolve("release-gate.sh"), "#!/bin/bash\nsleep 2\nexit " + exitCode + "\n");
+        ShellJobs jobs = new ShellJobs();
+        String known = chat;
+        PublishTool withJobs = new PublishTool("gh", root -> known.equals(root) ? record : null, jobs);
+        ObjectNode arguments = JSON.createObjectNode().put("action", "gate").put("folder", repo.toString());
+        ToolResponse started = CallerIdentity.supplied(chat).speaking(() -> withJobs.execute(arguments));
+        assertTrue(started.isSuccess(), String.valueOf(started.getError()));
+        java.util.concurrent.CountDownLatch ended = new java.util.concurrent.CountDownLatch(1);
+        Runnable stop = jobs.whenAJobEnds((owner, status) -> {
+            if (chat.equals(owner)) {
+                ended.countDown();
+            }
+        });
+        try {
+            assertTrue(ended.await(30, java.util.concurrent.TimeUnit.SECONDS), "the chat's gate job did not end");
+        } finally {
+            stop.run();
+        }
+    }
+
+    @Test
+    @DisplayName("T2: an open order whose gate was never run refuses the release NO_GATE_RUN, naming the gate; nothing is pushed or tagged and the order stays OPEN")
+    void aReleaseWithNoGateRunIsRefused() throws Exception {
+        theChatHoldsAnOpenOrderForStage("");
+
+        ToolResponse answer = release("v1.0.1");
+
+        assertFalse(answer.isSuccess(), "a release with no gate run was accepted");
+        assertEquals("NO_GATE_RUN", answer.getError().getCode());
+        assertTrue(answer.getError().getMessage().contains("gate"), answer.getError().getMessage());
+        assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
+        assertFalse(run(repo, "rev-parse", "HEAD").equals(run(upstream, "rev-parse", "main")), "the unpushed commit was pushed");
+        assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
+    }
+
+    @Test
+    @DisplayName("T2: a gate that ended red leaves no green fact, ends the order, and the release after it is refused with nothing pushed")
+    void aReleaseAfterARedGateIsRefused() throws Exception {
+        theChatHoldsAnOpenOrderForStage("");
+
+        theGateRunsAndEndsWith(1);
+        ToolResponse answer = release("v1.0.1");
+
+        assertEquals("", record.releaseOrder().orElseThrow().gateGreenAt(), "a red gate left a green fact");
+        assertFalse(answer.isSuccess(), "a release after a red gate was accepted");
+        assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
+        assertFalse(run(repo, "rev-parse", "HEAD").equals(run(upstream, "rev-parse", "main")), "the unpushed commit was pushed");
+        assertEquals(ReleaseOrder.State.ENDED, record.releaseOrder().orElseThrow().state());
+    }
+
+    @Test
+    @DisplayName("T2: a gate that ended green at HEAD puts that commit into the order, and the release is accepted, pushes, tags, and uses the order")
+    void aReleaseAfterAGreenGateAtHeadIsAccepted() throws Exception {
+        theChatHoldsAnOpenOrderForStage("");
+
+        theGateRunsAndEndsWith(0);
+
+        assertEquals(run(repo, "rev-parse", "HEAD"), record.releaseOrder().orElseThrow().gateGreenAt(), "the green gate's commit is not in the order");
+        ToolResponse answer = release("v1.0.1");
+        assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
+        assertTrue(upstreamHasTag("v1.0.1"), "the tag v1.0.1 did not reach the upstream");
+        assertEquals(run(repo, "rev-parse", "HEAD"), run(upstream, "rev-parse", "main"), "the commit was not pushed");
+        assertEquals(ReleaseOrder.State.USED, record.releaseOrder().orElseThrow().state());
+    }
+
+    @Test
+    @DisplayName("T2: a green gate of an earlier commit does not allow the release once one more commit was made: NO_GATE_RUN, nothing pushed, order OPEN")
+    void aGreenGateOfAnEarlierCommitDoesNotAllowTheRelease() throws Exception {
+        theChatHoldsAnOpenOrderForStage("");
+        theGateRunsAndEndsWith(0);
+        Files.writeString(repo.resolve("c.txt"), "three\n");
+        run(repo, "add", "c.txt");
+        run(repo, "commit", "-q", "-m", "after the gate");
+
+        ToolResponse answer = release("v1.0.1");
+
+        assertFalse(answer.isSuccess(), "a release at a commit the gate did not see was accepted");
+        assertEquals("NO_GATE_RUN", answer.getError().getCode());
+        assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
+        assertFalse(run(repo, "rev-parse", "HEAD").equals(run(upstream, "rev-parse", "main")), "the unpushed commit was pushed");
+        assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
+    }
+
     @Test
     @DisplayName("28i 1.9 I4b: an open order of no stage accepts a release with no word from the person, and the order is USED afterwards")
     void anOpenOrderReleasesAndIsUsed() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
+        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse answer = release("v1.0.1");
 
@@ -112,6 +200,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: an open order of stage v1.2.3 accepts v1.2.3 and refuses v9.9.9 NO_RELEASE_WORD, leaving the order OPEN")
     void anOrderOfAStageAcceptsOnlyThatTag() throws Exception {
         theChatHoldsAnOpenOrderForStage("v1.2.3");
+        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse other = release("v9.9.9");
         assertFalse(other.isSuccess(), "a tag other than the order's stage was accepted");
@@ -128,6 +217,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: the order's stage v1.2.3 fits the same tag given without its leading v, the rule a recorded word has")
     void theLeadingVIsIgnoredLikeForARecordedWord() throws Exception {
         theChatHoldsAnOpenOrderForStage("v1.2.3");
+        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse answer = release("1.2.3");
 
@@ -181,6 +271,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: a second release on the same order is refused, because the first used it")
     void aSecondReleaseOnTheSameOrderIsRefused() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
+        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
         ToolResponse first = release("v1.0.1");
         assertTrue(first.isSuccess(), String.valueOf(first.getError()));
 
@@ -198,6 +289,7 @@ class PublishReleaseOrderTest {
         Files.writeString(repo.resolve("c.txt"), "three\n");
         run(repo, "add", "c.txt");
         run(repo, "commit", "-q", "-m", "by an agent\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
+        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse answer = release("v1.0.1");
 
@@ -239,6 +331,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: a caller that is a hire under the chat's root uses the chat's order")
     void aHireUnderTheChatUsesTheChatsOrder() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
+        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
         String hire = "hire-plan-" + System.nanoTime();
         HireRegistry.shared().startedBy(hire, chat);
         assertEquals(chat, HireRegistry.shared().rootOf(hire), "CONTROL: the hire does not trace back to the chat");

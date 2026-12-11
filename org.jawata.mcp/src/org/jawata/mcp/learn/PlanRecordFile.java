@@ -202,16 +202,15 @@ public class PlanRecordFile {
                 stored.put("hash", entry.hash());
             }
         }
-        List<ProjectRecord.ReleaseOrder> ordered = shaped.releaseOrders();
-        if (!ordered.isEmpty()) {
-            ArrayNode orders = shape.putArray("releaseOrders");
-            for (ProjectRecord.ReleaseOrder order : ordered) {
-                orders.addObject().put("sprint", order.sprint()).put("stage", order.stage())
-                    .put("channel", order.channel().name()).put("at", order.at().toString());
+        List<ReleaseOrder> given = shaped.givenOrders();
+        if (!given.isEmpty()) {
+            ArrayNode orders = shape.putArray("givenOrders");
+            for (ReleaseOrder order : given) {
+                orders.addObject().put("sprint", order.sprint()).put("stage", order.stage()).put("releaseStage", order.releaseStage())
+                    .put("given", order.given().toString()).put("how", order.how().name()).put("state", order.state().name())
+                    .put("gateGreenAt", order.gateGreenAt());
             }
         }
-        shaped.releaseOrder().ifPresent(held -> shape.putObject("releaseOrder").put("releaseStage", held.releaseStage())
-            .put("given", held.given().toString()).put("how", held.how().name()).put("state", held.state().name()));
         return shape;
     }
 
@@ -264,17 +263,18 @@ public class PlanRecordFile {
                     Instant.parse(stored.path("at").asText()), stored.path("hash").asText("")));
             }
             into.restoreHistory(applied);
-            List<ProjectRecord.ReleaseOrder> ordered = new ArrayList<>();
-            for (JsonNode stored : root.path("releaseOrders")) {
-                ordered.add(new ProjectRecord.ReleaseOrder(stored.path("sprint").asText(), stored.path("stage").asText(),
-                    org.jawata.mcp.agent.Channel.valueOf(stored.path("channel").asText()), Instant.parse(stored.path("at").asText())));
+            List<ReleaseOrder> given = new ArrayList<>();
+            for (JsonNode stored : root.path("givenOrders")) {
+                given.add(new ReleaseOrder(stored.path("sprint").asText(""), stored.path("stage").asText(""), stored.path("releaseStage").asText(""),
+                    Instant.parse(stored.path("given").asText()), ReleaseOrder.How.valueOf(stored.path("how").asText()),
+                    ReleaseOrder.State.valueOf(stored.path("state").asText()), stored.path("gateGreenAt").asText("")));
             }
-            into.restoreOrders(ordered);
             JsonNode held = root.path("releaseOrder");
-            if (held.isObject()) {
-                into.restoreHeldOrder(new ReleaseOrder(held.path("releaseStage").asText(""), Instant.parse(held.path("given").asText()),
+            if (!root.has("givenOrders") && held.isObject()) {
+                given.add(new ReleaseOrder(held.path("releaseStage").asText(""), Instant.parse(held.path("given").asText()),
                     ReleaseOrder.How.valueOf(held.path("how").asText()), ReleaseOrder.State.valueOf(held.path("state").asText())));
             }
+            into.restoreGivenOrders(given);
         } catch (IOException | RuntimeException unrestorable) {
             into.ledger().plans.clear();
             Path kept = file.resolveSibling(file.getFileName() + ".corrupt");

@@ -28,7 +28,7 @@ class ProjectToolHostOnlyTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "release_order", "release_open");
+        "close_plan", "remove_stage", "release_order");
 
     @TempDir
     Path scratch;
@@ -50,7 +50,7 @@ class ProjectToolHostOnlyTest {
         StringBuilder held = new StringBuilder();
         record.sprints().forEach(sprint -> sprint.stages().forEach(stage -> held.append(stage.id()).append(" marked=").append(stage.toDo().marked())
             .append(" choice=").append(stage.releaseChoice().isPresent()).append('\n')));
-        held.append("history=").append(record.history().size()).append(" orders=").append(record.releaseOrders().size()).append('\n');
+        held.append("history=").append(record.history().size()).append(" orders=").append(record.givenOrders().size()).append('\n');
         try (Stream<Path> files = Files.walk(scratch)) {
             for (Path file : files.filter(f -> f.getFileName().toString().equals("project-control.json")).sorted().toList()) {
                 held.append(Files.readString(file));
@@ -60,7 +60,7 @@ class ProjectToolHostOnlyTest {
     }
 
     @Test
-    @DisplayName("each of his ten commands called through the project tool is refused naming it as his command, and the record is equal before and after")
+    @DisplayName("each of his nine commands called through the project tool is refused naming it as his command, and the record is equal before and after")
     void eachOfHisCommandsIsRefusedAndTheRecordIsUnchanged() throws IOException {
         ProjectRecord record = recordWithHisWork();
         String before = held(record);

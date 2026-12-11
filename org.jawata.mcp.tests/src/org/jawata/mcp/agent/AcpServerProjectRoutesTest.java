@@ -309,19 +309,21 @@ class AcpServerProjectRoutesTest {
     }
 
     @Test
-    @DisplayName("release_open sent over the route from the person's channel opens one OPEN order of stage 1.9 and answers ok")
-    void releaseOpenOverTheRouteOpensTheOrder() {
+    @DisplayName("release_order sent over the route from the person's channel with a sprint and a stage opens one OPEN order bound to that stage and answers ok")
+    void releaseOrderOverTheRouteOpensTheOrderOfTheStage() {
         ProjectRecord record = recordWithOneStage();
+        ObjectNode chosen = JSON.createObjectNode().put("sprint", "28j").put("stage", "1");
+        assertTrue(record.command(Channel.HOST, "mark", chosen).path("ok").asBoolean());
+        assertTrue(record.command(Channel.HOST, "release_yes", chosen).path("ok").asBoolean());
         AcpServer server = serverOver(record);
-        ObjectNode params = JSON.createObjectNode().put("name", "release_open");
-        params.putObject("arguments").put("stage", "1.9");
 
-        server.receive(JsonRpcMessage.request(13, "_jawata/project/command", params), Channel.HOST);
+        server.receive(markRequest(13, "release_order"), Channel.HOST);
 
         JsonNode result = answerTo(13).path("result");
         assertTrue(result.path("ok").asBoolean(), result.toString());
         org.jawata.mcp.learn.ReleaseOrder order = record.releaseOrder().orElseThrow();
-        assertEquals("1.9", order.releaseStage());
+        assertEquals("28j", order.sprint());
+        assertEquals("1", order.stage());
         assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, order.state());
     }
 

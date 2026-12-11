@@ -169,11 +169,13 @@ class ProjectRecordCommandsTest {
     @DisplayName("release order: refused from BRAIN with nothing changed; from HOST applied, recorded, and the order is kept")
     void releaseOrderIsHostOnlyAndRecorded() throws IOException {
         refusedFromBrain(() -> record.releaseOrder(Channel.BRAIN, "28i", "1.4").applied());
-        assertTrue(record.releaseOrders().isEmpty());
+        assertTrue(record.releaseOrder().isEmpty());
         appliedFromHost("release_order", () -> record.releaseOrder(Channel.HOST, "28i", "1.4").applied());
-        assertEquals(1, record.releaseOrders().size());
-        assertEquals("1.4", record.releaseOrders().get(0).stage());
-        assertEquals(Channel.HOST, record.releaseOrders().get(0).channel());
+        assertEquals(1, record.givenOrders().size());
+        assertTrue(record.released("28i", "1.4"));
+        assertFalse(record.released("28i", "1.5"));
+        assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.VIEW, record.releaseOrder().orElseThrow().how());
+        assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
     }
 
     @Test
@@ -229,7 +231,7 @@ class ProjectRecordCommandsTest {
 
         assertFalse(answer.applied());
         assertTrue(answer.reason().contains("no release"), answer.reason());
-        assertTrue(record.releaseOrders().isEmpty());
+        assertTrue(record.releaseOrder().isEmpty());
         assertEquals(historyBefore, record.history().size());
     }
 
@@ -364,13 +366,13 @@ class ProjectRecordCommandsTest {
 
         assertArrayEquals(before, Files.readAllBytes(file));
         assertTrue(record.history().isEmpty());
-        assertTrue(record.releaseOrders().isEmpty());
+        assertTrue(record.releaseOrder().isEmpty());
     }
 
     @Test
-    @DisplayName("release open: refused from BRAIN with nothing changed and no release order given")
-    void releaseOpenIsHostOnly() throws IOException {
-        ObjectNode answer = record.command(Channel.BRAIN, "release_open", JSON.readTree("{\"stage\":\"1.9\"}"));
+    @DisplayName("release order command: refused from BRAIN with nothing changed and no release order given")
+    void theReleaseOrderCommandIsHostOnly() throws IOException {
+        ObjectNode answer = record.command(Channel.BRAIN, "release_order", JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"1.4\"}"));
 
         assertFalse(answer.path("ok").asBoolean(), answer.toString());
         assertTrue(answer.path("refused").asText().contains("his command"), answer.toString());
@@ -378,40 +380,53 @@ class ProjectRecordCommandsTest {
     }
 
     @Test
-    @DisplayName("release open from HOST with a stage opens one order of that stage, in the VIEW, OPEN, with the time it was given")
-    void releaseOpenFromHostOpensOneOrderInTheView() throws IOException {
-        ObjectNode answer = record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"1.9\"}"));
+    @DisplayName("release order command from HOST opens one order bound to that sprint and stage, in the VIEW, OPEN, any tag, with the time it was given")
+    void theReleaseOrderCommandFromHostOpensOneOrderInTheView() throws IOException {
+        ObjectNode answer = record.command(Channel.HOST, "release_order", JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"1.4\"}"));
 
         assertTrue(answer.path("ok").asBoolean(), answer.toString());
         org.jawata.mcp.learn.ReleaseOrder order = record.releaseOrder().orElseThrow();
-        assertEquals("1.9", order.releaseStage());
+        assertEquals("", order.releaseStage());
         assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.VIEW, order.how());
         assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, order.state());
         assertNotNull(order.given());
+        assertTrue(record.released("28i", "1.4"));
     }
 
     @Test
-    @DisplayName("a second release open while the first order is open is refused and keeps the first order")
-    void aSecondReleaseOpenIsRefusedWhileTheFirstIsOpen() throws IOException {
-        record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"1.9\"}"));
+    @DisplayName("a second release order command while the first order is open is refused and keeps the first order")
+    void aSecondReleaseOrderCommandIsRefusedWhileTheFirstIsOpen() throws IOException {
+        record.command(Channel.HOST, "release_order", JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"1.4\"}"));
 
-        ObjectNode second = record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"2.0\"}"));
+        ObjectNode second = record.command(Channel.HOST, "release_order", JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"1.5\"}"));
 
         assertFalse(second.path("ok").asBoolean(), second.toString());
         assertTrue(second.path("refused").asText().contains("a release order is already open"), second.toString());
-        assertEquals("1.9", record.releaseOrder().orElseThrow().releaseStage());
+        assertTrue(record.released("28i", "1.4"));
+        assertFalse(record.released("28i", "1.5"));
     }
 
     @Test
-    @DisplayName("a release open with a blank or a missing stage is refused with the reason and opens nothing")
-    void aReleaseOpenNeedsAStage() throws IOException {
-        ObjectNode blank = record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"\"}"));
-        ObjectNode missing = record.command(Channel.HOST, "release_open", JSON.createObjectNode());
+    @DisplayName("a release order command with a blank or a missing stage is refused with the reason and opens nothing")
+    void aReleaseOrderCommandNeedsAStage() throws IOException {
+        ObjectNode blank = record.command(Channel.HOST, "release_order", JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"\"}"));
+        ObjectNode missing = record.command(Channel.HOST, "release_order", JSON.readTree("{\"sprint\":\"28i\"}"));
 
         assertFalse(blank.path("ok").asBoolean(), blank.toString());
-        assertTrue(blank.path("refused").asText().contains("a release order needs a stage"), blank.toString());
+        assertTrue(blank.path("refused").asText().contains("no stage"), blank.toString());
         assertFalse(missing.path("ok").asBoolean(), missing.toString());
-        assertTrue(missing.path("refused").asText().contains("a release order needs a stage"), missing.toString());
+        assertTrue(missing.path("refused").asText().contains("no stage"), missing.toString());
+        assertTrue(record.releaseOrder().isEmpty());
+    }
+
+    @Test
+    @DisplayName("the command release_open is gone: it is refused as an unknown command, naming it, and opens no order")
+    void theCommandReleaseOpenIsRefusedAsUnknown() throws IOException {
+        ObjectNode answer = record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"1.4\"}"));
+
+        assertFalse(answer.path("ok").asBoolean(), answer.toString());
+        assertTrue(answer.path("refused").asText().contains("no command named release_open"), answer.toString());
+        assertFalse(ProjectRecord.HIS_COMMANDS.contains("release_open"), ProjectRecord.HIS_COMMANDS.toString());
         assertTrue(record.releaseOrder().isEmpty());
     }
 }

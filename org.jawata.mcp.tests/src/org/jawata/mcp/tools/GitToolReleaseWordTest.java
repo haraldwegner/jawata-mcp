@@ -82,11 +82,12 @@ class GitToolReleaseWordTest {
     }
 
     /** The person's one release order for the chat, OPEN, given on the host's channel for this stage ("" names none) and this long ago. */
-    private void theChatHoldsAnOpenOrderForStage(String stage, Duration ago) {
+    private void theChatHoldsAnOpenOrderForStage(String stage, Duration ago) throws Exception {
         assertTrue(record.openReleaseOrder(Channel.HOST, stage, ReleaseOrder.How.TYPED_WORD, Instant.now().minus(ago)).applied(), "CONTROL: the order was not opened");
+        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
     }
 
-    private void theChatHoldsAnOpenOrderForStage(String stage) {
+    private void theChatHoldsAnOpenOrderForStage(String stage) throws Exception {
         theChatHoldsAnOpenOrderForStage(stage, Duration.ZERO);
     }
 
