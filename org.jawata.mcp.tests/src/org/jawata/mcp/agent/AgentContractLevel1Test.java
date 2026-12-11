@@ -178,7 +178,19 @@ class AgentContractLevel1Test {
             JsonNode update = msg.path("params").path("update");
             JsonNode meta = update.path("_meta");
             meta.fieldNames().forEachRemaining(key -> {
-                if (key.startsWith("jawata/") && !key.equals("jawata/hire")) {
+                if (key.equals("jawata/seatChoice")) {
+                    JsonNode choice = meta.get(key);
+                    for (String member : List.of("seat", "brain", "model", "applies")) {
+                        if (!choice.path(member).isTextual()) {
+                            out.add(at + ": seatChoice: " + member + " is not a string");
+                        }
+                    }
+                    choice.fieldNames().forEachRemaining(member -> {
+                        if (!Set.of("seat", "brain", "model", "applies").contains(member)) {
+                            out.add(at + ": seatChoice: " + member + " is not a field of the contract");
+                        }
+                    });
+                } else if (key.startsWith("jawata/") && !key.equals("jawata/hire")) {
                     out.add(at + ": _meta key " + key + " is not part of the contract");
                 }
             });
@@ -340,6 +352,28 @@ class AgentContractLevel1Test {
         List<Line> turns = new ArrayList<>(List.of(new Line("send", JSON.readTree("{\"id\":4,\"method\":\"_jawata/hire/transcript\",\"params\":{\"planId\":\"p\"}}"))));
         turns.add(new Line("recv", JSON.readTree("{\"id\":4,\"result\":{\"planId\":\"p\",\"turns\":[{\"from\":\"pm\",\"text\":\"x\"}]}}")));
         assertTrue(violations(turns).stream().anyMatch(v -> v.contains("role null is not user or assistant")), violations(turns).toString());
+    }
+
+    @Test
+    @DisplayName("the seat-choice news in _meta is part of the contract: four string members and no other, while another jawata/ key is still refused")
+    void theSeatChoiceNewsIsPartOfTheContract() throws IOException {
+        String head = "{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"jawata/seatChoice\":";
+        String tail = "}}}}";
+        String good = head + "{\"seat\":\"pm\",\"brain\":\"claude\",\"model\":\"m\",\"applies\":\"applies from the next hire of this seat\"}" + tail;
+        String noModel = head + "{\"seat\":\"pm\",\"brain\":\"claude\",\"applies\":\"x\"}" + tail;
+        String bogus = head + "{\"seat\":\"pm\",\"brain\":\"claude\",\"model\":\"m\",\"applies\":\"x\",\"bogus\":\"y\"}" + tail;
+        String other = "{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"jawata/other\":{}}}}}";
+
+        assertEquals(List.of(), violations(List.of(new Line("recv", JSON.readTree(good)))));
+
+        List<String> missing = violations(List.of(new Line("recv", JSON.readTree(noModel))));
+        assertTrue(missing.contains("line 1: seatChoice: model is not a string"), missing.toString());
+
+        List<String> extra = violations(List.of(new Line("recv", JSON.readTree(bogus))));
+        assertTrue(extra.contains("line 1: seatChoice: bogus is not a field of the contract"), extra.toString());
+
+        List<String> unknown = violations(List.of(new Line("recv", JSON.readTree(other))));
+        assertTrue(unknown.contains("line 1: _meta key jawata/other is not part of the contract"), unknown.toString());
     }
 
     @Test

@@ -675,7 +675,7 @@ public final class ProjectRecord {
 
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "release_order", "run");
+        "close_plan", "remove_stage", "release_order", "release_open", "run");
 
     /**
      * Routes a command of the person by its name to its method: mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan,
@@ -707,6 +707,7 @@ public final class ProjectRecord {
             case "approve_plan" -> reasonOf(approvePlan(from, sprint));
             case "close_plan" -> reasonOf(closePlan(from, new PlanId(arguments.path("plan").asText())));
             case "release_order" -> reasonOf(releaseOrder(from, sprint, stage));
+            case "release_open" -> releaseOpen(from, stage);
             case "run" -> reasonOf(run(from));
             case "sign_off" -> {
                 try {
@@ -730,6 +731,14 @@ public final class ProjectRecord {
 
     private static String reasonOf(Answer answer) {
         return answer.applied() ? null : answer.reason();
+    }
+
+    /** His order to release, given by his command: the order names the stage it is for, and is given as the view gives it. */
+    private String releaseOpen(Channel from, String releaseStage) {
+        if (releaseStage.isBlank()) {
+            return "a release order needs a stage";
+        }
+        return reasonOf(openReleaseOrder(from, releaseStage, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant()));
     }
 
     /**

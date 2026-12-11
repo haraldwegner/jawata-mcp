@@ -121,6 +121,31 @@ class AgentControlProposalTest {
     }
 
     @Test
+    @DisplayName("28i C14-3: the permission request of a proposal carries the marker jawata/proposal naming the hire's plan id and its seat")
+    void theRequestCarriesTheProposalMarkerWithPlanIdAndSeat() {
+        Connection connection = new Connection(CHANGED, "completed");
+
+        assertEquals(1, connection.questions().size(), connection.said.toString());
+        JsonNode marker = connection.questions().get(0).path("params").path("_meta").path("jawata/proposal");
+        assertEquals("t1", marker.path("planId").asText(), marker.toString());
+        assertEquals("developer", marker.path("seat").asText(), marker.toString());
+    }
+
+    @Test
+    @DisplayName("28i C14-3: the marker sits beside the existing jawata/hire meta, which keeps its seat and plan id, and its plan id is the tool call's id")
+    void theProposalMarkerSitsBesideTheHireMeta() {
+        Connection connection = new Connection(CHANGED, "completed");
+
+        JsonNode params = connection.questions().get(0).path("params");
+        JsonNode hire = params.path("_meta").path("jawata/hire");
+        assertEquals("developer", hire.path("seat").asText(), hire.toString());
+        assertEquals("t1", hire.path("planId").asText(), hire.toString());
+        JsonNode marker = params.path("_meta").path("jawata/proposal");
+        assertTrue(marker.isObject(), params.path("_meta").toString());
+        assertEquals(params.path("toolCall").path("toolCallId").asText(), marker.path("planId").asText(), marker.toString());
+    }
+
+    @Test
     @DisplayName("the request carries each file the hire's answer could show as a diff block, names the rest as text, and is not put at all when there is nothing to draw")
     void theRequestCarriesTheDiffWhenThereIsOne() {
         String withDiff = "{\"data\":{\"cleanExit\":true,\"answer\":\"done\",\"changedFiles\":[\"src/A.java\",\"src/Big.java\"],"

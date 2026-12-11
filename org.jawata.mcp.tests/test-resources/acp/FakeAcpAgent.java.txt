@@ -510,6 +510,14 @@ public class FakeAcpAgent {
                 + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"n1\",\"status\":\"completed\",\"content\":[{\"type\":\"diff\","
                 + "\"path\":\"/p/src/New.java\",\"oldText\":null,\"newText\":\"class New {}\\n\"}]}}}");
             chunk(session, "created");
+        } else if (text.startsWith("CURSORDIFFOUT")) {
+            // 28h-C26-25 slice A: a completed edit whose update carries its diff block and an output text, for the hand-off pin of noteProgress.
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"d1\",\"title\":\"Edit File\",\"kind\":\"edit\",\"status\":\"pending\",\"rawInput\":{}}}}");
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"d1\",\"status\":\"completed\",\"rawOutput\":\"edited notes.md\",\"content\":[{\"type\":\"diff\","
+                + "\"path\":\"/p/notes.md\",\"oldText\":\"colour: red\\n\",\"newText\":\"colour: blue\\n\"}]}}}");
+            chunk(session, "edited");
         } else if (text.startsWith("CURSOREDIT")) {
             // As Cursor's agent sends an edit of its own (measured 2026-11-17, 28h D57 (d)): opened with no input, then only the path,
             // and the replacement itself only as the diff of the completed call.

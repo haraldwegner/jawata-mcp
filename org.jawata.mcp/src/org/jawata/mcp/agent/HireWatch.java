@@ -243,7 +243,11 @@ final class HireWatch {
     }
 
     /** One thing said in a hire: who said it, and the words. */
-    record Said(String from, String text, String role) {
+    record Said(String from, String text, String role, java.util.Optional<org.jawata.mcp.execution.HireRegistry.CallDetail> detail) {
+
+        public Said(String from, String text, String role) {
+            this(from, text, role, java.util.Optional.empty());
+        }
     }
 
     /**
@@ -261,7 +265,11 @@ final class HireWatch {
         // A finished hire's answer lists its calls; a hire still running has them in the registry, by the titles its brain streamed.
         List<String> calls = !hire.callLines.isEmpty() ? hire.callLines
             : HireRegistry.shared().progress(hire.seat, hire.task).map(HireRegistry.Progress::calls).orElse(List.of());
-        calls.forEach(call -> turns.add(new Said(hire.seat, call, "tool")));
+        // 28h-C26-25: a running hire's calls also keep what their updates said (status, diff, output), by the call's position; a finished hire's do not yet.
+        java.util.Map<Integer, HireRegistry.CallDetail> details = hire.callLines.isEmpty() ? HireRegistry.shared().callDetails(hire.seat, hire.task) : java.util.Map.of();
+        for (int index = 0; index < calls.size(); index++) {
+            turns.add(new Said(hire.seat, calls.get(index), "tool", Optional.ofNullable(details.get(index))));
+        }
         if (!hire.answer.isEmpty()) {
             turns.add(new Said(hire.seat, hire.answer, "assistant"));
         }

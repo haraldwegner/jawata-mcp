@@ -1664,6 +1664,10 @@ public final class AcpBrainSession {
                 HireRegistry.shared().noteUsage(used.isNumber() ? java.util.OptionalLong.of(used.asLong()) : java.util.OptionalLong.empty(),
                     amount.isNumber() ? OptionalDouble.of(amount.asDouble()) : OptionalDouble.empty());
             }
+            if ("tool_call_update".equals(kind)) {
+                // 28h-C26-25: the status, the diff block and the output text this update carries, kept for the call beside its line.
+                HireRegistry.shared().noteCallUpdate(update.path("toolCallId").asText(""), update);
+            }
             // 28hb-231: the end of a call, whether or not the same update also carried its input, so the hire's facts stop showing it as current.
             String status = update.path("status").asText("");
             if ("tool_call_update".equals(kind) && ("completed".equals(status) || "failed".equals(status))) {

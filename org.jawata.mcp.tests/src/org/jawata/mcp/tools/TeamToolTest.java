@@ -203,6 +203,117 @@ class TeamToolTest {
             () -> assertFalse(held, "an instruction was delivered although it was refused"));
     }
 
+    /** 28hb-236 (a): a hire of this seat under this key whose plan is open, held until {@code end}; the first name the registry gave it is read by {@code nameOf}. */
+    private static void addressedHire(String key, String seat, String planId, java.util.concurrent.CountDownLatch end, java.util.List<Thread> started)
+        throws InterruptedException {
+        java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
+        Thread thread = new Thread(() -> {
+            try (org.jawata.mcp.execution.HireRegistry.Registration hire = org.jawata.mcp.execution.HireRegistry.shared()
+                .begin(seat, "a236 " + planId, "", key, java.util.Optional.empty())) {
+                org.jawata.mcp.execution.HireRegistry.shared().planOpened(planId);
+                registered.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        started.add(thread);
+        assertTrue(registered.await(5, java.util.concurrent.TimeUnit.SECONDS), "the hire did not register");
+    }
+
+    /** What each hire of the team is asked, by plan id: asks the team of this key once and takes each hire's question from its inbox. */
+    private static Map<String, String> askedOf(String key, String question, String... planIds) {
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        Map<String, String> asked = new java.util.LinkedHashMap<>();
+        java.util.List<org.jawata.mcp.execution.HireRegistry.Inbox> inboxes = new java.util.ArrayList<>();
+        try {
+            for (String planId : planIds) {
+                inboxes.add(hires.inboxFor(planId));
+            }
+            TeamTool.askTheTeam(JSON.createObjectNode().put("action", "ask").put("question", question),
+                java.util.Optional.of(org.jawata.mcp.models.CallerIdentity.supplied(key)));
+            for (int i = 0; i < planIds.length; i++) {
+                asked.put(planIds[i], inboxes.get(i).takeQuestion().map(org.jawata.mcp.execution.HireRegistry.Question::prompt).orElse("(nothing asked)"));
+            }
+        } finally {
+            inboxes.forEach(org.jawata.mcp.execution.HireRegistry.Inbox::close);
+        }
+        return asked;
+    }
+
+    @Test
+    @DisplayName("28hb-236 (a) (1): a team ask of \"go on\" reaches a named chief engineer as \"To <its name> (chief-engineer): go on\"")
+    void aTeamAskReachesAHireAddressedByNameAndSeat() throws Exception {
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<Thread> started = new java.util.ArrayList<>();
+        String name;
+        String prompt;
+        try {
+            addressedHire("a236a-key", "chief-engineer", "plan-a236a-ce", end, started);
+            name = org.jawata.mcp.execution.HireRegistry.shared().nameOf("chief-engineer", "a236 plan-a236a-ce").orElseThrow();
+            prompt = askedOf("a236a-key", "go on", "plan-a236a-ce").get("plan-a236a-ce");
+        } finally {
+            end.countDown();
+            for (Thread thread : started) {
+                thread.join(5_000);
+            }
+        }
+
+        assertTrue(prompt.contains("To " + name + " (chief-engineer): go on"), "the hire was asked: " + prompt);
+    }
+
+    @Test
+    @DisplayName("28hb-236 (a) (2): two hires asked at once each receive their own addressee line")
+    void twoHiresAskedAtOnceEachReceiveTheirOwnAddressee() throws Exception {
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<Thread> started = new java.util.ArrayList<>();
+        String firstName;
+        String secondName;
+        Map<String, String> asked;
+        try {
+            addressedHire("a236b-key", "chief-engineer", "plan-a236b-ce", end, started);
+            addressedHire("a236b-key", "pm", "plan-a236b-pm", end, started);
+            firstName = org.jawata.mcp.execution.HireRegistry.shared().nameOf("chief-engineer", "a236 plan-a236b-ce").orElseThrow();
+            secondName = org.jawata.mcp.execution.HireRegistry.shared().nameOf("pm", "a236 plan-a236b-pm").orElseThrow();
+            asked = askedOf("a236b-key", "go on", "plan-a236b-ce", "plan-a236b-pm");
+        } finally {
+            end.countDown();
+            for (Thread thread : started) {
+                thread.join(5_000);
+            }
+        }
+
+        assertAll(
+            () -> assertTrue(asked.get("plan-a236b-ce").contains("To " + firstName + " (chief-engineer): go on"), "the chief engineer was asked: " + asked),
+            () -> assertTrue(asked.get("plan-a236b-pm").contains("To " + secondName + " (pm): go on"), "the pm was asked: " + asked),
+            () -> assertFalse(asked.get("plan-a236b-ce").contains("(pm)"), "the chief engineer was addressed as the pm: " + asked));
+    }
+
+    @Test
+    @DisplayName("28hb-236 (a) (3): a hire that carries no name is addressed as \"To (<seat>): go on\"")
+    void aHireWithNoNameIsAddressedBySeatAlone() throws Exception {
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<Thread> started = new java.util.ArrayList<>();
+        boolean named;
+        String prompt;
+        try {
+            addressedHire("a236c-key", "observer", "plan-a236c-ob", end, started);
+            named = org.jawata.mcp.execution.HireRegistry.shared().nameOf("observer", "a236 plan-a236c-ob").isPresent();
+            prompt = askedOf("a236c-key", "go on", "plan-a236c-ob").get("plan-a236c-ob");
+        } finally {
+            end.countDown();
+            for (Thread thread : started) {
+                thread.join(5_000);
+            }
+        }
+
+        assertAll(
+            () -> assertFalse(named, "CONTROL: the observer carries a name, so the case is not the hire with none"),
+            () -> assertTrue(prompt.contains("To (observer): go on"), "the hire was asked: " + prompt));
+    }
+
     /** 28hb-230: a hire running under this lead until {@code end}, its brain having reported this cost. */
     private static void runningUnder(String leadId, String planId, double cost, java.util.concurrent.CountDownLatch end, java.util.List<Thread> started)
         throws InterruptedException {

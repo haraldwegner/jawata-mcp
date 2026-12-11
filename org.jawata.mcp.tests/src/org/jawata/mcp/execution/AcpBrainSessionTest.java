@@ -479,6 +479,22 @@ class AcpBrainSessionTest {
     }
 
     @Test
+    @DisplayName("28h-C26-25 slice A: while a hire runs, a completed tool_call_update of its brain with a diff block and an output text keeps the call's status, diff and output in the registry")
+    void aRunningHiresCallDetailsAreKeptFromItsBrainsStream() throws Exception {
+        try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "call details from stream", "", "", Optional.empty())) {
+            hire("CURSORDIFFOUT");
+
+            HireRegistry.CallDetail detail = HireRegistry.shared().callDetails("developer", "call details from stream").get(0);
+
+            org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Optional.of("completed"), detail.status(), "the status: " + detail),
+                () -> assertEquals(Optional.of(new HireRegistry.CallDetail.Diff("/p/notes.md", "colour: red\n", "colour: blue\n")), detail.diff(),
+                    "the diff: " + detail),
+                () -> assertEquals(Optional.of("edited notes.md"), detail.output(), "the output: " + detail));
+        }
+    }
+
+    @Test
     @DisplayName("28h z61: Antigravity's calls of the engine, titled in either of its two forms, are kept under the server and tool, so a hire's card counts them as jawata calls")
     void antigravitysCallsAreKnownByServerAndTool() throws Exception {
         HiredBrain.Outcome outcome = hire("AGYCALL");

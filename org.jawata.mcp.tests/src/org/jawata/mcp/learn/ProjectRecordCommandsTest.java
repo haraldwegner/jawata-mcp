@@ -366,4 +366,52 @@ class ProjectRecordCommandsTest {
         assertTrue(record.history().isEmpty());
         assertTrue(record.releaseOrders().isEmpty());
     }
+
+    @Test
+    @DisplayName("release open: refused from BRAIN with nothing changed and no release order given")
+    void releaseOpenIsHostOnly() throws IOException {
+        ObjectNode answer = record.command(Channel.BRAIN, "release_open", JSON.readTree("{\"stage\":\"1.9\"}"));
+
+        assertFalse(answer.path("ok").asBoolean(), answer.toString());
+        assertTrue(answer.path("refused").asText().contains("his command"), answer.toString());
+        assertTrue(record.releaseOrder().isEmpty());
+    }
+
+    @Test
+    @DisplayName("release open from HOST with a stage opens one order of that stage, in the VIEW, OPEN, with the time it was given")
+    void releaseOpenFromHostOpensOneOrderInTheView() throws IOException {
+        ObjectNode answer = record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"1.9\"}"));
+
+        assertTrue(answer.path("ok").asBoolean(), answer.toString());
+        org.jawata.mcp.learn.ReleaseOrder order = record.releaseOrder().orElseThrow();
+        assertEquals("1.9", order.releaseStage());
+        assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.VIEW, order.how());
+        assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, order.state());
+        assertNotNull(order.given());
+    }
+
+    @Test
+    @DisplayName("a second release open while the first order is open is refused and keeps the first order")
+    void aSecondReleaseOpenIsRefusedWhileTheFirstIsOpen() throws IOException {
+        record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"1.9\"}"));
+
+        ObjectNode second = record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"2.0\"}"));
+
+        assertFalse(second.path("ok").asBoolean(), second.toString());
+        assertTrue(second.path("refused").asText().contains("a release order is already open"), second.toString());
+        assertEquals("1.9", record.releaseOrder().orElseThrow().releaseStage());
+    }
+
+    @Test
+    @DisplayName("a release open with a blank or a missing stage is refused with the reason and opens nothing")
+    void aReleaseOpenNeedsAStage() throws IOException {
+        ObjectNode blank = record.command(Channel.HOST, "release_open", JSON.readTree("{\"stage\":\"\"}"));
+        ObjectNode missing = record.command(Channel.HOST, "release_open", JSON.createObjectNode());
+
+        assertFalse(blank.path("ok").asBoolean(), blank.toString());
+        assertTrue(blank.path("refused").asText().contains("a release order needs a stage"), blank.toString());
+        assertFalse(missing.path("ok").asBoolean(), missing.toString());
+        assertTrue(missing.path("refused").asText().contains("a release order needs a stage"), missing.toString());
+        assertTrue(record.releaseOrder().isEmpty());
+    }
 }

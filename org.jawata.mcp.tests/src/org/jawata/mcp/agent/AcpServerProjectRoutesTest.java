@@ -309,6 +309,35 @@ class AcpServerProjectRoutesTest {
     }
 
     @Test
+    @DisplayName("release_open sent over the route from the person's channel opens one OPEN order of stage 1.9 and answers ok")
+    void releaseOpenOverTheRouteOpensTheOrder() {
+        ProjectRecord record = recordWithOneStage();
+        AcpServer server = serverOver(record);
+        ObjectNode params = JSON.createObjectNode().put("name", "release_open");
+        params.putObject("arguments").put("stage", "1.9");
+
+        server.receive(JsonRpcMessage.request(13, "_jawata/project/command", params), Channel.HOST);
+
+        JsonNode result = answerTo(13).path("result");
+        assertTrue(result.path("ok").asBoolean(), result.toString());
+        org.jawata.mcp.learn.ReleaseOrder order = record.releaseOrder().orElseThrow();
+        assertEquals("1.9", order.releaseStage());
+        assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, order.state());
+    }
+
+    @Test
+    @DisplayName("release_order sent over the route still answers a plain answer with ok, not a refusal of an unknown name")
+    void releaseOrderOverTheRouteAnswersAsBefore() {
+        AcpServer server = serverOver(recordWithOneStage());
+
+        server.receive(markRequest(14, "release_order"), Channel.HOST);
+
+        JsonNode result = answerTo(14).path("result");
+        assertTrue(result.has("ok"), result.toString());
+        assertFalse(result.path("refused").asText().contains("no command named"), result.toString());
+    }
+
+    @Test
     @DisplayName("with no record offered both requests are refused saying the engine has no project record, and nothing else is sent")
     void withNoRecordTheRequestsAreRefused() {
         AcpServer server = serverOver(null);

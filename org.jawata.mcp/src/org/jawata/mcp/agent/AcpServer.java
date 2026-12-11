@@ -356,7 +356,23 @@ public final class AcpServer {
         ObjectNode result = JSON.createObjectNode();
         result.put("planId", planId);
         ArrayNode turns = result.putArray("turns");
-        said.get().forEach(turn -> turns.addObject().put("role", turn.role()).put("from", turn.from()).put("text", turn.text()));
+        said.get().forEach(turn -> {
+            ObjectNode written = turns.addObject().put("role", turn.role()).put("from", turn.from()).put("text", turn.text());
+            // 28h-C26-25: a call's status, diff and output, each only when its updates carried it.
+            turn.detail().ifPresent(detail -> {
+                detail.status().ifPresent(status -> written.put("status", status));
+                detail.diff().ifPresent(diff -> {
+                    ObjectNode change = written.putObject("diff").put("path", diff.path());
+                    if (diff.oldText() == null) {
+                        change.putNull("oldText");
+                    } else {
+                        change.put("oldText", diff.oldText());
+                    }
+                    change.put("newText", diff.newText());
+                });
+                detail.output().ifPresent(output -> written.put("output", output));
+            });
+        });
         return JsonRpcMessage.successResponse(id, result);
     }
 
@@ -794,7 +810,10 @@ public final class AcpServer {
             ArrayNode options = params.putArray("options");
             options.addObject().put("optionId", "accept").put("name", "Accept the proposal").put("kind", "allow_once");
             options.addObject().put("optionId", "reject").put("name", "Reject the proposal").put("kind", "reject_once");
-            params.putObject("_meta").set("jawata/hire", entry.toMeta());
+            ObjectNode meta = params.putObject("_meta");
+            meta.set("jawata/hire", entry.toMeta());
+            // 28i C14-3: the marker that tells the chat this request is a hire's proposal, and which seat asks
+            meta.putObject("jawata/proposal").put("planId", entry.planId()).put("seat", entry.seat());
             out.accept(JsonRpcMessage.request(requestId, "session/request_permission", params));
         });
     }
@@ -1752,12 +1771,12 @@ public final class AcpServer {
 
     /** Tells every open chat the choice that was stored, so a menu shows it without the person asking again. */
     private void tellSeatChoice(org.jawata.mcp.execution.SeatBrains.Notice notice) {
-        ObjectNode update = JSON.createObjectNode();
-        update.put("sessionUpdate", "jawata_seat_choice");
-        update.put("seat", notice.seat());
-        update.put("brain", notice.brain());
-        update.put("model", notice.model());
-        update.put("applies", "applies from the next hire of this seat");
+        ObjectNode news = JSON.createObjectNode();
+        news.put("seat", notice.seat());
+        news.put("brain", notice.brain());
+        news.put("model", notice.model());
+        news.put("applies", "applies from the next hire of this seat");
+        ObjectNode update = ownNews("jawata/seatChoice", news);
         for (PrincipalSession session : sessions.values()) {
             if (!session.side()) {
                 this.update(session.id(), update);

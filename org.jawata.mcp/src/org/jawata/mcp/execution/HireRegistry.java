@@ -33,6 +33,18 @@ public final class HireRegistry {
         }
     }
 
+    /**
+     * What a running hire's brain said of one tool call beyond its line (28h-C26-25): the status its own updates gave ({@code completed},
+     * {@code failed} or {@code in_progress}), the file change its diff content block carried, and the output text it carried. A part the
+     * updates never carried is absent.
+     */
+    public record CallDetail(Optional<String> status, Optional<Diff> diff, Optional<String> output) {
+
+        /** One file change a call made: the path, the text before ({@code null} for a new file) and the text after. */
+        public record Diff(String path, String oldText, String newText) {
+        }
+    }
+
     private static final class Running {
         final String seat;
         final String brief;
@@ -90,6 +102,8 @@ public final class HireRegistry {
         final java.util.Map<String, java.util.Map.Entry<Integer, String>> lines = new java.util.HashMap<>();
         /** The positions among the progress calls of the calls seen to end (28hb-231): the brain closed them, the engine answered them, or the turn they were in ended. */
         final java.util.Set<Integer> endedCalls = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        /** What the brain's updates said of each call beyond its line (28h-C26-25), by the call's position among the progress calls. */
+        final java.util.Map<Integer, CallDetail> details = new ConcurrentHashMap<>();
         /** Whether the brain is compacting its own context right now, as its stream last said. */
         volatile boolean compacting;
         /**
@@ -2412,7 +2426,8 @@ public final class HireRegistry {
             Inbox inbox = hire.planId.isEmpty() || hire.closed ? null : inboxes.get(hire.planId);
             Delivery delivery = null;
             if (inbox != null) {
-                Question asking = new Question(asker, question);
+                // 28hb-236 (a): the hire is addressed by the name the engine shows for it and its seat, so a question put to it by name is its own
+                Question asking = new Question(asker, "To " + (hire.name.isEmpty() ? "" : hire.name + " ") + "(" + hire.seat + "): " + question);
                 delivery = inbox.ask(asking);
                 delivered.put(hire, delivery);
                 if (delivery != Delivery.REFUSED) {
@@ -3035,5 +3050,55 @@ public final class HireRegistry {
             return Optional.of("hire " + planId + " cannot be instructed: its run has ended");
         }
         return Optional.empty();
+    }
+
+    /**
+     * Keeps what one update of a call the hire on the current thread opened says of it (28h-C26-25): its status when it is {@code completed},
+     * {@code failed} or {@code in_progress}, the diff content block, and the output text ({@code rawOutput} when it is text, else the text
+     * of the content blocks). A part an earlier update gave stays when this one gives none. The call's line is not touched; a call never kept
+     * under that id and a thread running no hire are ignored.
+     *
+     * @param id     the call's id as the brain streamed it
+     * @param update the {@code tool_call_update} as the brain streamed it
+     */
+    public void noteCallUpdate(String id, com.fasterxml.jackson.databind.JsonNode update) {
+        String status = update.path("status").asText("");
+        Optional<String> kept = Set.of("completed", "failed", "in_progress").contains(status) ? Optional.of(status) : Optional.empty();
+        Optional<CallDetail.Diff> diff = Optional.empty();
+        StringBuilder blockText = new StringBuilder();
+        for (com.fasterxml.jackson.databind.JsonNode block : update.path("content")) {
+            if ("diff".equals(block.path("type").asText())) {
+                diff = Optional.of(new CallDetail.Diff(block.path("path").asText(""),
+                    block.path("oldText").isTextual() ? block.path("oldText").asText() : null, block.path("newText").asText("")));
+            } else if ("text".equals(block.path("content").path("type").asText())) {
+                blockText.append(blockText.length() > 0 ? "\n" : "").append(block.path("content").path("text").asText(""));
+            }
+        }
+        String raw = update.path("rawOutput").isTextual() ? update.path("rawOutput").asText() : "";
+        Optional<String> output = !raw.isEmpty() ? Optional.of(raw) : blockText.length() > 0 ? Optional.of(blockText.toString()) : Optional.empty();
+        if (kept.isEmpty() && diff.isEmpty() && output.isEmpty()) {
+            return;
+        }
+        CallDetail now = new CallDetail(kept, diff, output);
+        for (Running hire : running) {
+            java.util.Map.Entry<Integer, String> line = hire.thread == Thread.currentThread() ? hire.lines.get(id) : null;
+            if (line != null) {
+                hire.details.merge(line.getKey(), now, (earlier, later) -> new CallDetail(later.status().isPresent() ? later.status() : earlier.status(),
+                    later.diff().isPresent() ? later.diff() : earlier.diff(), later.output().isPresent() ? later.output() : earlier.output()));
+            }
+        }
+    }
+
+    /**
+     * What the running hire of this seat for this brief has kept of its calls beyond their lines (28h-C26-25), by the call's position among
+     * {@link Progress#calls()}; a call no update said anything about has no entry. Empty when no such hire is running.
+     */
+    public java.util.Map<Integer, CallDetail> callDetails(String seat, String brief) {
+        for (Running hire : running) {
+            if (hire.seat.equals(seat) && hire.brief.equals(normal(brief))) {
+                return java.util.Map.copyOf(hire.details);
+            }
+        }
+        return java.util.Map.of();
     }
 }

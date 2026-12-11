@@ -132,6 +132,76 @@ class AgentControlTranscriptTest {
     }
 
     @Test
+    @DisplayName("28h-C26-25 A: the transcript of a running hire whose call completed with a diff and an output gives that call's turn status, diff (path, old text, new text) and output")
+    void aRunningHiresCompletedCallTurnCarriesStatusDiffAndOutput() throws Exception {
+        Connection connection = new Connection(List.of(started()));
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        try (org.jawata.mcp.execution.HireRegistry.Registration running = hires.begin("chief-engineer", "build the stage", "", "", java.util.Optional.empty())) {
+            hires.noteToolCall("c1", "Edit Foo.java", JSON.createObjectNode());
+            hires.noteCallUpdate("c1", JSON.readTree("""
+                {"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed",
+                 "content":[{"type":"diff","path":"/w/Foo.java","oldText":"class Foo {}","newText":"class Foo { int x; }"},
+                            {"type":"content","content":{"type":"text","text":"edited Foo.java"}}]}"""));
+
+            JsonNode call = connection.transcriptOf("t1").path("result").path("turns").get(1);
+
+            assertEquals("tool", call.path("role").asText(), call.toString());
+            assertEquals("Edit Foo.java", call.path("text").asText(), call.toString());
+            assertEquals("completed", call.path("status").asText(), call.toString());
+            assertEquals("/w/Foo.java", call.path("diff").path("path").asText(), call.toString());
+            assertEquals("class Foo {}", call.path("diff").path("oldText").asText(), call.toString());
+            assertEquals("class Foo { int x; }", call.path("diff").path("newText").asText(), call.toString());
+            assertEquals("edited Foo.java", call.path("output").asText(), call.toString());
+        }
+    }
+
+    @Test
+    @DisplayName("28h-C26-25 A: a failed call's turn says failed; a call with no diff has no diff member and one with no output has no output member; a new file's old text is JSON null")
+    void aFailedCallHasItsStatusAndOnlyTheMembersItsUpdatesCarried() throws Exception {
+        Connection connection = new Connection(List.of(started()));
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        try (org.jawata.mcp.execution.HireRegistry.Registration running = hires.begin("chief-engineer", "build the stage", "", "", java.util.Optional.empty())) {
+            hires.noteToolCall("c1", "run_tests Foo", JSON.createObjectNode());
+            hires.noteCallUpdate("c1", JSON.readTree("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c1\",\"status\":\"failed\"}"));
+            hires.noteToolCall("c2", "Write New.java", JSON.createObjectNode());
+            hires.noteCallUpdate("c2", JSON.readTree("""
+                {"sessionUpdate":"tool_call_update","toolCallId":"c2","status":"completed",
+                 "content":[{"type":"diff","path":"/w/New.java","oldText":null,"newText":"class New {}"}]}"""));
+
+            JsonNode turns = connection.transcriptOf("t1").path("result").path("turns");
+
+            assertEquals("failed", turns.get(1).path("status").asText(), turns.toString());
+            org.junit.jupiter.api.Assertions.assertFalse(turns.get(1).has("diff"), "a call with no diff has a diff member: " + turns.get(1));
+            org.junit.jupiter.api.Assertions.assertFalse(turns.get(1).has("output"), "a call with no output has an output member: " + turns.get(1));
+            org.junit.jupiter.api.Assertions.assertFalse(turns.get(2).has("output"), "a call with no output has an output member: " + turns.get(2));
+            org.junit.jupiter.api.Assertions.assertTrue(turns.get(2).path("diff").has("oldText") && turns.get(2).path("diff").path("oldText").isNull(), "a new file's old text is not JSON null: " + turns.get(2));
+            assertEquals("class New {}", turns.get(2).path("diff").path("newText").asText(), turns.get(2).toString());
+        }
+    }
+
+    @Test
+    @DisplayName("28h-C26-25 A: a turn that is not a call, and a call no update said anything about, has exactly role, from and text")
+    void aTurnWithNoDetailsHasExactlyTheThreeMembers() throws Exception {
+        Connection connection = new Connection(List.of(started()));
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        try (org.jawata.mcp.execution.HireRegistry.Registration running = hires.begin("chief-engineer", "build the stage", "", "", java.util.Optional.empty())) {
+            hires.noteToolCall("c1", "Read Foo.java", JSON.createObjectNode());
+            hires.noteToolCall("c2", "Edit Foo.java", JSON.createObjectNode());
+            hires.noteCallUpdate("c2", JSON.readTree("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c2\",\"status\":\"completed\",\"rawOutput\":\"ok\"}"));
+
+            JsonNode turns = connection.transcriptOf("t1").path("result").path("turns");
+
+            List<String> userMembers = new ArrayList<>();
+            turns.get(0).fieldNames().forEachRemaining(userMembers::add);
+            List<String> bareCallMembers = new ArrayList<>();
+            turns.get(1).fieldNames().forEachRemaining(bareCallMembers::add);
+            assertEquals(List.of("role", "from", "text"), userMembers, "the user turn: " + turns.get(0));
+            assertEquals(List.of("role", "from", "text"), bareCallMembers, "a call nothing was said of: " + turns.get(1));
+            assertEquals("completed", turns.get(2).path("status").asText(), "CONTROL: the call that was updated: " + turns.get(2));
+        }
+    }
+
+    @Test
     @DisplayName("a hire the agent never saw, or no plan id at all, is refused as a bad request and not answered with an empty transcript")
     void anUnknownHireIsRefused() {
         Connection connection = new Connection(List.of(started()));

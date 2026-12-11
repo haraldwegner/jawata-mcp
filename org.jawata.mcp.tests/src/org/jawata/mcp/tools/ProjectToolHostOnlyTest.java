@@ -28,7 +28,7 @@ class ProjectToolHostOnlyTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "release_order");
+        "close_plan", "remove_stage", "release_order", "release_open");
 
     @TempDir
     Path scratch;
@@ -60,7 +60,7 @@ class ProjectToolHostOnlyTest {
     }
 
     @Test
-    @DisplayName("each of his nine commands called through the project tool is refused naming it as his command, and the record is equal before and after")
+    @DisplayName("each of his ten commands called through the project tool is refused naming it as his command, and the record is equal before and after")
     void eachOfHisCommandsIsRefusedAndTheRecordIsUnchanged() throws IOException {
         ProjectRecord record = recordWithHisWork();
         String before = held(record);
@@ -74,6 +74,23 @@ class ProjectToolHostOnlyTest {
             String why = answer.getError().getMessage();
             assertTrue(why.contains(name) && why.contains("his command"), name + " is refused naming it as his command: " + why);
             assertEquals(before, held(record), name + " changed the record");
+        }
+    }
+
+    @Test
+    @DisplayName("the tool's description and its action parameter each name every command of ProjectRecord.HIS_COMMANDS")
+    void theToolTextNamesEachOfHisCommands() {
+        ProjectTool tool = new ProjectTool(() -> null, null, ProjectRecord.inMemory());
+        String description = tool.getDescription();
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> properties = (java.util.Map<String, Object>) tool.getInputSchema().get("properties");
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> action = (java.util.Map<String, Object>) properties.get("action");
+        String actionText = (String) action.get("description");
+
+        for (String command : ProjectRecord.HIS_COMMANDS) {
+            assertTrue(description.contains(command), "the description does not name his command " + command);
+            assertTrue(actionText.contains(command), "the action parameter does not name his command " + command);
         }
     }
 }
