@@ -1,6 +1,7 @@
 package org.jawata.mcp.learn;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * The person's one order to release (28i 1.9 (a), I1): the release manager may act only while this order is {@link State#OPEN}. It lives in the
@@ -15,15 +16,23 @@ import java.time.Instant;
  * @param how          how it was given
  * @param state        how far the order has got
  * @param gateGreenAt  the commit this order's release gate ended green on; the empty string when no gate of this order has ended green
+ * @param published    the repositories of the stage the release has been published in so far, each as the absolute normalized path of its folder; empty when none
  */
-public record ReleaseOrder(String sprint, String stage, String releaseStage, Instant given, How how, State state, String gateGreenAt) {
+public record ReleaseOrder(String sprint, String stage, String releaseStage, Instant given, How how, State state, String gateGreenAt,
+        List<String> published) {
 
-    /** A missing sprint, stage, tag or gate commit is the empty string, never null. */
+    /** A missing sprint, stage, tag or gate commit is the empty string, and a missing list of published repositories is empty, never null. */
     public ReleaseOrder {
         sprint = sprint == null ? "" : sprint;
         stage = stage == null ? "" : stage;
         releaseStage = releaseStage == null ? "" : releaseStage;
         gateGreenAt = gateGreenAt == null ? "" : gateGreenAt;
+        published = published == null ? List.of() : List.copyOf(published);
+    }
+
+    /** An order with no repository published yet. */
+    public ReleaseOrder(String sprint, String stage, String releaseStage, Instant given, How how, State state, String gateGreenAt) {
+        this(sprint, stage, releaseStage, given, how, state, gateGreenAt, List.of());
     }
 
     /** An order whose gate has not ended green: {@code gateGreenAt} is the empty string. */

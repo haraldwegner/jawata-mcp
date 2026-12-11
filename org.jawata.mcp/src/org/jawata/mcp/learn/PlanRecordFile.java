@@ -169,6 +169,10 @@ public class PlanRecordFile {
                 if (!stage.releaseReason().isEmpty()) {
                     storedStage.put("releaseReason", stage.releaseReason());
                 }
+                if (!stage.repositories().isEmpty()) {
+                    ArrayNode named = storedStage.putArray("repositories");
+                    stage.repositories().forEach(named::add);
+                }
                 stage.releaseChoice().ifPresent(choice -> storedStage.putObject("releaseChoice")
                     .put("release", choice.release()).put("at", choice.at().toString()));
                 ObjectNode toDo = storedStage.putObject("toDo");
@@ -206,12 +210,25 @@ public class PlanRecordFile {
         if (!given.isEmpty()) {
             ArrayNode orders = shape.putArray("givenOrders");
             for (ReleaseOrder order : given) {
-                orders.addObject().put("sprint", order.sprint()).put("stage", order.stage()).put("releaseStage", order.releaseStage())
+                ObjectNode storedOrder = orders.addObject().put("sprint", order.sprint()).put("stage", order.stage()).put("releaseStage", order.releaseStage())
                     .put("given", order.given().toString()).put("how", order.how().name()).put("state", order.state().name())
                     .put("gateGreenAt", order.gateGreenAt());
+                if (!order.published().isEmpty()) {
+                    ArrayNode done = storedOrder.putArray("published");
+                    order.published().forEach(done::add);
+                }
             }
         }
         return shape;
+    }
+
+    /** The texts of a stored array, in order; empty when the node is no array (an old file that never held the entry). */
+    private static List<String> textsOf(JsonNode array) {
+        List<String> texts = new ArrayList<>();
+        for (JsonNode element : array) {
+            texts.add(element.asText());
+        }
+        return texts;
     }
 
     /**
@@ -238,7 +255,8 @@ public class PlanRecordFile {
                 for (JsonNode storedStage : stored.path("stages")) {
                     String id = storedStage.path("id").asText();
                     sprint.addStage(id, "", storedStage.path("title").asText(), storedStage.path("origin").asText(),
-                        storedStage.path("checkpoint").asText(), storedStage.path("releaseAdvice").asBoolean(), storedStage.path("releaseReason").asText(""));
+                        storedStage.path("checkpoint").asText(), storedStage.path("releaseAdvice").asBoolean(), storedStage.path("releaseReason").asText(""),
+                        textsOf(storedStage.path("repositories")));
                     JsonNode toDo = storedStage.path("toDo");
                     JsonNode choice = storedStage.path("releaseChoice");
                     sprint.stage(id).ifPresent(held -> held.restoreDecisions(
@@ -267,7 +285,7 @@ public class PlanRecordFile {
             for (JsonNode stored : root.path("givenOrders")) {
                 given.add(new ReleaseOrder(stored.path("sprint").asText(""), stored.path("stage").asText(""), stored.path("releaseStage").asText(""),
                     Instant.parse(stored.path("given").asText()), ReleaseOrder.How.valueOf(stored.path("how").asText()),
-                    ReleaseOrder.State.valueOf(stored.path("state").asText()), stored.path("gateGreenAt").asText("")));
+                    ReleaseOrder.State.valueOf(stored.path("state").asText()), stored.path("gateGreenAt").asText(""), textsOf(stored.path("published"))));
             }
             JsonNode held = root.path("releaseOrder");
             if (!root.has("givenOrders") && held.isObject()) {

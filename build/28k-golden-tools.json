@@ -962,6 +962,13 @@
      "description": "stage_add: the reason for the advice (kept in the record, shown by status).",
      "type": "string"
     },
+    "repositories": {
+     "description": "stage_add: the folders of the repositories the stage ships (optional); a release order of the stage lives until the release is published in each of them.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
     "sprint": {
      "description": "stage_add: the sprint the stage enters.",
      "type": "string"

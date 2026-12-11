@@ -109,6 +109,8 @@ public class ProjectTool implements Tool {
         properties.put("origin", Map.of("type", "string", "description", "stage_add: his quoted words, or finding ids, or 'from the plan'."));
         properties.put("releaseAdvice", Map.of("type", "string", "enum", List.of("yes", "no"), "description", "stage_add: the plan's advice about a release."));
         properties.put("releaseReason", Map.of("type", "string", "description", "stage_add: the reason for the advice (kept in the record, shown by status)."));
+        properties.put("repositories", Map.of("type", "array", "items", Map.of("type", "string"), "description",
+            "stage_add: the folders of the repositories the stage ships (optional); a release order of the stage lives until the release is published in each of them."));
         schema.put("properties", properties);
         schema.put("required", List.of("action"));
         return schema;
@@ -199,7 +201,11 @@ public class ProjectTool implements Tool {
             return ToolResponse.preconditionNotMet("Stage id '" + id + "' is already used in sprint " + sprintName
                 + "; an id is used once", "STAGE_ID_USED");
         }
-        if (!sprint.get().addStage(id, after, title, origin, "", "yes".equals(advice), text(arguments, "releaseReason"))) {
+        List<String> repositories = new ArrayList<>();
+        for (JsonNode folder : arguments.path("repositories")) {
+            repositories.add(Path.of(folder.asText()).toAbsolutePath().normalize().toString());
+        }
+        if (!sprint.get().addStage(id, after, title, origin, "", "yes".equals(advice), text(arguments, "releaseReason"), repositories)) {
             return ToolResponse.invalidParameter("after", "Sprint " + sprintName + " holds no stage '" + after + "' to enter stage '" + id + "' after");
         }
         Map<String, Object> data = new LinkedHashMap<>();
@@ -236,6 +242,7 @@ public class ProjectTool implements Tool {
                 stageRow.put("releaseReason", stage.releaseReason());
                 stageRow.put("releaseChoice", stage.releaseChoice().map(choice -> choice.release() ? "yes" : "no").orElse("not chosen"));
                 stageRow.put("getsRelease", stage.getsRelease());
+                stageRow.put("repositories", stage.repositories());
                 stageRow.put("plans", record.plansUnder(sprint.name(), stage.id()).stream().map(Object::toString).toList());
                 stages.add(stageRow);
             }

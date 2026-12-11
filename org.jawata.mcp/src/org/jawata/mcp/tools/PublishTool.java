@@ -100,6 +100,14 @@ public final class PublishTool implements Tool {
         if (orderRefusal != null) {
             return GitTool.refused("NO_RELEASE_WORD", "a release is the person's decision and is made only on his release order, which a typed word alone does not give: " + orderRefusal);
         }
+        String repository = folder.toAbsolutePath().normalize().toString();
+        List<String> shipped = orderOf.repositoriesOfTheOrder();
+        if (shipped.size() > 1 && !shipped.contains(repository)) {
+            return GitTool.refused("NO_RELEASE_WORD", "the stage of this release order ships " + shipped + ", and " + repository + " is not one of them");
+        }
+        if (orderOf.releaseOrder().map(order -> order.published().contains(repository)).orElse(false)) {
+            return GitTool.refused("NO_RELEASE_WORD", "this release order was already published in " + repository);
+        }
         String head = GitTool.git(folder, "rev-parse", "HEAD");
         if (!head.equals(orderOf.releaseOrder().map(org.jawata.mcp.learn.ReleaseOrder::gateGreenAt).orElse(""))) {
             return GitTool.refused("NO_GATE_RUN", "this order's release gate has not ended green at this commit (" + head
@@ -115,7 +123,7 @@ public final class PublishTool implements Tool {
         GitTool.git(folder, "push", "-q");
         GitTool.git(folder, "tag", "-a", tag, "-m", notes);
         GitTool.git(folder, "push", "-q", remote, tag);
-        orderOf.useReleaseOrder();
+        orderOf.repositoryPublished(repository);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("pushed", GitTool.git(folder, "rev-parse", "HEAD"));
         data.put("tag", tag);

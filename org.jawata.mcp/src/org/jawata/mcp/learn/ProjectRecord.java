@@ -233,11 +233,13 @@ public final class ProjectRecord {
         private final String checkpoint;
         private final boolean releaseAdvice;
         private final String releaseReason;
+        private final List<String> repositories;
         private int order;
         private ReleaseChoice releaseChoice;
         private ToDo toDo = new ToDo(false, null);
 
-        Stage(String id, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason) {
+        Stage(String id, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason, List<String> repositories) {
+            this.repositories = repositories == null ? List.of() : List.copyOf(repositories);
             this.id = id;
             this.title = title;
             this.origin = origin;
@@ -292,6 +294,11 @@ public final class ProjectRecord {
         void restoreDecisions(ToDo restoredToDo, ReleaseChoice restoredChoice) {
             this.toDo = restoredToDo;
             this.releaseChoice = restoredChoice;
+        }
+
+        /** The repositories this stage ships, each as the absolute normalized path of its folder; empty when the stage names none. */
+        public List<String> repositories() {
+            return repositories;
         }
 
         /** Why the plan advises (or does not advise) a release for this stage, in the words it was given; empty when none was given. */
@@ -350,6 +357,12 @@ public final class ProjectRecord {
          * it gives for that advice (empty when none).
          */
         public boolean addStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason) {
+            return addStage(id, after, title, origin, checkpoint, releaseAdvice, releaseReason, List.of());
+        }
+
+        /** As the seven-argument form, and the stage names the repositories it ships (the absolute normalized path of each folder). */
+        public boolean addStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason,
+                List<String> repositories) {
             synchronized (ProjectRecord.this) {
                 if (stage(id).isPresent()) {
                     return false;
@@ -362,7 +375,7 @@ public final class ProjectRecord {
                     }
                     at = stages.indexOf(before.get()) + 1;
                 }
-                stages.add(at, new Stage(id, title, origin, checkpoint, releaseAdvice, releaseReason));
+                stages.add(at, new Stage(id, title, origin, checkpoint, releaseAdvice, releaseReason, repositories));
                 renumber();
                 changed();
                 publish("stage " + id + " added to sprint " + name);
@@ -931,7 +944,7 @@ public final class ProjectRecord {
         int latest = givenOrders.size() - 1;
         org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
         givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(), to,
-            open.gateGreenAt()));
+            open.gateGreenAt(), open.published()));
         save();
         recorded(name, arguments, Channel.HOST);
         publish(name);
@@ -960,10 +973,45 @@ public final class ProjectRecord {
         int latest = givenOrders.size() - 1;
         org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
         givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
-            open.state(), commit));
+            open.state(), commit, open.published()));
         save();
         recorded("release gate green", PlanLedger.JSON.createObjectNode().put("commit", commit), Channel.HOST);
         publish("release gate green");
+        return true;
+    }
+
+    /** The repositories the stage of the latest order ships; empty for an unbound order, for no order, and for a stage that names none. */
+    public synchronized List<String> repositoriesOfTheOrder() {
+        return releaseOrder().flatMap(order -> sprint(order.sprint()).flatMap(held -> held.stage(order.stage()))).map(Stage::repositories).orElse(List.of());
+    }
+
+    /**
+     * Notes that the release was published in the repository (the absolute normalized path of its folder). A stage that names fewer than two
+     * repositories ends the open order at once, as {@link #useReleaseOrder()} does; a stage that names more keeps the repository in the order's
+     * {@code published}, saved and recorded, and ends the order USED when every named repository is published. False, with nothing changed, when no
+     * order is open.
+     */
+    public synchronized boolean repositoryPublished(String repository) {
+        if (repositoriesOfTheOrder().size() < 2) {
+            return useReleaseOrder();
+        }
+        if (!latestOrderIsOpen()) {
+            return false;
+        }
+        int latest = givenOrders.size() - 1;
+        org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
+        List<String> published = new ArrayList<>(open.published());
+        if (!published.contains(repository)) {
+            published.add(repository);
+        }
+        givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
+            open.state(), open.gateGreenAt(), published));
+        save();
+        recorded("release repository published", PlanLedger.JSON.createObjectNode().put("repository", repository), Channel.HOST);
+        publish("release repository published");
+        if (published.containsAll(repositoriesOfTheOrder())) {
+            useReleaseOrder();
+        }
         return true;
     }
 }
