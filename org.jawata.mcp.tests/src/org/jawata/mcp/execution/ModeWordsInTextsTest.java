@@ -149,4 +149,21 @@ class ModeWordsInTextsTest {
         assertTrue(verdict.text().contains("Team mode does not send main on past that"), verdict.text());
         assertFalse(verdict.text().toLowerCase(Locale.ROOT).contains("autocontinue"), "the text still names autocontinue: " + verdict.text());
     }
+
+    @Test
+    @DisplayName("AR9c (7): the report of a step that cannot move after two resumptions in a Team run says Team mode does not send main back to it, and holds no autocontinue")
+    void theCannotMoveReportNamesTheMode(@TempDir Path scratch) {
+        TurnBoundary boundary = new TurnBoundary(session -> List.of(new StepLedger.Pending("plan-mode-words-cannot", 0, "compile_workspace")),
+            new AttemptLedger(), session -> false, session -> Optional.empty(),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
+        PrincipalSession session = ResumableRunFixture.startRun(new PrincipalSession("mode-words-cannot-move", "/w", false));
+        boundary.atTurnEnd(session);
+        boundary.atTurnEnd(session);
+
+        TurnBoundary.Verdict verdict = boundary.atTurnEnd(session);
+
+        assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), "CONTROL: a step that cannot move is reported: " + verdict.text());
+        assertTrue(verdict.text().contains("Team mode does not send main back to it"), verdict.text());
+        assertFalse(verdict.text().toLowerCase(Locale.ROOT).contains("autocontinue"), "the text still names autocontinue: " + verdict.text());
+    }
 }

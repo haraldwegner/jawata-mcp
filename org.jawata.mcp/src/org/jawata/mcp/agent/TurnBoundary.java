@@ -190,7 +190,7 @@ public final class TurnBoundary {
         int used = attempts.admit(session.id(), step.planId() + "#" + step.index());
         if (used > RESUMPTIONS_WITHOUT_MOVE) {
             return new Verdict(Kind.REPORT, "[jawata] " + named + " cannot move: main was sent back to it " + RESUMPTIONS_WITHOUT_MOVE
-                + " times and no step passed and no hire ran in between." + checkpoint + " Autocontinue does not send main back to it"
+                + " times and no step passed and no hire ran in between." + checkpoint + " Team mode does not send main back to it"
                 + " again: tell main how to go on.");
         }
         return new Verdict(Kind.RESUME, "[jawata] " + named + " has not passed." + checkpoint + " Your project manager is done: give it the next"

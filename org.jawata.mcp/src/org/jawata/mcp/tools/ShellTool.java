@@ -27,8 +27,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 /**
  * jawata's shell (28h z31, ruled 2026-11-27: a worker does not run a shell itself; it hands over the command and jawata runs it). So jawata
  * sees who runs what: the leads have no shell, a hired worker's command passes the hired workers' rules (a command that runs more than a single
- * test is the test staff's, z27), and main with autocontinue off has the shell with none of those rules (28h-bugfixes 2a step 0b); with
- * autocontinue on it has no shell.
+ * test is the test staff's, z27), and main with mode Single has the shell with none of those rules (28h-bugfixes 2a step 0b); with
+ * mode Team it has no shell.
  *
  * <p>The path check (28h-bugfixes 1a, M1p) refuses a command that names a place outside the allowed ones, and the shell takes out the
  * environment variables the access policy's forbid list names, after the login profile has set them; every other variable stays. A
