@@ -4329,6 +4329,54 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("28i D3: in Single mode no build seat can be hired by main: developer, senior-developer, test-writer, chief-engineer and pm are refused while autocontinue is off; the control in Team and the reviewer in Single are not refused")
+    void inSingleModeNoBuildSeatCanBeHired() throws Exception {
+        String key = "principal-t3-single";
+        HireRegistry.shared().speaksFor(key, "t3-single-chat");
+        try {
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
+            Map<String, ToolResponse> refused = new java.util.LinkedHashMap<>();
+            for (String seat : List.of("developer", "senior-developer", "test-writer", "chief-engineer", "pm")) {
+                ObjectNode args = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT.replace("name: cataloguer", "name: " + seat)), seat);
+                args.put("hirer", "main").put("boardFile", dir.resolve("t3-sprint-plan.md").toString());
+                // a host that must not spawn: a refused hire starts no brain, and a brain started here fails the call
+                HireTool noSpawn = hireOnABrainThatTakesTurns(aHostThatMustNotSpawn());
+                refused.put(seat, org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> noSpawn.execute(args)));
+            }
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.TEAM);
+            ObjectNode developerInTeam = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT.replace("name: cataloguer", "name: developer")), "developer");
+            developerInTeam.put("hirer", "main").put("boardFile", dir.resolve("t3-sprint-plan.md").toString());
+            HireTool teamHire = hireOnABrainThatTakesTurns(host);
+            ToolResponse team = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> teamHire.execute(developerInTeam));
+            untilThatHireHasLeft();
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
+            ObjectNode architect = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT.replace("name: cataloguer", "name: architect")), "architect");
+            architect.put("hirer", "main");
+            HireTool reviewHire = hireOnABrainThatTakesTurns(host);
+            ToolResponse reviewer = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> reviewHire.execute(architect));
+            untilThatHireHasLeft();
+
+            List<org.junit.jupiter.api.function.Executable> checks = new java.util.ArrayList<>();
+            for (Map.Entry<String, ToolResponse> e : refused.entrySet()) {
+                String seat = e.getKey();
+                ToolResponse r = e.getValue();
+                checks.add(() -> assertFalse(r.isSuccess(), seat + " was hired in Single mode"));
+                checks.add(() -> assertEquals("HIRE_NOT_ALLOWED", r.isSuccess() ? "" : r.getError().getCode(), seat + " was not refused HIRE_NOT_ALLOWED: " + String.valueOf(r.getError())));
+                checks.add(() -> assertTrue(!r.isSuccess() && String.valueOf(r.getError().getMessage()).contains("autocontinue is off"),
+                    seat + " was refused, but the message does not name autocontinue: " + String.valueOf(r.getError())));
+            }
+            checks.add(() -> assertFalse("HIRE_NOT_ALLOWED".equals(team.isSuccess() ? "" : team.getError().getCode()),
+                "CONTROL: the developer hired in Team was refused HIRE_NOT_ALLOWED: " + String.valueOf(team.getError())));
+            checks.add(() -> assertFalse("HIRE_NOT_ALLOWED".equals(reviewer.isSuccess() ? "" : reviewer.getError().getCode()),
+                "CONTROL: the reviewer architect was refused HIRE_NOT_ALLOWED in Single: " + String.valueOf(reviewer.getError())));
+            assertAll(checks.stream());
+        } finally {
+            org.jawata.mcp.execution.PrincipalGrant.remove(key);
+            untilThatHireHasLeft();
+        }
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 1a M4a: a hire working in one folder that writes a file in another shows that file on its card and counts it")
     @SuppressWarnings("unchecked")
     void aFileWrittenOutsideTheWorkingFolderIsCounted() throws Exception {
