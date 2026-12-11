@@ -2279,8 +2279,18 @@ public final class HireRegistry {
         /** Whether this is the upward message of a lead this lead hired, which needs something of it (28h-bugfixes H10), and not its team being asked. */
         private final boolean fromBelow;
 
+        /** Whether this is an instruction to the lead (28hb-234 F2): a working turn the lead does with its own tools, not an answer-only ask. */
+        private boolean instruction;
+
         Question(String asker, String text) {
             this(asker, text, false);
+        }
+
+        /** An instruction from {@code asker} to the lead: its prompt opens a working turn, not an answer-only one. */
+        static Question instruction(String asker, String text) {
+            Question question = new Question(asker, text, false);
+            question.instruction = true;
+            return question;
         }
 
         Question(String asker, String text, boolean fromBelow) {
@@ -2304,6 +2314,11 @@ public final class HireRegistry {
          * hired (28h-bugfixes H10), a turn in which it does what that lead needs, or says why not, since the answer goes back to that lead.
          */
         public String prompt() {
+            if (instruction) {
+                return "INSTRUCTION. " + asker + " tells you:\n\"" + text + "\"\n"
+                    + "Do it now, with your own tools, and hire if it needs hires: this is NOT an answer-only turn. "
+                    + "After it you go on waiting for your hires' reports.";
+            }
             if (fromBelow) {
                 return "FROM BELOW. " + asker + ", whom you hired, needs this from you before it can go on:\n\"" + text + "\"\n"
                     + "Do what it needs now, with your own tools, or say why you will not. Your answer goes back to " + asker
@@ -2905,5 +2920,120 @@ public final class HireRegistry {
                 hire.endedCalls.add(line.getKey());
             }
         }
+    }
+
+    /**
+     * Narrows the claim of a running hire to exactly these files (28hb-234 F1), the other way round from {@link #widen}: only the hire's lead,
+     * or a hire or principal above it, may. A path the hire holds that no given path covers (equal, or under a given folder) is dropped, and
+     * freed for other hires. Refused, nothing changed, when a hire under this hire holds a claim that overlaps a dropped path, naming that
+     * holder, and when a given path is not inside what the hire holds now, since narrowing only shrinks.
+     *
+     * @param callerId the caller asking, which must be above the hire
+     * @param planId   the plan id of the hire whose claim shrinks
+     * @param files    the absolute paths of the files or folders the hire keeps
+     * @return the refusal, or empty when the claim was narrowed
+     */
+    public synchronized Optional<String> narrow(String callerId, String planId, java.util.Collection<String> files) {
+        Running hire = null;
+        for (Running candidate : running) {
+            if (planId != null && !planId.isEmpty() && planId.equals(candidate.planId)) {
+                hire = candidate;
+            }
+        }
+        if (hire == null) {
+            return Optional.of("no running hire has the plan id " + planId);
+        }
+        boolean above = false;
+        String issuer = hire.leadId;
+        for (int steps = 0; steps < 16 && !issuer.isEmpty() && !above; steps++) {
+            above = issuer.equals(callerId);
+            issuer = issuedBy.getOrDefault(issuer, "");
+        }
+        if (!above) {
+            return Optional.of("only the lead of hire " + planId + " (" + (hire.leadId.isEmpty() ? "nobody" : hire.leadId)
+                + ") or one above it widens its claim");
+        }
+        java.util.Set<String> kept = new java.util.LinkedHashSet<>();
+        for (String name : files) {
+            if (name != null && !name.isBlank()) {
+                kept.add(name.strip());
+            }
+        }
+        java.util.List<String> heldPaths = hire.claims.stream().filter(claim -> !claim.startsWith("sprint:")).toList();
+        for (String given : kept) {
+            String givenForm = comparable(given);
+            if (heldPaths.stream().map(HireRegistry::comparable).noneMatch(held -> givenForm.equals(held) || givenForm.startsWith(held + "/"))) {
+                return Optional.of(given + " is not inside the claims of hire " + planId + " (" + String.join(", ", hire.claims)
+                    + "); narrow only shrinks a claim: use widen to add a path");
+            }
+        }
+        for (String held : heldPaths) {
+            String heldForm = comparable(held);
+            if (kept.stream().map(HireRegistry::comparable).anyMatch(given -> heldForm.equals(given) || heldForm.startsWith(given + "/"))) {
+                continue;
+            }
+            for (Running holder : running) {
+                if (holder == hire || !isAncestorOf(hire, holder)) {
+                    continue;
+                }
+                for (String underClaim : holder.claims) {
+                    String underForm = comparable(underClaim);
+                    if (heldForm.equals(underForm) || heldForm.startsWith(underForm + "/") || underForm.startsWith(heldForm + "/")) {
+                        return Optional.of("narrow would drop " + held + ", which overlaps " + underClaim + ", held by " + labelOfHire(holder)
+                            + (holder.planId.isEmpty() ? "" : " (hire " + holder.planId + ")") + ", a hire under hire " + planId);
+                    }
+                }
+            }
+        }
+        java.util.Set<String> narrowed = new java.util.LinkedHashSet<>(kept);
+        hire.claims.stream().filter(claim -> claim.startsWith("sprint:")).forEach(narrowed::add);
+        hire.claims = java.util.Set.copyOf(narrowed);
+        hire.claimedAtMs = System.currentTimeMillis();
+        claimWatchers.forEach(Runnable::run);
+        return Optional.empty();
+    }
+
+    /**
+     * Gives the lead of a running hire an instruction (28hb-234 F2): a working turn it does with its own tools, not an answer-only ask. Only
+     * the hire's own lead, or a hire or principal above it, may. It travels on the lead's question queue: a waiting lead is given the turn at
+     * once, one inside a turn gets it after that turn. Refused, nothing delivered, when no running hire has the plan id, the caller is not
+     * above it, the text is blank, the hire has no inbox (it is no lead) or its run has ended.
+     *
+     * @param callerId the caller instructing, which must be above the hire
+     * @param planId   the plan id of the lead hire to instruct
+     * @param text     what the lead is told to do
+     * @return the refusal, or empty when the instruction was delivered
+     */
+    public synchronized Optional<String> instruct(String callerId, String planId, String text) {
+        Running hire = null;
+        for (Running candidate : running) {
+            if (planId != null && !planId.isEmpty() && planId.equals(candidate.planId)) {
+                hire = candidate;
+            }
+        }
+        if (hire == null) {
+            return Optional.of("no running hire has the plan id " + planId);
+        }
+        boolean above = false;
+        String issuer = hire.leadId;
+        for (int steps = 0; steps < 16 && !issuer.isEmpty() && !above; steps++) {
+            above = issuer.equals(callerId);
+            issuer = issuedBy.getOrDefault(issuer, "");
+        }
+        if (!above) {
+            return Optional.of("only the lead of hire " + planId + " (" + (hire.leadId.isEmpty() ? "nobody" : hire.leadId)
+                + ") or one above it widens its claim");
+        }
+        if (text == null || text.isBlank()) {
+            return Optional.of("an instruction needs a text");
+        }
+        Inbox inbox = inboxes.get(planId);
+        if (inbox == null) {
+            return Optional.of("hire " + planId + " has no inbox: it is no lead, so there is no turn to give an instruction to");
+        }
+        if (inbox.ask(Question.instruction(seatOfCaller(callerId).orElse("main"), text)) == Delivery.REFUSED) {
+            return Optional.of("hire " + planId + " cannot be instructed: its run has ended");
+        }
+        return Optional.empty();
     }
 }

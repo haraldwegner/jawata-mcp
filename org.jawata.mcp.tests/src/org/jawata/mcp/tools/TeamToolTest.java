@@ -25,9 +25,9 @@ class TeamToolTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Test
-    @DisplayName("item 6: the team tool is published with the actions ask and widen, and action is required")
+    @DisplayName("item 6, 28hb-234: the team tool is published with the actions ask, widen and narrow, and action is required")
     @SuppressWarnings("unchecked")
-    void theTeamToolIsPublishedWithAskAndWiden() {
+    void theTeamToolIsPublishedWithAskWidenNarrowAndInstruct() {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new TeamTool());
         Map<String, Object> definition = registry.getToolDefinitions().stream()
@@ -36,7 +36,7 @@ class TeamToolTest {
         Map<String, Object> action = (Map<String, Object>) ((Map<String, Object>) schema.get("properties")).get("action");
 
         assertAll(
-            () -> assertEquals(Set.of("ask", "widen"), new HashSet<>((Collection<?>) action.get("enum")), "the actions: " + action),
+            () -> assertEquals(Set.of("ask", "widen", "narrow", "instruct"), new HashSet<>((Collection<?>) action.get("enum")), "the actions: " + action),
             () -> assertTrue(((Collection<?>) schema.get("required")).contains("action"), "required: " + schema.get("required")));
     }
 
@@ -68,6 +68,139 @@ class TeamToolTest {
         assertAll(
             () -> assertFalse(refused.isSuccess(), "an action of the hire tool was answered by the team tool"),
             () -> assertTrue(String.valueOf(refused.getError()).contains("action"), String.valueOf(refused.getError())));
+    }
+
+    @Test
+    @DisplayName("28hb-234 (6): team(action=narrow) called by the lead narrows the hire's claims to the paths given and answers like widen: the hireId and the claims now held")
+    @SuppressWarnings("unchecked")
+    void narrowCalledByTheLeadShrinksTheHiresClaimsAndAnswersLikeWiden() throws Exception {
+        java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        Thread thread = new Thread(() -> {
+            try (org.jawata.mcp.execution.HireRegistry.Registration hire = org.jawata.mcp.execution.HireRegistry.shared()
+                .begin("developer", "f1t narrow", "", "f1t-lead", java.util.Optional.empty())) {
+                org.jawata.mcp.execution.HireRegistry.shared().planOpened("f1t-hire");
+                hire.claim(java.util.List.of("/f1t/src/A.java", "/f1t/src/B.java"));
+                registered.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        ToolResponse narrowed;
+        try {
+            assertTrue(registered.await(5, java.util.concurrent.TimeUnit.SECONDS), "the hire did not register");
+            narrowed = org.jawata.mcp.models.CallerIdentity.supplied("f1t-lead").speaking(() -> new TeamTool().execute(
+                JSON.createObjectNode().put("action", "narrow").put("hireId", "f1t-hire").set("claims", JSON.createArrayNode().add("/f1t/src/A.java"))));
+        } finally {
+            end.countDown();
+            thread.join(5_000);
+        }
+
+        Map<String, Object> data = narrowed.isSuccess() ? (Map<String, Object>) narrowed.getData() : Map.of();
+        assertAll(
+            () -> assertTrue(narrowed.isSuccess(), "the narrow was refused: " + narrowed.getError()),
+            () -> assertEquals("f1t-hire", data.get("hireId"), "the answer: " + data),
+            () -> assertEquals(Set.of("/f1t/src/A.java"), new HashSet<>((Collection<?>) data.get("claims")), "the claims now held: " + data));
+    }
+
+    @Test
+    @DisplayName("28hb-234 (7): a narrow without a hireId is refused naming hireId, and without claims naming claims")
+    void narrowWithoutAHireIdOrWithoutClaimsIsRefusedNamingWhatIsMissing() {
+        ToolResponse noHire = new TeamTool().execute(JSON.createObjectNode().put("action", "narrow"));
+        ToolResponse noClaims = new TeamTool().execute(JSON.createObjectNode().put("action", "narrow").put("hireId", "f1t-hire"));
+
+        assertAll(
+            () -> assertFalse(noHire.isSuccess(), "a narrow without a hireId was answered"),
+            () -> assertTrue(String.valueOf(noHire.getError()).contains("hireId"), String.valueOf(noHire.getError())),
+            () -> assertFalse(noClaims.isSuccess(), "a narrow without claims was answered"),
+            () -> assertTrue(String.valueOf(noClaims.getError()).contains("claims"), String.valueOf(noClaims.getError())));
+    }
+
+    @Test
+    @DisplayName("28hb-234 (8): the refusal of an unknown action names narrow among the actions")
+    void theRefusalOfAnUnknownActionNamesNarrow() {
+        ToolResponse refused = new TeamTool().execute(JSON.createObjectNode().put("action", "hire"));
+
+        assertAll(
+            () -> assertFalse(refused.isSuccess(), "an action of the hire tool was answered by the team tool"),
+            () -> assertTrue(String.valueOf(refused.getError()).contains("narrow"), String.valueOf(refused.getError())));
+    }
+
+    @Test
+    @DisplayName("28hb-234 F2 (6): team(action=instruct) called as the lead's hirer answers the hireId and delivered true, and the lead's inbox holds the instruction as a working turn")
+    @SuppressWarnings("unchecked")
+    void instructCalledByTheLeadsHirerDeliversTheInstructionToTheLeadsInbox() throws Exception {
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        ToolResponse instructed;
+        boolean held;
+        String prompt;
+        try (org.jawata.mcp.execution.HireRegistry.Registration lead = hires.begin("pm", "f2b instruct", "", "f2b-main", java.util.Optional.empty())) {
+            hires.planOpened("f2b-lead");
+            try (org.jawata.mcp.execution.HireRegistry.Inbox inbox = hires.inboxFor("f2b-lead")) {
+                instructed = org.jawata.mcp.models.CallerIdentity.supplied("f2b-main").speaking(() -> new TeamTool().execute(
+                    JSON.createObjectNode().put("action", "instruct").put("hireId", "f2b-lead").put("text", "write the failing test first")));
+                held = inbox.hasQuestion();
+                prompt = inbox.takeQuestion().map(org.jawata.mcp.execution.HireRegistry.Question::prompt).orElse("");
+            }
+        }
+
+        Map<String, Object> data = instructed.isSuccess() ? (Map<String, Object>) instructed.getData() : Map.of();
+        String given = prompt;
+        assertAll(
+            () -> assertTrue(instructed.isSuccess(), "the instruction was refused: " + instructed.getError()),
+            () -> assertEquals("f2b-lead", data.get("hireId"), "the answer: " + data),
+            () -> assertEquals(Boolean.TRUE, data.get("delivered"), "the answer: " + data),
+            () -> assertTrue(held, "the lead's inbox holds no instruction"),
+            () -> assertTrue(given.startsWith("INSTRUCTION.") && given.contains("write the failing test first") && !given.contains("ANSWER ONLY"),
+                "the lead was not given a working turn with the text: " + given));
+    }
+
+    @Test
+    @DisplayName("28hb-234 F2 (7): an instruct without a hireId is refused naming hireId, and without text naming text")
+    void instructWithoutAHireIdOrWithoutTextIsRefusedNamingWhatIsMissing() {
+        ToolResponse noHire = new TeamTool().execute(JSON.createObjectNode().put("action", "instruct").put("text", "do it"));
+        ToolResponse noText = new TeamTool().execute(JSON.createObjectNode().put("action", "instruct").put("hireId", "f2b-lead"));
+
+        assertAll(
+            () -> assertFalse(noHire.isSuccess(), "an instruct without a hireId was answered"),
+            () -> assertTrue(String.valueOf(noHire.getError()).contains("hireId"), String.valueOf(noHire.getError())),
+            () -> assertFalse(noText.isSuccess(), "an instruct without text was answered"),
+            () -> assertTrue(String.valueOf(noText.getError()).contains("text"), String.valueOf(noText.getError())));
+    }
+
+    @Test
+    @DisplayName("28hb-234 F2 (8): the refusal of an unknown action names instruct among the actions")
+    void theRefusalOfAnUnknownActionNamesInstruct() {
+        ToolResponse refused = new TeamTool().execute(JSON.createObjectNode().put("action", "hire"));
+
+        assertAll(
+            () -> assertFalse(refused.isSuccess(), "an action of the hire tool was answered by the team tool"),
+            () -> assertTrue(String.valueOf(refused.getError()).contains("instruct"), String.valueOf(refused.getError())));
+    }
+
+    @Test
+    @DisplayName("28hb-234 F2 (9): an instruct by a caller that is not above the lead answers INSTRUCTION_REFUSED with the registry's refusal text, and nothing reaches the inbox")
+    void instructByACallerThatIsNotAboveTheLeadAnswersInstructionRefused() throws Exception {
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        ToolResponse refused;
+        boolean held;
+        try (org.jawata.mcp.execution.HireRegistry.Registration lead = hires.begin("pm", "f2b stranger", "", "f2b-main-9", java.util.Optional.empty())) {
+            hires.planOpened("f2b-lead-9");
+            try (org.jawata.mcp.execution.HireRegistry.Inbox inbox = hires.inboxFor("f2b-lead-9")) {
+                refused = org.jawata.mcp.models.CallerIdentity.supplied("f2b-stranger-9").speaking(() -> new TeamTool().execute(
+                    JSON.createObjectNode().put("action", "instruct").put("hireId", "f2b-lead-9").put("text", "do it")));
+                held = inbox.hasQuestion();
+            }
+        }
+
+        assertAll(
+            () -> assertFalse(refused.isSuccess(), "a caller that is not above the lead gave it an instruction"),
+            () -> assertTrue(String.valueOf(refused.getError()).contains("INSTRUCTION_REFUSED"), String.valueOf(refused.getError())),
+            () -> assertTrue(String.valueOf(refused.getError()).contains("only the lead of hire f2b-lead-9 (f2b-main-9)"), String.valueOf(refused.getError())),
+            () -> assertFalse(held, "an instruction was delivered although it was refused"));
     }
 
     /** 28hb-230: a hire running under this lead until {@code end}, its brain having reported this cost. */

@@ -233,6 +233,17 @@ public class FakeAcpAgent {
             chunk(session, "got the lead's answer: " + (text.contains("cleared: bluebird") ? "cleared" : "something else")
                 + (Files.exists(state.resolve("stubborn.marker"))
                     ? "\n**Upward.**\n**Fact.** the hold stops my next hire.\n**Cause:** the duplicate gate holds the test.\n**Cost:** no hire until it is cleared." : ""));
+        } else if (text.startsWith("INSTRUCTION.")) {
+            // an instruction a lead's lead gave it as a working turn (28hb-234 F2): it makes ONE tool call, kept open while $FAKE_ACP_STATE/hold-instruct
+            // exists (at most 30 s) so a test can read it in the lead's facts, then says what it was told, the whole prompt, so a test can read the wording
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"i1\",\"title\":\"mcp__jawata__inspect\",\"kind\":\"read\",\"status\":\"pending\",\"rawInput\":{}}}}");
+            for (int held = 0; Files.exists(state.resolve("hold-instruct")) && held < 600; held++) {
+                Thread.sleep(50);
+            }
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"i1\",\"status\":\"completed\"}}}");
+            chunk(session, "instructed: " + text);
         } else if (text.startsWith("ANSWER ONLY.")) {
             // a question put to a waiting lead (28h-bugfixes 1b H4): it answers in its own words, from what this session holds, and does nothing else
             chunk(session, "answer: " + (Files.exists(memory) ? Files.readString(memory) : "nothing") + "; tests green");

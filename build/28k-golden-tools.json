@@ -3781,22 +3781,24 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "ask: put question to every hire under you; widen: grow the claims of your hire hireId.",
+     "description": "ask: put question to every hire under you, answer-only; widen: grow the claims of your hire hireId; narrow: shrink the claims of your hire hireId to claims; instruct: give the lead hireId an instruction that opens a working turn.",
      "enum": [
       "ask",
-      "widen"
+      "widen",
+      "narrow",
+      "instruct"
      ],
      "type": "string"
     },
     "claims": {
-     "description": "widen: paths of the files or folders the hire may now change.",
+     "description": "widen: paths of the files or folders the hire may now change; narrow: the paths it keeps, all it may change from now on.",
      "items": {
       "type": "string"
      },
      "type": "array"
     },
     "hireId": {
-     "description": "widen: the hireId of your hire whose claims grow.",
+     "description": "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the lead to instruct.",
      "type": "string"
     },
     "precedentOverride": {
@@ -3807,8 +3809,12 @@
      "description": "ask: what to ask the team, e.g. what are you doing?",
      "type": "string"
     },
+    "text": {
+     "description": "instruct: what the lead is to do.",
+     "type": "string"
+    },
     "workingDirectory": {
-     "description": "widen: the folder relative claims are read against.",
+     "description": "widen, narrow: the folder relative claims are read against.",
      "type": "string"
     }
    },
