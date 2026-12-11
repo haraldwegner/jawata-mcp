@@ -75,6 +75,8 @@ final class HireWatch {
         int toolSteps;
         /** The lines of the tool calls the hire made, in order, as its answer listed them: the tool and what it looked at (28h D57 (i), z129). */
         List<String> callLines = List.of();
+        /** What the hire's answer said of each call beyond its line (28h-C26-25 B), by the call's position among {@link #callLines}; none for a call it said nothing of. */
+        java.util.Map<Integer, HireRegistry.CallDetail> callDetails = java.util.Map.of();
         /** Code changes the hire's brain made by hand, outside any engine tool, as its answer counted them (D10). */
         int editsByHand;
         /** Whether an issuer gave the hire instructions that name tools, so an edit it made by hand was made where a tool was named (D10). */
@@ -265,8 +267,9 @@ final class HireWatch {
         // A finished hire's answer lists its calls; a hire still running has them in the registry, by the titles its brain streamed.
         List<String> calls = !hire.callLines.isEmpty() ? hire.callLines
             : HireRegistry.shared().progress(hire.seat, hire.task).map(HireRegistry.Progress::calls).orElse(List.of());
-        // 28h-C26-25: a running hire's calls also keep what their updates said (status, diff, output), by the call's position; a finished hire's do not yet.
-        java.util.Map<Integer, HireRegistry.CallDetail> details = hire.callLines.isEmpty() ? HireRegistry.shared().callDetails(hire.seat, hire.task) : java.util.Map.of();
+        // 28h-C26-25: a running hire's calls also keep what their updates said (status, diff, output), by the call's position; a finished hire's
+        // answer carries them beside its call lines (slice B).
+        java.util.Map<Integer, HireRegistry.CallDetail> details = hire.callLines.isEmpty() ? HireRegistry.shared().callDetails(hire.seat, hire.task) : hire.callDetails;
         for (int index = 0; index < calls.size(); index++) {
             turns.add(new Said(hire.seat, calls.get(index), "tool", Optional.ofNullable(details.get(index))));
         }
@@ -274,6 +277,30 @@ final class HireWatch {
             turns.add(new Said(hire.seat, hire.answer, "assistant"));
         }
         return Optional.of(turns);
+    }
+
+    /**
+     * Reads the {@code callDetails} of a finished hire's answer (28h-C26-25 B): an object keyed by the call's position, each holding the members its
+     * updates carried: {@code status}, {@code diff} ({@code path}, {@code oldText}, {@code newText}) and {@code output}. A member that is absent stays absent;
+     * a diff whose old text is JSON null is a new file.
+     */
+    private static java.util.Map<Integer, HireRegistry.CallDetail> callDetailsOf(JsonNode kept) {
+        java.util.Map<Integer, HireRegistry.CallDetail> details = new java.util.HashMap<>();
+        kept.fields().forEachRemaining(entry -> {
+            JsonNode call = entry.getValue();
+            Optional<String> status = call.hasNonNull("status") ? Optional.of(call.get("status").asText()) : Optional.empty();
+            Optional<HireRegistry.CallDetail.Diff> diff = call.path("diff").isObject()
+                ? Optional.of(new HireRegistry.CallDetail.Diff(call.path("diff").path("path").asText(""),
+                    call.path("diff").path("oldText").isTextual() ? call.path("diff").get("oldText").asText() : null, call.path("diff").path("newText").asText("")))
+                : Optional.empty();
+            Optional<String> output = call.hasNonNull("output") ? Optional.of(call.get("output").asText()) : Optional.empty();
+            try {
+                details.put(Integer.parseInt(entry.getKey()), new HireRegistry.CallDetail(status, diff, output));
+            } catch (NumberFormatException notAPosition) {
+                // a key that is no position names no call; it is left out
+            }
+        });
+        return java.util.Map.copyOf(details);
     }
 
     private static boolean isHireCall(JsonNode update) {
@@ -465,6 +492,7 @@ final class HireWatch {
         // 28h z129: each call's line names what it looked at; a record written before lines were kept names the tools alone.
         answer.path(answer.has("callLines") ? "callLines" : "toolsCalled").forEach(name -> called.add(name.asText()));
         hire.callLines = List.copyOf(called);
+        hire.callDetails = callDetailsOf(answer.path("callDetails"));
         hire.editsByHand = answer.path("codeChangesByHand").asInt(0);
         hire.instructed = answer.path("instructionScore").path("instructionsIssued").asInt(0) > 0;
         JsonNode tokens = answer.path("tokens");

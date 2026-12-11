@@ -109,13 +109,8 @@ public final class ProjectRecord {
         return new ProjectRecord(kept, kept.getPlanRecordFile());
     }
 
-    /** A record kept in {@code controlFile}: what the file holds is restored into it, and each change to it is saved there. */
-    public static ProjectRecord keptInFile(Path controlFile) {
-        return keptInFile(controlFile, null);
-    }
-
     /**
-     * As {@link #keptInFile(Path)}; when {@code controlFile} does not exist yet and the old plan file {@code oldLedgerFile} does, the old file's
+     * A record kept in {@code controlFile}: what the file holds is restored into it, and each change to it is saved there; when {@code controlFile} does not exist yet and the old plan file {@code oldLedgerFile} does, the old file's
      * plans are read into the record once, not attached to any stage, and the old file is left as it is.
      */
     public static ProjectRecord keptInFile(Path controlFile, Path oldLedgerFile) {
@@ -352,17 +347,7 @@ public final class ProjectRecord {
         }
 
         /**
-         * Adds a stage after the stage {@code after} (the empty string puts it at the end). The stage enters UNMARKED and starts no work. Any caller
-         * may add one.
-         *
-         * @return whether the stage was added; false when the id is already used or {@code after} names no stage, and then nothing changed
-         */
-        public boolean addStage(String id, String after, String title, String origin) {
-            return addStage(id, after, title, origin, "", false, "");
-        }
-
-        /**
-         * As {@link #addStage(String, String, String, String)}, with the stage's checkpoint, the plan's advice about a release and the reason
+         * Adds a stage after the stage {@code after} (the empty string puts it at the end); the stage enters UNMARKED and starts no work. It carries the stage's checkpoint, the plan's advice about a release and the reason
          * it gives for that advice (empty when none).
          */
         public boolean addStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason) {

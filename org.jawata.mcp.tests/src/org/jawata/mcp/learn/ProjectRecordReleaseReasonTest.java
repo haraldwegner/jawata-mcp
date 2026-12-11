@@ -29,10 +29,10 @@ class ProjectRecordReleaseReasonTest {
     @DisplayName("a stage added with release advice and a reason keeps both after a save and a restore")
     void aStageKeepsItsAdviceAndReasonAcrossASaveAndARestore() {
         Path file = scratch.resolve("project-control.json");
-        Sprint sprint = ProjectRecord.keptInFile(file).addSprint("28i");
+        Sprint sprint = ProjectRecord.keptInFile(file, null).addSprint("28i");
         sprint.addStage("1.4", "", "The project tool", "from the plan", "", true, "the person sees the page");
 
-        ProjectRecord.Stage restored = ProjectRecord.keptInFile(file).sprint("28i").orElseThrow().stage("1.4").orElseThrow();
+        ProjectRecord.Stage restored = ProjectRecord.keptInFile(file, null).sprint("28i").orElseThrow().stage("1.4").orElseThrow();
 
         assertTrue(restored.releaseAdvice());
         assertEquals("the person sees the page", restored.releaseReason());
@@ -43,14 +43,14 @@ class ProjectRecordReleaseReasonTest {
     @DisplayName("an old file whose stages have no releaseReason restores with an empty reason")
     void anOldFileWithoutTheFieldRestoresWithAnEmptyReason() throws IOException {
         Path file = scratch.resolve("project-control.json");
-        ProjectRecord.keptInFile(file).addSprint("28i").addStage("1.4", "", "T", "from the plan", "", true, "gone with the field");
+        ProjectRecord.keptInFile(file, null).addSprint("28i").addStage("1.4", "", "T", "from the plan", "", true, "gone with the field");
         JsonNode root = JSON.readTree(Files.readAllBytes(file));
         for (JsonNode stage : root.path("sprints").get(0).path("stages")) {
             ((ObjectNode) stage).remove("releaseReason");
         }
         Files.write(file, JSON.writeValueAsBytes(root));
 
-        ProjectRecord.Stage restored = ProjectRecord.keptInFile(file).sprint("28i").orElseThrow().stage("1.4").orElseThrow();
+        ProjectRecord.Stage restored = ProjectRecord.keptInFile(file, null).sprint("28i").orElseThrow().stage("1.4").orElseThrow();
 
         assertEquals("", restored.releaseReason());
         assertTrue(restored.releaseAdvice());
@@ -60,12 +60,12 @@ class ProjectRecordReleaseReasonTest {
     @DisplayName("a stage with no reason has the empty string, and two saves of the same record are byte-equal")
     void twoSavesStayByteEqual() throws IOException {
         Path file = scratch.resolve("project-control.json");
-        Sprint sprint = ProjectRecord.keptInFile(file).addSprint("28i");
+        Sprint sprint = ProjectRecord.keptInFile(file, null).addSprint("28i");
         sprint.addStage("1.4", "", "T", "from the plan", "", true, "because");
-        sprint.addStage("1.5", "1.4", "U", "from the plan");
+        sprint.addStage("1.5", "1.4", "U", "from the plan", "", false, "");
         byte[] first = Files.readAllBytes(file);
 
-        ProjectRecord again = ProjectRecord.keptInFile(file);
+        ProjectRecord again = ProjectRecord.keptInFile(file, null);
         byte[] second = Files.readAllBytes(file);
 
         assertEquals("", again.sprint("28i").orElseThrow().stage("1.5").orElseThrow().releaseReason());
@@ -76,9 +76,9 @@ class ProjectRecordReleaseReasonTest {
     @DisplayName("a stage without a reason writes no releaseReason key, a stage with one writes it")
     void aStageWithoutAReasonWritesNoExtraKey() throws IOException {
         Path file = scratch.resolve("project-control.json");
-        Sprint sprint = ProjectRecord.keptInFile(file).addSprint("28i");
+        Sprint sprint = ProjectRecord.keptInFile(file, null).addSprint("28i");
         sprint.addStage("1.4", "", "T", "from the plan", "", true, "because");
-        sprint.addStage("1.5", "1.4", "U", "from the plan");
+        sprint.addStage("1.5", "1.4", "U", "from the plan", "", false, "");
 
         JsonNode stages = JSON.readTree(Files.readAllBytes(file)).path("sprints").get(0).path("stages");
 

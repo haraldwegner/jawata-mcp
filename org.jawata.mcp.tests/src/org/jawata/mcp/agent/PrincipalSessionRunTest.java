@@ -32,9 +32,7 @@ class PrincipalSessionRunTest {
 
         Run started = session.startRun();
 
-        assertAll(
-            () -> assertEquals("run-b", started.ownerChatId()),
-            () -> assertSame(started, session.run()));
+        assertSame(started, session.run());
     }
 
     @Test
@@ -49,19 +47,7 @@ class PrincipalSessionRunTest {
         assertAll(
             () -> assertNotSame(first, second),
             () -> assertSame(second, session.run()),
-            () -> assertFalse(second.paused(), "the pause of the first run carried over"),
-            () -> assertEquals("run-c", second.ownerChatId()));
-    }
-
-    @Test
-    @DisplayName("endRun clears the run")
-    void endRunClearsTheRun() {
-        PrincipalSession session = new PrincipalSession("run-d", "/w", false);
-        session.startRun();
-
-        session.endRun();
-
-        assertNull(session.run());
+            () -> assertFalse(second.paused(), "the pause of the first run carried over"));
     }
 
     @Test

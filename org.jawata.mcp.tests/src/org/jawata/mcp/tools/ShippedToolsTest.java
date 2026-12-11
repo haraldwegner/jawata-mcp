@@ -69,7 +69,7 @@ class ShippedToolsTest {
 
     /** The plan_board tool exactly as {@link ShippedTools} builds it over {@code record}, called on a fresh plan file; answers the file's text. */
     private static String shippedBoardDrawnFrom(ProjectRecord record, Path directory) throws IOException {
-        ShippedTools.Wiring wiring = InertShippedTools.wiring(new ToolRegistry()).withRecord(record);
+        ShippedTools.Wiring wiring = InertShippedTools.wiring(new ToolRegistry(), record);
         ShippedTools.Built built = ShippedTools.neutral(wiring, new ProviderPorts(() -> null, () -> null, java.util.List::of,
             () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, () -> null));
         Tool board = built.tools().stream().filter(tool -> "plan_board".equals(tool.getName())).findFirst().orElseThrow();
@@ -85,7 +85,7 @@ class ShippedToolsTest {
     @Test
     @DisplayName("the shipped plan_board draws the stage of the project record, with its name and its check bar")
     void theShippedPlanBoardDrawsTheStageOfTheRecord(@TempDir Path scratch) throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
         Sprint sprint = record.addSprint("28j");
         sprint.addStage("1", "", "First", "from the plan", "", false, "");
         PlanId work = record.ledger().openSprint("work one", "", List.of(
@@ -102,7 +102,7 @@ class ShippedToolsTest {
     @Test
     @DisplayName("the shipped plan_board over a record with no stage draws the old block, without a stage line")
     void theShippedPlanBoardOverARecordWithNoStageDrawsTheOldBlock(@TempDir Path scratch) throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
         record.ledger().open(List.of(new GatedStep(0, "compile_workspace", new ObjectMapper().createObjectNode())));
 
         String text = shippedBoardDrawnFrom(record, scratch);

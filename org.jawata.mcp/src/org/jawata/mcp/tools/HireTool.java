@@ -1379,7 +1379,14 @@ public class HireTool extends NeutralTool {
         List<String> incomplete = incompleteReasons(effects, ran.hire.getProposal().outcome(), ran.dialect);
         data.put("toolsCalled", ran.hire.getProposal().outcome().toolNames());
         // The card's line for each call, with what it looked at (28h z129). The lead is not sent it: it is not among the keys a report sends up.
-        data.put("callLines", org.jawata.mcp.execution.ToolCall.lines(ran.hire.getProposal().outcome().toolNames(), ran.hire.getProposal().outcome().toolCalls()));
+        List<String> callLines = org.jawata.mcp.execution.ToolCall.lines(ran.hire.getProposal().outcome().toolNames(), ran.hire.getProposal().outcome().toolCalls());
+        data.put("callLines", callLines);
+        // What each of those calls' updates said (28h-C26-25 B: status, diff, output), by the same position, taken from the registration before the registry
+        // forgets the hire's record; absent when no call kept anything. Like callLines it is not among the keys a report sends up.
+        Map<String, Map<String, Object>> callDetails = ran.hire.getRunning().callDetailsAnswer(callLines.size());
+        if (!callDetails.isEmpty()) {
+            data.put("callDetails", callDetails);
+        }
         // WHAT A FULL TEST RUN WAS ARGUED FOR (28h Stage 27, z27): the reasons this hire gave for the full runs it ordered stay on its record for
         // the pm that reads it; absent when it ordered none.
         List<String> fullRunReasons = HireRegistry.shared().fullRunReasonsOf(ran.hire.getProposal().plan().value());

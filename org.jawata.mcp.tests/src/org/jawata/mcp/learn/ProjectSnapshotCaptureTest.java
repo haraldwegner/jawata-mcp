@@ -63,9 +63,9 @@ class ProjectSnapshotCaptureTest {
         hisCommand(started, "mark", "28j", "1");
         hisCommand(started, "mark", "28j", "4");
         assertTrue(started.run(org.jawata.mcp.agent.Channel.HOST).applied(), "his run command was refused");
-        Run run = new Run("chat-1");
+        Run run = new Run();
         run.pause();
-        texts.put("single-paused.json", fileText(started, folder, new ProjectSnapshot.RunBlock(run.ownerChatId(), run.paused(), "single")));
+        texts.put("single-paused.json", fileText(started, folder, new ProjectSnapshot.RunBlock("chat-1", run.paused(), "single")));
         return texts;
     }
 

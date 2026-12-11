@@ -26,7 +26,7 @@ public final class ResumableRunFixture {
 
     /** An empty project record kept in a file inside {@code folder}. */
     public static ProjectRecord emptyRecord(Path folder) {
-        return ProjectRecord.keptInFile(folder.resolve("project-control.json"));
+        return ProjectRecord.keptInFile(folder.resolve("project-control.json"), null);
     }
 
     /** A plan of {@code steps} unpassed compile steps in the ledger of {@code record}, so that a stage attached to it has work. */

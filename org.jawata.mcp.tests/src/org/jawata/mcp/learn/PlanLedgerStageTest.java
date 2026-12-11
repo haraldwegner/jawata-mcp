@@ -29,28 +29,35 @@ class PlanLedgerStageTest {
     @Test
     @DisplayName("a sprint plan entered under a stage answers that stage, and one entered with an empty stage answers the empty string (not attached)")
     void theLedgerKeepsTheStageOfAPlan() {
-        PlanLedger ledger = new PlanLedger();
+        ProjectRecord record = ProjectRecord.inMemory();
+        record.addSprint("28i").addStage("2b_1", "", "the stage", "from the plan", "", false, "");
+        record.sprint("28i").orElseThrow().addStage("9z", "", "another stage", "from the plan", "", false, "");
 
-        PlanId attached = ledger.openSprint("attached", "2b_1", oneStep());
-        PlanId loose = ledger.openSprint("loose", "", oneStep());
+        PlanId attached = record.ledger().openSprint("attached", "2b_1", oneStep());
+        record.attach(attached, "28i", "2b_1");
+        PlanId loose = record.ledger().openSprint("loose", "", oneStep());
 
-        assertEquals("2b_1", ledger.stageOf(attached));
-        assertEquals("", ledger.stageOf(loose));
-        assertEquals("", ledger.stageOf(new PlanId("plan-unknown")));
+        assertEquals(List.of(attached), record.plansUnder("28i", "2b_1"));
+        assertEquals(List.of(loose), record.notAttached());
+        assertFalse(record.attach(new PlanId("plan-unknown"), "28i", "2b_1"), "an unknown plan is attached under no stage");
+        assertEquals(List.of(attached), record.plansUnder("28i", "2b_1"));
     }
 
     @Test
     @DisplayName("a stage is saved with the plan and a second ledger built from the same file answers the same stage")
     void theStageIsRestoredFromTheFile(@TempDir Path directory) {
-        Path file = directory.resolve("plans.json");
-        PlanLedger first = new PlanLedger(file);
-        PlanId attached = first.openSprint("attached", "2b_1", oneStep());
-        PlanId loose = first.openSprint("loose", "", oneStep());
+        Path file = directory.resolve("project-control.json");
+        ProjectRecord first = ProjectRecord.keptInFile(file, null);
+        first.addSprint("28i").addStage("2b_1", "", "the stage", "from the plan", "", false, "");
+        first.sprint("28i").orElseThrow().addStage("9z", "", "another stage", "from the plan", "", false, "");
+        PlanId attached = first.ledger().openSprint("attached", "2b_1", oneStep());
+        first.attach(attached, "28i", "2b_1");
+        PlanId loose = first.ledger().openSprint("loose", "", oneStep());
 
-        PlanLedger second = new PlanLedger(file);
+        ProjectRecord second = ProjectRecord.keptInFile(file, null);
 
-        assertEquals("2b_1", second.stageOf(attached));
-        assertEquals("", second.stageOf(loose));
+        assertEquals(List.of(attached), second.plansUnder("28i", "2b_1"));
+        assertEquals(List.of(loose), second.notAttached());
     }
 
     @Test
@@ -66,9 +73,11 @@ class PlanLedgerStageTest {
         assertFalse(JSON.writeValueAsString(root).contains("\"stage\""), "the fixture still carries a stage");
         Files.write(file, JSON.writeValueAsBytes(root));
 
-        PlanLedger second = new PlanLedger(file);
+        ProjectRecord second = ProjectRecord.keptInFile(directory.resolve("project-control.json"), file);
+        second.addSprint("28i").addStage("2b_1", "", "the stage", "from the plan", "", false, "");
 
-        assertEquals(1, second.planCount());
-        assertEquals("", second.stageOf(id));
+        assertEquals(1, second.ledger().planCount());
+        assertEquals(List.of(), second.plansUnder("28i", "2b_1"));
+        assertEquals(List.of(id), second.notAttached());
     }
 }

@@ -54,6 +54,15 @@ public final class InertShippedTools {
                 new org.jawata.mcp.coverage.CoverageStore(Path.of(System.getProperty("java.io.tmpdir"), "jawata-coverage"))), org.jawata.spi.host.DebugTurn.FREE);
     }
 
+    /** The same inert wiring with {@code record} as the project record of the workspace; the plans are the record's ledger. */
+    public static ShippedTools.Wiring wiring(ToolRegistry registry, org.jawata.mcp.learn.ProjectRecord record) {
+        ShippedTools.Wiring inert = wiring(registry);
+        return new ShippedTools.Wiring(inert.workspace(), inert.projectLoaded(), inert.toolCount(), inert.loadingState(), inert.loadingError(),
+            inert.fieldDir(), inert.inFlight(), inert.changeCache(), inert.experienceStore(), inert.storeSupplier(), inert.embeddingIndex(),
+            inert.runtimeSessions(), inert.learnerEvents(), inert.registry(), inert.selfEndpoint(), inert.defaultMemoryRoots(), inert.reconciler(),
+            inert.runtimeArtifacts(), inert.coverage(), inert.debugTurn(), inert.settings(), record.ledger(), inert.hostRuns(), record);
+    }
+
     /** A Java provider built directly over an empty model and a workspace the engine owns, as an application with nothing loaded has. */
     public static JavaProvider javaProvider() {
         HeadlessModelSource model = new HeadlessModelSource();

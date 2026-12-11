@@ -202,6 +202,100 @@ class AgentControlTranscriptTest {
     }
 
     @Test
+    @DisplayName("28h-C26-25 B: a finished hire's answer carrying the details of a call gives that call's turn status, diff (path, old text, new text) and output, as a running hire's turn has them")
+    void anEndedHiresCallTurnCarriesStatusDiffAndOutput() {
+        Connection connection = new Connection(List.of(started(), finished("""
+            {"data":{"cleanExit":true,"callLines":["Edit Foo.java"],
+             "callDetails":{"0":{"status":"completed","diff":{"path":"/w/Foo.java","oldText":"class Foo {}","newText":"class Foo { int x; }"},
+                                 "output":"edited Foo.java"}},
+             "answer":"done"}}""")));
+
+        JsonNode call = connection.transcriptOf("t1").path("result").path("turns").get(1);
+
+        assertEquals("tool", call.path("role").asText(), call.toString());
+        assertEquals("Edit Foo.java", call.path("text").asText(), call.toString());
+        assertEquals("completed", call.path("status").asText(), call.toString());
+        assertEquals("/w/Foo.java", call.path("diff").path("path").asText(), call.toString());
+        assertEquals("class Foo {}", call.path("diff").path("oldText").asText(), call.toString());
+        assertEquals("class Foo { int x; }", call.path("diff").path("newText").asText(), call.toString());
+        assertEquals("edited Foo.java", call.path("output").asText(), call.toString());
+    }
+
+    @Test
+    @DisplayName("28h-C26-25 B: a finished hire's call that its answer said nothing of has a turn with exactly role, from and text; so has every call of an answer with no details")
+    void anEndedHiresCallNothingWasSaidOfHasNoStatusDiffOrOutput() {
+        Connection some = new Connection(List.of(started(), finished("""
+            {"data":{"cleanExit":true,"callLines":["Read Foo.java","Edit Foo.java"],
+             "callDetails":{"1":{"status":"completed"}},"answer":"done"}}""")));
+        Connection none = new Connection(List.of(started(), finished(
+            "{\"data\":{\"cleanExit\":true,\"callLines\":[\"Read Foo.java\",\"Edit Foo.java\"],\"answer\":\"done\"}}")));
+
+        JsonNode turns = some.transcriptOf("t1").path("result").path("turns");
+        JsonNode bare = none.transcriptOf("t1").path("result").path("turns");
+
+        List<String> readMembers = new ArrayList<>();
+        turns.get(1).fieldNames().forEachRemaining(readMembers::add);
+        assertEquals(List.of("role", "from", "text"), readMembers, "the call nothing was said of: " + turns.get(1));
+        assertEquals("completed", turns.get(2).path("status").asText(), "CONTROL: the call the answer said something of: " + turns.get(2));
+        org.junit.jupiter.api.Assertions.assertFalse(turns.get(2).has("diff") || turns.get(2).has("output"), "members the answer did not carry: " + turns.get(2));
+        for (int call = 1; call <= 2; call++) {
+            List<String> members = new ArrayList<>();
+            bare.get(call).fieldNames().forEachRemaining(members::add);
+            assertEquals(List.of("role", "from", "text"), members, "an answer with no details: " + bare.get(call));
+        }
+    }
+
+    @Test
+    @DisplayName("28h-C26-25 B: a finished hire's details are the ones its answer carried: a transcript asked after the hire left the registry still has them, and the registry's own running record does not replace them")
+    void anEndedHiresDetailsSurviveItsLeavingTheRegistry() throws Exception {
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        org.jawata.mcp.execution.HireRegistry.Registration running = hires.begin("chief-engineer", "build the stage", "", "", java.util.Optional.empty());
+        hires.noteToolCall("c1", "Edit Foo.java", JSON.createObjectNode());
+        hires.noteCallUpdate("c1", JSON.readTree("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c1\",\"status\":\"failed\",\"rawOutput\":\"the registry's own\"}"));
+        Connection connection = new Connection(List.of(started(), finished("""
+            {"data":{"cleanExit":true,"callLines":["Edit Foo.java"],
+             "callDetails":{"0":{"status":"completed","output":"edited Foo.java"}},"answer":"done"}}""")));
+        running.close();
+
+        JsonNode call = connection.transcriptOf("t1").path("result").path("turns").get(1);
+
+        assertEquals("completed", call.path("status").asText(), call.toString());
+        assertEquals("edited Foo.java", call.path("output").asText(), call.toString());
+    }
+
+    @Test
+    @DisplayName("28h-C26-25 B: the answer a closed registration gives, read for the finished hire, makes each call's turn equal to the turn the running hire's call had")
+    void anEndedHiresCallTurnsAreEqualToTheRunningTurns() throws Exception {
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        ObjectNode answer = JSON.createObjectNode();
+        ObjectNode data = answer.putObject("data").put("cleanExit", true);
+        JsonNode running;
+        try (org.jawata.mcp.execution.HireRegistry.Registration hire = hires.begin("chief-engineer", "build the stage", "", "", java.util.Optional.empty())) {
+            hires.noteToolCall("c1", "Edit Foo.java", JSON.createObjectNode());
+            hires.noteCallUpdate("c1", JSON.readTree("""
+                {"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed",
+                 "content":[{"type":"diff","path":"/w/Foo.java","oldText":null,"newText":"class Foo {}"},
+                            {"type":"content","content":{"type":"text","text":"created Foo.java"}}]}"""));
+            hires.noteToolCall("c2", "Read Foo.java", JSON.createObjectNode());
+            hires.noteToolCall("c3", "run_tests Foo", JSON.createObjectNode());
+            hires.noteCallUpdate("c3", JSON.readTree("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c3\",\"status\":\"failed\",\"rawOutput\":\"1 failed\"}"));
+            running = new Connection(List.of(started())).transcriptOf("t1").path("result").path("turns");
+            List<String> calls = hires.progress("chief-engineer", "build the stage").orElseThrow().calls();
+            data.set("callLines", JSON.valueToTree(calls));
+            data.set("callDetails", JSON.valueToTree(hire.callDetailsAnswer(calls.size())));
+        }
+        data.put("answer", "done");
+
+        JsonNode ended = new Connection(List.of(started(), finished(answer.toString()))).transcriptOf("t1").path("result").path("turns");
+
+        assertEquals(5, ended.size(), ended.toString());
+        for (int call = 1; call <= 3; call++) {
+            assertEquals(running.get(call), ended.get(call), "call " + call + " of the ended hire: " + ended.get(call));
+        }
+        assertEquals("failed", ended.get(3).path("status").asText(), "CONTROL: the third call's detail: " + ended.get(3));
+    }
+
+    @Test
     @DisplayName("a hire the agent never saw, or no plan id at all, is refused as a bad request and not answered with an empty transcript")
     void anUnknownHireIsRefused() {
         Connection connection = new Connection(List.of(started()));

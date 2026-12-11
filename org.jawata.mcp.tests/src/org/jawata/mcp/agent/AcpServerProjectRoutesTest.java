@@ -39,7 +39,7 @@ class AcpServerProjectRoutesTest {
 
     private ProjectRecord recordWithOneStage() {
         ProjectRecord record = ProjectRecord.inMemory();
-        record.addSprint("28j").addStage("1", "", "One", "from the plan");
+        record.addSprint("28j").addStage("1", "", "One", "from the plan", "", false, "");
         return record;
     }
 
@@ -292,7 +292,7 @@ class AcpServerProjectRoutesTest {
         String second = openSession(server, 2);
         assertEquals(0, projectNewsTo(first) + projectNewsTo(second));
 
-        record.sprint("28j").orElseThrow().addStage("2", "", "Two", "from the plan");
+        record.sprint("28j").orElseThrow().addStage("2", "", "Two", "from the plan", "", false, "");
 
         assertEquals(1, projectNewsTo(first));
         assertEquals(1, projectNewsTo(second));
@@ -302,7 +302,7 @@ class AcpServerProjectRoutesTest {
         assertTrue(news.path("_meta").path("jawata/project").path("changed").asBoolean());
 
         server.closed();
-        record.sprint("28j").orElseThrow().addStage("3", "", "Three", "from the plan");
+        record.sprint("28j").orElseThrow().addStage("3", "", "Three", "from the plan", "", false, "");
 
         assertEquals(1, projectNewsTo(first));
         assertEquals(1, projectNewsTo(second));

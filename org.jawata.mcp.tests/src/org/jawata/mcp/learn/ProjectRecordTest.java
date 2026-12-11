@@ -34,7 +34,7 @@ class ProjectRecordTest {
     private Sprint sprintWithStages(String... ids) {
         Sprint sprint = record.addSprint("28i");
         for (String id : ids) {
-            sprint.addStage(id, "", "title " + id, "from the plan");
+            sprint.addStage(id, "", "title " + id, "from the plan", "", false, "");
         }
         return sprint;
     }
@@ -53,7 +53,7 @@ class ProjectRecordTest {
     void aStageAddedByAnyCallerIsUnmarkedAndFollowsTheStageItNames() {
         Sprint sprint = sprintWithStages("1", "2", "3");
 
-        assertTrue(sprint.addStage("1a", "1", "fix", "his words: \"fold it\""));
+        assertTrue(sprint.addStage("1a", "1", "fix", "his words: \"fold it\"", "", false, ""));
 
         assertEquals(List.of("1", "1a", "2", "3"), idsOf(sprint));
         ProjectRecord.Stage added = sprint.stage("1a").orElseThrow();
@@ -72,8 +72,8 @@ class ProjectRecordTest {
     void aSecondStageOfTheSameIdIsRefused() {
         Sprint sprint = sprintWithStages("1", "2");
 
-        assertFalse(sprint.addStage("1", "2", "again", "from the plan"));
-        assertFalse(sprint.addStage("9", "nowhere", "lost", "from the plan"));
+        assertFalse(sprint.addStage("1", "2", "again", "from the plan", "", false, ""));
+        assertFalse(sprint.addStage("9", "nowhere", "lost", "from the plan", "", false, ""));
 
         assertEquals(List.of("1", "2"), idsOf(sprint));
         assertEquals("title 1", sprint.stage("1").orElseThrow().title());
@@ -152,7 +152,7 @@ class ProjectRecordTest {
         assertEquals(List.of(loose), record.notAttached());
         assertEquals(Optional.of("28i"), record.sprintOfStage("2"));
         assertEquals(Optional.empty(), record.sprintOfStage("7"));
-        record.addSprint("other").addStage("2", "", "same id", "from the plan");
+        record.addSprint("other").addStage("2", "", "same id", "from the plan", "", false, "");
         assertEquals(Optional.empty(), record.sprintOfStage("2"), "a stage id two sprints hold names no one sprint");
 
         sprint.removeStage(Channel.HOST, "2");

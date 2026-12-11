@@ -45,7 +45,7 @@ class ProjectSnapshotTest {
 
     /** Sprint 28j: stage 1 marked and advised no release; stage 2 advised yes, a plan of 4 checks with 2 passed; stage 3 chosen yes, all passed. */
     private ProjectRecord scenario() {
-        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
         Sprint sprint = record.addSprint("28j");
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.addStage("2", "1", "Two", "from the plan", "", true, "the person sees the page");
@@ -239,7 +239,7 @@ class ProjectSnapshotTest {
         String first = ProjectSnapshot.of(record).toString();
 
         assertEquals(first, ProjectSnapshot.of(record).toString());
-        assertEquals(first, ProjectSnapshot.of(ProjectRecord.keptInFile(scratch.resolve("project-control.json"))).toString());
+        assertEquals(first, ProjectSnapshot.of(ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null)).toString());
     }
 
     @Test

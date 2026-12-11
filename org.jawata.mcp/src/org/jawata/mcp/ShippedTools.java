@@ -120,11 +120,6 @@ public final class ShippedTools {
             this(workspace, projectLoaded, toolCount, loadingState, loadingError, fieldDir, inFlight, changeCache, experienceStore, storeSupplier, embeddingIndex, runtimeSessions, learnerEvents, registry, selfEndpoint, defaultMemoryRoots, reconciler, runtimeArtifacts, coverage, debugTurn, settings, plans, hostRuns, new org.jawata.mcp.learn.ProjectRecord(plans, plans.getPlanRecordFile()));
         }
 
-        /** This wiring with {@code record} as the project record of the workspace; the plans are the record's ledger. */
-        public Wiring withRecord(org.jawata.mcp.learn.ProjectRecord record) {
-            return new Wiring(workspace, projectLoaded, toolCount, loadingState, loadingError, fieldDir, inFlight, changeCache, experienceStore, storeSupplier, embeddingIndex, runtimeSessions, learnerEvents, registry, selfEndpoint, defaultMemoryRoots, reconciler, runtimeArtifacts, coverage, debugTurn, settings, record.ledger(), hostRuns, record);
-        }
-
         /** The wiring of a host that runs no programs for the engine: the debugger starts programs itself. */
         public Wiring(HostWorkspace workspace, Supplier<Boolean> projectLoaded, Supplier<Integer> toolCount, Supplier<ProjectLoadingState> loadingState, Supplier<String> loadingError, Supplier<Path> fieldDir, Supplier<InFlightCalls> inFlight, RefactoringChangeCache changeCache, ExperienceStore experienceStore, Supplier<ExperienceStore> storeSupplier, Supplier<EmbeddingIndex> embeddingIndex, RuntimeSessionRegistry runtimeSessions, Supplier<LearnerEventStore> learnerEvents, Supplier<ToolRegistry> registry, Supplier<SelfEndpoint> selfEndpoint, Supplier<List<Path>> defaultMemoryRoots, Supplier<org.jawata.spi.host.Reconciler> reconciler, org.jawata.mcp.runtime.RuntimeArtifactStore runtimeArtifacts, org.jawata.mcp.coverage.CoverageService coverage, org.jawata.spi.host.DebugTurn debugTurn, Supplier<org.jawata.spi.host.EngineSettings> settings, org.jawata.mcp.learn.PlanLedger plans) {
             this(workspace, projectLoaded, toolCount, loadingState, loadingError, fieldDir, inFlight, changeCache, experienceStore, storeSupplier, embeddingIndex, runtimeSessions, learnerEvents, registry, selfEndpoint, defaultMemoryRoots, reconciler, runtimeArtifacts, coverage, debugTurn, settings, plans, java.util.Optional.empty());

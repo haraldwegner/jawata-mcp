@@ -47,7 +47,7 @@ class ProjectRecordResumableTest {
     }
 
     private ProjectRecord record() {
-        return ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        return ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
     }
 
     @Test
@@ -60,7 +60,7 @@ class ProjectRecordResumableTest {
         sprint.addStage("2", "1", "Two", "from the plan", "", false, "");
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
         record.attach(planOf(record, "work two", 2, 1), "28j", "2");
-        Run run = new Run("chat");
+        Run run = new Run();
 
         assertAll(
             () -> assertFalse(empty.resumable(run), "a record with no stage"),
@@ -93,7 +93,7 @@ class ProjectRecordResumableTest {
         PlanId planB = planOf(record, "work B", 2, 0);
         record.attach(planA, "28j", "A");
         record.attach(planB, "28j", "B");
-        Run run = new Run("chat");
+        Run run = new Run();
 
         boolean both = record.resumable(run);
         passSteps(record, planA, 2);
@@ -114,7 +114,7 @@ class ProjectRecordResumableTest {
         Sprint sprint = record.addSprint("28j");
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
-        Run run = new Run("chat");
+        Run run = new Run();
 
         boolean beforeTheMark = record.resumable(run);
         sprint.mark(Channel.HOST, "1");
@@ -133,7 +133,7 @@ class ProjectRecordResumableTest {
         sprint.addStage("A", "", "A", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "A");
         record.attach(planOf(record, "work A", 2, 1), "28j", "A");
-        Run run = new Run("chat");
+        Run run = new Run();
 
         boolean marked = record.resumable(run);
         sprint.unmark(Channel.HOST, "A");
@@ -154,7 +154,7 @@ class ProjectRecordResumableTest {
         sprint.mark(Channel.HOST, "T");
         record.attach(planOf(record, "work S", 2, 2), "28j", "S");
         record.attach(planOf(record, "work T", 2, 0), "28j", "T");
-        Run run = new Run("chat");
+        Run run = new Run();
 
         boolean beforeTheOrder = record.resumable(run);
         boolean ordered = record.releaseOrder(Channel.HOST, "28j", "S").applied();
@@ -177,7 +177,7 @@ class ProjectRecordResumableTest {
         record.attach(planOf(record, "work S", 2, 1), "28j", "S");
         record.attach(planOf(record, "work T", 2, 0), "28j", "T");
 
-        assertTrue(record.resumable(new Run("chat")));
+        assertTrue(record.resumable(new Run()));
     }
 
     @Test
@@ -188,7 +188,7 @@ class ProjectRecordResumableTest {
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "1");
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
-        Run run = new Run("chat");
+        Run run = new Run();
 
         run.pause();
         boolean paused = record.resumable(run);
@@ -208,6 +208,6 @@ class ProjectRecordResumableTest {
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "1");
 
-        assertTrue(record.resumable(new Run("chat")));
+        assertTrue(record.resumable(new Run()));
     }
 }

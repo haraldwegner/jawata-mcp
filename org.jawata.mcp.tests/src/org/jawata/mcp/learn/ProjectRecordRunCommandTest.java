@@ -43,7 +43,7 @@ class ProjectRecordRunCommandTest {
     @BeforeEach
     void aRecordWithASprint() {
         file = scratch.resolve("project-control.json");
-        record = ProjectRecord.keptInFile(file);
+        record = ProjectRecord.keptInFile(file, null);
         record.addSprint("28i");
     }
 

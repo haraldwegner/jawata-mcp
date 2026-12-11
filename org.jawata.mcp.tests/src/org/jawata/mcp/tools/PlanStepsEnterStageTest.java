@@ -35,7 +35,7 @@ class PlanStepsEnterStageTest {
     @Test
     @DisplayName("entering a plan with a stage that the record holds hangs the plan under that stage of the sprint holding it")
     void aPlanEnteredWithAStageIsAttachedUnderIt() throws Exception {
-        record.addSprint("28i").addStage("1.3", "", "the record", "from the plan");
+        record.addSprint("28i").addStage("1.3", "", "the record", "from the plan", "", false, "");
 
         ToolResponse response = enter(",\"stage\":\"1.3\"");
 
@@ -47,7 +47,7 @@ class PlanStepsEnterStageTest {
     @Test
     @DisplayName("entering a plan with no stage leaves it not attached, under no stage")
     void aPlanEnteredWithNoStageIsNotAttached() throws Exception {
-        record.addSprint("28i").addStage("1.3", "", "the record", "from the plan");
+        record.addSprint("28i").addStage("1.3", "", "the record", "from the plan", "", false, "");
 
         ToolResponse response = enter("");
 
@@ -59,7 +59,7 @@ class PlanStepsEnterStageTest {
     @Test
     @DisplayName("a stage the record does not hold is refused with a message that names it, and no plan is opened")
     void anUnknownStageIsRefused() throws Exception {
-        record.addSprint("28i").addStage("1.3", "", "the record", "from the plan");
+        record.addSprint("28i").addStage("1.3", "", "the record", "from the plan", "", false, "");
 
         ToolResponse response = enter(",\"stage\":\"9.9\"");
 

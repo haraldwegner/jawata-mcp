@@ -34,8 +34,8 @@ class ShippedPlanStepsReachesTheRecordTest {
     @SuppressWarnings("unchecked")
     void thePlanIsAttachedUnderTheStageOfTheEnginesRecord() throws Exception {
         FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of());
-        JawataEngine.projectRecordFor(host).addSprint("28i").addStage("1.3", "", "the record", "from the plan");
-        ShippedTools.Wiring wiring = InertShippedTools.wiring(new ToolRegistry()).withRecord(JawataEngine.projectRecordFor(host));
+        JawataEngine.projectRecordFor(host).addSprint("28i").addStage("1.3", "", "the record", "from the plan", "", false, "");
+        ShippedTools.Wiring wiring = InertShippedTools.wiring(new ToolRegistry(), JawataEngine.projectRecordFor(host));
         JavaProvider javaProvider = InertShippedTools.javaProvider();
         ShippedTools.Built built = ShippedTools.neutral(wiring, new ProviderPorts(javaProvider.memoryAnchors(), javaProvider::testRuntime,
             List::of, () -> LoadedWorkspace.NONE, () -> null, () -> null, () -> null, () -> null));

@@ -55,13 +55,13 @@ class ProjectRecordFileTest {
     @DisplayName("a record saved to its file and read back holds the same sprints, stages in order, marks, release choices, release stages and attached plans")
     void aSavedRecordIsRestoredEqual() {
         Path file = folder.resolve("plans").resolve("project-control.json");
-        ProjectRecord first = ProjectRecord.keptInFile(file);
+        ProjectRecord first = ProjectRecord.keptInFile(file, null);
         Sprint sprint = first.addSprint("28i");
         sprint.setPhase(Phase.SPEC, "spec.md", PhaseState.DONE);
         sprint.addStage("1.1", "", "First", "from the plan", "cp1", true, "");
-        sprint.addStage("1.3", "1.1", "Third", "his words");
+        sprint.addStage("1.3", "1.1", "Third", "his words", "", false, "");
         sprint.addStage("1.2", "1.1", "Second", "F-1,F-2", "", false, "");
-        sprint.addStage("9", "", "Gone", "nobody");
+        sprint.addStage("9", "", "Gone", "nobody", "", false, "");
         sprint.mark(Channel.HOST, "1.2");
         sprint.chooseRelease(Channel.HOST, "1.3", true);
         sprint.chooseRelease(Channel.HOST, "1.1", false);
@@ -71,7 +71,7 @@ class ProjectRecordFileTest {
         assertTrue(first.attach(attached, "28i", "1.2"));
         first.ledger().openSprint("loose", "", List.of(checked("B")));
 
-        ProjectRecord second = ProjectRecord.keptInFile(file);
+        ProjectRecord second = ProjectRecord.keptInFile(file, null);
 
         assertTrue(describe(first).contains("stage 1.2|Second"), describe(first));
         assertEquals(describe(first), describe(second));
@@ -83,10 +83,10 @@ class ProjectRecordFileTest {
     @DisplayName("two saves of one state are byte-equal, and marking one stage changes only the lines of that stage's mark")
     void theFileIsStable() throws IOException {
         Path file = folder.resolve("project-control.json");
-        ProjectRecord record = ProjectRecord.keptInFile(file);
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
         Sprint sprint = record.addSprint("28i");
-        sprint.addStage("a", "", "A", "from the plan");
-        sprint.addStage("b", "a", "B", "from the plan");
+        sprint.addStage("a", "", "A", "from the plan", "", false, "");
+        sprint.addStage("b", "a", "B", "from the plan", "", false, "");
         record.ledger().openSprint("plan", "b", List.of(checked("A")));
         byte[] once = Files.readAllBytes(file);
 
@@ -130,7 +130,7 @@ class ProjectRecordFileTest {
     void aFailedSaveLeavesTheEarlierFile() throws IOException {
         Path plans = Files.createDirectory(folder.resolve("plans"));
         Path file = plans.resolve("project-control.json");
-        ProjectRecord record = ProjectRecord.keptInFile(file);
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
         record.addSprint("28i");
         byte[] earlier = Files.readAllBytes(file);
 
@@ -150,14 +150,14 @@ class ProjectRecordFileTest {
     @DisplayName("1.4b-3: the orders to release a stage are saved in the file and restored from it, in order, with their channel and time")
     void theReleaseOrdersSurviveASaveAndARestore() throws IOException {
         Path file = folder.resolve("project-control.json");
-        ProjectRecord record = ProjectRecord.keptInFile(file);
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
         Sprint sprint = record.addSprint("28i");
         sprint.addStage("1.4", "", "A", "from the plan", "", true, "");
         sprint.addStage("1.5", "1.4", "B", "from the plan", "", true, "");
         assertTrue(record.releaseOrder(Channel.HOST, "28i", "1.5").applied());
         assertTrue(record.releaseOrder(Channel.HOST, "28i", "1.4").applied());
 
-        ProjectRecord restored = ProjectRecord.keptInFile(file);
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
         assertEquals(2, restored.releaseOrders().size());
         assertEquals(record.releaseOrders(), restored.releaseOrders());

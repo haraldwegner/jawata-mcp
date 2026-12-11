@@ -66,7 +66,6 @@ class AcpServerRunCommandTest {
         assertTrue(answer.path("ok").asBoolean(), "the record accepted: " + answer);
         Run started = server.sessionById(chat).run();
         assertNotNull(started, "the chat holds a run");
-        assertEquals(chat, started.ownerChatId());
     }
 
     @Test

@@ -43,6 +43,24 @@ public final class HireRegistry {
         /** One file change a call made: the path, the text before ({@code null} for a new file) and the text after. */
         public record Diff(String path, String oldText, String newText) {
         }
+
+        /**
+         * This call's details as a finished hire's answer carries them (28h-C26-25 B) and the transcript turn names them: {@code status}, {@code diff}
+         * ({@code path}, {@code oldText}, {@code newText}; a new file's old text is {@code null}) and {@code output}, each only when kept.
+         */
+        public java.util.Map<String, Object> asAnswer() {
+            java.util.Map<String, Object> answer = new java.util.LinkedHashMap<>();
+            status.ifPresent(kept -> answer.put("status", kept));
+            diff.ifPresent(change -> {
+                java.util.Map<String, Object> shown = new java.util.LinkedHashMap<>();
+                shown.put("path", change.path());
+                shown.put("oldText", change.oldText());
+                shown.put("newText", change.newText());
+                answer.put("diff", shown);
+            });
+            output.ifPresent(text -> answer.put("output", text));
+            return answer;
+        }
     }
 
     private static final class Running {
@@ -236,6 +254,31 @@ public final class HireRegistry {
         /** The caller id of the hirer that stopped this hire (28h z136); none when no hirer did. */
         public Optional<String> stoppedByHirer() {
             return Optional.ofNullable(hire.stoppedByHirer);
+        }
+
+        /**
+         * What this hire's calls kept of their updates (28h-C26-25 B), read from the hire's own record, so it is still here after {@link #close} took the
+         * hire out of the registry and before its answer is built. The registry keeps a call only when its title was not blank while the answer lists every
+         * call, so the two lists' positions agree only when they have the same length; for any other {@code calls} no position can be told to agree and
+         * none is answered.
+         *
+         * @param calls how many calls the answer lists
+         * @return the details by the call's position, or none when the registry kept a different number of calls
+         */
+        public java.util.Map<Integer, CallDetail> callDetails(int calls) {
+            return hire.progress.calls().size() == calls ? java.util.Map.copyOf(hire.details) : java.util.Map.of();
+        }
+
+        /**
+         * The {@link #callDetails} of this hire as its answer carries them (28h-C26-25 B): each call's {@link CallDetail#asAnswer} under the call's
+         * position as text, in position order; empty when no call kept anything or the positions cannot be told to agree.
+         *
+         * @param calls how many calls the answer lists
+         */
+        public java.util.Map<String, java.util.Map<String, Object>> callDetailsAnswer(int calls) {
+            java.util.Map<String, java.util.Map<String, Object>> answer = new java.util.LinkedHashMap<>();
+            new java.util.TreeMap<>(callDetails(calls)).forEach((position, detail) -> answer.put(String.valueOf(position), detail.asAnswer()));
+            return answer;
         }
     }
 

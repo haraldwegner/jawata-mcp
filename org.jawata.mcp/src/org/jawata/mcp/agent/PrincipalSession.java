@@ -98,13 +98,8 @@ public final class PrincipalSession {
      * @return the new run
      */
     public Run startRun() {
-        Run started = new Run(id);
+        Run started = new Run();
         run = started;
         return started;
-    }
-
-    /** Ends the chat's run: {@link #run()} answers null afterwards. */
-    public void endRun() {
-        run = null;
     }
 }

@@ -124,7 +124,7 @@ class PlanBoardMarksTest {
     Path scratch;
 
     private ProjectRecord record() {
-        return ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        return ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
     }
 
     /** A plan of {@code steps} checked steps entered into the ledger of the record, with {@code passed} of them passed. */

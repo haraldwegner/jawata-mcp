@@ -157,8 +157,8 @@ class AgentContractLevel1Test {
         }
         for (JsonNode turn : result.path("turns")) {
             String role = turn.path("role").asText(null);
-            if (!"user".equals(role) && !"assistant".equals(role)) {
-                out.add("transcript reply: role " + turn.get("role") + " is not user or assistant");
+            if (!"user".equals(role) && !"assistant".equals(role) && !"tool".equals(role)) {
+                out.add("transcript reply: role " + turn.get("role") + " is not user, assistant or tool");
             }
             if (!turn.path("text").isTextual()) {
                 out.add("transcript reply: a turn has no text");
@@ -351,7 +351,29 @@ class AgentContractLevel1Test {
 
         List<Line> turns = new ArrayList<>(List.of(new Line("send", JSON.readTree("{\"id\":4,\"method\":\"_jawata/hire/transcript\",\"params\":{\"planId\":\"p\"}}"))));
         turns.add(new Line("recv", JSON.readTree("{\"id\":4,\"result\":{\"planId\":\"p\",\"turns\":[{\"from\":\"pm\",\"text\":\"x\"}]}}")));
-        assertTrue(violations(turns).stream().anyMatch(v -> v.contains("role null is not user or assistant")), violations(turns).toString());
+        assertTrue(violations(turns).stream().anyMatch(v -> v.contains("role null is not user, assistant or tool")), violations(turns).toString());
+    }
+
+    @Test
+    @DisplayName("a transcript reply whose turns carry the roles user, tool and assistant passes the port with no violation (the contract names the turn role tool)")
+    void aTranscriptReplyWithAToolTurnPassesThePort() throws IOException {
+        List<Line> reply = new ArrayList<>(List.of(new Line("send", JSON.readTree("{\"id\":5,\"method\":\"_jawata/hire/transcript\",\"params\":{\"planId\":\"p\"}}"))));
+        reply.add(new Line("recv", JSON.readTree("{\"id\":5,\"result\":{\"planId\":\"p\",\"turns\":["
+            + "{\"role\":\"user\",\"text\":\"Review the design.\"},"
+            + "{\"role\":\"tool\",\"text\":\"mcp__jawata__inspect\"},"
+            + "{\"role\":\"assistant\",\"text\":\"Done.\"}]}}")));
+
+        assertEquals(List.of(), violations(reply), "a tool turn was refused by the port");
+    }
+
+    @Test
+    @DisplayName("a transcript reply with a turn of role robot is refused, and the violation names the three accepted roles")
+    void aTranscriptReplyWithAnUnknownRoleIsRefusedAndNamesTheThreeRoles() throws IOException {
+        List<Line> reply = new ArrayList<>(List.of(new Line("send", JSON.readTree("{\"id\":6,\"method\":\"_jawata/hire/transcript\",\"params\":{\"planId\":\"p\"}}"))));
+        reply.add(new Line("recv", JSON.readTree("{\"id\":6,\"result\":{\"planId\":\"p\",\"turns\":[{\"role\":\"robot\",\"text\":\"x\"}]}}")));
+
+        List<String> found = violations(reply);
+        assertTrue(found.contains("line 2: transcript reply: role \"robot\" is not user, assistant or tool"), found.toString());
     }
 
     @Test

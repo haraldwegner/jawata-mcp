@@ -16,19 +16,17 @@ import org.junit.jupiter.api.Test;
 class RunTest {
 
     @Test
-    @DisplayName("a new run reads its owner chat and is not paused")
-    void aNewRunReadsItsOwnerAndIsNotPaused() {
-        Run run = new Run("chat-1");
+    @DisplayName("a new run is not paused")
+    void aNewRunIsNotPaused() {
+        Run run = new Run();
 
-        assertAll(
-            () -> assertEquals("chat-1", run.ownerChatId()),
-            () -> assertFalse(run.paused(), "a new run starts paused"));
+        assertFalse(run.paused(), "a new run starts paused");
     }
 
     @Test
     @DisplayName("pause makes paused() true")
     void pauseMakesItPaused() {
-        Run run = new Run("chat-2");
+        Run run = new Run();
 
         run.pause();
 
@@ -38,17 +36,11 @@ class RunTest {
     @Test
     @DisplayName("resume clears the paused flag")
     void resumeClearsThePausedFlag() {
-        Run run = new Run("chat-3");
+        Run run = new Run();
         run.pause();
 
         run.resume();
 
         assertFalse(run.paused(), "the run is still paused after resume()");
-    }
-
-    @Test
-    @DisplayName("a null owner is refused with a NullPointerException")
-    void aNullOwnerIsRefused() {
-        assertThrows(NullPointerException.class, () -> new Run(null));
     }
 }

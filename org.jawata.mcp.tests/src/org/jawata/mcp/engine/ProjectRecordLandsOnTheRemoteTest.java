@@ -68,7 +68,7 @@ class ProjectRecordLandsOnTheRemoteTest {
         FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of("jawata.plans.folder", plans.toString()));
         ProjectRecord record = JawataEngine.projectRecordFor(host);
 
-        record.addSprint("28i").addStage("1.4", "", "Zeta title", "from the plan");
+        record.addSprint("28i").addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
 
         assertEquals("plans folder", record.fileState());
         assertEquals("pushed", record.pushState());
@@ -84,7 +84,7 @@ class ProjectRecordLandsOnTheRemoteTest {
         FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of());
         ProjectRecord record = JawataEngine.projectRecordFor(host);
 
-        record.addSprint("28i").addStage("1.4", "", "Zeta title", "from the plan");
+        record.addSprint("28i").addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
 
         assertEquals(NOT_HANDED_OVER, record.pushState());
         assertEquals("1", git(plans, "rev-list", "--count", "HEAD"));
@@ -100,7 +100,7 @@ class ProjectRecordLandsOnTheRemoteTest {
         FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of("jawata.plans.folder", alone.toString()));
         ProjectRecord record = JawataEngine.projectRecordFor(host);
 
-        record.addSprint("28i").addStage("1.4", "", "Zeta title", "from the plan");
+        record.addSprint("28i").addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
 
         assertEquals("plans folder", record.fileState());
         assertEquals(NOT_HANDED_OVER, record.pushState());

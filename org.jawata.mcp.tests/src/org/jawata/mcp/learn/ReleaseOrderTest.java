@@ -31,7 +31,7 @@ class ReleaseOrderTest {
     Path scratch;
 
     private ProjectRecord freshRecord() {
-        return ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        return ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
     }
 
     private static List<String> namesOf(ProjectRecord record) {
@@ -140,7 +140,7 @@ class ReleaseOrderTest {
         assertFalse(used.endReleaseOrder("too late"));
         assertEquals(State.USED, used.releaseOrder().orElseThrow().state());
 
-        ProjectRecord ended = ProjectRecord.keptInFile(scratch.resolve("other-control.json"));
+        ProjectRecord ended = ProjectRecord.keptInFile(scratch.resolve("other-control.json"), null);
         ended.openReleaseOrder(Channel.HOST, "4.6.38", How.VIEW, GIVEN.plusSeconds(1));
         assertTrue(ended.endReleaseOrder("a gate was red"));
         assertEquals(State.ENDED, ended.releaseOrder().orElseThrow().state());

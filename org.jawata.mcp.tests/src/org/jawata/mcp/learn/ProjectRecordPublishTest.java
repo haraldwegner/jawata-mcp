@@ -64,7 +64,7 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("adding a sprint publishes once, after the file is saved, with a message naming the sprint")
     void addSprintPublishesOnce() throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Recording publisher = new Recording();
         record.publishTo(publisher);
         String before = Files.exists(controlFile()) ? Files.readString(controlFile()) : "";
@@ -79,13 +79,13 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("adding a stage publishes once, after the file is saved, with a message naming the stage")
     void addStagePublishesOnce() throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Sprint sprint = record.addSprint("28i");
         Recording publisher = new Recording();
         record.publishTo(publisher);
         String before = Files.readString(controlFile());
 
-        sprint.addStage("1.4", "", "Zeta title", "from the plan");
+        sprint.addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
 
         assertEquals(List.of("stage 1.4 added to sprint 28i"), publisher.messages);
         assertEquals(Files.readString(controlFile()), publisher.fileTexts.get(0), "the file was saved before the publisher was called");
@@ -96,9 +96,9 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("marking a stage publishes once, after the file is saved, with a message naming the stage and the mark")
     void markPublishesOnce() throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Sprint sprint = record.addSprint("28i");
-        sprint.addStage("1.4", "", "Zeta title", "from the plan");
+        sprint.addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
         Recording publisher = new Recording();
         record.publishTo(publisher);
         String before = Files.readString(controlFile());
@@ -113,9 +113,9 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("taking a mark off publishes once, after the file is saved, with a message naming the stage and that the mark is off")
     void unmarkPublishesOnce() throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Sprint sprint = record.addSprint("28i");
-        sprint.addStage("1.4", "", "Zeta title", "from the plan");
+        sprint.addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "1.4");
         Recording publisher = new Recording();
         record.publishTo(publisher);
@@ -131,9 +131,9 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("choosing a release publishes once, after the file is saved, with a message naming the stage and the choice")
     void chooseReleasePublishesOnce() throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Sprint sprint = record.addSprint("28i");
-        sprint.addStage("1.4", "", "Zeta title", "from the plan");
+        sprint.addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
         Recording publisher = new Recording();
         record.publishTo(publisher);
         String before = Files.readString(controlFile());
@@ -148,9 +148,9 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("removing a stage publishes once, after the file is saved, with a message naming the stage")
     void removeStagePublishesOnce() throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Sprint sprint = record.addSprint("28i");
-        sprint.addStage("1.4", "", "Zeta title", "from the plan");
+        sprint.addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
         Recording publisher = new Recording();
         record.publishTo(publisher);
         String before = Files.readString(controlFile());
@@ -166,9 +166,9 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("a plan opened, a plan attached and a plan advanced publish nothing")
     void planWorkPublishesNothing() {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Sprint sprint = record.addSprint("28i");
-        sprint.addStage("1.4", "", "Zeta title", "from the plan");
+        sprint.addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
         Recording publisher = new Recording();
         record.publishTo(publisher);
 
@@ -185,7 +185,7 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("with no publisher the push state says no plans repository was handed over")
     void noPublisherSaysSo() {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
 
         record.addSprint("28i");
 
@@ -195,7 +195,7 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("the push state is what the publisher answered: pushed, or the refusal with its reason")
     void pushStateIsTheAnswer() {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Recording publisher = new Recording();
         record.publishTo(publisher);
 
@@ -210,7 +210,7 @@ class ProjectRecordPublishTest {
     @Test
     @DisplayName("a publisher that throws leaves the change applied and saved, and the push state says the push was refused with the message")
     void aThrowingPublisherNeverUndoesTheChange() throws IOException {
-        ProjectRecord record = ProjectRecord.keptInFile(controlFile());
+        ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Recording publisher = new Recording();
         publisher.failure = new IllegalStateException("repository locked");
         record.publishTo(publisher);

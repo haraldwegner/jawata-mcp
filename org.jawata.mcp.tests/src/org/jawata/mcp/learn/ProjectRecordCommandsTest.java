@@ -56,7 +56,7 @@ class ProjectRecordCommandsTest {
         file = scratch.resolve("project-control.json");
         spec = scratch.resolve("spec.md");
         Files.writeString(spec, "# the spec\n");
-        record = ProjectRecord.keptInFile(file);
+        record = ProjectRecord.keptInFile(file, null);
         sprint = record.addSprint("28i");
         sprint.addStage("1.4", "", "advised", "from the plan", "", true, "the person sees it");
         sprint.addStage("1.5", "1.4", "not advised", "from the plan", "", false, "");
@@ -267,7 +267,7 @@ class ProjectRecordCommandsTest {
         record.signOff(Channel.HOST, "28i", Phase.SPEC);
         record.approvePlan(Channel.HOST, "28i");
 
-        ProjectRecord restored = ProjectRecord.keptInFile(file);
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
         assertEquals(3, restored.history().size());
         assertEquals(record.history(), restored.history());
@@ -280,7 +280,7 @@ class ProjectRecordCommandsTest {
         record.approvePlan(Channel.HOST, "28i");
         byte[] first = Files.readAllBytes(file);
 
-        ProjectRecord again = ProjectRecord.keptInFile(file);
+        ProjectRecord again = ProjectRecord.keptInFile(file, null);
 
         assertEquals(2, again.history().size());
         assertArrayEquals(first, Files.readAllBytes(file));
@@ -294,7 +294,7 @@ class ProjectRecordCommandsTest {
         ((ObjectNode) root).remove("history");
         Files.write(file, JSON.writeValueAsBytes(root));
 
-        ProjectRecord restored = ProjectRecord.keptInFile(file);
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
         assertTrue(restored.history().isEmpty());
         assertTrue(restored.sprint("28i").orElseThrow().stage("1.4").orElseThrow().toDo().marked());

@@ -768,18 +768,6 @@ public final class PlanLedger {
         return newest;
     }
 
-    /**
-     * The stage a plan was entered under by {@link #openSprint}.
-     *
-     * @param id the plan
-     * @return the stage id, or the empty string for a plan that is not attached to a stage, for a plan opened with {@link #open}, and for a
-     *         plan the ledger does not hold
-     */
-    public synchronized String stageOf(PlanId id) {
-        Entry entry = id == null ? null : plans.get(id);
-        return entry == null ? "" : entry.stage;
-    }
-
     public PlanRecordFile getPlanRecordFile() {
         return this.planRecordFile;
     }

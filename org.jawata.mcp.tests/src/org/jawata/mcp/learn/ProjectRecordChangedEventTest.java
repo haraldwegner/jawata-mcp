@@ -38,7 +38,7 @@ class ProjectRecordChangedEventTest {
     @DisplayName("a listener hears addSprint, addStage, mark, a plan attached and a plan advanced, each once, and after the file was saved")
     void aListenerHearsEachChangeOnceAfterTheSave() throws IOException {
         Path file = scratch.resolve("project-control.json");
-        ProjectRecord record = ProjectRecord.keptInFile(file);
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
         List<String> heard = new ArrayList<>();
         record.onChanged(() -> {
             try {
@@ -52,7 +52,7 @@ class ProjectRecordChangedEventTest {
 
         Map<String, Runnable> changes = new LinkedHashMap<>();
         changes.put("addSprint", () -> record.addSprint("28j"));
-        changes.put("addStage", () -> record.sprint("28j").orElseThrow().addStage("1.4", "", "T", "from the plan"));
+        changes.put("addStage", () -> record.sprint("28j").orElseThrow().addStage("1.4", "", "T", "from the plan", "", false, ""));
         changes.put("mark", () -> record.sprint("28j").orElseThrow().mark(Channel.HOST, "1.4"));
         changes.put("attach", () -> record.attach(plan, "28j", "1.4"));
         changes.put("advance", () -> record.ledger().advanceIfGatePassed(plan, new GateOutcome("compile_workspace", JSON.createObjectNode(), 0, true)));
@@ -72,7 +72,7 @@ class ProjectRecordChangedEventTest {
     @Test
     @DisplayName("a listener that was removed hears nothing, and another one still does")
     void aRemovedListenerHearsNothing() {
-        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
         AtomicInteger removed = new AtomicInteger();
         AtomicInteger kept = new AtomicInteger();
         Runnable remove = record.onChanged(removed::incrementAndGet);
@@ -90,7 +90,7 @@ class ProjectRecordChangedEventTest {
     @Test
     @DisplayName("a listener that throws neither stops the next listener nor undoes the change")
     void aThrowingListenerStopsNothingAndUndoesNothing() {
-        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
         AtomicInteger second = new AtomicInteger();
         record.onChanged(() -> {
             throw new IllegalStateException("a listener that fails");
