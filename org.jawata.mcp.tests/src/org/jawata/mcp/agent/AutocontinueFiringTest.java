@@ -33,7 +33,7 @@ class AutocontinueFiringTest {
 
     private static PrincipalSession granted(String id) {
         PrincipalSession session = new PrincipalSession(id, "/w", false);
-        session.setAutonomy(Channel.HOST, true);
+        session.setMode(Channel.HOST, org.jawata.mcp.execution.Mode.TEAM);
         return session;
     }
 

@@ -136,6 +136,6 @@ public interface AgentBrain {
         return java.util.Optional.empty();
     }
 
-    default void autonomyChanged(boolean on) {
+    default void autonomyChanged(org.jawata.mcp.execution.Mode mode, String line) {
     }
 }

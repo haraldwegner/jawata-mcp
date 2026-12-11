@@ -308,7 +308,7 @@ public final class ChangeEngine {
             }
             // 28hb-85 (K28): a principal that changes code itself, with autocontinue off, leaves alone what a running hire holds
             java.util.Optional<String> held = org.jawata.mcp.models.CallerIdentity.serving()
-                .filter(caller -> org.jawata.mcp.execution.PrincipalGrant.of(caller.id()).isPresent())
+                .filter(caller -> org.jawata.mcp.execution.PrincipalGrant.modeOf(caller.id()).isPresent())
                 .flatMap(caller -> org.jawata.mcp.execution.HireRegistry.shared().heldRefusal(written));
             if (held.isPresent()) {
                 log.info("The principal's write of '{}' was refused: {}", change.getName(), held.get());

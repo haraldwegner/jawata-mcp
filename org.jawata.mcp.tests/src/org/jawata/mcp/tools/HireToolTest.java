@@ -4300,17 +4300,17 @@ class HireToolTest {
         ObjectNode asMain = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT.replace("name: cataloguer", "name: pm")), "pm");
         asMain.put("hirer", "main").put("boardFile", dir.resolve("m2-sprint-plan.md").toString());
         try {
-            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
             HireTool off = hireOnABrainThatTakesTurns(host);
             ToolResponse refused = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> off.execute(asMain));
-            org.jawata.mcp.execution.PrincipalGrant.set(key, true);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.TEAM);
             HireTool on = hireOnABrainThatTakesTurns(host);
             ToolResponse allowed = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> on.execute(asMain));
             // 28hb-86: a reviewer changes no code, so main hires one with autocontinue off as well
             untilThatHireHasLeft();
             ObjectNode reviewer = (ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT.replace("name: cataloguer", "name: architect")), "architect");
             reviewer.put("hirer", "main");
-            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
             HireTool review = hireOnABrainThatTakesTurns(host);
             ToolResponse reviewerWhileOff = org.jawata.mcp.models.CallerIdentity.supplied(key).speaking(() -> review.execute(reviewer));
             assertAll(

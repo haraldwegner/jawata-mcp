@@ -19,8 +19,8 @@ import org.jawata.mcp.execution.SeatTree.Role;
  * changes code or leads those that do, the project manager first, is refused until the switch is on. Before, hire was absent altogether while
  * off (his words of 1a: "When switched off, you shouldn't have it in the tools"), which left single mode with no independent review.</p>
  *
- * <p>The grant itself is {@code PrincipalSession.autonomy}; this class only holds its last value per key a principal brain presents on its
- * tool calls, so the tools that judge a call can read it. A key nobody registered, such as a plain client's, is decided nothing here and keeps
+ * <p>The grant itself is the chat's mode, {@code PrincipalSession.mode}: Team is the switch on, Single the switch off; this class only holds its
+ * last value per key a principal brain presents on its tool calls, so the tools that judge a call can read it. A key nobody registered, such as a plain client's, is decided nothing here and keeps
  * what it had before.</p>
  */
 public final class PrincipalGrant {
@@ -32,26 +32,11 @@ public final class PrincipalGrant {
     private PrincipalGrant() {
     }
 
-    /** Records the switch of the principal brain that presents {@code callerKey}. */
-    public static void set(String callerKey, boolean autonomy) {
-        set(callerKey, autonomy ? Mode.TEAM : Mode.SINGLE);
-    }
-
     /** Forgets the key, when its conversation closes. */
     public static void remove(String callerKey) {
         if (callerKey != null) {
             GRANTS.remove(callerKey);
         }
-    }
-
-    /** The switch of the principal brain that presents {@code callerKey}; none for any other caller. */
-    public static Optional<Boolean> of(String callerKey) {
-        return modeOf(callerKey).map(mode -> mode == Mode.TEAM);
-    }
-
-    /** Main's tools for the switch: off adds the shell and the editors and keeps hire, for reviewers; on drops the shell and the editors. */
-    public static List<String> mainTools(List<String> allowlist, boolean autonomy) {
-        return mainTools(allowlist, autonomy ? Mode.TEAM : Mode.SINGLE);
     }
 
     /** Why the shell is refused to this caller, when its switch is on. */

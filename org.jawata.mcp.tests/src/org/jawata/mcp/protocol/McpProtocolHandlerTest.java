@@ -491,9 +491,9 @@ class McpProtocolHandlerTest {
         };
         try {
             java.util.Set<String> unknown = listed.get();
-            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
             java.util.Set<String> off = listed.get();
-            org.jawata.mcp.execution.PrincipalGrant.set(key, true);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.TEAM);
             java.util.Set<String> on = listed.get();
             assertAll(
                 () -> assertEquals(java.util.Set.of("hire", "inspect", "shell"), unknown, "CONTROL: another caller lost a tool"),

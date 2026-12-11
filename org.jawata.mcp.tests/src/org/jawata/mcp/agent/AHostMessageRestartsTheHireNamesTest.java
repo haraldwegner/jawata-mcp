@@ -26,7 +26,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 /**
  * 28hb-227: the names of a chat's hires begin again from the first name of the chat's sequence each time the person sends a message, so the
  * same few names come back message after message ("Alma 8 and Felix 9" read as a number nobody needs). Only the person's message does it: a
- * turn the engine starts by itself, a report delivered or autonomy resuming a plan, is not a message of the person.
+ * turn the engine starts by itself, a report delivered or the run starting a plan's step, is not a message of the person.
  */
 class AHostMessageRestartsTheHireNamesTest {
 
@@ -160,22 +160,24 @@ class AHostMessageRestartsTheHireNamesTest {
     }
 
     @Test
-    @DisplayName("28hb-227: a turn the engine starts by itself, autonomy resuming a plan, does not restart the chat's names")
-    void aResumptionDoesNotRestartTheNames() {
+    @DisplayName("28hb-227: a turn the engine starts by itself, the run starting a plan's step, does not restart the chat's names")
+    void aResumptionDoesNotRestartTheNames(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         Wire wire = new Wire();
+        java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record =
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
+        ServerRunFixture.offer(wire.server, record);
         List<String> before = wire.hire(3);
-        // one step waits, and the brain's answer passes its gate: switching autonomy on starts a turn by itself
+        // one step waits, and the brain's answer passes its gate: the person's command run starts a turn by itself
         wire.plan.open = List.of(new StepLedger.Pending("plan-227-resume", 0, "compile_workspace"));
         wire.brain.afterAnswer = () -> wire.plan.open = List.of();
-        ObjectNode params = JSON.createObjectNode().put("sessionId", wire.session).put("configId", AcpServer.AUTONOMY).put("value", "on");
-        wire.send("session/set_config_option", params);
+        ServerRunFixture.runCommandOn(wire.server, wire.session);
         boolean resumed = wire.waitFor(() -> !wire.brain.prompts.isEmpty(), 3_000);
         pause(300);
 
         List<String> after = wire.hire(1);
 
         assertAll(
-            () -> assertTrue(resumed, "CONTROL: autonomy started no turn by itself"),
+            () -> assertTrue(resumed, "CONTROL: the command run started no turn by itself"),
             () -> assertEquals(sequenceOf(wire.session, 4).get(3), after.get(0), "a turn of the engine's own restarted the names: " + before + " then " + after));
     }
 

@@ -121,10 +121,6 @@ class AcpServerBackstopTest {
             throw new AssertionError("no answer to " + method + " was sent");
         }
 
-        void autonomyOn() {
-            send("session/set_config_option", JSON.createObjectNode().put("sessionId", session).put("configId", AcpServer.AUTONOMY).put("value", "on"));
-        }
-
         String agentSaid() {
             StringBuilder said = new StringBuilder();
             for (JsonNode message : sent) {
@@ -162,12 +158,11 @@ class AcpServerBackstopTest {
     }
 
     @Test
-    @DisplayName("28h Stage 28 (i) M1: with autonomy on and a plan entered, the brain that ends its turn with a step open and no hire running is prompted again with no message of the person's, at each turn end until the step passes, and no other agent starts")
+    @DisplayName("28h Stage 28 (i) M1: with the run started and a plan entered, the brain that ends its turn with a step open and no hire running is prompted again with no message of the person's, at each turn end until the step passes, and no other agent starts")
     void aBrainThatEndsItsTurnWithAStepOpenIsSentBackUntilTheStepPasses(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) {
         java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record = recordIn(scratch);
         Wire wire = new Wire(record);
         ServerRunFixture.offer(wire.server, record);
-        ServerRunFixture.runOn(wire.server, wire.session);
         PlanId id = wire.enter(false, "compile_workspace");
         wire.brain.afterAnswer = () -> {
             if (wire.brain.prompts.size() == 3) {
@@ -175,7 +170,7 @@ class AcpServerBackstopTest {
             }
         };
 
-        wire.autonomyOn();
+        ServerRunFixture.runCommandOn(wire.server, wire.session);
 
         assertTrue(wire.waitFor(() -> wire.brain.prompts.size() >= 3, 5_000), "the brain was not sent back again and again: " + wire.brain.prompts);
         pause(500);
@@ -191,7 +186,6 @@ class AcpServerBackstopTest {
         java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record = recordIn(scratch);
         Wire wire = new Wire(record);
         ServerRunFixture.offer(wire.server, record);
-        ServerRunFixture.runOn(wire.server, wire.session);
         PlanId id = wire.enter(true, "compile_workspace", "run_tests");
         wire.pass(id, "compile_workspace");
         wire.brain.afterAnswer = () -> {
@@ -200,7 +194,7 @@ class AcpServerBackstopTest {
             }
         };
 
-        wire.autonomyOn();
+        ServerRunFixture.runCommandOn(wire.server, wire.session);
 
         assertTrue(wire.waitFor(() -> wire.brain.prompts.size() >= 2, 5_000), "the brain was not sent on past the checkpoint: " + wire.brain.prompts);
         pause(500);

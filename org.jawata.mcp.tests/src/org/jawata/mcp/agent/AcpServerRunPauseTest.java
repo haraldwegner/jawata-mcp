@@ -117,12 +117,6 @@ class AcpServerRunPauseTest {
                 JSON.createObjectNode().put("sessionId", chat).put("configId", "mode").put("value", value)), Channel.HOST);
         }
 
-        void setAutonomyOn(String chat) {
-            int id = ids.incrementAndGet();
-            server.receive(JsonRpcMessage.request(id, "session/set_config_option",
-                JSON.createObjectNode().put("sessionId", chat).put("configId", "autonomy").put("value", "on")), Channel.HOST);
-        }
-
         private JsonNode answerTo(int id) {
             return said.stream().filter(m -> m.has("id") && m.get("id").asInt() == id).findFirst().orElseThrow();
         }
@@ -340,7 +334,7 @@ class AcpServerRunPauseTest {
             }
         };
 
-        wire.setAutonomyOn(chat);
+        ServerRunFixture.runCommandOn(wire.server, chat);
         long end = System.currentTimeMillis() + 10_000;
         while (wire.brainSaw.size() < 3 && System.currentTimeMillis() < end) {
             Thread.sleep(20);

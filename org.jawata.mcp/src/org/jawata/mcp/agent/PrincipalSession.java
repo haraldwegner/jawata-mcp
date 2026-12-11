@@ -11,8 +11,8 @@ import org.jawata.mcp.models.CallerIdentity;
  * host on every request, so every per-session check of the engine sees this session as its own and never as a share of an anonymous
  * bucket (D30).
  *
- * <p>It also holds the session's grant of autonomy (S8, D19): whether the person has said the agent may carry on without asking at each
- * turn. The grant is a fact of the session, changed only by a message on the {@link Channel#HOST} channel; the same call from the
+ * <p>It also holds the session's mode (S8, D19; sprint 28i 1.5): team, where the agent leads and hires, or single, where it works itself.
+ * The mode is a fact of the session, changed only by a message on the {@link Channel#HOST} channel; the same call from the
  * {@link Channel#BRAIN} channel is refused and changes nothing.</p>
  */
 public final class PrincipalSession {
@@ -21,7 +21,6 @@ public final class PrincipalSession {
     private final String cwd;
     private final boolean side;
     private final boolean consult;
-    private volatile boolean autonomy;
     private volatile Mode mode = Mode.SINGLE;
     private volatile Run run;
 
@@ -68,24 +67,6 @@ public final class PrincipalSession {
         return CallerIdentity.supplied(id);
     }
 
-    /** Whether the person has granted the agent autonomy in this session. */
-    public boolean autonomy() {
-        return autonomy;
-    }
-
-    /**
-     * Sets or ends the grant. Only the person's channel may: a message from a hired agent is refused and the grant stays as it was.
-     *
-     * @return whether the call was accepted
-     */
-    public boolean setAutonomy(Channel from, boolean granted) {
-        if (from != Channel.HOST) {
-            return false;
-        }
-        autonomy = granted;
-        return true;
-    }
-
     /**
      * Sets the mode of the chat. Only the person's channel may: a call from a hired agent is refused and the mode stays as it was.
      * The mode holds until the person sets it again.
@@ -100,7 +81,7 @@ public final class PrincipalSession {
         return true;
     }
 
-    /** The mode of the chat; a new session is in Single, the mode that matches the autonomy flag's default (off). */
+    /** The mode of the chat; a new session is in Single. */
     public Mode mode() {
         return mode;
     }

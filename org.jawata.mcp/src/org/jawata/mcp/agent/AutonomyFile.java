@@ -27,7 +27,7 @@ final class AutonomyFile implements AutoCloseable {
         // 28h-bugfixes 1b (H14's measurement, 2026-12-05): 85 of these files were left in the temporary folder, 84 by the test runs of 2026-12-03,
         // from brains nobody closed; whoever creates it removes it, so the engine's process takes it at its exit when no close did
         file.path.toFile().deleteOnExit();
-        file.write(false);
+        file.write(org.jawata.mcp.execution.Mode.SINGLE, "");
         return file;
     }
 
@@ -36,10 +36,16 @@ final class AutonomyFile implements AutoCloseable {
         return path;
     }
 
-    /** Writes the state; a write that fails leaves the last state written, which the hook then keeps reading. */
-    void write(boolean on) {
+    /**
+     * Writes the file in one step: line 1 is {@code on} for Team and {@code off} for Single, ended by a newline; line 2 is the engine's {@code line},
+     * with no newline after it, and a null or empty {@code line} leaves the one-line file. The hook reads line 1 as the state and shows the rest.
+     * A write that fails leaves the last content written, which the hook then keeps reading.
+     */
+    void write(org.jawata.mcp.execution.Mode mode, String line) {
         try {
-            Files.writeString(path, on ? "on" : "off");
+            // line 1 is the state with its newline; line 2 is the engine's line with nothing after it, and no line leaves the one-line file
+            String state = (mode == org.jawata.mcp.execution.Mode.TEAM ? "on" : "off") + "\n";
+            Files.writeString(path, line == null || line.isEmpty() ? state : state + line);
         } catch (IOException ignored) {
             // the hook keeps the last state it could read
         }

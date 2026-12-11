@@ -136,7 +136,7 @@ class AHiredSessionsToolListHoldsOnlyItsRolesToolsTest {
     @Test
     @DisplayName("main's list still follows its switch: with autocontinue on the shell is left out and the rest is sent")
     void mainsListStillFollowsItsSwitch() throws Exception {
-        PrincipalGrant.set(MAINS_KEY, true);
+        PrincipalGrant.set(MAINS_KEY, org.jawata.mcp.execution.Mode.TEAM);
 
         Set<String> listed = listedFor(MAINS_KEY);
 

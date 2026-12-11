@@ -374,14 +374,14 @@ class ShellToolTest {
         }
         try {
             ToolResponse unknown = asCaller(key, command("echo hi"));
-            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
             ToolResponse write = asCaller(key, in(work, "echo class Foo > Foo.java"));
             ToolResponse search = asCaller(key, in(work, (WINDOWS ? "findstr" : "grep") + " class Foo.java"));
             ToolResponse commit = asCaller(key, in(work, "git add Foo.java && git commit -q -m main-commits"));
             ToolResponse push = asCaller(key, in(work, "git push -q origin HEAD:refs/heads/pushed"));
             ToolResponse wider = asCaller(key, in(work, "bash build/run-suite.sh"));
             ToolResponse remoteLog = new ShellTool().execute(command("git --git-dir=remote.git log --oneline pushed"));
-            org.jawata.mcp.execution.PrincipalGrant.set(key, true);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.TEAM);
             ToolResponse on = asCaller(key, command("echo hi"));
             ToolResponse pm = asCaller("plan-m2-shell-pm", command("echo hi"));
             assertAll(
@@ -410,11 +410,11 @@ class ShellToolTest {
             ToolResponse unknown = asCaller(key, command("echo hi"));
             org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
             ToolResponse single = asCaller(key, command("echo hi"));
-            org.jawata.mcp.execution.PrincipalGrant.set(key, false);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.SINGLE);
             ToolResponse off = asCaller(key, command("echo hi"));
             org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.TEAM);
             ToolResponse team = asCaller(key, command("echo hi"));
-            org.jawata.mcp.execution.PrincipalGrant.set(key, true);
+            org.jawata.mcp.execution.PrincipalGrant.set(key, org.jawata.mcp.execution.Mode.TEAM);
             ToolResponse on = asCaller(key, command("echo hi"));
             assertAll(
                 () -> assertEquals("SHELL_NOT_ALLOWED", code(unknown), "main with no mode known ran the shell"),

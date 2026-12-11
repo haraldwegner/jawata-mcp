@@ -558,7 +558,7 @@ public final class PrincipalBrain implements AgentBrain {
         // 28h-bugfixes 1a M2 (Decision F): that holds while autocontinue is on; switched off, main works itself and its edits are its work.
         // A consultant changes nothing either (28h-bugfixes 1a M7); a brain that keeps its own editor has its code put back the same way.
         String correction = consult ? putBackCode(census, outcome.toolCalls())
-            : !autonomy ? "" : String.join("\n\n", java.util.stream.Stream.of(OwnWrites.correction(OwnWrites.flags(outcome.toolCalls())),
+            : mode != org.jawata.mcp.execution.Mode.TEAM ? "" : String.join("\n\n", java.util.stream.Stream.of(OwnWrites.correction(OwnWrites.flags(outcome.toolCalls())),
                 putBackCode(census, outcome.toolCalls())).filter(text -> !text.isEmpty()).toList());
         if (!correction.isEmpty()) {
             chunks.accept("\n\n" + correction);
@@ -660,15 +660,15 @@ public final class PrincipalBrain implements AgentBrain {
                 comeInto(comingIn);
             }
             if (conversation == null || !conversation.alive()) {
-                boolean on = autonomy;
+                boolean on = mode == org.jawata.mcp.execution.Mode.TEAM;
                 if (consult) {
                     org.jawata.mcp.execution.ConsultAccess.mark(sessionKey);
                 } else {
-                    org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, on);
+                    org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, mode);
                 }
                 AcpBrainSession.Conversation started = AcpBrainSession.Conversation.start(host, program.get(), siteWithAutonomyFile(),
                     self == null ? null : self.forSession(sessionKey), consult ? engineTools : org.jawata.mcp.execution.PrincipalGrant.mainTools(on
-                        ? hirer.allowlist("main", engineTools) : engineTools, on), resume, ceilings,
+                        ? hirer.allowlist("main", engineTools) : engineTools, mode), resume, ceilings,
                     consult || on ? AcpBrainSession.OwnTools.WITHHELD : AcpBrainSession.OwnTools.KEPT);
                 // 28h D57 (j), now with autocontinue on: the principal changes no code, so its brain's own editors and shell are withheld, for any
                 // brain. Off (28h-bugfixes 1a M2, Decision F), it keeps its editors and the engine's shell, and its own shell stays withheld.
@@ -936,8 +936,11 @@ public final class PrincipalBrain implements AgentBrain {
         }
     }
 
-    /** The chat's autocontinue state as last told (D57 (m)); written into {@link #autonomyFile} for the hook inside the brain's process. */
-    private volatile boolean autonomy;
+    /** The chat's mode as last told (28i 1.5 (d) D1a; team is what the autocontinue grant was, D57 (m)); written into {@link #autonomyFile} for the hook inside the brain's process. */
+    private volatile org.jawata.mcp.execution.Mode mode = org.jawata.mcp.execution.Mode.SINGLE;
+
+    /** The engine's line as last told (28i 1.5 (e) D2a-1), written under the state in {@link #autonomyFile}; empty until told, and then the file is one line. */
+    private volatile String autonomyLine = "";
 
     /** Whether the switch moved since the conversation opened, so the next turn reopens it with the other tools (28h-bugfixes 1a M2). */
     private volatile boolean toolsChanged;
@@ -949,13 +952,14 @@ public final class PrincipalBrain implements AgentBrain {
     private HeldFilesFile heldFiles;
 
     @Override
-    public void autonomyChanged(boolean on) {
+    public void autonomyChanged(org.jawata.mcp.execution.Mode mode, String line) {
         synchronized (starting) {
-            toolsChanged = toolsChanged || autonomy != on;
-            autonomy = on;
-            org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, on);
+            toolsChanged = toolsChanged || this.mode != mode;
+            this.mode = mode;
+            this.autonomyLine = line == null ? "" : line;
+            org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, mode);
             if (autonomyFile != null) {
-                autonomyFile.write(on);
+                autonomyFile.write(mode, autonomyLine);
             }
         }
     }
@@ -964,7 +968,7 @@ public final class PrincipalBrain implements AgentBrain {
     private HireSite siteWithAutonomyFile() throws IOException {
         if (autonomyFile == null) {
             autonomyFile = AutonomyFile.create();
-            autonomyFile.write(autonomy);
+            autonomyFile.write(mode, autonomyLine);
         }
         if (heldFiles == null) {
             heldFiles = HeldFilesFile.following(org.jawata.mcp.execution.HireRegistry.shared());

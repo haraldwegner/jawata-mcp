@@ -81,7 +81,7 @@ class PrincipalBrainTest {
     @DisplayName("28h Stage 27 (z2), autocontinue on: an edit of the main seat's own editor on a file that is not a document is corrected in the chat, and an edit of a document is not")
     void anOwnEditOutsideTheDocumentsIsCorrectedInTheChat() throws Exception {
         PrincipalBrain brain = brain(Optional.of(fake));
-        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
+        brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, ""); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
         try {
             String code = ask(brain, "OWNEDIT:/p/Foo.java", new ArrayList<>());
             String document = ask(brain, "OWNEDIT:/p/notes.md", new ArrayList<>());
@@ -98,7 +98,7 @@ class PrincipalBrainTest {
     @DisplayName("C27 audit (z2), autocontinue on: the correction of an own code edit is also told to the brain at its next turn, once, and a document edit leaves nothing to tell")
     void theOwedCorrectionIsToldToTheBrainAtItsNextTurn() throws Exception {
         PrincipalBrain brain = brain(Optional.of(fake));
-        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
+        brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, ""); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
         try {
             ask(brain, "OWNEDIT:/p/Foo.java", new ArrayList<>());
             String next = ask(brain, "ASKCORRECTION", new ArrayList<>());
@@ -138,7 +138,7 @@ class PrincipalBrainTest {
         git(dir, "add", "src/Foo.java", "notes.md", "table.csv");
         git(dir, "commit", "-q", "-m", "base");
         PrincipalBrain brain = brain(Optional.of(fake));
-        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
+        brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, ""); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
         try {
             String code = ask(brain, "OWNWRITE:" + foo, new ArrayList<>());
             String told = ask(brain, "ASKCORRECTION", new ArrayList<>());
@@ -169,7 +169,7 @@ class PrincipalBrainTest {
         git(dir, "add", "src/Foo.java", "src/Bar.java");
         git(dir, "commit", "-q", "-m", "base");
         PrincipalBrain brain = brain(Optional.of(fake));
-        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
+        brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, ""); // 28h-bugfixes 1a M2: main writes no code while autocontinue is on
         List<String> pieces = new ArrayList<>();
         try (org.jawata.mcp.execution.HireRegistry.Registration working =
                 org.jawata.mcp.execution.HireRegistry.shared().begin("developer", "z114 hire", "", "z114-key", Optional.empty())) {
@@ -565,7 +565,7 @@ class PrincipalBrainTest {
     @DisplayName("autocontinue on, the principal is a lead: its brain is refused a code-changing tool and allowed a reading one")
     void theLeadCannotChangeCode() {
         PrincipalBrain brain = brain(Optional.of(fake));
-        brain.autonomyChanged(true); // 28h-bugfixes 1a M2: off, main works itself
+        brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, ""); // 28h-bugfixes 1a M2: off, main works itself
 
         String changing = ask(brain, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
         String reading = ask(brain, "CALL:mcp__jawata__inspect", new ArrayList<>());
@@ -578,14 +578,120 @@ class PrincipalBrainTest {
     @DisplayName("28h D57 (j), autocontinue on: the principal changes no code with its brain's own tools either: they are asked to be left out, and its shell is refused")
     void thePrincipalsOwnEditorsAndShellAreWithheld() {
         PrincipalBrain asked = brain(Optional.of(fake));
-        asked.autonomyChanged(true);
+        asked.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "");
         PrincipalBrain shelled = brain(Optional.of(fake));
-        shelled.autonomyChanged(true);
+        shelled.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "");
         String withheld = ask(asked, "WITHHELD", new ArrayList<>());
         String shell = ask(shelled, "SHELL:ls", new ArrayList<>());
 
         assertTrue(withheld.contains("\"Edit\"") && withheld.contains("\"Write\"") && withheld.contains("\"Bash\""), withheld);
         assertEquals("permission:reject_once", shell);
+    }
+
+    @Test
+    @DisplayName("28i 1.5 (d) D1a: a brain told Mode.TEAM is a lead as the brain told true was: a code-changing tool is refused, a reading one allowed, its own editors and shell withheld")
+    void aBrainToldTeamIsALead() {
+        PrincipalBrain brain = brain(Optional.of(fake));
+        try {
+            brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "");
+            String changing = ask(brain, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            String reading = ask(brain, "CALL:mcp__jawata__inspect", new ArrayList<>());
+            String withheld = ask(brain, "WITHHELD", new ArrayList<>());
+            assertAll(
+                () -> assertEquals("permission:reject_once", changing),
+                () -> assertEquals("permission:allow_once", reading),
+                () -> assertTrue(withheld.contains("\"Edit\"") && withheld.contains("Bash"), withheld));
+        } finally {
+            brain.close();
+        }
+    }
+
+    @Test
+    @DisplayName("28i 1.5 (d) D1a: a brain told Mode.SINGLE works itself as the brain told false did: a jawata refactoring is allowed, its editors are kept, only its own shell stays withheld")
+    void aBrainToldSingleWorksItself() {
+        PrincipalBrain brain = brain(Optional.of(fake));
+        try {
+            brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "");
+            String asLead = ask(brain, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            brain.autonomyChanged(org.jawata.mcp.execution.Mode.SINGLE, "");
+            String changing = ask(brain, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            String withheld = ask(brain, "WITHHELD", new ArrayList<>());
+            assertAll(
+                () -> assertEquals("permission:reject_once", asLead, "CONTROL: told TEAM first, the brain was not a lead"),
+                () -> assertEquals("permission:allow_once", changing),
+                () -> assertTrue(withheld.contains("Bash") && !withheld.contains("\"Edit\""), withheld));
+        } finally {
+            brain.close();
+        }
+    }
+
+    @Test
+    @DisplayName("28i 1.5 (d) D1a: the mode, not the history, decides: told TEAM then SINGLE a brain ends as one never granted, told SINGLE then TEAM it ends as a lead")
+    void theModeAndNotTheHistoryDecides() {
+        PrincipalBrain neverGranted = brain(Optional.of(fake));
+        PrincipalBrain teamThenSingle = brain(Optional.of(fake));
+        PrincipalBrain singleThenTeam = brain(Optional.of(fake));
+        try {
+            teamThenSingle.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "");
+            String teamFirst = ask(teamThenSingle, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            teamThenSingle.autonomyChanged(org.jawata.mcp.execution.Mode.SINGLE, "");
+            singleThenTeam.autonomyChanged(org.jawata.mcp.execution.Mode.SINGLE, "");
+            singleThenTeam.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "");
+            String neverRename = ask(neverGranted, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            String neverWithheld = ask(neverGranted, "WITHHELD", new ArrayList<>());
+            String endedRename = ask(teamThenSingle, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            String endedWithheld = ask(teamThenSingle, "WITHHELD", new ArrayList<>());
+            String leadRename = ask(singleThenTeam, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
+            String leadWithheld = ask(singleThenTeam, "WITHHELD", new ArrayList<>());
+            assertAll(
+                () -> assertEquals("permission:reject_once", teamFirst, "CONTROL: told TEAM, the brain was not a lead"),
+                () -> assertEquals(neverRename, endedRename, "TEAM then SINGLE does not end as a brain never granted"),
+                () -> assertEquals(neverWithheld, endedWithheld, "TEAM then SINGLE keeps what a brain never granted keeps"),
+                () -> assertEquals("permission:reject_once", leadRename, "SINGLE then TEAM does not end as a lead"),
+                () -> assertTrue(leadWithheld.contains("\"Edit\"") && leadWithheld.contains("Bash"), leadWithheld));
+        } finally {
+            neverGranted.close();
+            teamThenSingle.close();
+            singleThenTeam.close();
+        }
+    }
+
+    @Test
+    @DisplayName("28i 1.5 (d) D1a: the file the hook inside the brain reads holds on once the brain is told Mode.TEAM and off once it is told Mode.SINGLE, as it held for true and false")
+    void theHookFileFollowsTheMode() throws Exception {
+        PrincipalBrain brain = brain(Optional.of(fake));
+        try {
+            String named = ask(brain, "ENVOF:JAWATA_AUTONOMY_FILE", new ArrayList<>());
+            assertFalse("unset".equals(named), "CONTROL: the brain's process was not told the state file");
+            Path file = Path.of(named);
+            // 28i 1.5 (e) D2a-1, changed: the file is two lines now (line 1 the state, line 2 the engine's line, no newline after it), so it is read whole,
+            // not stripped; the brain told no line yet keeps the one-line file it held before
+            String start = Files.readString(file);
+            brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "Team, no run");
+            String team = Files.readString(file);
+            brain.autonomyChanged(org.jawata.mcp.execution.Mode.SINGLE, "Single, no run");
+            String single = Files.readString(file);
+            assertAll(
+                () -> assertEquals("off\n", start, "a brain never told anything grants nothing"),
+                () -> assertEquals("on\nTeam, no run", team),
+                () -> assertEquals("off\nSingle, no run", single));
+        } finally {
+            brain.close();
+        }
+    }
+
+    @Test
+    @DisplayName("28i 1.5 (e) D2a-1: a brain told its mode and line before its process starts has the file made with both lines when it starts")
+    void theFileMadeOnFirstUseHoldsTheLineLastTold() throws Exception {
+        PrincipalBrain brain = brain(Optional.of(fake));
+        try {
+            brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "Team, no run");
+            String named = ask(brain, "ENVOF:JAWATA_AUTONOMY_FILE", new ArrayList<>());
+            assertFalse("unset".equals(named), "CONTROL: the brain's process was not told the state file");
+            assertEquals("on\nTeam, no run", Files.readString(Path.of(named)));
+        } finally {
+            brain.close();
+        }
     }
 
     @Test
@@ -1056,12 +1162,12 @@ class PrincipalBrainTest {
         git(dir, "commit", "-q", "-m", "base");
         PrincipalBrain brain = brain(Optional.of(fake));
         try {
-            brain.autonomyChanged(false);
+            brain.autonomyChanged(org.jawata.mcp.execution.Mode.SINGLE, "");
             String code = ask(brain, "OWNWRITE:" + foo, new ArrayList<>());
             String withheldOff = ask(brain, "WITHHELD", new ArrayList<>());
             String renameOff = ask(brain, "CALL:mcp__jawata__rename_symbol", new ArrayList<>());
             String ownShellOff = ask(brain, "SHELL:ls", new ArrayList<>());
-            brain.autonomyChanged(true);
+            brain.autonomyChanged(org.jawata.mcp.execution.Mode.TEAM, "");
             String withheldOn = ask(brain, "WITHHELD", new ArrayList<>());
             assertAll(
                 () -> assertEquals("changed by the brain\n", Files.readString(foo), "main's code write was put back with autocontinue off"),

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** 1.4c-1 instruction 2: the snapshot of the record, format 1, counted from the record and the ledger and never written. */
 class ProjectSnapshotTest {
@@ -83,6 +84,44 @@ class ProjectSnapshotTest {
         assertTrue(run.has("chat") && run.path("chat").isNull());
         assertFalse(run.path("paused").asBoolean(true));
         assertEquals("team", run.path("mode").asText());
+    }
+
+    @Test
+    @DisplayName("a run block of chat chat-1, paused, mode single is written into run as given")
+    void theRunBlockIsWrittenAsGiven() {
+        JsonNode run = ProjectSnapshot.of(ProjectRecord.inMemory(), new ProjectSnapshot.RunBlock("chat-1", true, "single")).path("run");
+
+        assertEquals("chat-1", run.path("chat").asText());
+        assertTrue(run.path("paused").asBoolean());
+        assertEquals("single", run.path("mode").asText());
+    }
+
+    @Test
+    @DisplayName("a run block without a chat writes the json null for chat, and the whole text equals the one-argument form")
+    void aRunBlockWithoutAChatIsThePlaceholder() {
+        ProjectRecord record = scenario();
+
+        JsonNode run = ProjectSnapshot.of(record, new ProjectSnapshot.RunBlock(null, false, "team")).path("run");
+
+        assertTrue(run.has("chat") && run.path("chat").isNull());
+        assertEquals("{\"chat\":null,\"paused\":false,\"mode\":\"team\"}", run.toString());
+        assertEquals(ProjectSnapshot.of(record).toString(), ProjectSnapshot.of(record, new ProjectSnapshot.RunBlock(null, false, "team")).toString());
+    }
+
+    @Test
+    @DisplayName("apart from run, a snapshot with a run block equals the one-argument snapshot of a record that has stages")
+    void apartFromRunTheSnapshotIsTheSame() {
+        ProjectRecord record = scenario();
+
+        ObjectNode plain = ProjectSnapshot.of(record);
+        ObjectNode given = ProjectSnapshot.of(record, new ProjectSnapshot.RunBlock("chat-1", true, "single"));
+
+        assertEquals("chat-1", given.path("run").path("chat").asText());
+        assertEquals(1, given.path("sprints").size());
+        assertEquals(3, given.path("sprints").get(0).path("stages").size());
+        plain.remove("run");
+        given.remove("run");
+        assertEquals(plain.toString(), given.toString());
     }
 
     @Test

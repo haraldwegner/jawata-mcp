@@ -67,7 +67,7 @@ class TurnBoundaryUnownedPlanTest {
 
     private static PrincipalSession grantedSession() {
         PrincipalSession session = new PrincipalSession("s1", "/w", false);
-        session.setAutonomy(Channel.HOST, true);
+        session.setMode(Channel.HOST, org.jawata.mcp.execution.Mode.TEAM);
         return session;
     }
 

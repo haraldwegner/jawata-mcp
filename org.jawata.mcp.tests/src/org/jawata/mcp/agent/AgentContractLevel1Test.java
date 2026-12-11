@@ -205,19 +205,6 @@ class AgentContractLevel1Test {
                         out.add(at + ": option " + id + ": type is " + option.get("type") + ", not \"select\"");
                     }
                 }
-                if (id.equals("autonomy")) {
-                    List<String> values = new ArrayList<>();
-                    option.path("options").forEach(choice -> values.add(choice.path("value").asText()));
-                    if (!"select".equals(option.path("type").asText(null))) {
-                        out.add(at + ": option autonomy: type is " + option.get("type") + ", not \"select\"");
-                    }
-                    if (!values.equals(List.of("off", "on"))) {
-                        out.add(at + ": option autonomy: values are " + values + ", not [off, on]");
-                    }
-                    if (!List.of("off", "on").contains(option.path("currentValue").asText())) {
-                        out.add(at + ": option autonomy: currentValue " + option.get("currentValue") + " is not one of off, on");
-                    }
-                }
             }
             String method = msg.path("method").asText(null);
             if (method != null && method.startsWith("_jawata/")) {
@@ -515,6 +502,33 @@ class AgentContractLevel1Test {
         assertNotNull(option, answer.toString());
         assertEquals("claude-code", option.path("currentValue").asText());
         assertEquals("model", option.path("category").asText());
+    }
+
+    @Test
+    @DisplayName("D1b-2c: the engine's option list holds the select mode with the values team and single reading single, and offers no option autonomy")
+    void theEngineOffersModeAsASelectAndNoAutonomy() {
+        Wire wire = new Wire(List.of());
+        JsonNode options = wire.lines.stream()
+            .filter(line -> line.dir().equals("recv") && line.msg().path("id").asInt(-1) == 1 && line.msg().path("result").has("configOptions"))
+            .map(line -> line.msg().path("result").path("configOptions")).findFirst().orElseThrow();
+        JsonNode mode = null;
+        boolean autonomyOffered = false;
+        for (JsonNode option : options) {
+            if (option.path("id").asText().equals("mode")) {
+                mode = option;
+            }
+            if (option.path("id").asText().equals("autonomy")) {
+                autonomyOffered = true;
+            }
+        }
+
+        assertNotNull(mode, "the session offers no option mode: " + options);
+        List<String> values = new ArrayList<>();
+        mode.path("options").forEach(choice -> values.add(choice.path("value").asText()));
+        assertEquals("select", mode.path("type").asText(), options.toString());
+        assertEquals(List.of("team", "single"), values, options.toString());
+        assertEquals("single", mode.path("currentValue").asText(), options.toString());
+        assertFalse(autonomyOffered, "the session still offers the option autonomy: " + options);
     }
 
     @Test

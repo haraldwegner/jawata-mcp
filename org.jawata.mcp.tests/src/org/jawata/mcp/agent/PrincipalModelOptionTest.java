@@ -327,12 +327,12 @@ class PrincipalModelOptionTest {
         throw new AssertionError("no principal brain option in " + answer);
     }
 
-    /** What a later build shows: the brain option in the answer to the person switching autonomy on in the session {@code server} opened. */
+    /** What a later build shows: the brain option in the answer to the person setting the option mode to team in the session {@code server} opened. */
     private static JsonNode brainOptionOfALaterBuild(AcpServer server, List<JsonNode> received) {
         String session = received.stream().filter(m -> m.has("result") && m.path("result").has("sessionId")).findFirst().orElseThrow()
             .path("result").path("sessionId").asText();
         server.receive(JsonRpcMessage.request(7, "session/set_config_option", JSON.createObjectNode()
-            .put("sessionId", session).put("configId", AcpServer.AUTONOMY).put("value", "on")));
+            .put("sessionId", session).put("configId", AcpServer.MODE).put("value", "team")));
         return brainOptionAnsweredTo(received, 7);
     }
 

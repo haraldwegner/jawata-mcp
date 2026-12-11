@@ -28,9 +28,9 @@ class TurnBoundaryBackstopTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    private static PrincipalSession session(boolean autonomy) {
+    private static PrincipalSession session(boolean team) {
         PrincipalSession session = new PrincipalSession("s1", "/w", false);
-        session.setAutonomy(Channel.HOST, autonomy);
+        session.setMode(Channel.HOST, team ? org.jawata.mcp.execution.Mode.TEAM : org.jawata.mcp.execution.Mode.SINGLE);
         return session;
     }
 

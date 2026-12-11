@@ -29,13 +29,36 @@ public final class ProjectSnapshot {
     }
 
     /**
-     * The snapshot of the record, as it is now. The record is read under its own lock, so the snapshot shows one state; nothing is written and no
-     * listener is told.
+     * The run block of the snapshot: the chat that runs (null when none), whether the run is paused, and the mode of the chat. Strings only, so that
+     * this package depends neither on the agent nor on the execution package.
+     *
+     * @param chat   the id of the chat that runs, or null when no chat runs
+     * @param paused whether the run is paused
+     * @param mode   the mode of the chat as the page shows it, such as {@code "team"} or {@code "single"}
+     */
+    public record RunBlock(String chat, boolean paused, String mode) {
+    }
+
+    /**
+     * The snapshot of the record, as it is now, with the placeholder run block: no chat, not paused, team. The record is read under its own lock, so
+     * the snapshot shows one state; nothing is written and no listener is told.
      *
      * @param record the record to project; it is only read
      * @return the snapshot, with {@code "format": 1}
      */
     public static ObjectNode of(ProjectRecord record) {
+        return of(record, new RunBlock(null, false, "team"));
+    }
+
+    /**
+     * The snapshot of the record, as it is now, with the given run block in {@code run}. Apart from {@code run} it equals {@link #of(ProjectRecord)}.
+     * The record is read under its own lock, so the snapshot shows one state; nothing is written and no listener is told.
+     *
+     * @param record the record to project; it is only read
+     * @param run    the run block to write into {@code run}
+     * @return the snapshot, with {@code "format": 1}
+     */
+    public static ObjectNode of(ProjectRecord record, RunBlock run) {
         synchronized (record) {
             Map<PlanId, PlanLedger.PlanView> held = StageProgress.held(record);
             ObjectNode snapshot = PlanLedger.JSON.createObjectNode();
@@ -80,8 +103,14 @@ public final class ProjectSnapshot {
             notYet.put("count", loose.size());
             ArrayNode looseRows = notYet.putArray("plans");
             loose.forEach(id -> planRow(looseRows.addObject(), record, held, id));
-            // The run is filled by 1.5 (the chat that runs, paused or not, Team or Single); until then it says no chat, not paused, team.
-            snapshot.putObject("run").putNull("chat").put("paused", false).put("mode", "team");
+            // The run: the chat that runs (null when none), paused or not, Team or Single.
+            ObjectNode runNode = snapshot.putObject("run");
+            if (run.chat() == null) {
+                runNode.putNull("chat");
+            } else {
+                runNode.put("chat", run.chat());
+            }
+            runNode.put("paused", run.paused()).put("mode", run.mode());
             ArrayNode history = snapshot.putArray("history");
             List<ProjectRecord.CommandEntry> commands = record.history();
             for (ProjectRecord.CommandEntry entry : commands.subList(Math.max(0, commands.size() - HISTORY_SHOWN), commands.size())) {

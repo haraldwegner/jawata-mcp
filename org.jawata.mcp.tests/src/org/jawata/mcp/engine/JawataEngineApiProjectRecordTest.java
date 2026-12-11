@@ -70,7 +70,7 @@ class JawataEngineApiProjectRecordTest {
 
         assertEquals(1, answer.path("result").path("format").asInt(), answer.toString());
         assertEquals("28j", answer.path("result").path("sprints").get(0).path("name").asText());
-        assertEquals(ProjectSnapshot.of(record).toString(), answer.path("result").toString());
+        assertEquals(ProjectSnapshot.of(record, new ProjectSnapshot.RunBlock(null, false, "single")).toString(), answer.path("result").toString());
     }
 
     @Test

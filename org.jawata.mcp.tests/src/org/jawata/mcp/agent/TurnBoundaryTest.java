@@ -69,10 +69,20 @@ class TurnBoundaryTest {
         return new TurnBoundary(agentsLedger(ledger), new AttemptLedger(), s -> false, s -> java.util.Optional.empty(), record);
     }
 
-    private static PrincipalSession session(boolean autonomy) {
+    private static PrincipalSession session(boolean team) {
         PrincipalSession session = new PrincipalSession("s1", "/w", false);
-        session.setAutonomy(Channel.HOST, autonomy);
+        session.setMode(Channel.HOST, team ? org.jawata.mcp.execution.Mode.TEAM : org.jawata.mcp.execution.Mode.SINGLE);
         return session;
+    }
+
+    /** The option {@code mode} among {@code options}, the list an answer or an update carries, or a missing node when it is not there. */
+    private static JsonNode modeOptionOf(JsonNode options) {
+        for (JsonNode option : options) {
+            if ("mode".equals(option.path("id").asText())) {
+                return option;
+            }
+        }
+        return JSON.missingNode();
     }
 
     /** What the agent said to the chat so far, as the chat shows it. */
@@ -88,7 +98,7 @@ class TurnBoundaryTest {
     }
 
     /**
-     * Waits for the turn that switching autonomy on starts by itself (28h z99) to say {@code marker}, then lets it finish. The turn runs on the
+     * Waits for the turn that the person's command {@code run} starts by itself to say {@code marker}, then lets it finish. The turn runs on the
      * server's own thread, so what the brain was asked is counted only after it has ended.
      */
     private static void awaitSaid(List<JsonNode> said, String marker) throws InterruptedException {
@@ -96,7 +106,7 @@ class TurnBoundaryTest {
         while (!textSaid(said).contains(marker) && System.currentTimeMillis() < end) {
             Thread.sleep(25);
         }
-        assertTrue(textSaid(said).contains(marker), "the turn that switching autonomy on starts never said '" + marker + "': " + textSaid(said));
+        assertTrue(textSaid(said).contains(marker), "the run's turn never said '" + marker + "': " + textSaid(said));
         Thread.sleep(200);
     }
 
@@ -246,7 +256,7 @@ class TurnBoundaryTest {
     /** One agent connection with a brain that answers {@code says}, and optionally flips the person's switch during its first turn. */
     private static final class Run {
 
-        // the turn that switching autonomy on starts runs on the server's own thread, so what it records is read from another
+        // the turn that the command run starts runs on the server's own thread, so what it records is read from another
         final List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<String> brainSaw = new java.util.concurrent.CopyOnWriteArrayList<>();
         /** What the brain was told of the grant, in order (true = on). */
@@ -271,14 +281,14 @@ class TurnBoundaryTest {
                         throw new AssertionError("the loop did not stop: the brain has been prompted " + brainSaw.size() + " times");
                     }
                     if (switchedOnDuringTurn) {
-                        self[0].receive(set(100 + brainSaw.size(), "on"), Channel.HOST);
+                        self[0].receive(set(100 + brainSaw.size(), "team"), Channel.HOST);
                     }
                     chunks.accept(says);
                 }
 
                 @Override
-                public void autonomyChanged(boolean on) {
-                    told.add(on);
+                public void autonomyChanged(org.jawata.mcp.execution.Mode mode, String line) {
+                    told.add(mode == org.jawata.mcp.execution.Mode.TEAM);
                 }
             };
             server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOver(ledger, record), AgentRecorder.off(), null);
@@ -291,19 +301,21 @@ class TurnBoundaryTest {
             }
         }
 
+        /** The request that sets the option {@code mode} (team or single) to {@code value}. */
         JsonRpcMessage set(int id, String value) {
             return JsonRpcMessage.request(id, "session/set_config_option",
-                JSON.createObjectNode().put("sessionId", session).put("configId", "autonomy").put("value", value));
+                JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", value));
         }
 
-        JsonNode setAutonomy(String value, Channel from) {
-            return call(7, set(7, value), from);
-        }
-
-        /** The person's own end of the grant: the option {@code mode} set to {@code value} (team or single). */
+        /** The person's own end of the grant: the option {@code mode} set to {@code value} (team or single), sent on {@code from}. */
         JsonNode setMode(String value, Channel from) {
-            return call(8, JsonRpcMessage.request(8, "session/set_config_option",
-                JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", value)), from);
+            return call(8, set(8, value), from);
+        }
+
+        /** The person puts the chat in Team and sends the command {@code run}: the run's turn starts by itself, on the server's own thread. */
+        void switchOn() {
+            setMode("team", Channel.HOST);
+            ServerRunFixture.runCommandOn(server, session);
         }
 
         JsonNode prompt(String text) {
@@ -322,7 +334,7 @@ class TurnBoundaryTest {
             return textSaid(said);
         }
 
-        /** Waits for the turn that switching autonomy on starts to end: two resumptions, then the step is reported as unable to move (28hb-134). */
+        /** Waits for the turn that the command run starts to end: two resumptions, then the step is reported as unable to move (28hb-134). */
         void awaitTurnEnd() throws InterruptedException {
             awaitSaid(said, CANNOT_MOVE);
             for (int i = 0; i < 100 && brainSaw.size() < 3; i++) {
@@ -354,23 +366,42 @@ class TurnBoundaryTest {
 
         assertEquals("end_turn", result.path("result").path("stopReason").asText());
         assertEquals(3, run.brainSaw.size(), "one turn and two resumptions: " + run.brainSaw);
-        assertTrue(run.brainSaw.get(1).startsWith("[jawata] autonomy: on"), "the state was not re-asserted: " + run.brainSaw.get(1));
+        assertTrue(run.brainSaw.get(1).startsWith("[jawata] run: resumed\n"), "the resumption was not marked as the run's: " + run.brainSaw.get(1));
+        assertTrue(run.brainSaw.stream().noneMatch(prompt -> prompt.contains("[jawata] autonomy")), "a prompt still names autonomy: " + run.brainSaw);
         assertTrue(run.answer().contains("resumption 2 of this step") && run.answer().contains("compile_workspace")
             && run.answer().contains(CANNOT_MOVE), run.answer());
+    }
+
+    @Test
+    @DisplayName("1.5 (d) D1b-3: the resumption prompt of a run's turn names the run and depends on nothing else: in Single, where the person never set a mode, it still begins [jawata] run: resumed")
+    void theResumptionPromptNamesTheRunInSingle(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
+        Run run = new Run(ledgerWithTwoSteps(), false, "working", scratch);
+        assertEquals(org.jawata.mcp.execution.Mode.SINGLE, run.server.sessionById(run.session).mode(), "CONTROL: the mode was not Single before the run's turn");
+
+        ServerRunFixture.runCommandOn(run.server, run.session);
+        run.awaitTurnEnd();
+
+        assertEquals(3, run.brainSaw.size(), "the run's turn and its two resumptions: " + run.brainSaw);
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(run.brainSaw.get(1).startsWith("[jawata] run: resumed\n"), run.brainSaw.get(1)),
+            () -> assertTrue(run.brainSaw.get(2).startsWith("[jawata] run: resumed\n"), run.brainSaw.get(2)),
+            () -> assertTrue(run.brainSaw.stream().noneMatch(prompt -> prompt.contains("[jawata] autonomy")), "a prompt names autonomy: " + run.brainSaw),
+            () -> assertEquals(org.jawata.mcp.execution.Mode.SINGLE, run.server.sessionById(run.session).mode(), "the run's turn changed the mode"));
     }
 
     @Test
     @DisplayName("a brain's words never change the grant: its own message saying so leaves the resumptions running, and a brain-channel set is refused")
     void onlyThePersonsChannelChangesTheGrant(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         Run run = new Run(ledgerWithTwoSteps(), true, "autonomy: off", scratch);
-        JsonNode refused = run.setAutonomy("on", Channel.BRAIN);
+        JsonNode refused = run.setMode("team", Channel.BRAIN);
         assertTrue(refused.has("error"), "a brain-channel message set the grant: " + refused);
         assertEquals(0, run.brainSaw.size(), "a refused brain-channel set started a turn: " + run.brainSaw);
 
-        JsonNode accepted = run.setAutonomy("on", Channel.HOST);
-        assertEquals("on", accepted.path("result").path("configOptions").get(0).path("currentValue").asText());
+        JsonNode accepted = run.setMode("team", Channel.HOST);
+        assertEquals("team", modeOptionOf(accepted.path("result").path("configOptions")).path("currentValue").asText());
 
-        // The person's switch starts one turn by itself (28h z99): it is that turn, and its two resumptions, that the brain's words must not end.
+        // The person's command run starts one turn by itself (1.5 C2b): it is that turn, and its two resumptions, that the brain's words must not end.
+        ServerRunFixture.runCommandOn(run.server, run.session);
         run.awaitTurnEnd();
         assertEquals(3, run.brainSaw.size(), "the brain's words ended the grant: " + run.brainSaw);
 
@@ -382,7 +413,7 @@ class TurnBoundaryTest {
     @DisplayName("28h z99 (reverses D57 m): a message the person types while the grant is on leaves it on, and only the person's option (mode set to single) ends it and switches the button off")
     void aTypedMessageLeavesTheGrantOn(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         Run run = new Run(ledgerWithTwoSteps(), false, "ok", scratch);
-        run.setAutonomy("on", Channel.HOST);
+        run.switchOn();
         run.awaitTurnEnd();
         assertEquals(3, run.brainSaw.size(), "CONTROL: the switch-on did not start one turn and its two resumptions: " + run.brainSaw);
 
@@ -390,8 +421,8 @@ class TurnBoundaryTest {
 
         assertFalse(run.answer().contains("Autonomy ended"), "a typed message ended the grant: " + run.answer());
         assertTrue(run.said.stream().noneMatch(m -> "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText())
-            && "off".equals(m.path("params").path("update").path("configOptions").get(0).path("currentValue").asText())),
-            "a typed message switched the button off: " + run.said);
+            && "single".equals(modeOptionOf(m.path("params").path("update").path("configOptions")).path("currentValue").asText())),
+            "a typed message switched the mode to single: " + run.said);
         assertEquals("Fix", run.brainSaw.get(3), "the brain was told something else than the message, or that the grant ended: " + run.brainSaw);
         assertEquals(6, run.brainSaw.size(), "the grant stood and the person's word started the count again, so the loop resumed the brain twice"
             + " after the message: " + run.brainSaw);
@@ -400,10 +431,10 @@ class TurnBoundaryTest {
         // next message ("Next" below) pauses the run in Single after the brain has answered it, so the verdict stays "not resumed"
         run.setMode("single", Channel.HOST);
 
-        // the option's own answer carries the whole list: its first entry is the button
-        assertTrue(run.said.stream().anyMatch(m -> "off".equals(m.path("result").path("configOptions").path(0).path("currentValue").asText())),
-            "the person's option (mode single) did not switch the button off: " + run.said);
-        assertFalse(run.server.sessionById(run.session).autonomy(), "the person's option (mode single) did not end the grant");
+        // the option's own answer carries the whole list: the mode entry reads single
+        assertTrue(run.said.stream().anyMatch(m -> "single".equals(modeOptionOf(m.path("result").path("configOptions")).path("currentValue").asText())),
+            "the person's option (mode single) did not show the mode as single: " + run.said);
+        assertEquals(org.jawata.mcp.execution.Mode.SINGLE, run.server.sessionById(run.session).mode(), "the person's option (mode single) did not end the grant");
         assertEquals(Boolean.FALSE, run.told.get(run.told.size() - 1), "the brain was not told the grant ended: " + run.told);
         run.prompt("Next");
         assertEquals("Next", run.brainSaw.get(6), "the brain was told something else than the message: " + run.brainSaw.get(6));
@@ -412,7 +443,7 @@ class TurnBoundaryTest {
     }
 
     @Test
-    @DisplayName("D57 (m): the brain is told of every change of the grant, by the button and by the option mode, so the hook inside it obeys the same switch")
+    @DisplayName("D57 (m): the brain is told of every change of the grant, by the option mode set to team and set to single, so the hook inside it obeys the same switch")
     void theBrainIsToldOfEveryChangeOfTheGrant(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
         List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -424,8 +455,8 @@ class TurnBoundaryTest {
             }
 
             @Override
-            public void autonomyChanged(boolean on) {
-                told.add(on);
+            public void autonomyChanged(org.jawata.mcp.execution.Mode mode, String line) {
+                told.add(mode == org.jawata.mcp.execution.Mode.TEAM);
             }
         };
         // a step is open, so the grant the switch gives stands until the person ends it: with none open the engine would end it itself
@@ -439,12 +470,13 @@ class TurnBoundaryTest {
         told.clear();
 
         server.receive(JsonRpcMessage.request(2, "session/set_config_option",
-            JSON.createObjectNode().put("sessionId", session).put("configId", "autonomy").put("value", "on")), Channel.HOST);
+            JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", "team")), Channel.HOST);
+        ServerRunFixture.runCommandOn(server, session);
         awaitSaid(said, CANNOT_MOVE);
         server.receive(JsonRpcMessage.request(3, "session/set_config_option",
             JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", "single")), Channel.HOST);
 
-        assertEquals(List.of(true, false), told, "the brain was not told of the button's switch and of the option mode set to single");
+        assertEquals(List.of(true, false), told, "the brain was not told of the option mode set to team and set to single");
     }
 
     @Test
@@ -460,8 +492,8 @@ class TurnBoundaryTest {
             }
 
             @Override
-            public void autonomyChanged(boolean on) {
-                told.add(on);
+            public void autonomyChanged(org.jawata.mcp.execution.Mode mode, String line) {
+                told.add(mode == org.jawata.mcp.execution.Mode.TEAM);
             }
         };
         // a step is open, so the first session's grant stands after its switch-on: with none open the engine would end it itself
@@ -472,7 +504,8 @@ class TurnBoundaryTest {
         ServerRunFixture.offer(server, record);
         ServerRunFixture.runOn(server, first);
         server.receive(JsonRpcMessage.request(2, "session/set_config_option",
-            JSON.createObjectNode().put("sessionId", first).put("configId", "autonomy").put("value", "on")), Channel.HOST);
+            JSON.createObjectNode().put("sessionId", first).put("configId", "mode").put("value", "team")), Channel.HOST);
+        ServerRunFixture.runCommandOn(server, first);
         awaitSaid(said, CANNOT_MOVE);
         told.clear();
 
@@ -501,7 +534,6 @@ class TurnBoundaryTest {
         run.prompt("/autocontinue");
         assertEquals("/autocontinue", run.brainSaw.get(0), "a typed /autocontinue did not reach the brain as typed: " + run.brainSaw);
         org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue with the grant off",
-            () -> assertFalse(plain.autonomy(), "a typed /autocontinue switched the flag on"),
             () -> assertEquals(org.jawata.mcp.execution.Mode.SINGLE, plain.mode(), "a typed /autocontinue changed the mode"),
             () -> assertTrue(run.said.stream().noneMatch(m -> "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText())),
                 "a typed /autocontinue changed the button: " + run.said),
@@ -511,7 +543,6 @@ class TurnBoundaryTest {
         run.prompt("/autocontinue-off");
         assertEquals("/autocontinue-off", run.brainSaw.get(1), "a typed /autocontinue-off did not reach the brain as typed: " + run.brainSaw);
         org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue-off with the grant off",
-            () -> assertFalse(plain.autonomy(), "a typed /autocontinue-off changed the flag"),
             () -> assertEquals(org.jawata.mcp.execution.Mode.SINGLE, plain.mode(), "a typed /autocontinue-off changed the mode"),
             () -> assertFalse(run.answer().contains("Autonomy ended"), "a typed /autocontinue-off was answered as a switch: " + run.answer()),
             () -> assertFalse(run.told.contains(Boolean.TRUE), "the brain was told a grant began: " + run.told));
@@ -519,17 +550,17 @@ class TurnBoundaryTest {
         // with the grant ON, a typed /autocontinue-off does not end it, and a typed /autocontinue changes nothing either
         Run granted = new Run(ledgerWithTwoSteps(), false, "ok", scratch);
         PrincipalSession held = granted.server.sessionById(granted.session);
-        granted.setAutonomy("on", Channel.HOST);
+        granted.switchOn();
         granted.awaitTurnEnd();
         assertEquals(3, granted.brainSaw.size(), "CONTROL: the switch-on did not start one turn and its two resumptions: " + granted.brainSaw);
-        assertTrue(held.autonomy(), "CONTROL: the grant was not on");
+        assertEquals(org.jawata.mcp.execution.Mode.TEAM, held.mode(), "CONTROL: the mode was not Team");
         org.jawata.mcp.execution.Mode modeWhileGranted = held.mode();
         int toldWhenGranted = granted.told.size();
 
         granted.prompt("/autocontinue-off");
         assertEquals("/autocontinue-off", granted.brainSaw.get(3), "a typed /autocontinue-off did not reach the brain as typed: " + granted.brainSaw);
         org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue-off with the grant on",
-            () -> assertTrue(held.autonomy(), "a typed /autocontinue-off ended the grant"),
+            () -> assertEquals(org.jawata.mcp.execution.Mode.TEAM, held.mode(), "a typed /autocontinue-off ended the grant"),
             () -> assertEquals(modeWhileGranted, held.mode(), "a typed /autocontinue-off changed the mode"),
             () -> assertFalse(granted.answer().contains("Autonomy ended"), "a typed /autocontinue-off was answered as a switch: " + granted.answer()),
             () -> assertFalse(granted.told.subList(toldWhenGranted, granted.told.size()).contains(Boolean.FALSE),
@@ -539,7 +570,7 @@ class TurnBoundaryTest {
         granted.prompt("/autocontinue");
         assertEquals("/autocontinue", granted.brainSaw.get(promptsBefore),"a typed /autocontinue did not reach the brain as typed: " + granted.brainSaw);
         org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue with the grant on",
-            () -> assertTrue(held.autonomy(), "a typed /autocontinue changed the flag"),
+            () -> assertEquals(org.jawata.mcp.execution.Mode.TEAM, held.mode(), "a typed /autocontinue ended the grant"),
             () -> assertEquals(modeWhileGranted, held.mode(), "a typed /autocontinue changed the mode"));
     }
 
@@ -547,8 +578,8 @@ class TurnBoundaryTest {
     @DisplayName("a prompt that arrives on the hired agent's channel is not the person's word: it neither ends the grant nor restarts the tries")
     void aBrainChannelPromptIsNotThePersonsWord(@org.junit.jupiter.api.io.TempDir java.nio.file.Path scratch) throws InterruptedException {
         Run run = new Run(ledgerWithTwoSteps(), false, "working", scratch);
-        run.setAutonomy("on", Channel.HOST);
-        // the switch-on starts one turn by itself (28h z99) and spends the tries on the waiting step: one turn and two resumptions
+        run.switchOn();
+        // the run command starts one turn by itself (1.5 C2b) and spends the tries on the waiting step: one turn and two resumptions
         run.awaitTurnEnd();
         assertEquals(3, run.brainSaw.size(), "CONTROL: the switch-on did not start one turn and its two resumptions: " + run.brainSaw);
         ObjectNode params = JSON.createObjectNode().put("sessionId", run.session);
@@ -566,7 +597,7 @@ class TurnBoundaryTest {
         assertTrue(run.answer().contains(CANNOT_MOVE), "the grant did not stand, or the count was restarted: " + run.answer());
 
         run.setMode("single", Channel.HOST);
-        assertFalse(run.server.sessionById(run.session).autonomy(), "CONTROL: the person's own option (mode single) must still end the grant");
+        assertEquals(org.jawata.mcp.execution.Mode.SINGLE, run.server.sessionById(run.session).mode(), "CONTROL: the person's own option (mode single) must still end the grant");
         assertEquals(Boolean.FALSE, run.told.get(run.told.size() - 1), "CONTROL: the brain was not told the person's option ended the grant: " + run.told);
     }
 
@@ -594,8 +625,9 @@ class TurnBoundaryTest {
         ServerRunFixture.offer(server, record);
         ServerRunFixture.runOn(server, main);
         server.receive(JsonRpcMessage.request(2, "session/set_config_option",
-            JSON.createObjectNode().put("sessionId", main).put("configId", "autonomy").put("value", "on")), Channel.HOST);
-        // the switch-on starts the main conversation's own turn (28h z99): one turn and two resumptions
+            JSON.createObjectNode().put("sessionId", main).put("configId", "mode").put("value", "team")), Channel.HOST);
+        ServerRunFixture.runCommandOn(server, main);
+        // the run command starts the main conversation's own turn (1.5 C2b): one turn and two resumptions
         awaitSaid(said, CANNOT_MOVE);
         for (int i = 0; i < 100 && mainSaw.size() < 3; i++) {
             Thread.sleep(20);
@@ -653,9 +685,10 @@ class TurnBoundaryTest {
         // only session one has the person's run; session two has none
         ServerRunFixture.runOn(server, ids[0]);
         server.receive(JsonRpcMessage.request(20, "session/set_config_option",
-            JSON.createObjectNode().put("sessionId", ids[0]).put("configId", "autonomy").put("value", "on")), Channel.HOST);
+            JSON.createObjectNode().put("sessionId", ids[0]).put("configId", "mode").put("value", "team")), Channel.HOST);
+        ServerRunFixture.runCommandOn(server, ids[0]);
 
-        // the switch-on starts session one's own turn (28h z99): one turn and two resumptions
+        // the run command starts session one's own turn (1.5 C2b): one turn and two resumptions
         awaitSaid(said, CANNOT_MOVE);
         for (int i = 0; i < 100 && saw.size() < 3; i++) {
             Thread.sleep(20);
@@ -689,7 +722,7 @@ class TurnBoundaryTest {
         AcpServer[] self = new AcpServer[1];
         AgentBrain slow = (prompt, chunks) -> {
             turns.incrementAndGet();
-            ObjectNode on = JSON.createObjectNode().put("sessionId", session[0]).put("configId", "autonomy").put("value", "on");
+            ObjectNode on = JSON.createObjectNode().put("sessionId", session[0]).put("configId", "mode").put("value", "team");
             self[0].receive(JsonRpcMessage.request(50, "session/set_config_option", on), Channel.HOST);
             inBrain.countDown();
             try {

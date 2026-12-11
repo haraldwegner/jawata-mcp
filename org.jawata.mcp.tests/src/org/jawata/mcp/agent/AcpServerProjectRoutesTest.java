@@ -81,7 +81,168 @@ class AcpServerProjectRoutesTest {
         JsonNode result = answerTo(7).path("result");
         assertEquals(1, result.path("format").asInt());
         assertEquals("28j", result.path("sprints").get(0).path("name").asText());
-        assertEquals(ProjectSnapshot.of(record).toString(), result.toString());
+        // D2b-2: the route now carries the chat's run block; a connection with no session answers chat null, paused false, mode single
+        assertEquals(ProjectSnapshot.of(record, new ProjectSnapshot.RunBlock(null, false, "single")).toString(), result.toString());
+    }
+
+    /** The {@code run} block of the snapshot the route answers for a connection, as the host reads it. */
+    private JsonNode snapshotRun(AcpServer server, int id) {
+        server.receive(JsonRpcMessage.request(id, "_jawata/project/snapshot", JSON.createObjectNode()));
+        return answerTo(id).path("result").path("run");
+    }
+
+    /** The person sets the option {@code mode} of the session. */
+    private void setMode(AcpServer server, String sessionId, String value) {
+        server.receive(JsonRpcMessage.request(500, "session/set_config_option",
+            JSON.createObjectNode().put("sessionId", sessionId).put("configId", "mode").put("value", value)), Channel.HOST);
+    }
+
+    @Test
+    @DisplayName("the snapshot of a connection whose chat holds a paused run in Single answers run chat = the session, paused true, mode single")
+    void theSnapshotCarriesThePausedRunOfTheChat() {
+        AcpServer server = serverOver(recordWithOneStage());
+        String chat = openSession(server, 1);
+        ServerRunFixture.runOn(server, chat).run().pause();
+
+        JsonNode run = snapshotRun(server, 20);
+
+        assertEquals(chat, run.path("chat").asText());
+        assertTrue(run.path("paused").asBoolean(), run.toString());
+        assertEquals("single", run.path("mode").asText());
+    }
+
+    @Test
+    @DisplayName("the snapshot of a connection whose chat holds no run, set to Team, answers run chat null, paused false, mode team")
+    void theSnapshotOfAChatWithNoRunInTeam() {
+        AcpServer server = serverOver(recordWithOneStage());
+        String chat = openSession(server, 1);
+        setMode(server, chat, "team");
+
+        JsonNode run = snapshotRun(server, 21);
+
+        assertTrue(run.path("chat").isNull(), run.toString());
+        assertFalse(run.path("paused").asBoolean(true), run.toString());
+        assertEquals("team", run.path("mode").asText());
+    }
+
+    @Test
+    @DisplayName("the snapshot of a connection that opened no session answers run chat null, paused false, mode single")
+    void theSnapshotWithNoSession() {
+        AcpServer server = serverOver(recordWithOneStage());
+
+        JsonNode run = snapshotRun(server, 22);
+
+        assertTrue(run.path("chat").isNull(), run.toString());
+        assertFalse(run.path("paused").asBoolean(true), run.toString());
+        assertEquals("single", run.path("mode").asText());
+    }
+
+    @Test
+    @DisplayName("the jawata/project news after the person's run command carries run chat = the session, paused false, the mode as set, and changed true")
+    void theNewsAfterTheRunCommandCarriesTheRunBlock() {
+        AcpServer server = serverOver(recordWithOneStage());
+        String chat = openSession(server, 1);
+        setMode(server, chat, "team");
+        ServerRunFixture.runOn(server, chat);
+        long before = projectNewsTo(chat);
+
+        ServerRunFixture.runCommandOn(server, chat);
+
+        assertTrue(projectNewsTo(chat) > before, "the run command told the project news");
+        JsonNode news = said.stream().filter(message -> message.path("params").path("update").path("_meta").has("jawata/project"))
+            .reduce((first, second) -> second).orElseThrow().path("params").path("update").path("_meta").path("jawata/project");
+        assertTrue(news.path("changed").asBoolean(), news.toString());
+        assertEquals(chat, news.path("run").path("chat").asText(), news.toString());
+        assertFalse(news.path("run").path("paused").asBoolean(true), news.toString());
+        assertEquals("team", news.path("run").path("mode").asText());
+    }
+
+    /** The {@code jawata/project} news the server sent to the session, oldest first. */
+    private List<JsonNode> projectNewsOf(String sessionId) {
+        return said.stream().filter(message -> "session/update".equals(message.path("method").asText()))
+            .filter(message -> sessionId.equals(message.path("params").path("sessionId").asText()))
+            .filter(message -> message.path("params").path("update").path("_meta").has("jawata/project"))
+            .map(message -> message.path("params").path("update").path("_meta").path("jawata/project")).toList();
+    }
+
+    /** The last {@code jawata/project} news sent to the session; the test fails when none was sent. */
+    private JsonNode lastProjectNewsOf(String sessionId) {
+        List<JsonNode> all = projectNewsOf(sessionId);
+        assertFalse(all.isEmpty(), "no jawata/project news was sent");
+        return all.get(all.size() - 1);
+    }
+
+    /** The person's ordinary message to the session, on the person's channel. */
+    private void personSays(AcpServer server, String sessionId, String text) {
+        ObjectNode params = JSON.createObjectNode().put("sessionId", sessionId);
+        params.putArray("prompt").addObject().put("type", "text").put("text", text);
+        server.receive(JsonRpcMessage.request(600, "session/prompt", params), Channel.HOST);
+    }
+
+    @Test
+    @DisplayName("D2b-3: the person's first run command on a chat that holds no run: the last news after it carries run chat = the session, paused false")
+    void theNewsOfTheFirstRunCommandCarriesTheStartedRun() {
+        AcpServer server = serverOver(recordWithOneStage());
+        String chat = openSession(server, 1);
+        assertEquals(null, server.sessionById(chat).run(), "CONTROL: the chat holds no run");
+        said.clear();
+
+        ServerRunFixture.runCommandOn(server, chat);
+
+        JsonNode run = lastProjectNewsOf(chat).path("run");
+        assertEquals(chat, run.path("chat").asText(), run.toString());
+        assertFalse(run.path("paused").asBoolean(true), run.toString());
+    }
+
+    @Test
+    @DisplayName("D2b-3: the person's ordinary message in Single while the run is held: the last news after the turn carries paused true; his go on then: paused false")
+    void theNewsFollowsThePauseAndTheGoOn() {
+        AcpServer server = serverOver(recordWithOneStage());
+        String chat = openSession(server, 1);
+        ServerRunFixture.runOn(server, chat);
+        said.clear();
+
+        personSays(server, chat, "hello");
+
+        assertTrue(lastProjectNewsOf(chat).path("run").path("paused").asBoolean(), lastProjectNewsOf(chat).toString());
+        said.clear();
+
+        personSays(server, chat, "go on");
+
+        JsonNode run = lastProjectNewsOf(chat).path("run");
+        assertFalse(run.path("paused").asBoolean(true), run.toString());
+        assertEquals(chat, run.path("chat").asText(), run.toString());
+    }
+
+    @Test
+    @DisplayName("D2b-3: the mode option set to team and then to single: a news follows each, whose run.mode is that mode")
+    void theNewsFollowsTheModeOption() {
+        AcpServer server = serverOver(recordWithOneStage());
+        String chat = openSession(server, 1);
+        said.clear();
+
+        setMode(server, chat, "team");
+
+        assertEquals("team", lastProjectNewsOf(chat).path("run").path("mode").asText());
+        said.clear();
+
+        setMode(server, chat, "single");
+
+        assertEquals("single", lastProjectNewsOf(chat).path("run").path("mode").asText());
+    }
+
+    @Test
+    @DisplayName("D2b-3: a session with no run and the mode option set: the news carries chat null")
+    void theNewsOfTheModeOptionOfASessionWithNoRunCarriesChatNull() {
+        AcpServer server = serverOver(recordWithOneStage());
+        String chat = openSession(server, 1);
+        said.clear();
+
+        setMode(server, chat, "team");
+
+        JsonNode run = lastProjectNewsOf(chat).path("run");
+        assertTrue(run.path("chat").isNull(), run.toString());
+        assertEquals("team", run.path("mode").asText());
     }
 
     @Test

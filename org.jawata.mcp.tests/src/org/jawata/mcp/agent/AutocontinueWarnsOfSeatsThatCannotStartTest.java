@@ -24,8 +24,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * 28hb-135 (his order 2026-12-08: 'We need to send a warning that not all hires have a working model ... when we switch autocontinue on'):
- * when autocontinue is switched on, and when main hires a pm, the chat is told each seat of the working chain whose hire would not start, as
- * the notice its status line and Agent Control show ({@code jawata/loadError}, one per seat). It warns and does not block: autocontinue stays on.
+ * when the person sets the option {@code mode} to {@code team} (the grant goes on), and when main hires a pm, the chat is told each seat of the
+ * working chain whose hire would not start, as the notice its status line and Agent Control show ({@code jawata/loadError}, one per seat). It
+ * warns and does not block: the mode stays team.
  */
 class AutocontinueWarnsOfSeatsThatCannotStartTest {
 
@@ -63,14 +64,14 @@ class AutocontinueWarnsOfSeatsThatCannotStartTest {
     }
 
     /**
-     * The autonomy option's value in the answer to the request {@code id}: whether the switch was taken. What follows is not read, because with
-     * no plan entered the server switches autonomy off again by itself a moment later.
+     * The mode option's value in the answer to the request {@code id}: whether the switch was taken. What follows is not read, because with
+     * no plan entered the server switches the grant off again by itself a moment later.
      */
-    private String autonomyAnswered(int id) {
+    private String modeAnswered(int id) {
         for (JsonNode message : said) {
             if (message.path("id").asInt(-1) == id) {
                 for (JsonNode option : message.path("result").path("configOptions")) {
-                    if (AcpServer.AUTONOMY.equals(option.path("id").asText())) {
+                    if (AcpServer.MODE.equals(option.path("id").asText())) {
                         return option.path("currentValue").asText();
                     }
                 }
@@ -102,10 +103,10 @@ class AutocontinueWarnsOfSeatsThatCannotStartTest {
     }
 
     @Test
-    @DisplayName("28hb-135: switching autocontinue on with the chat's button tells the chat which seat's hire cannot start, and autocontinue stays on")
-    void switchingOnWarnsOfASeatThatCannotStart() throws Exception {
+    @DisplayName("28hb-135: setting the option mode to team tells the chat which seat's hire cannot start, and the mode stays team")
+    void settingModeToTeamWarnsOfASeatThatCannotStart() throws Exception {
         connect(TESTER_HAS_NONE);
-        int switched = send("session/set_config_option", JSON.createObjectNode().put("sessionId", session).put("configId", AcpServer.AUTONOMY).put("value", "on"));
+        int switched = send("session/set_config_option", JSON.createObjectNode().put("sessionId", session).put("configId", AcpServer.MODE).put("value", "team"));
 
         boolean told = waitForNotice("tester");
         List<String> notices = notices();
@@ -114,7 +115,7 @@ class AutocontinueWarnsOfSeatsThatCannotStartTest {
             () -> assertTrue(notices.stream().anyMatch(line -> line.startsWith("tester=") && line.contains("no program is set for it")),
                 "the notice does not say why: " + notices),
             () -> assertFalse(notices.stream().anyMatch(line -> line.startsWith("pm=") && line.length() > 3), "a ready seat was named: " + notices),
-            () -> assertEquals("on", autonomyAnswered(switched), "the warning blocked the switch"));
+            () -> assertEquals("team", modeAnswered(switched), "the warning blocked the switch"));
     }
 
     @Test

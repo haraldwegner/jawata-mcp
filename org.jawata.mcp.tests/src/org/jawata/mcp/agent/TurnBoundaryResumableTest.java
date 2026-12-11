@@ -29,10 +29,10 @@ class TurnBoundaryResumableTest {
     @TempDir
     Path scratch;
 
-    /** A session whose autonomy flag is switched on: under the old rule it was resumed, so a test that expects no resumption proves the new one. */
+    /** A session the person has set to Team: Team alone does not resume, so a test that expects no resumption shows that the run decides. */
     private static PrincipalSession granted(String id) {
         PrincipalSession session = new PrincipalSession(id, "/w", false);
-        session.setAutonomy(Channel.HOST, true);
+        session.setMode(Channel.HOST, org.jawata.mcp.execution.Mode.TEAM);
         return session;
     }
 
@@ -46,7 +46,7 @@ class TurnBoundaryResumableTest {
     }
 
     @Test
-    @DisplayName("no run started on the session: a pending step is reported, even with a marked stage with work and autonomy on")
+    @DisplayName("no run started on the session: a pending step is reported, even with a marked stage with work and the mode Team")
     void noRunIsNotResumed() {
         ProjectRecord record = ResumableRunFixture.oneStage(scratch, true);
 
@@ -56,7 +56,7 @@ class TurnBoundaryResumableTest {
     }
 
     @Test
-    @DisplayName("a started run and a marked stage with work: the pending step is resumed, with autonomy off")
+    @DisplayName("a started run and a marked stage with work: the pending step is resumed, in the mode Single")
     void aStartedRunWithMarkedWorkIsResumed() {
         ProjectRecord record = ResumableRunFixture.oneStage(scratch, true);
         PrincipalSession session = plain("res-2");
@@ -97,11 +97,11 @@ class TurnBoundaryResumableTest {
     }
 
     @Test
-    @DisplayName("the autonomy flag alone no longer resumes: no run and no mark")
-    void autonomyAloneDoesNotResume() {
+    @DisplayName("the Team mode alone does not resume: no run and no mark")
+    void teamModeAloneDoesNotResume() {
         ProjectRecord record = ResumableRunFixture.oneStage(scratch, false);
         PrincipalSession session = plain("res-5");
-        session.setAutonomy(Channel.HOST, true);
+        session.setMode(Channel.HOST, org.jawata.mcp.execution.Mode.TEAM);
 
         TurnBoundary.Verdict verdict = boundary(() -> record).atTurnEnd(session);
 
