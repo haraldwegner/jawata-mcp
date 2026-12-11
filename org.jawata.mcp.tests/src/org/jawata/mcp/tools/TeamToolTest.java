@@ -69,4 +69,136 @@ class TeamToolTest {
             () -> assertFalse(refused.isSuccess(), "an action of the hire tool was answered by the team tool"),
             () -> assertTrue(String.valueOf(refused.getError()).contains("action"), String.valueOf(refused.getError())));
     }
+
+    /** 28hb-230: a hire running under this lead until {@code end}, its brain having reported this cost. */
+    private static void runningUnder(String leadId, String planId, double cost, java.util.concurrent.CountDownLatch end, java.util.List<Thread> started)
+        throws InterruptedException {
+        java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
+        Thread thread = new Thread(() -> {
+            try (org.jawata.mcp.execution.HireRegistry.Registration hire = org.jawata.mcp.execution.HireRegistry.shared()
+                .begin("developer", "r230 " + planId, "", leadId, java.util.Optional.empty())) {
+                org.jawata.mcp.execution.HireRegistry.shared().planOpened(planId);
+                org.jawata.mcp.execution.HireRegistry.shared().noteUsage(java.util.OptionalLong.of(1000), java.util.OptionalDouble.of(cost));
+                registered.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        started.add(thread);
+        assertTrue(registered.await(5, java.util.concurrent.TimeUnit.SECONDS), "the hire did not register");
+    }
+
+    /** 28hb-231: a hire under this lead that opened a call and then is {@code waiting} (its turn ended), has the call {@code running}, or had it {@code ended}. */
+    private static void inACall(String leadId, String planId, String how, java.util.concurrent.CountDownLatch end, java.util.List<Thread> started)
+        throws InterruptedException {
+        java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
+        Thread thread = new Thread(() -> {
+            org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+            try (org.jawata.mcp.execution.HireRegistry.Registration hire = hires.begin("developer", "r231 " + planId, "", leadId, java.util.Optional.empty())) {
+                hires.planOpened(planId);
+                hires.noteToolCall("call-" + planId, "mcp__jawata__git", JSON.createObjectNode());
+                if ("waiting".equals(how)) {
+                    hires.nowWaiting();
+                } else if ("ended".equals(how)) {
+                    hires.noteToolCallEnd("call-" + planId);
+                }
+                registered.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        started.add(thread);
+        assertTrue(registered.await(5, java.util.concurrent.TimeUnit.SECONDS), "the hire did not register");
+    }
+
+    @Test
+    @DisplayName("28hb-231 (1, 2, 3, 5): the team answer shows a current call and its seconds only for the hire whose call runs, none for a waiting hire or a hire whose call ended, and every row keeps its state and its figures")
+    @SuppressWarnings("unchecked")
+    void theTeamAnswerShowsACurrentCallOnlyWhileOneRuns() throws Exception {
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<Thread> started = new java.util.ArrayList<>();
+        ToolResponse answered;
+        try {
+            inACall("r231e-key", "plan-r231e-waits", "waiting", end, started);
+            inACall("r231e-key", "plan-r231e-runs", "running", end, started);
+            inACall("r231e-key", "plan-r231e-ended", "ended", end, started);
+            answered = TeamTool.askTheTeam(JSON.createObjectNode().put("action", "ask").put("question", "what are you doing?"),
+                java.util.Optional.of(org.jawata.mcp.models.CallerIdentity.supplied("r231e-key")));
+        } finally {
+            end.countDown();
+            for (Thread thread : started) {
+                thread.join(5_000);
+            }
+        }
+
+        java.util.List<Map<String, Object>> team = (java.util.List<Map<String, Object>>) ((Map<String, Object>) answered.getData()).get("team");
+        Map<String, Map<String, Object>> facts = new java.util.HashMap<>();
+        Map<String, Map<String, Object>> rows = new java.util.HashMap<>();
+        for (Map<String, Object> row : team) {
+            rows.put(String.valueOf(row.get("planId")), row);
+            facts.put(String.valueOf(row.get("planId")), (Map<String, Object>) row.getOrDefault("facts", Map.of()));
+        }
+        assertAll(
+            () -> assertEquals(3, team.size(), "the three hires are listed: " + team),
+            () -> assertEquals("waiting", facts.get("plan-r231e-waits").get("state"), "the state of the waiting hire: " + facts),
+            () -> assertTrue(!facts.get("plan-r231e-waits").containsKey("currentCall") && !facts.get("plan-r231e-waits").containsKey("currentCallSeconds"),
+                "THE CLAIM: the waiting hire shows its last call: " + facts),
+            () -> assertEquals("working", facts.get("plan-r231e-runs").get("state"), "the state of the hire whose call runs: " + facts),
+            () -> assertEquals("mcp__jawata__git", facts.get("plan-r231e-runs").get("currentCall"), "the running call is not shown: " + facts),
+            () -> assertTrue(facts.get("plan-r231e-runs").get("currentCallSeconds") instanceof Number, "the running call came without its seconds: " + facts),
+            () -> assertEquals("working", facts.get("plan-r231e-ended").get("state"), "the state of the hire whose call ended: " + facts),
+            () -> assertTrue(!facts.get("plan-r231e-ended").containsKey("currentCall") && !facts.get("plan-r231e-ended").containsKey("currentCallSeconds"),
+                "THE CLAIM: the hire whose call ended shows it: " + facts),
+            () -> assertTrue(rows.values().stream().allMatch(row -> row.get("soFar") instanceof Map<?, ?> soFar && soFar.containsKey("toolSteps") && soFar.containsKey("costUsd")),
+                "a row lost its figures: " + rows));
+    }
+
+    @Test
+    @DisplayName("28hb-230 (5): the team answer shows, for a lead, the figure the registry rolls up for it: its hire below it and what ended under that hire, not a second computation")
+    @SuppressWarnings("unchecked")
+    void theTeamAnswerShowsTheRegistrysFigureBelowALead() throws Exception {
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<Thread> started = new java.util.ArrayList<>();
+        ToolResponse answered;
+        java.util.Optional<org.jawata.mcp.execution.HireTotals> registry;
+        try {
+            runningUnder("r230e-key", "plan-r230e-lead", 1.0, end, started);
+            runningUnder("plan-r230e-lead", "plan-r230e-h", 5.0, end, started);
+            Thread ended = new Thread(() -> {
+                try (org.jawata.mcp.execution.HireRegistry.Registration hire = hires.begin("developer", "r230 plan-r230e-h1", "", "plan-r230e-h", java.util.Optional.empty())) {
+                    hires.planOpened("plan-r230e-h1");
+                }
+                hires.record("developer", "r230 plan-r230e-h1", JSON.createObjectNode().put("plan", "plan-r230e-h1").put("name", "r230").put("costUsd", 2.0));
+            });
+            ended.start();
+            ended.join(5_000);
+            registry = hires.rolledUpUnder("plan-r230e-lead");
+            answered = TeamTool.askTheTeam(JSON.createObjectNode().put("action", "ask").put("question", "what are you doing?"),
+                java.util.Optional.of(org.jawata.mcp.models.CallerIdentity.supplied("r230e-key")));
+        } finally {
+            end.countDown();
+            for (Thread thread : started) {
+                thread.join(5_000);
+            }
+        }
+
+        Map<String, Object> data = (Map<String, Object>) answered.getData();
+        Map<String, Object> leadRow = ((java.util.List<Map<String, Object>>) data.get("team")).stream()
+            .filter(row -> "plan-r230e-lead".equals(row.get("planId"))).findFirst().orElse(Map.of());
+        Map<String, Object> below = (Map<String, Object>) ((Map<String, Object>) leadRow.getOrDefault("soFar", Map.of())).getOrDefault("below", Map.of());
+        assertAll(
+            () -> assertTrue(registry.isPresent(), "the registry rolls up nothing for the lead"),
+            () -> assertEquals(2, registry.map(org.jawata.mcp.execution.HireTotals::hires).orElse(0), "the registry's hires below the lead: " + registry),
+            () -> assertEquals(registry.map(org.jawata.mcp.execution.HireTotals::hires).orElse(-1), below.get("hires"), "the answer's hires below: " + leadRow),
+            () -> assertEquals(7.0, ((Number) below.getOrDefault("costUsd", -1.0)).doubleValue(), 1e-9, "the answer's cost below: " + leadRow),
+            () -> assertEquals(registry.map(org.jawata.mcp.execution.HireTotals::costUsd).orElse(-1.0), ((Number) below.getOrDefault("costUsd", -2.0)).doubleValue(), 1e-9,
+                "the answer's cost is not the registry's: " + leadRow));
+    }
 }

@@ -5,17 +5,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.GatedStep;
 import org.jawata.mcp.learn.PlanLedger;
 import org.jawata.mcp.learn.PlannedStep;
+import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -111,5 +116,132 @@ class PlanBoardMarksTest {
 
         assertEquals(drawn, PlanBoardTool.render(ledger.view()));
         assertEquals(drawn, PlanBoardTool.render(ledger.view(), planId -> Optional.empty()));
+    }
+
+    // ---- 28i step 1.11: the stages of the project record, with their check bars and release rows ----
+
+    @TempDir
+    Path scratch;
+
+    private ProjectRecord record() {
+        return ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+    }
+
+    /** A plan of {@code steps} checked steps entered into the ledger of the record, with {@code passed} of them passed. */
+    private static PlanId planOf(ProjectRecord record, String name, int steps, int passed) {
+        List<PlannedStep> chain = new ArrayList<>();
+        for (int step = 0; step < steps; step++) {
+            chain.add(checked("step " + step, "compile_workspace", false));
+        }
+        PlanId plan = record.ledger().openSprint(name, "", chain);
+        for (int step = 0; step < passed; step++) {
+            record.ledger().advanceIfGatePassed(plan, new GateOutcome("compile_workspace", noArguments(), 0, true));
+        }
+        return plan;
+    }
+
+    /** What the tool, given the record, draws into a fresh plan file: the whole file text. */
+    private String drawnFrom(ProjectRecord record) throws IOException {
+        Path file = scratch.resolve("board-plan.md");
+        Files.writeString(file, "# Plan\n\n" + PlanBoardTool.BEGIN + "\n" + PlanBoardTool.END + "\n");
+        ToolResponse response = new PlanBoardTool(record.ledger(), record).execute(JSON.createObjectNode().put("file", file.toString()));
+        assertEquals(true, response.isSuccess(), String.valueOf(response));
+        return Files.readString(file);
+    }
+
+    @Test
+    @DisplayName("a record with one sprint and two stages: the block lists both stages in order, each with its check bar as the snapshot gives it")
+    void theBlockListsTheStagesInOrderWithTheirBars() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.addStage("1", "", "First", "from the plan", "", false, "");
+        sprint.addStage("2", "1", "Second", "from the plan", "", false, "");
+        record.attach(planOf(record, "work one", 3, 1), "28j", "1");
+        record.attach(planOf(record, "work two", 4, 0), "28j", "2");
+
+        String text = drawnFrom(record);
+
+        String first = "- 28j stage 1 First: checks 1 of 3\n";
+        String second = "- 28j stage 2 Second: checks 0 of 4\n";
+        assertEquals(true, text.contains(first), text);
+        assertEquals(true, text.contains(second), text);
+        assertEquals(true, text.indexOf(first) < text.indexOf(second), "the stages are not in stage order: " + text);
+    }
+
+    @Test
+    @DisplayName("a stage added through the record after the first call appears in the block of the next call")
+    void aStageAddedThroughTheRecordAppearsOnTheNextCall() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.addStage("1", "", "First", "from the plan", "", false, "");
+        assertEquals(false, drawnFrom(record).contains("Third"));
+
+        sprint.addStage("3", "1", "Third", "from the plan", "", false, "");
+
+        assertEquals(true, drawnFrom(record).contains("- 28j stage 3 Third: checks 0 of 0\n"));
+    }
+
+    @Test
+    @DisplayName("a marked stage shows its mark and an unmarked one does not")
+    void aMarkedStageShowsItsMark() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.addStage("1", "", "First", "from the plan", "", false, "");
+        sprint.addStage("2", "1", "Second", "from the plan", "", false, "");
+        sprint.mark(Channel.HOST, "1");
+
+        String text = drawnFrom(record);
+
+        assertEquals(true, text.contains("- 28j stage 1 First: checks 0 of 0, marked\n"), text);
+        assertEquals(true, text.contains("- 28j stage 2 Second: checks 0 of 0\n"), text);
+    }
+
+    @Test
+    @DisplayName("a stage that gets a release shows its release row after it, waiting then ready then ordered, with its reason; a stage without a release shows none")
+    void aStageThatGetsAReleaseShowsItsReleaseRow() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.addStage("1", "", "First", "from the plan", "", true, "ships the fix");
+        sprint.addStage("2", "1", "Second", "from the plan", "", false, "");
+        PlanId work = planOf(record, "work one", 2, 1);
+        record.attach(work, "28j", "1");
+
+        String waiting = drawnFrom(record);
+        assertEquals(true, waiting.contains("- 28j stage 1 First: checks 1 of 2\n  - release row: waiting; reason: ships the fix\n- 28j stage 2 Second"), waiting);
+        assertEquals(1, waiting.split("release row", -1).length - 1, "the stage without a release got a row: " + waiting);
+
+        record.ledger().advanceIfGatePassed(work, new GateOutcome("compile_workspace", noArguments(), 0, true));
+        assertEquals(true, drawnFrom(record).contains("  - release row: ready; reason: ships the fix\n"));
+
+        record.releaseOrder(Channel.HOST, "28j", "1");
+        assertEquals(true, drawnFrom(record).contains("  - release row: ordered; reason: ships the fix\n"));
+    }
+
+    @Test
+    @DisplayName("given no record the block is exactly the old block, with no stage line and no error")
+    void withoutARecordTheBlockIsTheOldBlock() throws IOException {
+        PlanId id = ledger.open(List.of(new GatedStep(0, "compile_workspace", noArguments())));
+        Path file = scratch.resolve("none-plan.md");
+        Files.writeString(file, "# Plan\n\n" + PlanBoardTool.BEGIN + "\n" + PlanBoardTool.END + "\n");
+
+        ToolResponse response = new PlanBoardTool(ledger).execute(JSON.createObjectNode().put("file", file.toString()));
+
+        assertEquals(true, response.isSuccess(), String.valueOf(response));
+        assertEquals("# Plan\n\n" + PlanBoardTool.BEGIN + "\n" + PlanBoardTool.render(ledger.view(), ledger::marks) + PlanBoardTool.END + "\n", Files.readString(file));
+        assertEquals(PlanBoardTool.render(ledger.view(), ledger::marks), PlanBoardTool.render(ledger.view(), ledger::marks, null));
+        assertEquals(false, Files.readString(file).contains(" stage "));
+        assertEquals(true, Files.readString(file).contains(id.toString()));
+    }
+
+    @Test
+    @DisplayName("a stage whose plans are all passed shows its bar full, passed equal to entered, summed over its plans")
+    void aStageWhosePlansAllPassedShowsItsBarFull() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.addStage("1", "", "First", "from the plan", "", false, "");
+        record.attach(planOf(record, "work one", 2, 2), "28j", "1");
+        record.attach(planOf(record, "work two", 1, 1), "28j", "1");
+
+        assertEquals(true, drawnFrom(record).contains("- 28j stage 1 First: checks 3 of 3\n"));
     }
 }

@@ -88,6 +88,8 @@ public final class HireRegistry {
         volatile Progress progress = new Progress(0, OptionalLong.empty(), OptionalDouble.empty());
         /** Where each call named by an id stands among the progress calls, and its title, so its line is written again once its input arrives; the hire's thread only. */
         final java.util.Map<String, java.util.Map.Entry<Integer, String>> lines = new java.util.HashMap<>();
+        /** The positions among the progress calls of the calls seen to end (28hb-231): the brain closed them, the engine answered them, or the turn they were in ended. */
+        final java.util.Set<Integer> endedCalls = java.util.concurrent.ConcurrentHashMap.newKeySet();
         /** Whether the brain is compacting its own context right now, as its stream last said. */
         volatile boolean compacting;
         /**
@@ -1734,7 +1736,8 @@ public final class HireRegistry {
                 attempts.put(plan, answer.path("attempt").asInt());
             }
             // 28h z136: what it used is added to its lead's one total, before any report of it is read.
-            if (!ended.leadId().isEmpty()) {
+            // 28hb-230: a hire's answer kept a second time (a report that reaches its lead twice) is not added to the lead's total twice
+            if (!ended.leadId().isEmpty() && (plan.isEmpty() || countedPlans.add(plan))) {
                 HireTotals used = HireTotals.of(answer);
                 below.merge(ended.leadId(), used, HireTotals::plus);
                 // A lead that has ended sent its total up without this one, so it counts under the nearest lead above that still runs too.
@@ -1904,7 +1907,10 @@ public final class HireRegistry {
             facts.put("waitingForLead", hire.facts.askedWhom);
         }
         List<String> calls = hire.progress.calls();
-        if (!calls.isEmpty() && hire.facts.lastCallAtMs > 0) {
+        // 28hb-231: a call is current only while the hire works in it: a waiting, finished or failed hire has none, and neither has a hire
+        // whose last call was seen to end
+        boolean working = !hire.closed && !hire.facts.waiting && !waitsInACall;
+        if (working && !calls.isEmpty() && hire.facts.lastCallAtMs > 0 && !hire.endedCalls.contains(calls.size() - 1)) {
             facts.put("currentCall", calls.get(calls.size() - 1));
             facts.put("currentCallSeconds", Math.max(0, now - hire.facts.lastCallAtMs) / 1000);
         }
@@ -1982,6 +1988,10 @@ public final class HireRegistry {
             if (hire.thread == Thread.currentThread() && hire.facts.waiting != waits) {
                 hire.facts.waiting = waits;
                 hire.facts.stateSinceMs = System.currentTimeMillis();
+                if (waits) {
+                    // 28hb-231: the turn it made its calls in is over
+                    hire.endedCalls.add(hire.progress.calls().size() - 1);
+                }
             }
         }
     }
@@ -2123,6 +2133,9 @@ public final class HireRegistry {
 
     /** What the ended hires under each lead used (28h z136), by the lead's plan id; added up as each hire's answer is kept. */
     private final java.util.Map<String, HireTotals> below = new ConcurrentHashMap<>();
+
+    /** The plans whose ended answer is already added to a lead's total in {@code below} (28hb-230), so each ended hire is added once. */
+    private final java.util.Set<String> countedPlans = ConcurrentHashMap.newKeySet();
 
     /** How many hires have begun under each lead (28hb-16), by the lead's id, ended or still running. */
     private final java.util.Map<String, Integer> startedUnder = new ConcurrentHashMap<>();
@@ -2437,7 +2450,7 @@ public final class HireRegistry {
                     row.put("saidEarlier", hire.facts.lastAnswer);
                 }
             }
-            soFarOfPlan(hire.planId).ifPresent(so -> row.put("soFar", HireReport.soFar(so, usedUnder(hire.planId))));
+            soFarOfPlan(hire.planId).ifPresent(so -> row.put("soFar", HireReport.soFar(so, rolledUpUnder(hire.planId))));
             nameStaleParts(row, hire, stateAsked, delivery, says.isPresent());
             rows.put(hire.planId.isEmpty() ? "thread:" + hire.thread.threadId() : hire.planId, row);
         }
@@ -2635,6 +2648,8 @@ public final class HireRegistry {
                         if (RunEffects.bareName(calls.get(at).strip().split("\\s+", 2)[0]).equals(bare)) {
                             callIndex = at;
                             hire.facts.lastPaired.put(bare, at);
+                            // 28hb-231: the engine answered this call, so it is over
+                            hire.endedCalls.add(at);
                             break;
                         }
                     }
@@ -2846,5 +2861,49 @@ public final class HireRegistry {
 
     private boolean carriedByRunningHire(String name) {
         return running.stream().anyMatch(other -> other.name.equals(name));
+    }
+
+    /**
+     * The one roll-up of what the hires below a lead used (28hb-230): every hire below it at any depth, each once. The ended hires, with what they
+     * carried from below, are the lead's ledger ({@link #usedUnder}); to it are added each hire below the lead that has not ended, as one hire with
+     * the cost its brain reported so far, and what has ended under that hire, so a lead's figure is never smaller than its hire's own cost plus the
+     * hires below that hire. None when no hire has begun under the lead.
+     */
+    public java.util.Optional<HireTotals> rolledUpUnder(String leadPlanId) {
+        String lead = leadPlanId == null ? "" : leadPlanId;
+        synchronized (routing) {
+            java.util.Optional<HireTotals> ledger = usedUnder(lead);
+            HireTotals total = ledger.orElse(new HireTotals(0, 0, 0, 0, 0, 0, 0, 0));
+            boolean any = ledger.isPresent();
+            long now = System.currentTimeMillis();
+            for (Running hire : running) {
+                if (hire.planId.isEmpty() || hire.reported || countedPlans.contains(hire.planId) || !isUnder(hire, lead)) {
+                    continue;
+                }
+                java.util.OptionalDouble cost = hire.progress.costUsd();
+                total = total.plus(new HireTotals(1, cost.orElse(0), cost.isPresent() ? 0 : 1, now - hire.startedAtMs, 0, 1, 0, 0));
+                HireTotals under = below.get(hire.planId);
+                if (under != null) {
+                    total = total.plus(under);
+                }
+                any = true;
+            }
+            return any ? java.util.Optional.of(total) : java.util.Optional.empty();
+        }
+    }
+
+    /**
+     * Records that the call of this id, opened by the hire running on the current thread, has ended, as the brain's stream said it completed or
+     * failed (28hb-231): its facts then show no current call. A call it never kept under that id, and a thread running no hire, are ignored.
+     *
+     * @param id the call's id as the brain streamed it
+     */
+    public void noteToolCallEnd(String id) {
+        for (Running hire : running) {
+            java.util.Map.Entry<Integer, String> line = hire.thread == Thread.currentThread() ? hire.lines.get(id) : null;
+            if (line != null) {
+                hire.endedCalls.add(line.getKey());
+            }
+        }
     }
 }

@@ -12,6 +12,8 @@ import java.util.Map;
 import org.jawata.mcp.learn.GatedStep;
 import org.jawata.mcp.learn.PlanLedger;
 import org.jawata.mcp.learn.PlanMarks;
+import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.learn.ProjectSnapshot;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.step.PlanId;
 
@@ -28,9 +30,16 @@ public final class PlanBoardTool implements Tool {
     static final String END = "<!-- board:end -->";
 
     private final PlanLedger plans;
+    private final ProjectRecord record;
 
     public PlanBoardTool(PlanLedger plans) {
+        this(plans, null);
+    }
+
+    /** The board also draws the stages of {@code record}, with their check bars and release rows; a null record draws none (28i 1.11). */
+    public PlanBoardTool(PlanLedger plans, ProjectRecord record) {
         this.plans = plans;
+        this.record = record;
     }
 
     @Override
@@ -85,7 +94,7 @@ public final class PlanBoardTool implements Tool {
                 "add " + BEGIN + " and " + END + " on lines of their own where the board goes; nothing is written without them");
         }
         List<PlanLedger.PlanView> view = plans.view();
-        String drawn = text.substring(0, begin + BEGIN.length()) + "\n" + render(view, plans::marks) + text.substring(end);
+        String drawn = text.substring(0, begin + BEGIN.length()) + "\n" + render(view, plans::marks, record) + text.substring(end);
         boolean rewritten = !drawn.equals(text);
         if (rewritten) {
             try {
@@ -131,6 +140,45 @@ public final class PlanBoardTool implements Tool {
                 .append(plan.passedStep() + 1).append(" of ").append(plan.steps().size()).append(" | ").append(String.join("; ", steps)).append(" |\n");
         }
         return board.toString();
+    }
+
+    /** The board of the plans, and after it the stages of the project record with their check bars and release rows; no record, no stage lines. */
+    static String render(List<PlanLedger.PlanView> view, java.util.function.Function<PlanId, java.util.Optional<PlanMarks>> marks, ProjectRecord record) {
+        String plansBoard = render(view, marks);
+        if (record == null) {
+            return plansBoard;
+        }
+        JsonNode snapshot = ProjectSnapshot.of(record);
+        Map<String, String> releaseStates = new LinkedHashMap<>();
+        for (JsonNode row : snapshot.path("releases")) {
+            releaseStates.put(row.path("sprint").asText() + "/" + row.path("stage").asText(), row.path("state").asText());
+        }
+        StringBuilder stages = new StringBuilder();
+        for (JsonNode sprint : snapshot.path("sprints")) {
+            String sprintName = sprint.path("name").asText();
+            for (JsonNode stage : sprint.path("stages")) {
+                String id = stage.path("id").asText();
+                JsonNode bar = stage.path("bar");
+                stages.append("- ").append(sprintName).append(" stage ").append(id).append(' ').append(stage.path("title").asText())
+                    .append(": checks ").append(bar.path("passed").asInt()).append(" of ").append(bar.path("entered").asInt());
+                if (stage.path("mark").asBoolean()) {
+                    stages.append(", marked");
+                }
+                stages.append('\n');
+                JsonNode release = stage.path("release");
+                if (release.path("row").asBoolean()) {
+                    stages.append("  - release row: ").append(releaseStates.getOrDefault(sprintName + "/" + id, "waiting"));
+                    if (release.path("choice").isTextual()) {
+                        stages.append("; choice ").append(release.path("choice").asText());
+                    }
+                    if (!release.path("reason").asText().isEmpty()) {
+                        stages.append("; reason: ").append(release.path("reason").asText());
+                    }
+                    stages.append('\n');
+                }
+            }
+        }
+        return stages.length() == 0 ? plansBoard : plansBoard + "\n_Stages from the project record:_\n\n" + stages;
     }
 
     /** Adds the person's steps that stand just before the chain step with this index, in the order the plan holds them. */
