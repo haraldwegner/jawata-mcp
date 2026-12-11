@@ -599,7 +599,353 @@ else
     fail "stage1-mark-refused-for-a-hire refused=$MCP_REFUSED stage2-unmarked=$S2_UNMARKED MCP-answer: $(printf '%s' "$S2_MCP" | head -c 4000) SNAP: $(printf '%s' "$S2_OUT" | head -c 4000)"
 fi
 
-# CHECKS 3 to 7 ARE NOT WRITTEN YET (see the evidence file for the list still open)
+# NEEDS: sprint 28e2e-l3 and stage 1 (no host mark); a counting principal brain (prompts.log); the block restarts the resident and leaves one running with -Djawata.plans.folder=$WS/plans
+# --- stage1-no-resumption-without-a-mark (T4b, line 3) ---------------------------------------------------------------
+stop_resident
+mkdir -p "$WS/plans"
+L3_OLD_BRAIN="$JAWATA_AGENT_BRAIN"
+cat > "$WS/count-brain.py" <<'PY'
+import json, sys
+log = sys.argv[1]
+for line in sys.stdin:
+    m = json.loads(line)
+    i, method = m.get("id"), m.get("method")
+    def reply(result):
+        print(json.dumps({"jsonrpc": "2.0", "id": i, "result": result}), flush=True)
+    if method == "initialize":
+        reply({"protocolVersion": 1, "agentCapabilities": {"loadSession": False, "mcpCapabilities": {"http": True}}})
+    elif method == "session/new":
+        reply({"sessionId": "e2e-brain-session"})
+    elif method == "session/prompt":
+        with open(log, "a") as f:
+            f.write("prompt\n")
+        print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "e2e-brain-session",
+              "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "the counting brain answered"}}}}), flush=True)
+        reply({"stopReason": "end_turn"})
+PY
+export JAWATA_AGENT_BRAIN="{\"command\":[\"python3\",\"$WS/count-brain.py\",\"$WS/prompts.log\"],\"env\":{}}"
+start_resident "-Djawata.plans.folder=$WS/plans"
+
+L3_SPRINT="$(call project '{"action":"sprint_add","name":"28e2e-l3"}')"
+L3_STAGE="$(call project '{"action":"stage_add","sprint":"28e2e-l3","id":"1","title":"line 3 stage one","origin":"from the plan","releaseAdvice":"no","releaseReason":"line 3 harness"}')"
+answered stage1-no-resumption-without-a-mark "$L3_STAGE" && true
+
+# One host prompt into a session with a stage and NO mark. The bridge is held open 8 seconds so a resumption (a second prompt) would arrive.
+rm -f "$WS/prompts.log"
+L3_ACP_OUT="$(python3 - "$JAR" "$PORT" "$TOKEN" <<'PY'
+import json, subprocess, sys, time
+jar, port, token = sys.argv[1:4]
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i:
+            return m
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+send({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}})
+sid = until(1)["result"]["sessionId"]
+send({"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {"sessionId": sid, "prompt": [{"type": "text", "text": "start the sprint"}]}})
+answer = until(2)
+time.sleep(8)
+p.stdin.close()
+print("PROMPT-ANSWER:" + json.dumps(answer))
+PY
+)"
+L3_PROMPTS="$(grep -c '^prompt$' "$WS/prompts.log" 2>/dev/null || echo 0)"
+answered stage1-no-resumption-without-a-mark "$L3_ACP_OUT" && true
+if [ "$L3_PROMPTS" = "1" ]; then
+    pass "stage1-no-resumption-without-a-mark with a stage and no host mark, the brain received the one prompt and no resumption arrived at the turn's end"
+else
+    fail "stage1-no-resumption-without-a-mark the brain received $L3_PROMPTS prompts, expected 1 (a resumption would be a second prompt): sprint=$(printf '%s' "$L3_SPRINT" | head -c 300) stage=$(printf '%s' "$L3_STAGE" | head -c 300) acp=$(printf '%s' "$L3_ACP_OUT" | head -c 1000)"
+fi
+
+stop_resident
+export JAWATA_AGENT_BRAIN="$L3_OLD_BRAIN"
+start_resident "-Djawata.plans.folder=$WS/plans"
+
+# NEEDS: creates sprint 28e2e-l4 with stage 1 (marked by the host, no plans), starts a run by the host command run on an ACP chat in Single (the default mode); needs the resident with -Djawata.plans.folder=$WS/plans (this block starts it itself and leaves it running); port from JAWATA_GATE_PORT (harness: 7940)
+stop_resident
+mkdir -p "$WS/plans"
+start_resident "-Djawata.plans.folder=$WS/plans"
+
+echo "SPRINT_ADD: $(call project '{"action":"sprint_add","name":"28e2e-l4"}')"
+echo "STAGE_ADD: $(call project '{"action":"stage_add","sprint":"28e2e-l4","id":"1","title":"e2e stage one","origin":"from the plan","releaseAdvice":"no","releaseReason":"e2e harness"}')"
+
+# stage1-single-prompt-pauses: in Single a prompt sent during a run pauses the run; the snapshot's run block shows paused true
+S_OUT="$(python3 -I - "$JAR" "$PORT" "$TOKEN" <<'PY'
+import json, subprocess, sys
+jar, port, token = sys.argv[1:4]
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i:
+            return m
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+send({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}})
+chat = until(1)["result"]["sessionId"]
+send({"jsonrpc": "2.0", "id": 2, "method": "_jawata/project/command",
+      "params": {"name": "mark", "arguments": {"sprint": "28e2e-l4", "stage": "1"}}}); mark = until(2)
+send({"jsonrpc": "2.0", "id": 3, "method": "_jawata/project/command", "params": {"name": "run", "sessionId": chat}}); run = until(3)
+send({"jsonrpc": "2.0", "id": 4, "method": "session/prompt",
+      "params": {"sessionId": chat, "prompt": [{"type": "text", "text": "a message during the run"}]}}); prompt = until(4)
+send({"jsonrpc": "2.0", "id": 5, "method": "_jawata/project/snapshot", "params": {}}); snap = until(5)
+p.stdin.close()
+print("MARK-ANSWER:" + json.dumps(mark))
+print("RUN-ANSWER:" + json.dumps(run))
+print("PROMPT-ANSWER:" + json.dumps(prompt))
+print("SNAP:" + json.dumps(snap, separators=(",", ":")))
+print("PAUSED:" + str(snap.get("result", {}).get("run", {}).get("paused")))
+PY
+)"
+answered stage1-single-prompt-pauses "$S_OUT" && true
+case "$S_OUT" in
+    *"PAUSED:True"*) pass "stage1-single-prompt-pauses in Single a prompt sent during a run pauses the run (snapshot run block paused)" ;;
+    *) fail "stage1-single-prompt-pauses the run is not paused after a prompt in Single: $(printf '%s' "$S_OUT" | head -c 4000)" ;;
+esac
+
+stop_resident
+start_resident "-Djawata.plans.folder=$WS/plans"
+
+# NEEDS: sprint 28e2e-l7 with stage 1 marked by a host mark; $WS/plans7 is a git repo whose origin is the bare $WS/remote7.git (branch main, one start commit pushed); the block restarts the resident with -Djawata.plans.folder=$WS/plans7 and leaves it running
+# --- stage1-record-committed-and-pushed (T4b, line 7) ----------------------------------------------------------------
+stop_resident
+L7_PLANS="$WS/plans7"
+L7_BARE="$WS/remote7.git"
+rm -rf "$L7_PLANS" "$L7_BARE"
+mkdir -p "$L7_PLANS"
+git -c init.defaultBranch=main init --bare -q "$L7_BARE"
+git -C "$L7_PLANS" -c init.defaultBranch=main init -q
+git -C "$L7_PLANS" config user.name "Test Person"
+git -C "$L7_PLANS" config user.email "person@example.com"
+echo "plans" > "$L7_PLANS/README.md"
+git -C "$L7_PLANS" add -- README.md
+git -C "$L7_PLANS" commit -q -m start
+git -C "$L7_PLANS" remote add origin "$L7_BARE"
+git -C "$L7_PLANS" push -q -u origin HEAD:main
+start_resident "-Djawata.plans.folder=$L7_PLANS"
+
+L7_SPRINT="$(call project '{"action":"sprint_add","name":"28e2e-l7"}')"
+L7_STAGE="$(call project '{"action":"stage_add","sprint":"28e2e-l7","id":"1","title":"line 7 stage one","origin":"from the plan","releaseAdvice":"no","releaseReason":"line 7 harness"}')"
+answered stage1-record-committed-and-pushed "$L7_STAGE" && true
+
+# The host mark, as an ACP request (the same driver shape as the checks above).
+L7_MARK="$(python3 -I - "$JAR" "$PORT" "$TOKEN" <<'PY'
+import json, subprocess, sys
+jar, port, token = sys.argv[1:4]
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i:
+            return m
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+send({"jsonrpc": "2.0", "id": 1, "method": "_jawata/project/command",
+      "params": {"name": "mark", "arguments": {"sprint": "28e2e-l7", "stage": "1"}}})
+print("MARK-ANSWER:" + json.dumps(until(1)))
+p.stdin.close()
+PY
+)"
+answered stage1-record-committed-and-pushed "$L7_MARK" && true
+
+# The bare remote's main: the record file of the commit it holds, parsed, and the stage's mark read from it.
+L7_REMOTE="$(git -C "$L7_BARE" show main:project-control.json 2>&1)"
+L7_COMMITS="$(git -C "$L7_BARE" rev-list --count main 2>&1)"
+answered stage1-record-committed-and-pushed "$L7_REMOTE" && true
+L7_VERDICT="$(printf '%s' "$L7_REMOTE" | python3 -I -c '
+import json, sys
+def marked_in(o):
+    if isinstance(o, dict):
+        if o.get("mark") is True or o.get("marked") is True:
+            return True
+        return any(marked_in(v) for v in o.values())
+    if isinstance(o, list):
+        return any(marked_in(v) for v in o)
+    return False
+def stage_marked(o, sid):
+    if isinstance(o, dict):
+        if str(o.get("id", "")) == sid and marked_in(o):
+            return True
+        return any(stage_marked(v, sid) for v in o.values())
+    if isinstance(o, list):
+        return any(stage_marked(v, sid) for v in o)
+    return False
+try:
+    doc = json.load(sys.stdin)
+    print("STAGE1-MARKED-ON-REMOTE:" + str(stage_marked(doc, "1")))
+except Exception as e:
+    print("STAGE1-MARKED-ON-REMOTE:unparsed " + str(e))
+' 2>&1)"
+echo "REMOTE commits: $L7_COMMITS  verdict: $L7_VERDICT"
+case "$L7_VERDICT" in
+    *"STAGE1-MARKED-ON-REMOTE:True"*)
+        pass "stage1-record-committed-and-pushed after a host mark the bare remote holds a commit whose record file shows stage 1 marked" ;;
+    *) fail "stage1-record-committed-and-pushed the bare remote does not show stage 1 marked: verdict=$L7_VERDICT commits=$L7_COMMITS mark=$(printf '%s' "$L7_MARK" | head -c 600) remote=$(printf '%s' "$L7_REMOTE" | head -c 1500)" ;;
+esac
+
+stop_resident
+start_resident "-Djawata.plans.folder=$L7_PLANS"
+
+# NEEDS: sprint 28e2e-l5 with stage 1 (releaseAdvice yes); a throwaway repository, bare remote and hire files under $WS/l5, $WS/rm-brain.sh, $WS/release-manager.md; restarts the resident once with a seats-brains copy ($WS/seats-brains-rm: release-manager=script/script) and -Djawata.plans.folder=$WS/plans, which stays running
+# --- shared driver (hired release manager). Needs the harness helpers call, start_resident, stop_resident and the variables WS JAR PORT TOKEN. ---
+
+# l_make_repo <dir> <gate-exit-code>: <dir>/remote.git (bare) and <dir>/repo (a clone tracking origin/main, one commit ahead of the remote,
+# whose build/release-gate.sh exits with the code given). The commits are made with git plumbing, never `git commit`.
+l_make_repo() {
+    local d="$1" rc="$2" tree sha
+    rm -rf "$d"; mkdir -p "$d"
+    git init -q -b main "$d/seed"
+    echo seed > "$d/seed/README"
+    git -C "$d/seed" add README
+    tree="$(git -C "$d/seed" write-tree)"
+    sha="$(git -C "$d/seed" -c user.name=e2e -c user.email=e2e@example.invalid commit-tree "$tree" -m e2e-seed)"
+    git -C "$d/seed" update-ref refs/heads/main "$sha"
+    git clone -q --bare "$d/seed" "$d/remote.git"
+    git clone -q "$d/remote.git" "$d/repo"
+    git -C "$d/repo" config user.name e2e
+    git -C "$d/repo" config user.email e2e@example.invalid
+    mkdir -p "$d/repo/build"
+    printf '#!/bin/bash\nexit %s\n' "$rc" > "$d/repo/build/release-gate.sh"
+    git -C "$d/repo" add build/release-gate.sh
+    tree="$(git -C "$d/repo" write-tree)"
+    sha="$(git -C "$d/repo" commit-tree "$tree" -p HEAD -m e2e-release-commit)"
+    git -C "$d/repo" update-ref refs/heads/main "$sha"
+}
+
+# l_host_release_order <sprint> <stage>: the HOST's command over ACP; prints the answer as ORDER-ANSWER:<json>
+l_host_release_order() {
+    python3 -I - "$JAR" "$PORT" "$TOKEN" "$1" "$2" <<'PY'
+import json, subprocess, sys
+jar, port, token, sprint, stage = sys.argv[1:6]
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i:
+            return m
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+send({"jsonrpc": "2.0", "id": 1, "method": "_jawata/project/command",
+      "params": {"name": "release_order", "arguments": {"sprint": sprint, "stage": stage}}})
+print("ORDER-ANSWER:" + json.dumps(until(1)))
+p.stdin.close()
+PY
+}
+
+# l_hire_release_manager <repo-folder> <tag> <log-file>: main hires the release-manager seat on the stand-in brain (brain: script). The brain is
+# a shell script that makes the publish calls through the engine's own front door AS THE HIRE: its session id is its plan id, JAWATA_HIRE_PLAN,
+# which the engine puts into the environment of the process it starts. It runs publish action=gate, waits for the gate's job with shell_wait,
+# then runs publish action=release; every answer goes to <log-file>. Waits for the hire's end with hire_wait; prints HIRE-ID and the wait answer.
+l_hire_release_manager() {
+    local repo="$1" tag="$2" log="$3" hired hid waited=""
+    cat > "$WS/rm-brain.sh" <<BRAIN
+#!/bin/bash
+plan="\$JAWATA_HIRE_PLAN"
+echo "hire-plan=\$plan" >> "$log"
+say() {   # say <tool> <json-args>: one tools/call under the hire's own session id
+    curl -s --max-time 120 -X POST "http://127.0.0.1:$PORT/mcp" -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: \$plan" \\
+        -H 'Content-Type: application/json' \\
+        -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"\$1\",\"arguments\":\$2}}" | sed 's/\\\\"/"/g'
+}
+G="\$(say publish '{"action":"gate","folder":"$repo"}')"
+echo "publish-gate-answer: \$G" >> "$log"
+JOB="\$(printf '%s' "\$G" | sed -n 's/.*"jobId":"\([^"]*\)".*/\1/p')"
+if [ -n "\$JOB" ]; then
+    W="\$(say shell_wait "{\"jobId\":\"\$JOB\",\"waitSeconds\":60}")"
+    echo "shell-wait-answer: \$W" >> "$log"
+    sleep 1
+fi
+R="\$(say publish '{"action":"release","folder":"$repo","tag":"$tag","notes":"e2e","publish":false}')"
+echo "publish-release-answer: \$R" >> "$log"
+echo "the release manager ran publish gate and release"
+BRAIN
+    chmod +x "$WS/rm-brain.sh"
+    printf -- '---\nname: release-manager\nparent: main\nrole: worker\nbrain: script\nscript: %s/rm-brain.sh\naccepts_uncontained_writes: true\ntools: [publish, shell_wait]\nttl_secs: 300\n---\n\nYou are the release manager seat.\n' "$WS" > "$WS/release-manager.md"
+    hired="$(call hire "{\"hirer\":\"main\",\"seat\":\"release-manager\",\"seatFile\":\"$WS/release-manager.md\",\"task\":\"publishing the release\",\"brief\":\"INSTRUCTION 1\\nTOOL: publish\\nARGUMENTS: {\\\"action\\\":\\\"gate\\\",\\\"folder\\\":\\\"$repo\\\"}\\n\",\"workingDirectory\":\"$repo\",\"steps\":[{\"tool\":\"files\",\"arguments\":{\"action\":\"search\",\"folder\":\"$repo\",\"pattern\":\"seed\",\"glob\":\"README\"}}]}")"
+    hid="$(printf '%s' "$hired" | sed -n 's/.*"hireId":"\([^"]*\)".*/\1/p')"
+    if [ -z "$hid" ]; then
+        printf 'HIRE-REFUSED: %s\n' "$hired"
+        return 1
+    fi
+    for _ in 1 2 3 4 5 6; do
+        waited="$(call hire_wait "{\"hireId\":\"$hid\",\"waitSeconds\":50}")"
+        case "$waited" in *'"state":"finished"'*) break ;; esac
+    done
+    printf 'HIRE-ID:%s HIRE-WAIT: %s\n' "$hid" "$waited"
+}
+
+# l_start_with_release_manager: stops the resident and starts one with the plans folder and a COPY of the seats-brains file that stores
+# release-manager=script/script (any earlier release-manager entry replaced); SEATS_BRAINS_FILE is put back afterwards for later checks.
+l_start_with_release_manager() {
+    local old="$SEATS_BRAINS_FILE"
+    stop_resident
+    mkdir -p "$WS/plans"
+    sed 's/;release-manager=[^;]*//' "$old" > "$WS/seats-brains-rm"
+    printf ';%s' 'release-manager=script/script' >> "$WS/seats-brains-rm"
+    export SEATS_BRAINS_FILE="$WS/seats-brains-rm"
+    start_resident "-Djawata.plans.folder=$WS/plans"
+    export SEATS_BRAINS_FILE="$old"
+}
+
+# --- stage1-host-release-order-lets-the-release-manager-publish (T4b, line 5) ---
+l_start_with_release_manager
+l_make_repo "$WS/l5" 0
+L5_LOG="$WS/l5/hire-calls.log"
+L5_SPRINT="$(call project '{"action":"sprint_add","name":"28e2e-l5"}')"
+L5_STAGE="$(call project '{"action":"stage_add","sprint":"28e2e-l5","id":"1","title":"e2e l5 stage one","origin":"from the plan","releaseAdvice":"yes","releaseReason":"e2e harness"}')"
+answered stage1-host-release-order-lets-the-release-manager-publish "$L5_STAGE" && true
+# the host orders the release of stage 1 over ACP, then the hired release manager publishes through the engine
+L5_ORDER="$(l_host_release_order 28e2e-l5 1)"
+answered stage1-host-release-order-lets-the-release-manager-publish "$L5_ORDER" && true
+L5_REMOTE_BEFORE="$(git -C "$WS/l5/remote.git" log --format=%H main 2>/dev/null)"
+L5_HIRE="$(l_hire_release_manager "$WS/l5/repo" v9.9.9 "$L5_LOG")"
+L5_HEAD="$(git -C "$WS/l5/repo" rev-parse HEAD)"
+L5_REMOTE_AFTER="$(git -C "$WS/l5/remote.git" log --format=%H main 2>/dev/null)"
+case "$L5_ORDER" in *'"ok": true'*) L5_ORDER_OK=1 ;; *) L5_ORDER_OK=0 ;; esac
+case "$L5_REMOTE_AFTER" in *"$L5_HEAD"*) L5_PUBLISHED=1 ;; *) L5_PUBLISHED=0 ;; esac
+case "$L5_REMOTE_BEFORE" in *"$L5_HEAD"*) L5_ALREADY=1 ;; *) L5_ALREADY=0 ;; esac
+if grep -q 'publish-release-answer:.*"pushed":"' "$L5_LOG" 2>/dev/null; then L5_RAN=1; else L5_RAN=0; fi
+if [ "$L5_ORDER_OK" = "1" ] && [ "$L5_PUBLISHED" = "1" ] && [ "$L5_ALREADY" = "0" ] && [ "$L5_RAN" = "1" ]; then
+    pass "stage1-host-release-order-lets-the-release-manager-publish a host release order let the hired release manager publish: the bare remote holds the commit $L5_HEAD"
+else
+    fail "stage1-host-release-order-lets-the-release-manager-publish order-ok=$L5_ORDER_OK remote-has-head=$L5_PUBLISHED remote-had-it-before=$L5_ALREADY hire-ran-release=$L5_RAN order: $(printf '%s' "$L5_ORDER" | head -c 600) hire: $(printf '%s' "$L5_HIRE" | head -c 1500) calls: $(cut -c1-500 "$L5_LOG" 2>/dev/null | head -c 2000)"
+fi
+
+# NEEDS: sprint 28e2e-l6 with stage 1 (releaseAdvice yes); a throwaway repository with a red build/release-gate.sh, bare remote and hire files under $WS/l6, $WS/rm-brain.sh, $WS/release-manager.md; restarts the resident once with a seats-brains copy ($WS/seats-brains-rm: release-manager=script/script) and -Djawata.plans.folder=$WS/plans, which stays running
+# --- stage1-red-gate-pushes-nothing (T4b, line 6). Uses the shared driver defined by the line-5 block above (not redefined here). ---
+l_start_with_release_manager
+l_make_repo "$WS/l6" 1
+L6_LOG="$WS/l6/hire-calls.log"
+L6_SPRINT="$(call project '{"action":"sprint_add","name":"28e2e-l6"}')"
+L6_STAGE="$(call project '{"action":"stage_add","sprint":"28e2e-l6","id":"1","title":"e2e l6 stage one","origin":"from the plan","releaseAdvice":"yes","releaseReason":"e2e harness"}')"
+answered stage1-red-gate-pushes-nothing "$L6_STAGE" && true
+# the host orders the release of stage 1 over ACP; the hired release manager runs the gate (build/release-gate.sh exits 1), then asks for the release
+L6_ORDER="$(l_host_release_order 28e2e-l6 1)"
+answered stage1-red-gate-pushes-nothing "$L6_ORDER" && true
+L6_REFS_BEFORE="$(git -C "$WS/l6/remote.git" for-each-ref)"
+L6_HIRE="$(l_hire_release_manager "$WS/l6/repo" v9.9.9 "$L6_LOG")"
+L6_REFS_AFTER="$(git -C "$WS/l6/remote.git" for-each-ref)"
+case "$L6_ORDER" in *'"ok": true'*) L6_ORDER_OK=1 ;; *) L6_ORDER_OK=0 ;; esac
+if grep -q 'publish-gate-answer:.*"jobId":"' "$L6_LOG" 2>/dev/null; then L6_GATE_STARTED=1; else L6_GATE_STARTED=0; fi
+if grep -q 'shell-wait-answer:.*"exitCode":1' "$L6_LOG" 2>/dev/null; then L6_GATE_RED=1; else L6_GATE_RED=0; fi
+if grep 'publish-release-answer:' "$L6_LOG" 2>/dev/null | grep -q 'NO_RELEASE_WORD.*ENDED'; then L6_REFUSED_ENDED=1; else L6_REFUSED_ENDED=0; fi
+if [ -n "$L6_REFS_BEFORE" ] && [ "$L6_REFS_BEFORE" = "$L6_REFS_AFTER" ]; then L6_SAME=1; else L6_SAME=0; fi
+if [ "$L6_ORDER_OK" = "1" ] && [ "$L6_GATE_STARTED" = "1" ] && [ "$L6_GATE_RED" = "1" ] && [ "$L6_REFUSED_ENDED" = "1" ] && [ "$L6_SAME" = "1" ]; then
+    pass "stage1-red-gate-pushes-nothing a red release gate ended the order, the release after it was refused, and the bare remote's ref list is unchanged"
+else
+    fail "stage1-red-gate-pushes-nothing order-ok=$L6_ORDER_OK gate-started=$L6_GATE_STARTED gate-red=$L6_GATE_RED release-refused-ENDED=$L6_REFUSED_ENDED refs-same=$L6_SAME refs-before: $L6_REFS_BEFORE refs-after: $L6_REFS_AFTER hire: $(printf '%s' "$L6_HIRE" | head -c 1500) calls: $(cut -c1-500 "$L6_LOG" 2>/dev/null | head -c 2500)"
+fi
 
 stop_resident
 start_resident
