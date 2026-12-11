@@ -671,25 +671,13 @@ class AcpBrainSessionTest {
         }
     }
 
-    /** Cursor's agent offers one name per family and the effort in the value (28hb-237); {@code grok-4.5[effort=high,fast=true]} is the shape the class's own record documents. */
+    /** The models Cursor's agent offers over ACP, as measured from {@code cursor-agent acp} session/new (28hb-237b): one entry per family, the name without effort, the options in the value. */
     private static List<AcpBrainSession.Model> cursorGrokOffer() {
         return List.of(
-            new AcpBrainSession.Model("grok-4.7[effort=low,fast=false]", "grok-4.7"),
-            new AcpBrainSession.Model("grok-4.7[effort=medium,fast=false]", "grok-4.7"),
-            new AcpBrainSession.Model("grok-4.7[effort=high,fast=false]", "grok-4.7"),
-            new AcpBrainSession.Model("grok-4.7[effort=xhigh,fast=false]", "grok-4.7"),
-            new AcpBrainSession.Model("grok-4.7[effort=low,fast=true]", "grok-4.7"),
-            new AcpBrainSession.Model("grok-4.7[effort=medium,fast=true]", "grok-4.7"),
-            new AcpBrainSession.Model("grok-4.7[effort=high,fast=true]", "grok-4.7"),
-            new AcpBrainSession.Model("grok-4.7[effort=xhigh,fast=true]", "grok-4.7"));
-    }
-
-    @Test
-    @DisplayName("28hb-237: the model the program prints as grok-4.7-medium is the offered value grok-4.7[effort=medium,fast=false], and its -fast variant the one with fast=true")
-    void aValueWithAnEffortIsKnownByTheIdTheProgramsListPrints() {
-        List<String> listed = cursorGrokOffer().stream().map(AcpBrainSession.Model::listedId).toList();
-        assertEquals(List.of("grok-4.7-low", "grok-4.7-medium", "grok-4.7-high", "grok-4.7-xhigh",
-            "grok-4.7-low-fast", "grok-4.7-medium-fast", "grok-4.7-high-fast", "grok-4.7-xhigh-fast"), listed);
+            new AcpBrainSession.Model("default[]", "Auto"),
+            new AcpBrainSession.Model("grok-4.7[context=256k,reasoning_effort=high,fast=true]", "grok-4.7"),
+            new AcpBrainSession.Model("grok-4.6[effort=high,fast=true]", "grok-4.6"),
+            new AcpBrainSession.Model("gpt-5.3-codex[reasoning=medium,fast=false]", "gpt-5.3-codex"));
     }
 
     /**
@@ -716,27 +704,43 @@ class AcpBrainSessionTest {
     }
 
     @Test
-    @DisplayName("28hb-237: with the program offering grok-4.7 as four efforts and their fast variants, asking for grok-4.7-medium moves the session to the value grok-4.7[effort=medium,fast=false]")
-    void theIdTheProgramsListPrintsMovesTheSession() throws Exception {
-        Asked medium = askedCursorGrok("grok-4.7-medium");
-        assertTrue(medium.choice().moved(), "grok-4.7-medium was refused: " + medium.choice().said());
-        assertEquals("grok-4.7[effort=medium,fast=false]", medium.which(), "the brain itself is not on the medium model");
+    @DisplayName("28hb-237b: with the program offering one entry per family, the pick grok-4.7 (its name) is accepted and moves the session to the entry grok-4.7[context=256k,reasoning_effort=high,fast=true]")
+    void theNameOfAFamilyEntryMovesTheSession() throws Exception {
+        Asked byName = askedCursorGrok("grok-4.7");
+        assertTrue(byName.choice().moved(), "grok-4.7 was refused: " + byName.choice().said());
+        assertEquals("grok-4.7[context=256k,reasoning_effort=high,fast=true]", byName.which(), "the brain itself is not on the grok-4.7 entry");
     }
 
     @Test
-    @DisplayName("28hb-237: with the same list a made-up id grok-9 is still refused and the session stays where it was")
-    void aMadeUpIdIsStillRefusedWithCursorsList() throws Exception {
+    @DisplayName("28hb-237b: the pick by the full value grok-4.7[context=256k,reasoning_effort=high,fast=true] is accepted and moves the session")
+    void theFullValueOfAnEntryMovesTheSession() throws Exception {
+        Asked byValue = askedCursorGrok("grok-4.7[context=256k,reasoning_effort=high,fast=true]");
+        assertTrue(byValue.choice().moved(), "the full value was refused: " + byValue.choice().said());
+        assertEquals("grok-4.7[context=256k,reasoning_effort=high,fast=true]", byValue.which(), "the brain itself is not on the grok-4.7 entry");
+    }
+
+    @Test
+    @DisplayName("28hb-237b: grok-4.7-medium, an id of the print-mode list that the ACP list does not offer, is refused and the session stays where it was")
+    void aPrintModeIdOfGrokIsRefused() throws Exception {
+        Asked made = askedCursorGrok("grok-4.7-medium");
+        assertFalse(made.choice().moved(), "grok-4.7-medium was accepted: " + made.choice().said());
+        assertEquals("default[]", made.which(), "the brain left the model it started on");
+    }
+
+    @Test
+    @DisplayName("28hb-237b: gpt-5.3-codex-low, an id of the print-mode list that the ACP list does not offer, is refused and the session stays where it was")
+    void aPrintModeIdOfCodexIsRefused() throws Exception {
+        Asked made = askedCursorGrok("gpt-5.3-codex-low");
+        assertFalse(made.choice().moved(), "gpt-5.3-codex-low was accepted: " + made.choice().said());
+        assertEquals("default[]", made.which(), "the brain left the model it started on");
+    }
+
+    @Test
+    @DisplayName("28hb-237b: a made-up id grok-9 is refused and the session stays where it was")
+    void aMadeUpIdIsRefusedWithCursorsList() throws Exception {
         Asked made = askedCursorGrok("grok-9");
         assertFalse(made.choice().moved(), "grok-9 was accepted: " + made.choice().said());
-        assertEquals("grok-4.7[effort=low,fast=false]", made.which(), "the brain left the model it started on");
-    }
-
-    @Test
-    @DisplayName("28hb-237: a made-up id such as grok-9 is none of the ids the offered values are known by, and a value with no effort is known by itself")
-    void aMadeUpIdIsNoOfferedModelsListedId() {
-        assertFalse(cursorGrokOffer().stream().map(AcpBrainSession.Model::listedId).anyMatch("grok-9"::equalsIgnoreCase));
-        assertEquals("opus", new AcpBrainSession.Model("opus", "Opus 5.5").listedId());
-        assertEquals("default", new AcpBrainSession.Model("default", "Default").listedId());
+        assertEquals("default[]", made.which(), "the brain left the model it started on");
     }
 
     @Test
