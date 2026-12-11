@@ -130,6 +130,21 @@ class AgentHistoryTest {
     }
 
     @Test
+    @DisplayName("28hb-228: the title a later connection lists for a session leaves out a block the client injected into the first message, so it is what he typed")
+    void theListedTitleOfASessionLeavesOutAnInjectedBlock() {
+        Connection first = new Connection("pong", AgentRecorder.Depth.ALL);
+        first.open();
+        first.prompt("<browser_instruction>use the browser</browser_instruction>Reply with exactly the one word: pong");
+
+        Connection later = new Connection("second answer", AgentRecorder.Depth.ALL);
+        JsonNode listed = later.call(2, "session/list", JSON.createObjectNode());
+
+        assertEquals(1, listed.path("result").path("sessions").size());
+        assertEquals(first.session, listed.path("result").path("sessions").get(0).path("sessionId").asText());
+        assertEquals("Reply with exactly the one word: pong", listed.path("result").path("sessions").get(0).path("title").asText());
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 2a_2 P2: a conversation loaded on a later connection, as after a restart, is handed to the brain with its recorded turns, so "
         + "the brain reloads its own session or is given them")
     void aLoadedConversationIsHandedToTheBrain() {

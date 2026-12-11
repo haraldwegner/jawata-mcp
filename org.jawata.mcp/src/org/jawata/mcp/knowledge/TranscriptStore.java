@@ -680,7 +680,7 @@ public final class TranscriptStore {
                     List<SessionRow> titled = new ArrayList<>();
                     for (SessionRow row : rows) {
                         List<TurnText> first = turnsOf(conn, row.sessionId(), 1);
-                        String title = first.isEmpty() || first.get(0).his().isEmpty() ? "" : clip(first.get(0).his().get(0), 0);
+                        String title = first.isEmpty() ? "" : titleOf(first.get(0).his());
                         titled.add(new SessionRow(row.sessionId(), row.client(), row.first(), row.last(), row.turns(), title));
                     }
                     return titled;
@@ -690,6 +690,21 @@ public final class TranscriptStore {
                 }
             }
         });
+    }
+
+    /**
+     * The title of a session: the first typed message of its first turn that has text left once every injected block
+     * (a tag and everything up to its matching closing tag) is removed, clipped; empty when none has.
+     */
+    private static String titleOf(List<String> typed) {
+        java.util.regex.Pattern injected = java.util.regex.Pattern.compile("<([a-z][a-z0-9_-]*)>.*?</\\1>", java.util.regex.Pattern.DOTALL);
+        for (String message : typed) {
+            String leftover = injected.matcher(message).replaceAll("").strip();
+            if (!leftover.isEmpty()) {
+                return clip(leftover, 0);
+            }
+        }
+        return "";
     }
 
     /**

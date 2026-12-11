@@ -537,4 +537,46 @@ class TranscriptLaneTest {
         assertFalse(LaneScope.everyLane().contains(KnowledgeLane.TRANSCRIPT));
         assertTrue(LaneScope.parse("transcript").contains(KnowledgeLane.TRANSCRIPT));
     }
+
+    // ---- 28hb-228 (T5): the title of a session is what he typed, not what a client injected --------------
+
+    @Test
+    void aSessionWhoseFirstMessageOpensWithAnInjectedBlockIsTitledByWhatHeTyped() {
+        lane.append(new TranscriptStore.Turn("injected-1", "k1", java.time.Instant.parse("2026-10-18T09:00:00Z"), "claude-code", "turn",
+            "<browser_instruction>Use the browser tool for anything on the web.</browser_instruction>\nFix the login redirect", "ok", List.of()));
+
+        String title = lane.sessions(5).stream().filter(row -> row.sessionId().equals("injected-1")).findFirst().orElseThrow().title();
+
+        assertEquals("Fix the login redirect", title);
+    }
+
+    @Test
+    void aFirstMessageThatIsOnlyAnInjectedBlockGivesWayToTheNextMessage() {
+        // the lane keeps one entry per typed message of a turn; a NUL and the speaker letter H inside the text make the second entry
+        lane.append(new TranscriptStore.Turn("injected-2", "k1", java.time.Instant.parse("2026-10-18T09:00:00Z"), "claude-code", "turn",
+            "<system-reminder>read the rules</system-reminder>\u0000HRename c to d", "ok", List.of()));
+
+        TranscriptStore.SessionRow row = lane.sessions(5).stream().filter(held -> held.sessionId().equals("injected-2")).findFirst().orElseThrow();
+
+        assertEquals(List.of("<system-reminder>read the rules</system-reminder>", "Rename c to d"),
+            lane.turnsOf("injected-2").get(0).his(), "CONTROL: the turn holds two typed messages");
+        assertEquals("Rename c to d", row.title());
+    }
+
+    @Test
+    void angleBracketsThatAreNoInjectedBlockStayInTheTitle() {
+        String[] typed = {"Is a < b when List<String> is empty?", "<3 this chat", "<open>never closed"};
+        for (int number = 0; number < typed.length; number++) {
+            lane.append(new TranscriptStore.Turn("brackets-" + number, "k1", java.time.Instant.parse("2026-10-18T09:00:00Z").plusSeconds(number),
+                "claude-code", "turn", typed[number], "ok", List.of()));
+        }
+
+        List<TranscriptStore.SessionRow> rows = lane.sessions(5);
+
+        for (int number = 0; number < typed.length; number++) {
+            String session = "brackets-" + number;
+            String title = rows.stream().filter(row -> row.sessionId().equals(session)).findFirst().orElseThrow().title();
+            assertEquals(typed[number], title, "the title of " + session);
+        }
+    }
 }
