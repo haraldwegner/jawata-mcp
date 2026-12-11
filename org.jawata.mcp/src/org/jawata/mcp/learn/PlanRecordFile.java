@@ -210,6 +210,8 @@ public class PlanRecordFile {
                     .put("channel", order.channel().name()).put("at", order.at().toString());
             }
         }
+        shaped.releaseOrder().ifPresent(held -> shape.putObject("releaseOrder").put("releaseStage", held.releaseStage())
+            .put("given", held.given().toString()).put("how", held.how().name()).put("state", held.state().name()));
         return shape;
     }
 
@@ -268,6 +270,11 @@ public class PlanRecordFile {
                     org.jawata.mcp.agent.Channel.valueOf(stored.path("channel").asText()), Instant.parse(stored.path("at").asText())));
             }
             into.restoreOrders(ordered);
+            JsonNode held = root.path("releaseOrder");
+            if (held.isObject()) {
+                into.restoreHeldOrder(new ReleaseOrder(held.path("releaseStage").asText(""), Instant.parse(held.path("given").asText()),
+                    ReleaseOrder.How.valueOf(held.path("how").asText()), ReleaseOrder.State.valueOf(held.path("state").asText())));
+            }
         } catch (IOException | RuntimeException unrestorable) {
             into.ledger().plans.clear();
             Path kept = file.resolveSibling(file.getFileName() + ".corrupt");

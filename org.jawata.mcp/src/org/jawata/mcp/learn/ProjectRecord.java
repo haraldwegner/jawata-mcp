@@ -77,6 +77,7 @@ public final class ProjectRecord {
     private static final int HISTORY_LIMIT = 200;
     private final List<CommandEntry> history = new ArrayList<>();
     private final List<ReleaseOrder> orders = new ArrayList<>();
+    private org.jawata.mcp.learn.ReleaseOrder heldOrder;
     private final java.util.List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile ObjectNode shape;
     private volatile String fileState = "in memory: no file";
@@ -885,5 +886,59 @@ public final class ProjectRecord {
      */
     synchronized boolean released(String sprint, String stage) {
         return releaseOrders().stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage));
+    }
+
+    /**
+     * His one order to release (28i 1.9 (a)): stored open, saved with the record, recorded in the history and published. Only HOST; refused
+     * while an order is still open, so the first order stays as it was.
+     */
+    public synchronized Answer openReleaseOrder(Channel from, String releaseStage, org.jawata.mcp.learn.ReleaseOrder.How how,
+            Instant at) {
+        String refusal = hisCommandOnly("release order", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        if (heldOrder != null && heldOrder.state() == org.jawata.mcp.learn.ReleaseOrder.State.OPEN) {
+            return new Answer(false, "a release order is already open");
+        }
+        heldOrder = new org.jawata.mcp.learn.ReleaseOrder(releaseStage, at, how, org.jawata.mcp.learn.ReleaseOrder.State.OPEN);
+        save();
+        recorded("release order given", PlanLedger.JSON.createObjectNode().put("releaseStage", heldOrder.releaseStage())
+            .put("how", how.name()).put("given", at.toString()), from);
+        publish("release order given");
+        return new Answer(true, "");
+    }
+
+    /** The latest release order in any state; empty before the first one was given. */
+    public synchronized Optional<org.jawata.mcp.learn.ReleaseOrder> releaseOrder() {
+        return Optional.ofNullable(heldOrder);
+    }
+
+    /** Turns the open release order used; false when none is open. */
+    public synchronized boolean useReleaseOrder() {
+        return leaveOpen(org.jawata.mcp.learn.ReleaseOrder.State.USED, "release order used", PlanLedger.JSON.createObjectNode());
+    }
+
+    /** Turns the open release order ended, with the reason in the history; false when none is open. */
+    public synchronized boolean endReleaseOrder(String reason) {
+        return leaveOpen(org.jawata.mcp.learn.ReleaseOrder.State.ENDED, "release order ended",
+            PlanLedger.JSON.createObjectNode().put("reason", reason));
+    }
+
+    /** Moves the open release order to the state, saves, records and publishes; false, with nothing changed, when none is open. */
+    private boolean leaveOpen(org.jawata.mcp.learn.ReleaseOrder.State to, String name, ObjectNode arguments) {
+        if (heldOrder == null || heldOrder.state() != org.jawata.mcp.learn.ReleaseOrder.State.OPEN) {
+            return false;
+        }
+        heldOrder = new org.jawata.mcp.learn.ReleaseOrder(heldOrder.releaseStage(), heldOrder.given(), heldOrder.how(), to);
+        save();
+        recorded(name, arguments, Channel.HOST);
+        publish(name);
+        return true;
+    }
+
+    /** Puts back the release order the file held; the file is the only caller, and it saves nothing while it does. */
+    synchronized void restoreHeldOrder(org.jawata.mcp.learn.ReleaseOrder restored) {
+        heldOrder = restored;
     }
 }
