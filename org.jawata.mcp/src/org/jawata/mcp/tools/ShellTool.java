@@ -109,8 +109,8 @@ public final class ShellTool implements Tool {
             case MAIN_AUTOCONTINUE_OFF, NO_ROLE -> run(command, Path.of(folder), arguments, environment);
             case HIRED -> underHiredRules(arguments, command, folder, seat);
             case MAIN_AUTOCONTINUE_ON -> ToolResponse.error("SHELL_NOT_ALLOWED",
-                org.jawata.mcp.execution.PrincipalGrant.refuseShell(CallerIdentity.serving().orElseThrow().id()).orElse("autocontinue is on"),
-                "switch autocontinue off to work with the shell yourself");
+                org.jawata.mcp.execution.PrincipalGrant.refuseShell(CallerIdentity.serving().orElseThrow().id()).orElse("the mode is Team"),
+                "switch the mode to Single to work with the shell yourself");
             case LEAD -> ToolResponse.error("SHELL_NOT_ALLOWED", seat.orElseThrow() + " has no shell: it instructs and does not run",
                 "hire a worker for what has to be run");
         };

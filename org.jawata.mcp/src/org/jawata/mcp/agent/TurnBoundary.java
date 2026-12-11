@@ -182,7 +182,7 @@ public final class TurnBoundary {
         }
         java.util.Optional<String> failed = managerFailed.apply(session);
         if (failed.isPresent()) {
-            return new Verdict(Kind.REPORT, "Your project manager did not finish (" + failed.get() + "). Autocontinue does not send main on"
+            return new Verdict(Kind.REPORT, "Your project manager did not finish (" + failed.get() + "). Team mode does not send main on"
                 + " past that: " + named + " waits for you.");
         }
         String checkpoint = own.map(plan -> plan.planStanding().path("reachedCheckpoint")).filter(JsonNode::isTextual)

@@ -13,6 +13,7 @@ import java.util.Optional;
 import org.jawata.core.host.HostProcesses;
 import org.jawata.mcp.agent.AttemptLedger;
 import org.jawata.mcp.agent.PrincipalSession;
+import org.jawata.mcp.agent.ResumableRunFixture;
 import org.jawata.mcp.agent.StepLedger;
 import org.jawata.mcp.agent.TurnBoundary;
 import org.jawata.mcp.engine.SettingKeys;
@@ -24,6 +25,7 @@ import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.runtime.RuntimeArtifactStore;
 import org.jawata.mcp.tools.FilesTool;
 import org.jawata.mcp.tools.HireTool;
+import org.jawata.mcp.tools.ShellTool;
 import org.jawata.mcp.tools.ToolRegistry;
 import org.jawata.spi.host.EngineSettings;
 import org.junit.jupiter.api.DisplayName;
@@ -109,6 +111,42 @@ class ModeWordsInTextsTest {
         assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), "CONTROL: a step open and no run going on is reported: " + verdict.text());
         assertTrue(verdict.text().contains("The mode is Single"), verdict.text());
         assertTrue(verdict.text().contains("switch the mode to Team"), verdict.text());
+        assertFalse(verdict.text().toLowerCase(Locale.ROOT).contains("autocontinue"), "the text still names autocontinue: " + verdict.text());
+    }
+
+    @Test
+    @DisplayName("AR9b (5): the shell refusal main gets in Team says the mode is Team and how to switch the mode to Single, and holds no autocontinue")
+    void theShellRefusalInTeamNamesTheMode(@TempDir Path dir) {
+        String key = "mode-words-shell-" + System.nanoTime();
+        HireRegistry.shared().speaksFor(key, "mode-words-shell-chat-" + System.nanoTime());
+        PrincipalGrant.set(key, Mode.TEAM);
+        try {
+            ObjectNode arguments = JSON.createObjectNode().put("command", "echo hi").put("folder", dir.toString());
+
+            ToolResponse refused = CallerIdentity.supplied(key).speaking(() -> new ShellTool().execute(arguments));
+
+            assertFalse(refused.isSuccess(), "main in Team ran the shell");
+            String text = refused.getError().getMessage() + " " + refused.getError().getHint();
+            assertTrue(text.contains("the mode is Team"), text);
+            assertTrue(text.contains("switch the mode to Single to work with the shell yourself"), text);
+            assertFalse(text.toLowerCase(Locale.ROOT).contains("autocontinue"), "the text still names autocontinue: " + text);
+        } finally {
+            PrincipalGrant.remove(key);
+        }
+    }
+
+    @Test
+    @DisplayName("AR9b (6): the report of a project manager that failed under a run in Team says Team mode does not send main on past that, and holds no autocontinue")
+    void theManagerFailedReportNamesTheMode(@TempDir Path scratch) {
+        TurnBoundary boundary = new TurnBoundary(session -> List.of(new StepLedger.Pending("plan-mode-words", 0, "compile_workspace")),
+            new AttemptLedger(), session -> false, session -> Optional.of("stopped by the person"),
+            ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch)));
+        PrincipalSession session = ResumableRunFixture.startRun(new PrincipalSession("mode-words-team", "/w", false));
+
+        TurnBoundary.Verdict verdict = boundary.atTurnEnd(session);
+
+        assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), "CONTROL: a failed manager under a run is reported: " + verdict.text());
+        assertTrue(verdict.text().contains("Team mode does not send main on past that"), verdict.text());
         assertFalse(verdict.text().toLowerCase(Locale.ROOT).contains("autocontinue"), "the text still names autocontinue: " + verdict.text());
     }
 }
