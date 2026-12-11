@@ -105,6 +105,8 @@ org.jawata.mcp.knowledge.SymbolFact.Builder#addEvidence(Object)
 org.jawata.mcp.knowledge.ToolExperienceStore#count()
 org.jawata.mcp.knowledge.ToolExperienceStore#failedWrites()
 org.jawata.mcp.learn.PrecedentSteer#compose(String,List<ToolExperience>)
+# 28i-C1rep-2 (0d6ad496): convenience overload for tests; the product calls the eight-parameter form with the stage's repositories. The large-class split of ProjectRecord owns it later.
+org.jawata.mcp.learn.ProjectRecord.Sprint#addStage(String,String,String,String,String,boolean,String)
 org.jawata.mcp.learn.ServerChecks#dial()
 org.jawata.mcp.learn.SessionLedger#sessionCount()
 # v4.1.0: on the wire. Jackson serializes ErrorInfo into every refusal; proven on the
