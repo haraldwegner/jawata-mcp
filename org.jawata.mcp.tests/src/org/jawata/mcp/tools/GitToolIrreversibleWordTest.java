@@ -8,11 +8,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.execution.PersonsWords;
-import org.jawata.mcp.learn.PlanLedger;
+import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.learn.ReleaseOrder;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,8 +27,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * 28hb-221 piece 1: the person's exact order (PersonsWords#gaveTheOrder) and the two things the release of the git tool needs before the remote
- * actions are built: an unpushed commit that names an AI agent refuses the release and leaves the remote untouched, and the publish goes through
+ * 28hb-221 piece 1: the person's exact order (PersonsWords#gaveTheOrder) and the two things the release of the publish tool needs before the remote
+ * actions are built (the force push and delete_ref, too, are the publish tool's): an unpushed commit that names an AI agent refuses the release and leaves the remote untouched, and the publish goes through
  * the gh program the tool was built with. Every repository is a temporary one whose origin is a local bare repository; gh is a stand-in script.
  */
 class GitToolIrreversibleWordTest {
@@ -38,6 +41,7 @@ class GitToolIrreversibleWordTest {
     private Path repo;
     private Path upstream;
     private String key;
+    private ProjectRecord record;
 
     private static String run(Path dir, String... command) throws IOException, InterruptedException {
         List<String> line = new ArrayList<>(List.of("git", "-C", dir.toString()));
@@ -63,6 +67,12 @@ class GitToolIrreversibleWordTest {
         run(repo, "remote", "add", "origin", upstream.toString());
         run(repo, "push", "-q", "-u", "origin", "main");
         key = "principal-" + System.nanoTime();
+        record = ProjectRecord.inMemory();
+    }
+
+    /** The person's one release order for this test's chat, OPEN and of no stage, as the host records it. */
+    private void theChatHoldsAnOpenOrder() {
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "CONTROL: the order was not opened");
     }
 
     @Test
@@ -120,11 +130,11 @@ class GitToolIrreversibleWordTest {
         run(repo, "commit", "-q", "-m", "unpushed", "-m", "Co-authored-by: Claude <noreply@anthropic.com>");
         String headBefore = run(upstream, "rev-parse", "main");
         String tagsBefore = run(upstream, "tag", "-l");
-        PersonsWords.said(key, "release");
+        theChatHoldsAnOpenOrder();
         ObjectNode arguments = JSON.createObjectNode().put("action", "release").put("folder", repo.toString())
             .put("tag", "v1.0.0").put("notes", "notes").put("publish", false);
 
-        ToolResponse answer = CallerIdentity.supplied(key).speaking(() -> new GitTool(new PlanLedger()).execute(arguments));
+        ToolResponse answer = CallerIdentity.supplied(key).speaking(() -> new PublishTool("gh", root -> key.equals(root) ? record : null).execute(arguments));
 
         assertFalse(answer.isSuccess(), "a release with an attributed commit was accepted");
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
@@ -140,12 +150,12 @@ class GitToolIrreversibleWordTest {
         Files.writeString(repo.resolve("b.txt"), "two\n");
         run(repo, "add", "b.txt");
         run(repo, "commit", "-q", "-m", "clean commit");
-        PersonsWords.said(key, "release");
+        theChatHoldsAnOpenOrder();
         ObjectNode arguments = JSON.createObjectNode().put("action", "release").put("folder", repo.toString())
             .put("tag", "v1.0.0").put("notes", "the notes").put("publish", true);
 
         ToolResponse answer = CallerIdentity.supplied(key)
-            .speaking(() -> new GitTool(new PlanLedger(), () -> null, gh.toString()).execute(arguments));
+            .speaking(() -> new PublishTool(gh.toString(), root -> key.equals(root) ? record : null).execute(arguments));
 
         assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
         assertTrue(Files.exists(log), "the stand-in gh was never called");
@@ -155,7 +165,7 @@ class GitToolIrreversibleWordTest {
     }
 
     private ToolResponse serve(ObjectNode arguments) {
-        return CallerIdentity.supplied(key).speaking(() -> new GitTool(new PlanLedger()).execute(arguments));
+        return CallerIdentity.supplied(key).speaking(() -> new PublishTool("gh").execute(arguments));
     }
 
     private void aPushedCommitThenAnAmendedOne() throws Exception {
@@ -283,10 +293,10 @@ class GitToolIrreversibleWordTest {
             .put("refKind", "release").put("name", "v9.9.9");
 
         ToolResponse refused = CallerIdentity.supplied(key)
-            .speaking(() -> new GitTool(new PlanLedger(), () -> null, gh.toString()).execute(arguments));
+            .speaking(() -> new PublishTool(gh.toString()).execute(arguments));
         PersonsWords.said(key, "/delete v1.0.0");
         ToolResponse wrongName = CallerIdentity.supplied(key)
-            .speaking(() -> new GitTool(new PlanLedger(), () -> null, gh.toString()).execute(arguments));
+            .speaking(() -> new PublishTool(gh.toString()).execute(arguments));
 
         assertFalse(refused.isSuccess(), "a release was deleted without his word");
         assertEquals("NO_HIS_WORD", refused.getError().getCode());
@@ -296,7 +306,7 @@ class GitToolIrreversibleWordTest {
 
         PersonsWords.said(key, "/delete v9.9.9");
         ToolResponse done = CallerIdentity.supplied(key)
-            .speaking(() -> new GitTool(new PlanLedger(), () -> null, gh.toString()).execute(arguments));
+            .speaking(() -> new PublishTool(gh.toString()).execute(arguments));
 
         assertTrue(done.isSuccess(), String.valueOf(done.getError()));
         assertEquals(List.of("release delete v9.9.9 --yes"), Files.readAllLines(log));

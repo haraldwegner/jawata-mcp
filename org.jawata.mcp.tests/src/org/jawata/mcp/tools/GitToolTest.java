@@ -8,14 +8,18 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.execution.PersonsWords;
 import org.jawata.mcp.learn.GatedStep;
 import org.jawata.mcp.learn.PlanLedger;
+import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.learn.ReleaseOrder;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.step.GateOutcome;
@@ -44,6 +48,7 @@ class GitToolTest {
     private Path remote;
     private PlanLedger ledger;
     private GitTool git;
+    private ProjectRecord record;
 
     private static String run(Path dir, String... command) throws IOException, InterruptedException {
         List<String> line = new ArrayList<>(List.of("git", "-C", dir.toString()));
@@ -71,6 +76,7 @@ class GitToolTest {
         run(repo, "push", "-q", "-u", "origin", "main");
         ledger = new PlanLedger();
         git = new GitTool(ledger);
+        record = ProjectRecord.inMemory();
     }
 
     /** A hire whose plan has one step, passed or not, that reported these files changed and is recorded as writing them. */
@@ -361,7 +367,8 @@ class GitToolTest {
     private ToolResponse release(String caller, String tag) {
         ObjectNode arguments = JSON.createObjectNode().put("action", "release").put("folder", repo.toString()).put("tag", tag)
             .put("notes", "notes").put("publish", false);
-        return CallerIdentity.supplied(caller).speaking(() -> git.execute(arguments));
+        PublishTool publish = new PublishTool("gh", root -> caller.equals(root) ? record : null);
+        return CallerIdentity.supplied(caller).speaking(() -> publish.execute(arguments));
     }
 
     @Test
@@ -375,7 +382,7 @@ class GitToolTest {
         assertFalse(release(caller, "v1.0.1").isSuccess(), "released without his word");
         assertEquals("", run(remote, "tag"), "a tag reached the remote");
 
-        PersonsWords.said(caller, "Release it");
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "CONTROL: the order was not opened");
         ToolResponse answer = release(caller, "v1.0.1");
 
         assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
@@ -389,9 +396,12 @@ class GitToolTest {
         Files.writeString(repo.resolve("a.txt"), "two\n");
         run(repo, "commit", "-q", "-am", "work\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
         String caller = "principal-" + System.nanoTime();
-        PersonsWords.said(caller, "release");
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "CONTROL: the order was not opened");
 
-        assertFalse(release(caller, "v1.0.2").isSuccess());
+        ToolResponse answer = release(caller, "v1.0.2");
+
+        assertFalse(answer.isSuccess());
+        assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
         assertEquals("", run(remote, "tag"));
         assertTrue(!run(repo, "rev-parse", "HEAD").equals(run(remote, "rev-parse", "main")), "the attributed commit was pushed");
     }
@@ -575,8 +585,8 @@ class GitToolTest {
     }
 
     @Test
-    @DisplayName("28h Stage 28 (h): a hire of the developer seat is refused commit with SEAT_NOT_ALLOWED, and nothing is committed")
-    void aDeveloperHireMayNotCommit() throws Exception {
+    @DisplayName("28i 1.9 I4d1 (was 28h Stage 28 (h)): a hire of the developer seat is not refused commit by its seat; the commit of its passed plan is made for the action's own reason")
+    void aDeveloperHireIsNotRefusedCommitBySeat() throws Exception {
         Files.writeString(repo.resolve("a.txt"), "two\n");
         String plan = hireThatChanged(true, "a.txt");
         ObjectNode arguments = JSON.createObjectNode().put("action", "commit").put("folder", repo.toString()).put("planId", plan).put("message", "Step 1");
@@ -587,15 +597,13 @@ class GitToolTest {
             answer = CallerIdentity.supplied("s3-developer").speaking(() -> git.execute(arguments));
         }
 
-        String said = refusedWith(answer);
-        assertTrue(said.startsWith("SEAT_NOT_ALLOWED") && said.contains("developer"), said);
-        assertEquals("start", run(repo, "log", "-1", "--format=%s"), "a commit was made");
-        assertTrue(run(repo, "status", "--porcelain").contains("a.txt"), "a.txt was committed");
+        assertTrue(answer.isSuccess(), "a developer hire was refused commit: " + answer.getError());
+        assertEquals("Step 1", run(repo, "log", "-1", "--format=%s"), "the commit was not made");
     }
 
     @Test
-    @DisplayName("28h Stage 28 (h): a hire of the chief-engineer seat is refused release with SEAT_NOT_ALLOWED, before anything is pushed")
-    void aChiefEngineerHireMayNotRelease() throws Exception {
+    @DisplayName("28i 1.9 I4d1 (was 28h Stage 28 (h)): a hire of the chief-engineer seat is not refused release by its seat; with no release order it is refused NO_RELEASE_WORD, before anything is pushed")
+    void aChiefEngineerHireIsNotRefusedReleaseBySeat() throws Exception {
         ToolResponse answer;
         try (HireRegistry.Registration running = HireRegistry.shared().begin("chief-engineer", "s3 chief asks to release", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("s3-chief");
@@ -603,7 +611,7 @@ class GitToolTest {
         }
 
         String said = refusedWith(answer);
-        assertTrue(said.startsWith("SEAT_NOT_ALLOWED"), said);
+        assertTrue(said.startsWith("NO_RELEASE_WORD"), said);
         assertEquals("", run(remote, "tag"), "a tag reached the remote");
     }
 

@@ -13,8 +13,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.execution.PersonsWords;
-import org.jawata.mcp.learn.PlanLedger;
+import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.learn.ReleaseOrder;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,8 +28,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * 28h-bugfixes 2b_1 item 7: git(action="release") also accepts a release word the person gave earlier and the engine recorded (once, for 24
- * hours, and for its tag when it named one). Each test runs on a scratch repository whose upstream is a local bare repository; publish is
+ * 28h-bugfixes 2b_1 item 7, converted in 28i 1.9 I4c2a: publish(action="release") (the publish tool's, once the git tool's) is permitted by the chat's OPEN release order alone
+ * (used once, for its stage when it named one); a typed word the host did not turn into an order permits nothing. Each test runs on a scratch repository whose upstream is a local bare repository; publish is
  * false, so nothing reaches a real remote.
  */
 class GitToolReleaseWordTest {
@@ -39,8 +41,9 @@ class GitToolReleaseWordTest {
 
     private Path repo;
     private Path upstream;
-    private GitTool git;
+    private PublishTool publish;
     private String key;
+    private ProjectRecord record;
 
     private static String run(Path dir, String... command) throws IOException, InterruptedException {
         List<String> line = new ArrayList<>(List.of("git", "-C", dir.toString()));
@@ -68,20 +71,30 @@ class GitToolReleaseWordTest {
         Files.writeString(repo.resolve("b.txt"), "two\n");
         run(repo, "add", "b.txt");
         run(repo, "commit", "-q", "-m", "unpushed");
-        git = new GitTool(new PlanLedger());
         key = "principal-" + System.nanoTime();
+        record = ProjectRecord.inMemory();
+        publish = new PublishTool("gh", root -> key.equals(root) ? record : null);
     }
 
-    /** The person's own message to the principal of this test's caller, recorded as the host does. */
+    /** The person's own message to the principal of this test's caller, recorded as the host does; it gives no order. */
     private void personSays(String text) {
         PersonsWords.said(key, text);
+    }
+
+    /** The person's one release order for the chat, OPEN, given on the host's channel for this stage ("" names none) and this long ago. */
+    private void theChatHoldsAnOpenOrderForStage(String stage, Duration ago) {
+        assertTrue(record.openReleaseOrder(Channel.HOST, stage, ReleaseOrder.How.TYPED_WORD, Instant.now().minus(ago)).applied(), "CONTROL: the order was not opened");
+    }
+
+    private void theChatHoldsAnOpenOrderForStage(String stage) {
+        theChatHoldsAnOpenOrderForStage(stage, Duration.ZERO);
     }
 
     /** A release call as the caller, with publish off and the notes fixed. */
     private ToolResponse release(String tag) {
         ObjectNode arguments = JSON.createObjectNode().put("action", "release").put("folder", repo.toString())
             .put("tag", tag).put("notes", "notes").put("publish", false);
-        return CallerIdentity.supplied(key).speaking(() -> git.execute(arguments));
+        return CallerIdentity.supplied(key).speaking(() -> publish.execute(arguments));
     }
 
     private boolean upstreamHasTag(String tag) throws Exception {
@@ -89,23 +102,23 @@ class GitToolReleaseWordTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a release word given once is used once; a second release after another message is refused NO_RELEASE_WORD")
-    void aRecordedReleaseWordIsUsedOnce() throws Exception {
-        personSays("release");
-        personSays("looks good, carry on");
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): a release order given once is used once; a second release on it is refused NO_RELEASE_WORD")
+    void anOpenOrderIsUsedOnce() throws Exception {
+        theChatHoldsAnOpenOrderForStage("");
 
         ToolResponse first = release("v1.0.1");
         assertTrue(first.isSuccess(), String.valueOf(first.getError()));
         assertTrue(upstreamHasTag("v1.0.1"), "the tag v1.0.1 did not reach the upstream");
+        assertEquals(ReleaseOrder.State.USED, record.releaseOrder().orElseThrow().state());
 
         ToolResponse second = release("v1.0.2");
-        assertFalse(second.isSuccess(), "a release word was used twice");
+        assertFalse(second.isSuccess(), "a release order was used twice");
         assertEquals("NO_RELEASE_WORD", second.getError().getCode());
         assertFalse(upstreamHasTag("v1.0.2"), "the tag v1.0.2 reached the upstream");
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a person who never gave the order is refused NO_RELEASE_WORD and nothing reaches the upstream")
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): a person who never gave the order is refused NO_RELEASE_WORD and nothing reaches the upstream")
     void aPersonWhoOnlyChattedIsRefused() throws Exception {
         personSays("looks good, carry on");
 
@@ -113,19 +126,20 @@ class GitToolReleaseWordTest {
 
         assertFalse(answer.isSuccess());
         assertEquals("NO_RELEASE_WORD", answer.getError().getCode());
-        assertTrue(answer.getError().getMessage().startsWith("the person's last message is not the release order"),
+        assertTrue(answer.getError().getMessage().contains("release order is needed") && answer.getError().getMessage().contains("none is held"),
             answer.getError().getMessage());
+        assertFalse(answer.getError().getMessage().contains("his last message"), answer.getError().getMessage());
         assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a recorded tag must match: v1.2.4 is refused, v1.2.3 is accepted")
-    void aRecordedTagMustMatch() throws Exception {
-        personSays("/release v1.2.3");
-        personSays("carry on");
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): an order of stage v1.2.3 accepts that tag and refuses v1.2.4, leaving the order OPEN")
+    void anOrderOfAStageAcceptsOnlyThatTag() throws Exception {
+        theChatHoldsAnOpenOrderForStage("v1.2.3");
 
         ToolResponse other = release("v1.2.4");
-        assertFalse(other.isSuccess(), "a tag other than the recorded one was accepted");
+        assertFalse(other.isSuccess(), "a tag other than the order's stage was accepted");
+        assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
         assertEquals("NO_RELEASE_WORD", other.getError().getCode());
         assertFalse(upstreamHasTag("v1.2.4"), "the tag v1.2.4 reached the upstream");
 
@@ -135,10 +149,9 @@ class GitToolReleaseWordTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a recorded bare release word accepts any tag")
-    void aRecordedBareWordAcceptsAnyTag() throws Exception {
-        personSays("release");
-        personSays("carry on");
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): an order that names no stage accepts any tag")
+    void anOrderOfNoStageAcceptsAnyTag() throws Exception {
+        theChatHoldsAnOpenOrderForStage("");
 
         ToolResponse answer = release("v9.9.9");
 
@@ -147,10 +160,9 @@ class GitToolReleaseWordTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a recorded release word is still accepted at 23 hours 59 minutes")
-    void aRecordedWordIsAcceptedJustInsideTwentyFourHours() throws Exception {
-        PersonsWords.said(key, "release", Instant.now().minus(Duration.ofHours(23).plusMinutes(59)));
-        personSays("carry on");
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): an order given 23 hours 59 minutes ago is still accepted")
+    void anOrderGivenJustUnderADayAgoIsAccepted() throws Exception {
+        theChatHoldsAnOpenOrderForStage("", Duration.ofHours(23).plusMinutes(59));
 
         ToolResponse answer = release("v1.0.1");
 
@@ -159,20 +171,33 @@ class GitToolReleaseWordTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a recorded release word is refused NO_RELEASE_WORD at 24 hours 1 minute")
-    void aRecordedWordIsRefusedAfterTwentyFourHours() throws Exception {
-        PersonsWords.said(key, "release", Instant.now().minus(Duration.ofHours(24).plusMinutes(1)));
-        personSays("carry on");
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): an order given 24 hours 1 minute ago and then ENDED is refused NO_RELEASE_WORD, and the message says it is ended")
+    void anEndedOrderIsRefused() throws Exception {
+        theChatHoldsAnOpenOrderForStage("", Duration.ofHours(24).plusMinutes(1));
+        assertTrue(record.endReleaseOrder("the gate went red"), "CONTROL: the order was not ended");
 
         ToolResponse answer = release("v1.0.1");
 
-        assertFalse(answer.isSuccess(), "an expired release word was accepted");
+        assertFalse(answer.isSuccess(), "an ENDED order was accepted");
         assertEquals("NO_RELEASE_WORD", answer.getError().getCode());
+        assertTrue(answer.getError().getMessage().contains("release order is needed") && answer.getError().getMessage().contains("ENDED"),
+            answer.getError().getMessage());
         assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a message that only mentions a release records no release word")
+    @DisplayName("28i 1.9 I4c2a: the order has no lifetime of its own: an OPEN order given 24 hours 1 minute ago still accepts a release")
+    void anOpenOrderOlderThanADayStillAccepts() throws Exception {
+        theChatHoldsAnOpenOrderForStage("", Duration.ofHours(24).plusMinutes(1));
+
+        ToolResponse answer = release("v1.0.1");
+
+        assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
+        assertTrue(upstreamHasTag("v1.0.1"), "the tag v1.0.1 did not reach the upstream");
+    }
+
+    @Test
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): a message that only mentions a release gives no order, so a release is refused")
     void aMentionIsNotAnOrder() throws Exception {
         personSays("do not release yet");
         personSays("carry on");
@@ -185,25 +210,25 @@ class GitToolReleaseWordTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a later order replaces the recorded word: v1.0.2 is accepted and v1.0.1 is refused")
-    void aLaterOrderReplacesTheRecord() throws Exception {
-        personSays("/release v1.0.1");
-        personSays("/release v1.0.2");
-        personSays("carry on");
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): a later order does not replace the open one (the record keeps the first): v1.0.1 is accepted and v1.0.2 is refused")
+    void aLaterOrderDoesNotReplaceTheOpenOne() throws Exception {
+        theChatHoldsAnOpenOrderForStage("v1.0.1");
+        assertFalse(record.openReleaseOrder(Channel.HOST, "v1.0.2", ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "a second order was opened beside the open one");
 
-        ToolResponse old = release("v1.0.1");
-        assertFalse(old.isSuccess(), "the replaced release word was accepted");
-        assertEquals("NO_RELEASE_WORD", old.getError().getCode());
+        ToolResponse later = release("v1.0.2");
+        assertFalse(later.isSuccess(), "the later order's stage was accepted");
+        assertEquals("NO_RELEASE_WORD", later.getError().getCode());
+        assertFalse(upstreamHasTag("v1.0.2"), "the tag v1.0.2 reached the upstream");
 
-        ToolResponse current = release("v1.0.2");
-        assertTrue(current.isSuccess(), String.valueOf(current.getError()));
-        assertTrue(upstreamHasTag("v1.0.2"), "the tag v1.0.2 did not reach the upstream");
+        ToolResponse first = release("v1.0.1");
+        assertTrue(first.isSuccess(), String.valueOf(first.getError()));
+        assertTrue(upstreamHasTag("v1.0.1"), "the tag v1.0.1 did not reach the upstream");
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7 CONTROL: the person's last message Release it still releases with no earlier record")
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7 CONTROL): an open order given by the typed word Release it releases")
     void releaseItStillReleases() throws Exception {
-        personSays("Release it");
+        theChatHoldsAnOpenOrderForStage("");
 
         ToolResponse answer = release("v1.0.1");
 
@@ -212,10 +237,9 @@ class GitToolReleaseWordTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a recorded tag with its leading v matches the same tag given without it")
-    void aRecordedTagMatchesWithoutItsLeadingV() throws Exception {
-        personSays("/release v1.2.3");
-        personSays("carry on");
+    @DisplayName("28i 1.9 I4c2a (was 2b_1 item 7): an order's stage with its leading v matches the same tag given without it")
+    void anOrderStageMatchesWithoutItsLeadingV() throws Exception {
+        theChatHoldsAnOpenOrderForStage("v1.2.3");
 
         ToolResponse answer = release("1.2.3");
 

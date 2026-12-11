@@ -74,12 +74,10 @@ class PersonsWordsGoOnTest {
     void theReleaseWordsAnswersAreUnchanged() {
         String key = "go-on-beside-release-" + System.nanoTime();
         for (String ordered : List.of("Release it", "RELEASE.", "  release  ", "release!")) {
-            PersonsWords.said(key, ordered);
-            assertTrue(PersonsWords.gaveTheReleaseWord(key), "'" + ordered + "' was the release word and is no longer");
+            assertTrue(PersonsWords.isReleaseWord(ordered), "'" + ordered + "' was the release word and is no longer");
         }
         for (String mentioned : List.of("do not release yet", "release?", "go on", "release notes look wrong")) {
-            PersonsWords.said(key, mentioned);
-            assertFalse(PersonsWords.gaveTheReleaseWord(key), "'" + mentioned + "' is not the release word and was taken as it");
+            assertFalse(PersonsWords.isReleaseWord(mentioned), "'" + mentioned + "' is not the release word and was taken as it");
         }
         PersonsWords.said(key, "release");
         assertFalse(PersonsWords.saidGoOn(PersonsWords.lastSaid(key).orElse(null)), "the release word was taken for go on");

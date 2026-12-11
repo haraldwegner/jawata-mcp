@@ -55,7 +55,7 @@ class ASeatToolsReadByALeadAreNotCalledByItTest {
             PlanId plan = plans.open(List.of(new GatedStep(0, "compile_workspace", JSON.createObjectNode())));
             plans.allowTools(plan, List.of("files", "lookup", "find_tests", "search_symbols", "find_references", "get_call_hierarchy", "inspect",
                     "analyze", "find_quality_issue", "compile_workspace", "get_diagnostics", "experience", "find_string_literals",
-                    "find_pattern_usages", "find_field_writes", "validate_syntax", "project", "hire", "hire_wait", "git"));
+                    "find_pattern_usages", "find_field_writes", "validate_syntax", "project", "hire", "hire_wait", "git", "publish"));
 
             ToolResponse refused = checks.acceptance(CallerIdentity.supplied(plan.value()), "find_duplicate_code", JSON.createObjectNode(), new SessionLedger());
             ToolResponse control = checks.acceptance(CallerIdentity.supplied(plan.value()), "files", JSON.createObjectNode(), new SessionLedger());

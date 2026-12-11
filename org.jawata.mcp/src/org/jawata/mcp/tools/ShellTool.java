@@ -39,7 +39,7 @@ public final class ShellTool implements Tool {
     private static final int DEFAULT_SECONDS = 120;
     private static final int MOST_SECONDS = 600;
     /** A job started with background=true lives this long unless it is given another limit, and never longer than the most. */
-    private static final int DEFAULT_BACKGROUND_SECONDS = 7_200;
+    static final int DEFAULT_BACKGROUND_SECONDS = 7_200;
     private static final int MOST_BACKGROUND_SECONDS = 14_400;
     private static final int LARGEST_ANSWER = 30_000;
     /** As for a hire (z29): under this much free memory no run of many tests is started. */
@@ -182,19 +182,11 @@ public final class ShellTool implements Tool {
                     + "many tests is not started under " + LEAST_FREE_MB + " MB", "wait for what runs to end");
             }
         }
-        boolean windows = org.jawata.core.host.HostOS.current().isWindows();
         // a login shell, so the build tools the person's shell finds are found (z21); the forbidden variables go after the profile ran (M1p)
         List<String> forbidden = new java.util.ArrayList<>(org.jawata.mcp.access.AccessCheck.environmentToRemove());
         // 28h-bugfixes H31: what the studio's AppImage launcher pointed into its mount does not reach the command
-        Map<String, String> seen = new java.util.HashMap<>(System.getenv());
-        seen.putAll(environment);
-        AppImageVariables.Cleaned launcher = AppImageVariables.of(seen);
-        Map<String, String> given = new LinkedHashMap<>(environment);
-        launcher.removed().forEach(given::remove);
-        given.putAll(launcher.rewritten());
-        forbidden.addAll(launcher.removed());
-        List<String> argv = windows ? List.of("cmd.exe", "/c", windowsUnset(forbidden) + command)
-            : List.of("bash", "-lc", bashUnset(forbidden) + "\n" + command);
+        Map<String, String> given = cleanedEnvironment(environment, forbidden);
+        List<String> argv = argvOf(command, forbidden);
         if (arguments.path("background").asBoolean(false)) {
             return startJob(command, folder, arguments, argv, given);
         }
@@ -223,17 +215,48 @@ public final class ShellTool implements Tool {
         }
     }
 
+    /**
+     * The argv of a command the shell runs: a login shell, so the build tools the person's shell finds are found, with the forbidden
+     * variables unset after the profile ran; call it after {@link #cleanedEnvironment}, which adds the launcher's own to the list.
+     */
+    static List<String> argvOf(String command, List<String> forbidden) {
+        boolean windows = org.jawata.core.host.HostOS.current().isWindows();
+        List<String> argv = windows ? List.of("cmd.exe", "/c", windowsUnset(forbidden) + command)
+            : List.of("bash", "-lc", bashUnset(forbidden) + "\n" + command);
+        return argv;
+    }
+
+    /**
+     * The environment a shell command runs with: the given variables without the ones the studio's AppImage launcher pointed into its
+     * mount, the launcher's rewritten ones in. The names removed are added to {@code forbidden}, which the argv then unsets.
+     */
+    static Map<String, String> cleanedEnvironment(Map<String, String> environment, List<String> forbidden) {
+        Map<String, String> seen = new java.util.HashMap<>(System.getenv());
+        seen.putAll(environment);
+        AppImageVariables.Cleaned launcher = AppImageVariables.of(seen);
+        forbidden.addAll(launcher.removed());
+        Map<String, String> given = new LinkedHashMap<>(environment);
+        launcher.removed().forEach(given::remove);
+        given.putAll(launcher.rewritten());
+        return given;
+    }
+
     /** background=true: the command is started and the call answers at once with the job that shell_wait asks about. */
     private ToolResponse startJob(String command, Path folder, JsonNode arguments, List<String> argv, Map<String, String> environment) {
         int limit = Math.max(1, Math.min(MOST_BACKGROUND_SECONDS, arguments.path("timeoutSeconds").asInt(DEFAULT_BACKGROUND_SECONDS)));
+        return startedJob(ShellJobs.shared(), command, folder, argv, environment, limit);
+    }
+
+    static ToolResponse startedJob(ShellJobs jobs, String command, Path folder, List<String> argv,
+            Map<String, String> environment, int limit) {
         String owner = CallerIdentity.serving().map(CallerIdentity::id).orElse("");
         try {
-            ShellJobs.Status job = ShellJobs.shared().start(HostCommand.of(argv).in(folder).withEnvironment(environment), command, owner,
+            ShellJobs.Status job = jobs.start(HostCommand.of(argv).in(folder).withEnvironment(environment), command, owner,
                 Duration.ofSeconds(limit));
             // K3: the Stop of the hire that started this job ends it through ShellJobs, so it reads stopped and not finished with the kill's exit 137
             HireRegistry.shared().onStop(() -> {
                 try {
-                    ShellJobs.shared().stop(job.jobId(), owner);
+                    jobs.stop(job.jobId(), owner);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 }

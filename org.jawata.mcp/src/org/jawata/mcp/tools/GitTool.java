@@ -16,7 +16,6 @@ import org.jawata.core.host.HostCommand;
 import org.jawata.core.host.HostProcessOutcome;
 import org.jawata.core.host.HostProcesses;
 import org.jawata.mcp.execution.HireRegistry;
-import org.jawata.mcp.execution.PersonsWords;
 import org.jawata.mcp.execution.TakeBack;
 import org.jawata.mcp.execution.ToolGateRunner;
 import org.jawata.mcp.execution.TreeAttribution;
@@ -30,8 +29,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 /**
  * Committing a finished step and releasing (Sprint 28h, D57 (j)). His words: <i>"Commit, push or tag code changes -> Who does this? I do not
  * want to use gh by myself?"</i> The pm commits each step through this tool, only after the step's checks passed and only the files the step's
- * hire produced, or, with files instead of a plan id, exactly the files named; main releases through it, only on his release word: the branch is pushed, the tag made and pushed, and the release published.
- * Both refuse an AI agent as author or co-author, because an attribution that reaches the remote cannot be taken back. A third action, discard,
+ * hire produced, or, with files instead of a plan id, exactly the files named. The git tool also fetches, merges, bumps the version, and reads
+ * and writes issues, pull requests and CI runs through gh. What reaches the remote and cannot be taken back (push, release, delete_ref and
+ * ci_rerun) belongs to the publish tool (PublishTool), where a release is made only on his release order. Which seat may call the git tool is decided by the seat's tool list. Commit and merge refuse an AI agent as
+ * author or co-author, because an attribution that reaches the remote cannot be taken back. Another action, discard,
  * puts back single files a hire changed, for the caller that issued the hire.
  */
 public final class GitTool implements Tool {
@@ -55,10 +56,7 @@ public final class GitTool implements Tool {
     /** The engine's tools, which a commit with recheck runs a plan's open checks through; answers null where no tools are wired. */
     private final java.util.function.Supplier<? extends org.jawata.mcp.engine.ToolCalls> engineTools;
 
-    /** The program the release is published through; "gh" unless a test hands in a stand-in. */
-    private final String ghProgram;
-
-    /** The actions that reach the remote: push, fetch, merge and delete_ref. */
+    /** The actions that reach the remote: fetch, merge and the gh actions; push, delete_ref and ci_rerun are the publish tool's, through its own GitRemote. */
     private final GitRemote remote;
 
     public GitTool(PlanLedger plans) {
@@ -72,7 +70,6 @@ public final class GitTool implements Tool {
     public GitTool(PlanLedger plans, java.util.function.Supplier<? extends org.jawata.mcp.engine.ToolCalls> engineTools, String ghProgram) {
         this.engineTools = engineTools;
         this.plans = plans;
-        this.ghProgram = ghProgram;
         this.remote = new GitRemote(ghProgram);
     }
 
@@ -84,23 +81,19 @@ public final class GitTool implements Tool {
     @Override
     public String getDescription() {
         return """
-            Git and GitHub for the pm and main: commit, release, discard, bump on a hire's plan or his word; push, fetch, merge, ci_runs, ci_log,
-            ci_rerun, latest_release, issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close; delete_ref and force-push only on his
-            exact word. Nothing rewrites history except a force-push on his word.
+            Git and GitHub for the pm and main: commit, discard, bump on a hire's plan or his word; fetch, merge, ci_runs, ci_log, latest_release,
+            issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close. Publishing to the remote is the publish tool's.
 
             USAGE: git(action="commit",  folder="/abs/repo", planId="<the hire's plan id>", message="...")
                    git(action="commit",  folder="/abs/repo", files=["path", ...], message="...")
-                   git(action="release", folder="/abs/repo", tag="v1.2.3", notes="..." [, publish=true])
                    git(action="discard", folder="/abs/repo-or-hire-folder", planId="<the hire's plan id>", files=["path", ...])
                    git(action="bump", folder="/abs/repo", version="4.6.37")
-                   git(action="push", folder="/abs/repo" [, force=true])
                    git(action="fetch" | "merge" | "latest_release", folder="/abs/repo")
                    git(action="ci_runs", folder="/abs/repo" [, sha="..."])
-                   git(action="ci_log" | "ci_rerun", folder="/abs/repo", runId=123)
+                   git(action="ci_log", folder="/abs/repo", runId=123)
                    git(action="issue_create" | "pr_create", folder="/abs/repo", title="...", body="..." [, base="main", head="branch"])
                    git(action="issue_comment" | "pr_comment", folder="/abs/repo", number=7, body="...")
                    git(action="issue_close" | "pr_close", folder="/abs/repo", number=7)
-                   git(action="delete_ref", folder="/abs/repo", refKind="tag" | "branch" | "release", name="v1.2.3")
 
             discard: puts back single files the plan changed, only for the caller that issued that hire (or one above it), only a file that
             held nothing but HEAD before the hire and still holds what the hire left. Answers thrownAway and kept (each kept file with its reason).
@@ -110,28 +103,21 @@ public final class GitTool implements Tool {
             did not report is never taken. One that another hire still running also wrote refuses the commit. The author is the repository's own configured person. A refusal names each check that
             did not pass; recheck=true runs the open checks again on the files as they stand and commits when they pass.
             commit with files=[...] instead of planId: commits exactly the named files (absolute, or from the repository's top folder), whether or not a hire wrote them; refused for a path outside the repository or one git shows no change for.
-            release: only when the person's own last message is the order, "/release" (with a tag or notes after it) or the word "release"
-            alone (at most with "please", "it" or "now"), never a sentence that only mentions a release; refused while any unpushed commit names an AI agent as author
-            or co-author. Pushes the branch to its upstream, makes the annotated tag and pushes it, and with publish (default true) publishes
-            the GitHub release marked latest through gh. A release word the person gave earlier, which the engine recorded, is accepted once,
-            for 24 hours, and for its tag if it named one.
-            Both refuse a message naming an AI agent as co-author.
+            commit refuses a message naming an AI agent as co-author.
             bump: runs the repository's own build/bump-version.sh with the version and edits no file itself; answers the script's exit code,
-            its last 20 output lines and the files it changed. Allowed to the pm and main, as commit is.
-            push, fetch, merge: force=true force-pushes with lease only on his message "/force-push"; fetch answers ahead and behind; merge aborts
-            at a conflict. An AI agent as author refuses push and merge.
-            ci_runs, ci_log, ci_rerun, latest_release: through gh; ci_log answers the last 200 lines of a run's failed log.
+            its last 20 output lines and the files it changed.
+            fetch, merge: fetch answers ahead and behind; merge aborts at a conflict. An AI agent as author refuses merge.
+            ci_runs, ci_log, latest_release: through gh; ci_log answers the last 200 lines of a run's failed log.
             issue_*, pr_*: through gh, create, comment on or close an issue or a pull request.
-            delete_ref: deletes a remote tag, branch or release only on his message "/delete <name>".
-            every action except discard is refused to a hired seat other than the pm or main.
+            which seat may call it is decided by the seat's tool list.
             """;
     }
 
     @Override
     public Map<String, Object> getInputSchema() {
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put("action", Map.of("type", "string", "enum", List.of("commit", "release", "discard", "bump", "push", "fetch", "merge", "ci_runs", "ci_log",
-            "ci_rerun", "latest_release", "issue_create", "issue_comment", "issue_close", "pr_create", "pr_comment", "pr_close", "delete_ref"), "description", "What to do."));
+        properties.put("action", Map.of("type", "string", "enum", List.of("commit", "discard", "bump", "fetch", "merge", "ci_runs", "ci_log",
+            "latest_release", "issue_create", "issue_comment", "issue_close", "pr_create", "pr_comment", "pr_close"), "description", "What to do."));
         properties.put("folder", Map.of("type", "string", "description", "The repository, or a folder inside it, as an absolute path."));
         properties.put("planId", Map.of("type", "string", "description", "commit, discard: the plan id of the hire whose step is committed, or whose files are put back."));
         properties.put("message", Map.of("type", "string", "description", "commit: the commit message."));
@@ -139,20 +125,14 @@ public final class GitTool implements Tool {
             "commit: with files instead of planId, the files to commit, exactly those (absolute paths or paths from the repository's top folder); discard: the files to put back, as the hire's changes name them (paths from the repository's top folder)."));
         properties.put("recheck", Map.of("type", "boolean", "description",
             "commit: when checks of the plan did not pass, run those checks again on the files as they stand; commit if they all pass."));
-        properties.put("tag", Map.of("type", "string", "description", "release: the tag to make, such as v1.2.3."));
-        properties.put("notes", Map.of("type", "string", "description", "release: the release notes, also the tag's message."));
-        properties.put("publish", Map.of("type", "boolean", "description", "release: publish the GitHub release through gh (default true)."));
         properties.put("version", Map.of("type", "string", "description", "bump: the new version, three dot-separated numbers such as 4.6.37."));
-        properties.put("force", Map.of("type", "boolean", "description", "push: force-push with lease, only on his word /force-push."));
         properties.put("sha", Map.of("type", "string", "description", "ci_runs: the commit whose runs are listed (default HEAD)."));
-        properties.put("runId", Map.of("type", "integer", "description", "ci_log, ci_rerun: the id of the CI run."));
+        properties.put("runId", Map.of("type", "integer", "description", "ci_log: the id of the CI run."));
         properties.put("number", Map.of("type", "integer", "description", "issue_comment, issue_close, pr_comment, pr_close: the number of the issue or pull request."));
         properties.put("title", Map.of("type", "string", "description", "issue_create, pr_create: the title."));
         properties.put("body", Map.of("type", "string", "description", "issue_create, issue_comment, pr_create, pr_comment: the text."));
         properties.put("base", Map.of("type", "string", "description", "pr_create: the branch the pull request is to be merged into."));
         properties.put("head", Map.of("type", "string", "description", "pr_create: the branch that holds the changes."));
-        properties.put("refKind", Map.of("type", "string", "enum", List.of("tag", "branch", "release"), "description", "delete_ref: what kind of ref is deleted."));
-        properties.put("name", Map.of("type", "string", "description", "delete_ref: the ref to delete, only on his word `/delete <name>`."));
         return Map.of("type", "object", "properties", properties, "required", List.of("action", "folder"));
     }
 
@@ -163,23 +143,15 @@ public final class GitTool implements Tool {
             return ToolResponse.invalidParameter("folder", "the repository folder is needed and must exist: '" + folder + "'");
         }
         String action = arguments.path("action").asText("");
-        Optional<ToolResponse> notAllowed = seatRefusal(action);
-        if (notAllowed.isPresent()) {
-            return notAllowed.get();
-        }
         try {
             return switch (action) {
                 case "commit" -> commit(Path.of(folder), arguments);
-                case "release" -> release(Path.of(folder), arguments);
                 case "discard" -> discard(Path.of(folder), arguments);
                 case "bump" -> bump(Path.of(folder), arguments);
-                case "push" -> remote.push(Path.of(folder), arguments);
                 case "fetch" -> remote.fetch(Path.of(folder));
                 case "merge" -> remote.merge(Path.of(folder));
-                case "delete_ref" -> remote.deleteRef(Path.of(folder), arguments);
                 case "ci_runs" -> remote.ciRuns(Path.of(folder), arguments);
                 case "ci_log" -> remote.ciLog(Path.of(folder), arguments);
-                case "ci_rerun" -> remote.ciRerun(Path.of(folder), arguments);
                 case "latest_release" -> remote.latestRelease(Path.of(folder));
                 case "issue_create" -> remote.issueOrPullRequest(Path.of(folder), arguments, action);
                 case "issue_comment" -> remote.issueOrPullRequest(Path.of(folder), arguments, action);
@@ -187,8 +159,8 @@ public final class GitTool implements Tool {
                 case "pr_create" -> remote.issueOrPullRequest(Path.of(folder), arguments, action);
                 case "pr_comment" -> remote.issueOrPullRequest(Path.of(folder), arguments, action);
                 case "pr_close" -> remote.issueOrPullRequest(Path.of(folder), arguments, action);
-                default -> ToolResponse.invalidParameter("action", "action must be one of commit, release, discard, bump, push, fetch, merge, ci_runs, ci_log, "
-                    + "ci_rerun, latest_release, issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close, delete_ref");
+                default -> ToolResponse.invalidParameter("action", "action must be one of commit, discard, bump, fetch, merge, ci_runs, ci_log, "
+                    + "latest_release, issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close");
             };
         } catch (IOException e) {
             return ToolResponse.error("GIT_FAILED", e.getMessage(), "Nothing after the failing git command was run.");
@@ -196,19 +168,6 @@ public final class GitTool implements Tool {
             Thread.currentThread().interrupt();
             return ToolResponse.error("INTERRUPTED", "the git command was interrupted", null);
         }
-    }
-
-    /** Every action but discard is the pm's and main's; a calling hire of another seat is refused it, and discard is not touched (28h Stage 28 (h), 28hb-221). */
-    private static Optional<ToolResponse> seatRefusal(String action) {
-        if (action.equals("discard")) {
-            return Optional.empty();
-        }
-        Optional<String> seat = CallerIdentity.serving().flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id()));
-        if (seat.isEmpty() || seat.get().equalsIgnoreCase("pm") || seat.get().equalsIgnoreCase("main")) {
-            return Optional.empty();
-        }
-        return Optional.of(refused("SEAT_NOT_ALLOWED", "the " + seat.get() + " seat may not " + action
-            + "; only the pm and main call " + action + "; a hire of another seat may discard its own files"));
     }
 
     /** Puts back single files a hire changed (28h Stage 28 (h)): only for the caller that issued the hire, and only what the plan's answer names. */
@@ -580,37 +539,6 @@ public final class GitTool implements Tool {
         return open;
     }
 
-    private ToolResponse release(Path folder, JsonNode arguments) throws IOException, InterruptedException {
-        String tag = arguments.path("tag").asText("");
-        String notes = arguments.path("notes").asText("");
-        if (tag.isBlank() || notes.isBlank()) {
-            return ToolResponse.invalidParameter(tag.isBlank() ? "tag" : "notes", "a release needs a tag and its notes");
-        }
-        String caller = CallerIdentity.serving().map(CallerIdentity::id).orElse("");
-        if (!PersonsWords.gaveTheReleaseWord(caller) && !PersonsWords.recordedWordFits(caller, tag)) {
-            return refused("NO_RELEASE_WORD", "the person's last message is not the release order (\"/release\", or the word \"release\" alone, at most with \"please\", \"it\" or \"now\"): a release is his decision and is made only on his"
-                + " word" + PersonsWords.lastSaid(caller).map(text -> " (his last message: \"" + clip(text) + "\")").orElse(" (no message of his is known)"));
-        }
-        String upstream = git(folder, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}");
-        List<String> attributed = unpushedAgentCommits(folder, upstream);
-        if (!attributed.isEmpty()) {
-            return refused("AGENT_ATTRIBUTION", "unpushed commits name an AI agent as author or co-author: " + attributed
-                + "; they are not pushed, and rewriting them is the person's decision");
-        }
-        String remote = upstream.contains("/") ? upstream.substring(0, upstream.indexOf('/')) : "origin";
-        git(folder, "push", "-q");
-        git(folder, "tag", "-a", tag, "-m", notes);
-        git(folder, "push", "-q", remote, tag);
-        PersonsWords.consumeRecordedWord(caller);
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("pushed", git(folder, "rev-parse", "HEAD"));
-        data.put("tag", tag);
-        if (arguments.path("publish").asBoolean(true)) {
-            data.put("published", run(folder, List.of(ghProgram, "release", "create", tag, "--title", tag, "--notes", notes, "--latest")));
-        }
-        return ToolResponse.success(data);
-    }
-
     static List<String> unpushedAgentCommits(Path folder, String upstream) throws IOException, InterruptedException {
         String unpushed = git(folder, "log", upstream + "..HEAD", "--format=%H%x1f%an <%ae>%x1f%B%x1e");
         List<String> attributed = new ArrayList<>();
@@ -665,7 +593,7 @@ public final class GitTool implements Tool {
         return ToolResponse.error(code, why, "Nothing was committed, pushed or tagged.");
     }
 
-    private static String clip(String text) {
+    static String clip(String text) {
         String line = text.strip().replace('\n', ' ');
         return line.length() > 120 ? line.substring(0, 120) + "…" : line;
     }

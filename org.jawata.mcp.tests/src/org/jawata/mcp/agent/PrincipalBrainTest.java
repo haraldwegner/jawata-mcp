@@ -1284,7 +1284,7 @@ class PrincipalBrainTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 1a M7: a consult's calls reach only reading tools: no write, shell, hire or git, files only to read and search")
+    @DisplayName("28h-bugfixes 1a M7: a consult's calls reach only reading tools: no write, shell, hire, git or publish, files only to read and search")
     void aConsultsCallsReachOnlyReading() throws Exception {
         org.jawata.mcp.execution.ConsultAccess.mark("m7-consult-key");
         try {
@@ -1300,6 +1300,8 @@ class PrincipalBrainTest {
                 () -> assertTrue(refused.apply("shell", "{}"), "shell"),
                 () -> assertTrue(refused.apply("hire", "{}"), "hire"),
                 () -> assertTrue(refused.apply("git", "{}"), "git"),
+                () -> assertTrue(refused.apply("publish", "{}"), "publish"),
+                () -> assertTrue(org.jawata.mcp.execution.ConsultAccess.hidden("m7-consult-key", "publish"), "publish is listed"),
                 () -> assertTrue(refused.apply("rename_symbol", "{}"), "a refactoring"),
                 () -> assertTrue(refused.apply("files", "{\"action\":\"write\"}"), "files write"),
                 () -> assertTrue(refused.apply("experience", "{\"kind\":\"record\"}"), "store write"),

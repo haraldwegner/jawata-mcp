@@ -9,12 +9,16 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.learn.PlanLedger;
+import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.learn.ReleaseOrder;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,8 +30,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * Row 28hb-220, piece B: the seat rule of {@code GitTool#seatRefusal}. A calling hire whose seat is neither pm nor main is refused commit,
- * release and bump with SEAT_NOT_ALLOWED before anything is committed, pushed, tagged or bumped; a pm hire is never refused for that reason.
+ * Row 28hb-220, piece B, as 28i 1.9 I4d2 left it: the seat rule of {@code GitTool#seatRefusal} is deleted (28hb-202: the seat's tool list is the only permission). A calling hire of any seat
+ * (test-manager, developer, pm) is NOT refused commit and bump (git tool) or release (publish tool) with SEAT_NOT_ALLOWED; each is answered by the action's own outcome.
  * Each test runs on a scratch repository with no remote.
  */
 class GitToolSeatRefusalMutantsTest {
@@ -39,6 +43,7 @@ class GitToolSeatRefusalMutantsTest {
 
     private Path repo;
     private GitTool git;
+    private ProjectRecord record;
 
     private static String run(Path dir, String... command) throws IOException, InterruptedException {
         List<String> line = new ArrayList<>(List.of("git", "-C", dir.toString()));
@@ -61,11 +66,21 @@ class GitToolSeatRefusalMutantsTest {
         run(repo, "commit", "-q", "-m", "start");
         Files.writeString(repo.resolve("a.txt"), "two\n");
         git = new GitTool(new PlanLedger());
+        record = ProjectRecord.inMemory();
     }
 
+    /** The person's one release order for the chat, OPEN and of no stage, as the host records it. */
+    private void theChatHoldsAnOpenOrder() {
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "CONTROL: the order was not opened");
+    }
+
+    /**
+     * 28i 1.9 I4d2 (was M5, which pinned the removed seat rule): a hire of the test-manager seat is NOT refused commit by its seat;
+     * the answer is the commit's own outcome (no such plan), the same code a pm hire gets for the same call, and nothing is committed.
+     */
     @Test
-    @DisplayName("28hb-220 M5: a hire of the test-manager seat is refused commit with SEAT_NOT_ALLOWED, and nothing is committed")
-    void aTestManagerHireIsRefusedCommitWithSeatNotAllowed() throws Exception {
+    @DisplayName("28i I4d2 (was 28hb-220 M5): a hire of the test-manager seat is not refused commit by its seat; the answer is the commit's own outcome, the same as a pm hire gets, and nothing is committed")
+    void aTestManagerHireIsNotRefusedCommitBySeat() throws Exception {
         ObjectNode arguments = JSON.createObjectNode().put("action", "commit").put("folder", repo.toString()).put("planId", "m5-plan").put("message", "Step 1");
 
         ToolResponse answer;
@@ -73,34 +88,41 @@ class GitToolSeatRefusalMutantsTest {
             HireRegistry.shared().planOpened("m5-test-manager");
             answer = CallerIdentity.supplied("m5-test-manager").speaking(() -> git.execute(arguments));
         }
+        ToolResponse pmAnswer;
+        try (HireRegistry.Registration running = HireRegistry.shared().begin("pm", "m5 pm asks the same commit", "", "", Optional.empty())) {
+            HireRegistry.shared().planOpened("m5-pm");
+            pmAnswer = CallerIdentity.supplied("m5-pm").speaking(() -> git.execute(arguments));
+        }
 
-        assertFalse(answer.isSuccess(), "a test-manager hire committed");
-        assertEquals("SEAT_NOT_ALLOWED", answer.getError().getCode());
-        assertTrue(answer.getError().getMessage().contains("test-manager"), answer.getError().getMessage());
+        assertFalse(answer.isSuccess(), "a commit of a plan that does not exist went through");
+        assertNotEquals("SEAT_NOT_ALLOWED", answer.getError().getCode(), "a test-manager hire was refused commit by its seat");
+        assertEquals("NO_SUCH_PLAN", answer.getError().getCode(), answer.getError().getMessage());
+        assertFalse(pmAnswer.isSuccess(), "CONTROL: the pm hire's commit of a plan that does not exist went through");
+        assertEquals(pmAnswer.getError().getCode(), answer.getError().getCode(), "the test-manager hire's answer differs from the pm hire's for the same call");
         assertEquals("start", run(repo, "log", "-1", "--format=%s"), "a commit was made");
     }
 
     @Test
-    @DisplayName("28hb-220 M6: a hire of the test-manager seat is refused release with SEAT_NOT_ALLOWED, and nothing is tagged")
-    void aTestManagerHireIsRefusedReleaseWithSeatNotAllowed() throws Exception {
+    @DisplayName("28i I4d2 (was 28hb-220 M6): a hire of the test-manager seat is not refused release by its seat; with no release order it is answered NO_RELEASE_WORD, and nothing is tagged")
+    void aTestManagerHireIsNotRefusedReleaseBySeat() throws Exception {
         ObjectNode arguments = JSON.createObjectNode().put("action", "release").put("folder", repo.toString()).put("tag", "v9.9.9")
             .put("notes", "notes").put("publish", false);
 
         ToolResponse answer;
         try (HireRegistry.Registration running = HireRegistry.shared().begin("test-manager", "m6 test-manager asks to release", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("m6-test-manager");
-            answer = CallerIdentity.supplied("m6-test-manager").speaking(() -> git.execute(arguments));
+            answer = CallerIdentity.supplied("m6-test-manager").speaking(() -> new PublishTool("gh").execute(arguments));
         }
 
-        assertFalse(answer.isSuccess(), "a test-manager hire released");
-        assertEquals("SEAT_NOT_ALLOWED", answer.getError().getCode());
-        assertTrue(answer.getError().getMessage().contains("test-manager"), answer.getError().getMessage());
+        assertFalse(answer.isSuccess(), "a release without an order went through");
+        assertNotEquals("SEAT_NOT_ALLOWED", answer.getError().getCode(), "a test-manager hire was refused release by its seat");
+        assertEquals("NO_RELEASE_WORD", answer.getError().getCode(), answer.getError().getMessage());
         assertEquals("", run(repo, "tag"), "a tag was made");
     }
 
     @Test
-    @DisplayName("28hb-220 M7: a hire of the test-manager seat is refused bump with SEAT_NOT_ALLOWED, and the script never runs")
-    void aTestManagerHireIsRefusedBumpWithSeatNotAllowed() throws Exception {
+    @DisplayName("28i I4d2 (was 28hb-220 M7): a hire of the test-manager seat is not refused bump by its seat; the bump is answered by its own outcome: the script runs and the bump succeeds")
+    void aTestManagerHireIsNotRefusedBumpBySeat() throws Exception {
         Files.createDirectories(repo.resolve("build"));
         Files.writeString(repo.resolve("build/bump-version.sh"), "#!/usr/bin/env bash\ntouch ran\n");
         ObjectNode arguments = JSON.createObjectNode().put("action", "bump").put("folder", repo.toString()).put("version", "1.2.4");
@@ -111,10 +133,8 @@ class GitToolSeatRefusalMutantsTest {
             answer = CallerIdentity.supplied("m7-test-manager").speaking(() -> git.execute(arguments));
         }
 
-        assertFalse(answer.isSuccess(), "a test-manager hire bumped the version");
-        assertEquals("SEAT_NOT_ALLOWED", answer.getError().getCode());
-        assertTrue(answer.getError().getMessage().contains("test-manager"), answer.getError().getMessage());
-        assertFalse(Files.exists(repo.resolve("ran")), "the script ran for a refused caller");
+        assertTrue(answer.isSuccess(), "a test-manager hire's bump was refused: " + (answer.isSuccess() ? "" : answer.getError().getCode() + " " + answer.getError().getMessage()));
+        assertTrue(Files.exists(repo.resolve("ran")), "the script did not run for a caller its seat does not refuse");
     }
 
     @Test
@@ -131,7 +151,7 @@ class GitToolSeatRefusalMutantsTest {
         try (HireRegistry.Registration running = HireRegistry.shared().begin("pm", "220 pm asks for the three actions", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("s220-pm");
             committed = CallerIdentity.supplied("s220-pm").speaking(() -> git.execute(commit));
-            released = CallerIdentity.supplied("s220-pm").speaking(() -> git.execute(release));
+            released = CallerIdentity.supplied("s220-pm").speaking(() -> new PublishTool("gh").execute(release));
             bumped = CallerIdentity.supplied("s220-pm").speaking(() -> git.execute(bump));
         }
 
@@ -167,7 +187,7 @@ class GitToolSeatRefusalMutantsTest {
     private ToolResponse releaseAs(String key, String tag) {
         ObjectNode arguments = JSON.createObjectNode().put("action", "release").put("folder", repo.toString())
             .put("tag", tag).put("notes", "notes").put("publish", false);
-        return CallerIdentity.supplied(key).speaking(() -> git.execute(arguments));
+        return CallerIdentity.supplied(key).speaking(() -> new PublishTool("gh", root -> key.equals(root) ? record : null).execute(arguments));
     }
 
     @Test
@@ -209,7 +229,7 @@ class GitToolSeatRefusalMutantsTest {
     void aReleasePushesToTheRemoteTheUpstreamNames() throws Exception {
         Path upstream = anUpstreamNamed("up");
         String key = "d3-principal-" + System.nanoTime();
-        org.jawata.mcp.execution.PersonsWords.said(key, "release");
+        theChatHoldsAnOpenOrder();
 
         ToolResponse answer = releaseAs(key, "v1.0.0");
 
@@ -219,61 +239,75 @@ class GitToolSeatRefusalMutantsTest {
     }
 
     @Test
-    @DisplayName("28hb-220 D4: a release made on a recorded word consumes it; a second release on the same word is refused NO_RELEASE_WORD")
-    void aReleaseMadeOnARecordedWordConsumesIt() throws Exception {
+    @DisplayName("28i 1.9 I4c2b (was 28hb-220 D4): a release made on an OPEN order uses it; a second release on the same order is refused NO_RELEASE_WORD")
+    void aReleaseMadeOnAnOpenOrderUsesIt() throws Exception {
         anUpstreamNamed("origin");
         String key = "d4-principal-" + System.nanoTime();
-        org.jawata.mcp.execution.PersonsWords.said(key, "release");
+        theChatHoldsAnOpenOrder();
         org.jawata.mcp.execution.PersonsWords.said(key, "looks good, carry on");
 
         ToolResponse first = releaseAs(key, "v1.0.1");
         assertTrue(first.isSuccess(), String.valueOf(first.getError()));
+        assertEquals(ReleaseOrder.State.USED, record.releaseOrder().orElseThrow().state());
 
         ToolResponse second = releaseAs(key, "v1.0.2");
-        assertFalse(second.isSuccess(), "a recorded release word was used twice");
+        assertFalse(second.isSuccess(), "a release order was used twice");
         assertEquals("NO_RELEASE_WORD", second.getError().getCode());
         assertEquals("v1.0.1", run(repo, "tag"), "a second tag was made");
     }
 
     @Test
-    @DisplayName("28hb-220 D5: the NO_RELEASE_WORD refusal quotes the person's last message when one is known, and says none is known when not")
-    void theNoReleaseWordRefusalQuotesHisLastMessage() throws Exception {
+    @DisplayName("28i 1.9 I4c2b (was 28hb-220 D5): with no order held the NO_RELEASE_WORD refusal says a release order is needed and none is held, whether or not he has chatted, and quotes no message of his")
+    void theNoOrderRefusalSaysNoneIsHeldAndQuotesNoMessage() throws Exception {
         String key = "d5-principal-" + System.nanoTime();
         org.jawata.mcp.execution.PersonsWords.said(key, "looks good, carry on");
 
-        ToolResponse known = releaseAs(key, "v1.0.1");
-        assertEquals("NO_RELEASE_WORD", known.getError().getCode());
-        assertTrue(known.getError().getMessage().contains("(his last message: \"looks good, carry on\")"), known.getError().getMessage());
+        ToolResponse chatted = releaseAs(key, "v1.0.1");
+        assertEquals("NO_RELEASE_WORD", chatted.getError().getCode());
+        String message = chatted.getError().getMessage();
+        assertTrue(message.contains("release order is needed") && message.contains("none is held"), message);
+        assertFalse(message.contains("his last message") || message.contains("looks good, carry on"), message);
 
-        ToolResponse unknown = releaseAs("d5-nobody-" + System.nanoTime(), "v1.0.1");
-        assertEquals("NO_RELEASE_WORD", unknown.getError().getCode());
-        assertTrue(unknown.getError().getMessage().contains("(no message of his is known)"), unknown.getError().getMessage());
+        ToolResponse nobody = releaseAs("d5-nobody-" + System.nanoTime(), "v1.0.1");
+        assertEquals("NO_RELEASE_WORD", nobody.getError().getCode());
+        assertTrue(nobody.getError().getMessage().contains("release order is needed") && nobody.getError().getMessage().contains("none is held"),
+            nobody.getError().getMessage());
+        assertFalse(nobody.getError().getMessage().contains("no message of his is known"), nobody.getError().getMessage());
     }
 
     @Test
-    @DisplayName("28hb-220 D9: a last message of exactly 120 characters is shown whole, without the ellipsis")
-    void aLastMessageOfExactly120CharactersIsShownWhole() throws Exception {
+    @DisplayName("28i 1.9 I4c2b (was 28hb-220 D9): the refusal of a release on a USED order names the order's state USED and quotes no message of his, however long it is")
+    void theRefusalOfAUsedOrderNamesItsState() throws Exception {
+        anUpstreamNamed("origin");
         String key = "d9-principal-" + System.nanoTime();
+        theChatHoldsAnOpenOrder();
+        assertTrue(releaseAs(key, "v1.0.1").isSuccess(), "CONTROL: the first release on the order was refused");
         String text = "x".repeat(120);
         org.jawata.mcp.execution.PersonsWords.said(key, text);
 
-        String message = releaseAs(key, "v1.0.1").getError().getMessage();
+        ToolResponse second = releaseAs(key, "v1.0.2");
+        assertEquals("NO_RELEASE_WORD", second.getError().getCode());
+        String message = second.getError().getMessage();
 
-        assertTrue(message.contains("(his last message: \"" + text + "\")"), message);
-        assertFalse(message.contains("…"), message);
+        assertTrue(message.contains("release order is needed") && message.contains("USED"), message);
+        assertFalse(message.contains("his last message") || message.contains(text), message);
     }
 
     @Test
-    @DisplayName("28hb-220 D10: a last message of 121 characters is shown cut to 120 characters plus the ellipsis, and what is shown is not empty")
-    void aLastMessageOf121CharactersIsShownCutTo120PlusAnEllipsis() throws Exception {
+    @DisplayName("28i 1.9 I4c2b (was 28hb-220 D10): the refusal of a release on an ENDED order names the order's state ENDED and quotes no message of his, however long it is")
+    void theRefusalOfAnEndedOrderNamesItsState() throws Exception {
         String key = "d10-principal-" + System.nanoTime();
+        theChatHoldsAnOpenOrder();
+        assertTrue(record.endReleaseOrder("the gate went red"), "CONTROL: the order was not ended");
         String text = "y".repeat(121);
         org.jawata.mcp.execution.PersonsWords.said(key, text);
 
-        String message = releaseAs(key, "v1.0.1").getError().getMessage();
+        ToolResponse answer = releaseAs(key, "v1.0.1");
+        assertEquals("NO_RELEASE_WORD", answer.getError().getCode());
+        String message = answer.getError().getMessage();
 
-        assertTrue(message.contains("(his last message: \"" + "y".repeat(120) + "…\")"), message);
-        assertFalse(message.contains(text), message);
+        assertTrue(message.contains("release order is needed") && message.contains("ENDED"), message);
+        assertFalse(message.contains("his last message") || message.contains("y".repeat(120)), message);
     }
 
     @Test
@@ -281,7 +315,8 @@ class GitToolSeatRefusalMutantsTest {
     void eachActionIsRoutedToItsOwnOperation() throws Exception {
         String[][] actions = {{"commit", "planId"}, {"release", "tag"}, {"discard", "files"}, {"bump", "version"}};
         for (String[] pair : actions) {
-            ToolResponse answer = git.execute(JSON.createObjectNode().put("action", pair[0]).put("folder", repo.toString()));
+            Tool tool = pair[0].equals("release") ? new PublishTool("gh") : git;
+            ToolResponse answer = tool.execute(JSON.createObjectNode().put("action", pair[0]).put("folder", repo.toString()));
             assertFalse(answer.isSuccess(), pair[0] + " with nothing given succeeded");
             assertEquals("INVALID_PARAMETER", answer.getError().getCode(), pair[0]);
             assertTrue(answer.getError().getMessage().contains("'" + pair[1] + "'"), pair[0] + " was not routed to its operation: " + answer.getError().getMessage());

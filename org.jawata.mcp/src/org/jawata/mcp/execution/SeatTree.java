@@ -12,7 +12,8 @@ import java.util.Set;
 /**
  * The seats and who hires whom (Sprint 28h, S7; D8, D9, D48, D51): main at the top; below main the architect, ux, the spec seats and the pm;
  * below the pm the chief engineer, the test manager, the debugger and the profiler; below the chief engineer the developer, the senior
- * developer, the javadoc writer and the cataloguer; below the test manager the test writer. The consultant sits beside main and is hired by
+ * developer, the javadoc writer and the cataloguer; below the test manager the test writer. The release manager is a worker below main
+ * (28i 1.9 (a), I6a) whose hire the person's release order alone decides. The consultant sits beside main and is hired by
  * the person's request through main, never by a working seat.
  *
  * <p>Leads decide and instruct and may not change code; workers use the engine's tools and may edit directly only where no tool applies;
@@ -109,6 +110,7 @@ public final class SeatTree {
             p.put(s, new Declaration(TOP, Role.REVIEWER, Optional.empty()));
         }
         p.put("pm", new Declaration(TOP, Role.LEAD, Optional.empty()));
+        p.put(ReleaseManagerSeat.NAME, new Declaration(TOP, Role.WORKER, Optional.empty()));
         p.put("chief-engineer", new Declaration("pm", Role.LEAD, Optional.empty()));
         p.put("test-manager", new Declaration("pm", Role.LEAD, Optional.empty()));
         for (String s : new String[] {"debugger", "profiler"}) {

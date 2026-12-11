@@ -51,7 +51,7 @@ class ShippedToolsTest {
             () -> assertEquals(new HashSet<>(all).size(), all.size(),
                 "two tools answer to one name: " + all),
             () -> assertTrue(all.containsAll(List.of("health_check", "experience", "hire",
-                    "rename_symbol", "inspect", "refactoring", "debug", "profile", "run_tests")),
+                    "rename_symbol", "inspect", "refactoring", "debug", "profile", "run_tests", "git", "publish")),
                 "the anchors a real set must hold: " + all),
             () -> assertTrue(all.size() > 30, "a real set, not a stub: " + all.size()));
     }

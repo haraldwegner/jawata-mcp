@@ -53,6 +53,8 @@ public final class ShellJobs {
         final String id;
         final String owner;
         final String command;
+        /** Whether the command runs more than a single test, judged once when the job is started (28i I5a). */
+        final boolean suite;
         final Process process;
         final Path file;
         final long startedNanos = System.nanoTime();
@@ -69,6 +71,7 @@ public final class ShellJobs {
             this.id = id;
             this.owner = owner;
             this.command = command;
+            this.suite = org.jawata.mcp.access.TestCommands.runsMoreThanOneTest(command);
             this.process = process;
             this.file = file;
         }
@@ -316,5 +319,13 @@ public final class ShellJobs {
             + "State: " + ended.state() + (ended.exitCode() == null ? "" : ", exit code " + ended.exitCode()) + ", after " + ended.seconds() + " s\n"
             + "Output file: " + ended.outputFile() + (ended.truncated() ? " (cut at its size limit)" : "") + "\n"
             + "Last lines of its output:\n" + ended.tail();
+    }
+
+    /**
+     * Whether a job of this registry that runs more than a single test (a suite, judged when it was started) is still running; a job that
+     * has ended, by its exit or by being stopped, no longer counts. The engine holds one registry, {@link #shared()}.
+     */
+    public boolean suiteJobRunning() {
+        return jobs.values().stream().anyMatch(job -> job.suite && job.process.isAlive());
     }
 }

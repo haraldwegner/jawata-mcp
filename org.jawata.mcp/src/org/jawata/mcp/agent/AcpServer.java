@@ -1206,6 +1206,18 @@ public final class AcpServer {
             "Recorded that the result of " + fixed.seat() + " was accepted with a fix to follow.", List.of(fixed.cardLine()));
     }
 
+    /**
+     * Gives the project record his release order for the release word he typed on the host's channel, for the tag the word names or none ({@code ""}).
+     * The record refuses a second order while one is open; that refusal is not a failure of the prompt, which goes on as before.
+     */
+    private void openTheReleaseOrder(String typedWord) {
+        org.jawata.mcp.learn.ProjectRecord record = projectRecord.get();
+        if (record != null) {
+            record.openReleaseOrder(Channel.HOST, org.jawata.mcp.execution.PersonsWords.tagIn(typedWord).orElse(""),
+                org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now());
+        }
+    }
+
     private JsonRpcMessage prompt(Object id, JsonNode params, Channel from) {
         PrincipalSession session = sessionOf(params);
         if (session == null) {
@@ -1225,6 +1237,11 @@ public final class AcpServer {
             HireRegistry.shared().messageBegins(session.id());
             // 28h D57 (j): his message is what a release is checked against; only this path, the host's, writes it.
             brain.toolSessionKey().ifPresent(key -> org.jawata.mcp.execution.PersonsWords.said(key, typed));
+            // 28i 1.9 (a) I4a2: the same typed release word, matched by the pattern PersonsWords applies, also gives the chat's project record his
+            // order, whether or not the brain presents a tool-session key
+            if (org.jawata.mcp.execution.PersonsWords.isReleaseWord(typed)) {
+                openTheReleaseOrder(typed);
+            }
             // 1.5 C2a-2 (D3): his go on ends the pause of the chat's run before the turn runs; any other message of his pauses the run, in Single, once
             // the brain has answered it. Decided here, at his message and by the mode it finds; the engine's own turns never come through here.
             boolean wasPaused = session.run() != null && session.run().paused();

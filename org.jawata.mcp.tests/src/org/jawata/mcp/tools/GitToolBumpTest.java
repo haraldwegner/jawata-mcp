@@ -170,8 +170,8 @@ class GitToolBumpTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7: a hire of the developer seat is refused bump with SEAT_NOT_ALLOWED, and the script never runs")
-    void aDeveloperHireMayNotBump() throws Exception {
+    @DisplayName("28i I4d2 (was 28h-bugfixes 2b_1 item 7): a hire of the developer seat is not refused bump by its seat; the bump is answered by its own outcome: the script runs and the bump succeeds")
+    void aDeveloperHireIsNotRefusedBumpBySeat() throws Exception {
         stand("touch ran\nprintf '%s\\n' \"$1\" > VERSION");
 
         ToolResponse answer;
@@ -180,10 +180,9 @@ class GitToolBumpTest {
             answer = CallerIdentity.supplied("i7-developer").speaking(() -> bump(repo, "1.2.4"));
         }
 
-        assertFalse(answer.isSuccess(), "a developer bumped the version");
-        assertEquals("SEAT_NOT_ALLOWED", answer.getError().getCode());
-        assertTrue(answer.getError().getMessage().contains("developer"), answer.getError().getMessage());
-        assertFalse(Files.exists(repo.resolve("ran")), "the script ran for a refused caller");
+        assertTrue(answer.isSuccess(), "a developer hire's bump was refused: " + (answer.isSuccess() ? "" : answer.getError().getCode() + " " + answer.getError().getMessage()));
+        assertTrue(Files.exists(repo.resolve("ran")), "the script did not run for a caller its seat does not refuse");
+        assertEquals("1.2.4", Files.readString(repo.resolve("VERSION")).strip());
     }
 
     @Test
@@ -227,7 +226,7 @@ class GitToolBumpTest {
     @DisplayName("28h-bugfixes 2b_1 item 7 CONTROL: commit without a plan id is still refused INVALID_PARAMETER, and release without the person's word is still refused NO_RELEASE_WORD")
     void commitAndReleaseAnswerAsBefore() throws Exception {
         ToolResponse commit = git.execute(JSON.createObjectNode().put("action", "commit").put("folder", repo.toString()));
-        ToolResponse release = git.execute(JSON.createObjectNode().put("action", "release").put("folder", repo.toString())
+        ToolResponse release = new PublishTool("gh").execute(JSON.createObjectNode().put("action", "release").put("folder", repo.toString())
             .put("tag", "v9.9.9").put("notes", "notes"));
 
         assertFalse(commit.isSuccess());
@@ -237,11 +236,11 @@ class GitToolBumpTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes 2b_1 item 7 CONTROL: an unknown action names the four actions, bump among them")
-    void anUnknownActionNamesTheFourActions() throws Exception {
+    @DisplayName("28h-bugfixes 2b_1 item 7 CONTROL: an unknown action names the git tool's fourteen actions, bump among them")
+    void anUnknownActionNamesTheGitToolsFourteenActions() throws Exception {
         ToolResponse answer = git.execute(JSON.createObjectNode().put("action", "nope").put("folder", repo.toString()));
 
         assertFalse(answer.isSuccess());
-        assertTrue(answer.getError().getMessage().contains("action must be one of commit, release, discard, bump, push, fetch, merge, ci_runs, ci_log, ci_rerun, latest_release, issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close, delete_ref"), answer.getError().getMessage());
+        assertTrue(answer.getError().getMessage().contains("action must be one of commit, discard, bump, fetch, merge, ci_runs, ci_log, latest_release, issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close"), answer.getError().getMessage());
     }
 }

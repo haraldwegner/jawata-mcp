@@ -154,6 +154,8 @@ public class HireTool extends NeutralTool {
 
     /** The loaded languages' source units, asked per hire for whether a file is test code; a SUPPLIER that may answer null while none is loaded (28h-C27-24). */
     private final Supplier<SourceUnits> sourceUnits;
+    /** The project record of the chat a hire is made in, read for the chat's release order (28i 1.9 (a), I6a); a chat the supplier does not know answers null. */
+    private final Function<String, org.jawata.mcp.learn.ProjectRecord> recordOfChat;
 
     /** Where the seats sealed in the engine are read from: the engine's own bundle, unless a test of a plain JVM hands in a folder (K8). */
     private volatile org.jawata.mcp.execution.SealedSource sealedSource = org.jawata.mcp.execution.SealedSource.bundleOf(SeatSettingsService.class);
@@ -184,6 +186,15 @@ public class HireTool extends NeutralTool {
         this(host, artifacts, plans, journal, registry, self, () -> null, () -> key -> java.util.Optional.empty(), null, () -> null);
     }
 
+    /** As the full constructor, with no project record of any chat: a hire of the release manager is then refused for want of an order. */
+    public HireTool(HostProcesses host,
+            RuntimeArtifactStore artifacts, PlanLedger plans,
+            Supplier<LearnerEventStore> journal, Supplier<ToolRegistry> registry,
+            Supplier<SelfEndpoint> self, Supplier<ExperienceStore> rules, Supplier<EngineSettings> settings,
+            Function<String, AreaMap> area, Supplier<SourceUnits> sourceUnits) {
+        this(host, artifacts, plans, journal, registry, self, rules, settings, area, sourceUnits, chat -> null);
+    }
+
     /**
      * @param rules where the accepted rules a hired seat is bound by are read (Sprint 28g D45): a
      *     SUPPLIER that may answer null, for the same reason the journal's may — a degraded resident
@@ -193,12 +204,16 @@ public class HireTool extends NeutralTool {
      *     changes code; null for none, and a hire then carries no ground
      * @param sourceUnits the loaded languages' source units, a SUPPLIER that may answer null while no language is loaded: the test-first check
      *     of a worker's writes asks them whether a file is test code before it falls back to a path rule (28h-C27-24)
+     * @param recordOfChat the project record of a chat, by the chat's root key; it answers the release order that alone lets the release manager
+     *     be hired (28i 1.9 (a), I6a); a chat it does not know answers null, which is no order
      */
     public HireTool(HostProcesses host,
             RuntimeArtifactStore artifacts, PlanLedger plans,
             Supplier<LearnerEventStore> journal, Supplier<ToolRegistry> registry,
             Supplier<SelfEndpoint> self, Supplier<ExperienceStore> rules, Supplier<EngineSettings> settings,
-            Function<String, AreaMap> area, Supplier<SourceUnits> sourceUnits) {
+            Function<String, AreaMap> area, Supplier<SourceUnits> sourceUnits,
+            Function<String, org.jawata.mcp.learn.ProjectRecord> recordOfChat) {
+        this.recordOfChat = recordOfChat == null ? chat -> null : recordOfChat;
         this.area = area;
         this.rules = rules == null ? () -> null : rules;
         this.settings = settings == null ? () -> key -> java.util.Optional.empty() : settings;
@@ -868,11 +883,20 @@ public class HireTool extends NeutralTool {
         // not know keeps what it wrote.
         // 28h z156: the caller the hire captured, not the thread's: a hire runs on the engine's own thread, which serves nobody.
         // 28h-bugfixes 1a M2: with autocontinue off main works itself; 28hb-86: it still hires a reviewer, which changes no code
-        Optional<String> switchedOff = call.getServing()
-            .flatMap(caller -> org.jawata.mcp.execution.PrincipalGrant.refuseHire(caller.id(), declaredTree.tree().roleOf(hired)));
+        // 28i 1.9 (a) I6a3: the release manager is judged by the chat's release order alone, whatever the mode, and also when no session serves the call
+        // (the person's own script); every other seat is judged as before, and none when no session serves.
+        boolean releaseManager = org.jawata.mcp.execution.ReleaseManagerSeat.NAME.equals(hired);
+        Optional<String> switchedOff = call.getServing().isPresent() || releaseManager
+            ? org.jawata.mcp.execution.PrincipalGrant.refuseHire(call.getServing().map(caller -> caller.id()).orElse(null), hired,
+                declaredTree.tree().roleOf(hired),
+                Optional.ofNullable(recordOfChat.apply(call.getServing().map(caller -> HireRegistry.shared().rootOf(caller.id())).orElse(null)))
+                    .flatMap(record -> record.releaseOrder()))
+            : Optional.empty();
         if (switchedOff.isPresent()) {
             return ToolResponse.error("HIRE_NOT_ALLOWED", switchedOff.get(),
-                "hire a reviewer (its role in the seat tree), or switch autocontinue on to hire the project manager");
+                releaseManager
+                    ? "the person gives the release order by typing the release word or in the release view; the release manager is hired only while that order is open"
+                    : "hire a reviewer (its role in the seat tree), or switch autocontinue on to hire the project manager");
         }
         Optional<String> notHirable = deciding.refuseClaim(hirer, call.getServing()
             .flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id())), call.getServing().isPresent());

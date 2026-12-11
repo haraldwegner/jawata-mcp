@@ -37,7 +37,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json"};
 
     private static final ObjectMapper JSON = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT)
         .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
@@ -57,6 +57,15 @@ class ProjectSnapshotCaptureTest {
         hisCommand(marking, "mark", "28j", "3");
         texts.put("marked-three.json", fileText(marking, folder));
         texts.put("release-waiting.json", fileText(releaseRecord(folder), folder));
+        // 28i 1.9 I8a: the run of the marked stages, started by his run command in the chat chat-1, then paused, in Single. The record keeps only
+        // his command (the run command in its history); the run and its pause are the Run's, and the mode is the chat's, so the run block is handed in.
+        ProjectRecord started = sprintOfFiveStages(placed(folder, "single-paused"));
+        hisCommand(started, "mark", "28j", "1");
+        hisCommand(started, "mark", "28j", "4");
+        assertTrue(started.run(org.jawata.mcp.agent.Channel.HOST).applied(), "his run command was refused");
+        Run run = new Run("chat-1");
+        run.pause();
+        texts.put("single-paused.json", fileText(started, folder, new ProjectSnapshot.RunBlock(run.ownerChatId(), run.paused(), "single")));
         return texts;
     }
 
@@ -150,7 +159,12 @@ class ProjectSnapshotCaptureTest {
 
     /** The text of a fixture file: the record's snapshot, its volatile values fixed, written pretty with the keys of every object sorted. */
     private static String fileText(ProjectRecord record, Path folder) throws Exception {
-        com.fasterxml.jackson.databind.node.ObjectNode snapshot = ProjectSnapshot.of(record);
+        return fileText(record, folder, new ProjectSnapshot.RunBlock(null, false, "team"));
+    }
+
+    /** The same, with the given run block in the snapshot's {@code run}. */
+    private static String fileText(ProjectRecord record, Path folder, ProjectSnapshot.RunBlock run) throws Exception {
+        com.fasterxml.jackson.databind.node.ObjectNode snapshot = ProjectSnapshot.of(record, run);
         fixVolatile(snapshot, folder.toString(), new java.util.HashMap<>(), new int[1]);
         com.fasterxml.jackson.core.util.DefaultIndenter indent = new com.fasterxml.jackson.core.util.DefaultIndenter("  ", "\n");
         com.fasterxml.jackson.core.util.DefaultPrettyPrinter printer = new com.fasterxml.jackson.core.util.DefaultPrettyPrinter()
@@ -292,7 +306,23 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
-    @DisplayName("a second run writes byte-identical files: the five scenarios built twice in two temporary folders give the same text and the same md5")
+    @DisplayName("single-paused.json: a started run, paused, in Single: the run block names the chat, paused true and mode single, and the record shows the run command")
+    void aPausedSingleRunShowsInTheRunBlock() throws Exception {
+        JsonNode snapshot = parsed(built(scratch), "single-paused.json");
+
+        assertEquals(1, snapshot.path("format").asInt());
+        JsonNode run = snapshot.path("run");
+        assertEquals("chat-1", run.path("chat").asText(), run.toString());
+        assertTrue(run.path("paused").isBoolean() && run.path("paused").asBoolean(), run.toString());
+        assertEquals("single", run.path("mode").asText(), run.toString());
+        List<String> commands = new ArrayList<>();
+        snapshot.path("history").forEach(entry -> commands.add(entry.path("name").asText()));
+        assertTrue(commands.contains("run"), "the record shows no started run: " + commands);
+        assertTrue(!markedStages(snapshot).isEmpty(), "the run has no marked stage to work: " + markedStages(snapshot));
+    }
+
+    @Test
+    @DisplayName("a second run writes byte-identical files: the six scenarios built twice in two temporary folders give the same text and the same md5")
     void aSecondRunWritesTheSameBytes() throws Exception {
         Map<String, String> first = built(scratch.resolve("first"));
         Map<String, String> second = built(scratch.resolve("second"));
@@ -344,11 +374,16 @@ class ProjectSnapshotCaptureTest {
                 Files.writeString(folder.resolve(file), texts.get(file), StandardCharsets.UTF_8);
             }
         }
+        // 28i 1.9 I8a: single-paused.json joins the five; until the chat repository holds it (the capture of I8b) it alone may be absent, and its
+        // comparison is skipped, while the five stay compared and are skipped as a whole only when one of them is missing.
         for (String file : FILES) {
-            assumeTrue(Files.isRegularFile(folder.resolve(file)), "fixture not found at " + folder.resolve(file));
+            assumeTrue(Files.isRegularFile(folder.resolve(file)) || "single-paused.json".equals(file), "fixture not found at " + folder.resolve(file));
         }
         for (String file : FILES) {
-            String held = Files.readString(folder.resolve(file), StandardCharsets.UTF_8);
+            if (!Files.isRegularFile(folder.resolve(file))) {
+                continue;
+            }
+            String held =Files.readString(folder.resolve(file), StandardCharsets.UTF_8);
             assertEquals(1, JSON.readTree(held).path("format").asInt(), file + " does not hold format 1");
             assertEquals(texts.get(file), held, file + " differs from what the record produces now");
         }

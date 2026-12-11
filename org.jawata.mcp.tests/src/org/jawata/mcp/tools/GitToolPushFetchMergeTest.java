@@ -24,7 +24,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * 28hb-221 piece 2: the actions push, fetch and merge of the git tool, reached only through GitTool#execute. Every repository is a temporary one:
+ * 28hb-221 piece 2: the action push of the publish tool and the actions fetch and merge of the git tool, reached only through PublishTool#execute and GitTool#execute. Every repository is a temporary one:
  * a local bare repository is the origin, the clone named repo is the working repository and a second clone plays the other person.
  */
 class GitToolPushFetchMergeTest {
@@ -72,7 +72,8 @@ class GitToolPushFetchMergeTest {
 
     private ToolResponse act(String action) {
         ObjectNode arguments = JSON.createObjectNode().put("action", action).put("folder", repo.toString());
-        return CallerIdentity.supplied(key).speaking(() -> new GitTool(new PlanLedger()).execute(arguments));
+        Tool tool = action.equals("push") ? new PublishTool("gh") : new GitTool(new PlanLedger());
+        return CallerIdentity.supplied(key).speaking(() -> tool.execute(arguments));
     }
 
     private void theSecondClonePushes(String file, String text) throws Exception {
@@ -131,7 +132,7 @@ class GitToolPushFetchMergeTest {
         ObjectNode arguments = JSON.createObjectNode().put("action", "push").put("folder", repo.toString());
 
         ToolResponse answer = CallerIdentity.supplied(key)
-            .speaking(() -> new GitTool(new PlanLedger(), () -> null, gh.toString()).execute(arguments));
+            .speaking(() -> new PublishTool(gh.toString()).execute(arguments));
 
         assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
         assertEquals("", run(upstream, "tag", "-l"), "a tag reached the remote");

@@ -92,7 +92,7 @@ class TheFortyFourPublishedToolsTest {
     void thePublishedListIsTheGolden() {
         List<Map<String, Object>> published = published();
 
-        assertEquals(54, published.size(), "the product ships the 44 of the split plus plan_steps (S8), plan_board (S10), files, lookup and git (28h D57 (j)), models (28h D57 (c)), hire_wait (28h z30), shell (28h z31), shell_wait (the background shell, 2026-12-02) and team (Phase 2b_1 item 6)");
+        assertEquals(55, published.size(), "the product ships the 44 of the split plus plan_steps (S8), plan_board (S10), files, lookup and git (28h D57 (j)), models (28h D57 (c)), hire_wait (28h z30), shell (28h z31), shell_wait (the background shell, 2026-12-02), team (Phase 2b_1 item 6) and publish (28i step 1.9 I3: push, release, delete_ref, ci_rerun)");
         assertEquals("", difference(published, golden()));
     }
 

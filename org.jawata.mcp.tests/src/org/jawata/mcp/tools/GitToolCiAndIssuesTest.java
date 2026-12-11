@@ -26,9 +26,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * 28hb-221 piece 3: the gh actions of the git tool (ci_runs, ci_log, ci_rerun, latest_release, issue_create, issue_comment, issue_close, pr_create,
- * pr_comment, pr_close). The real GitHub is never reached: gh is a stand-in bash script that appends its arguments, joined by one space, to a log
- * file and prints the canned text the test put in a file. Every action is reached through GitTool#execute.
+ * 28hb-221 piece 3: the gh actions of the git tool (ci_runs, ci_log, latest_release, issue_create, issue_comment, issue_close, pr_create,
+ * pr_comment, pr_close) and ci_rerun of the publish tool. The real GitHub is never reached: gh is a stand-in bash script that appends its arguments, joined by one space, to a log
+ * file and prints the canned text the test put in a file. Every action is reached through GitTool#execute, except ci_rerun, which goes through PublishTool#execute.
  */
 class GitToolCiAndIssuesTest {
 
@@ -153,7 +153,8 @@ class GitToolCiAndIssuesTest {
     void aFailedRunIsRerun() throws Exception {
         ghAnswers("Requested rerun of run 55\n");
 
-        Map<?, ?> data = data(call(arguments("ci_rerun").put("runId", "55")));
+        ObjectNode rerun = arguments("ci_rerun").put("runId", "55");
+        Map<?, ?> data = data(CallerIdentity.supplied(key).speaking(() -> new PublishTool(gh.toString()).execute(rerun)));
 
         assertEquals(List.of("run rerun 55 --failed"), ghCalls());
         assertEquals("55", String.valueOf(data.get("rerun")));
@@ -240,7 +241,14 @@ class GitToolCiAndIssuesTest {
     @Test
     @DisplayName("28hb-221: a runId that is not all digits is INVALID_PARAMETER naming runId and gh is not called")
     void aRunIdThatIsNotANumberIsRefused() throws Exception {
-        isRefusedNaming(arguments("ci_rerun").put("runId", "12x"), "runId");
+        ObjectNode rerun = arguments("ci_rerun").put("runId", "12x");
+
+        ToolResponse answer = CallerIdentity.supplied(key).speaking(() -> new PublishTool(gh.toString()).execute(rerun));
+
+        assertFalse(answer.isSuccess(), rerun + " was accepted");
+        assertEquals("INVALID_PARAMETER", answer.getError().getCode());
+        assertTrue(answer.getError().getMessage().contains("runId"), answer.getError().getMessage());
+        assertFalse(Files.exists(log), "gh was called for " + rerun + ": " + ghCalls());
     }
 
     @Test

@@ -26,7 +26,7 @@ tool getting it subtly wrong.
   after every edit.
 - **Reversible** — every mutating tool returns an `undoChangeId`; one call rolls the change back.
 
-**54 MCP tools** cover the whole loop — navigate, analyse, refactor-and-apply, detect code smells
+**55 MCP tools** cover the whole loop — navigate, analyse, refactor-and-apply, detect code smells
 (Fowler / SOLID / Kerievsky), apply pattern-targeted refactorings, modernise, generate, manage
 dependencies (Maven + Gradle), compile the workspace, and detect + remove duplicate code.
 
@@ -271,10 +271,11 @@ ships, fails the build. The prose that follows groups the same names by what the
 | `inline` | `inspect` | `load_project` |
 | `lookup` | `move` | `organize_imports` |
 | `plan_board` | `plan_steps` | `profile` |
-| `project` | `quick_fix` | `refactor_to_pattern` |
-| `refactoring` | `refresh_workspace` | `rename_symbol` |
-| `run_tests` | `search_symbols` | `shell` |
-| `shell_wait` | `team` | `validate_syntax` |
+| `project` | `publish` | `quick_fix` |
+| `refactor_to_pattern` | `refactoring` | `refresh_workspace` |
+| `rename_symbol` | `run_tests` | `search_symbols` |
+| `shell` | `shell_wait` | `team` |
+| `validate_syntax` | | |
 <!-- TOOLS:END -->
 
 
@@ -337,7 +338,8 @@ ships, fails the build. The prose that follows groups the same names by what the
 
 **Agents (the jawata agent and its seats)**
 - *Seats* — `hire`, `hire_wait` *(collect a hire's report from a client that runs this server without the jawata chat)*, `team` *(ask what the hires under you are doing, or widen the claims of one)*, `plan_board`, `plan_steps`, `brains` *(models / status / probe: the agent programs a seat can run on)*
-- *Principal's own tools* — `files` *(read and search any file, write only documents)*, `lookup` *(git status, log and diff, running processes)*, `git` *(commit a passed step; bump the version; release on the person's word; push, fetch and merge; read CI runs and their failed logs, re-run a failed run, read the latest release; file, comment on and close issues and pull requests; delete a branch, tag or release only on his exact word; nothing that names an AI agent as author or co-author is pushed)*
+- *Principal's own tools* — `files` *(read and search any file, write only documents)*, `lookup` *(git status, log and diff, running processes)*, `git` *(commit a passed step; bump the version; fetch and merge; read CI runs and their failed logs, read the latest release; file, comment on and close issues and pull requests; nothing that names an AI agent as author or co-author is committed or merged)*
+- *Publishing (the pm and main only)* — `publish` *(push; release on the person's word; re-run a failed CI run; delete a branch, tag or release only on his exact word; nothing that names an AI agent as author or co-author is pushed)*
 - *A worker's command line* — `shell` *(run a hired agent's command: no Java writes or searches, no git commit or push, no run of more than one test outside the tester; with `background=true` it starts the command and answers at once with a job)*, `shell_wait` *(ask for a background job's end, see the end of its output, or stop it)*
 
 **Learn (knowledge store)**
@@ -356,7 +358,7 @@ ships, fails the build. The prose that follows groups the same names by what the
   class and method — which is exactly the key `get_call_hierarchy` and `find_references` take, so
   a runtime fact goes straight back into the compiler-accurate tools with no search in between.
 
-*54 tools total; front doors (`analyze`, `inspect`, `extract`, `inline`, `move`, `generate`,
+*55 tools total; front doors (`analyze`, `inspect`, `extract`, `inline`, `move`, `generate`,
 `find_quality_issue`, `find_pattern_usages`, `find_modernization`, `refactor_to_pattern`,
 `dependency`, `quick_fix`, `refactoring`, `project`, `debug`) each dispatch a `kind`/action, so the
 loaded surface stays small while capability grows by registration.*

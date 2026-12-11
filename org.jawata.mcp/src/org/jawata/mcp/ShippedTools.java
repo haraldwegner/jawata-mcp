@@ -219,7 +219,8 @@ public final class ShippedTools {
         tools.add(new HireTool(HostProcesses.system(),
             w.runtimeArtifacts(),
             planLedger,
-            w.learnerEvents(), w.registry(), w.selfEndpoint(), w::experienceStore, w.settings(), experience::areaMapFor, ports.sourceUnits()));
+            w.learnerEvents(), w.registry(), w.selfEndpoint(), w::experienceStore, w.settings(), experience::areaMapFor, ports.sourceUnits(),
+            chat -> w.record()));
         tools.add(new PlanStepsTool(w.record()));
         // hire_wait is how a client that runs this server without the jawata chat collects a hire's report: nothing can push it into that client's
         // turn, since there jawata is not the principal (28h Stage 27, z30).
@@ -235,6 +236,8 @@ public final class ShippedTools {
         // on the person's word (main), reading the same plan ledger the hire path opens (28h D57 (j)).
         tools.add(new LookupTool(SeatToolShapes.forEngine(w.registry(), w.settings())));
         tools.add(new GitTool(planLedger, w.registry()));
+        // publish carries the actions that reach the remote and publish a release (28i 1.9 I3): push, release, delete_ref, ci_rerun
+        tools.add(new org.jawata.mcp.tools.PublishTool("gh", chat -> w.record()));
         // a hired worker has no shell of its own: it hands the command to this one, so jawata sees who runs what (28h z31)
         tools.add(new org.jawata.mcp.tools.ShellTool());
         // shell_wait asks for the end of a command started there with background=true, the way hire_wait asks for a hire's: a client that is not

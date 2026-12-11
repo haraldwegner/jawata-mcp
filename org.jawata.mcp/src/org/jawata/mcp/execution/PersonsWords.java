@@ -1,6 +1,5 @@
 package org.jawata.mcp.execution;
 
-import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -16,15 +15,6 @@ import java.util.regex.Pattern;
 public final class PersonsWords {
 
     private static final Map<String, String> LAST = new ConcurrentHashMap<>();
-
-    /** The release word the engine recorded for one key: when the person gave it, and the tag it named, if any. */
-    private record Word(Instant at, Optional<String> tag) {
-    }
-
-    private static final Map<String, Word> RECORD = new ConcurrentHashMap<>();
-
-    /** How long a recorded release word stays good (28h-bugfixes 2b_1 item 7). */
-    private static final java.time.Duration LIFETIME = java.time.Duration.ofHours(24);
 
     /** The tag an order names: the first token after \"/release\" or \"release\" that has the shape of a version tag. */
     private static final Pattern TAG_AFTER_ORDER = Pattern.compile(
@@ -45,16 +35,8 @@ public final class PersonsWords {
 
     /** Records the message the person typed to the conversation whose principal brain presents this key. */
     public static void said(String brainKey, String text) {
-        Instant at = Instant.now();
-        said(brainKey, text, at);
-    }
-
-    public static void said(String brainKey, String text, Instant at) {
         if (brainKey != null && !brainKey.isBlank() && text != null) {
             LAST.put(brainKey, text);
-            if (isWholeWord(RELEASE, text)) {
-                RECORD.put(brainKey, new Word(at, tagIn(text)));
-            }
         }
     }
 
@@ -63,21 +45,17 @@ public final class PersonsWords {
         return brainKey == null ? Optional.empty() : Optional.ofNullable(LAST.get(brainKey));
     }
 
-    /** Whether the person's last message to the principal presenting this key gives the release word. */
-    public static boolean gaveTheReleaseWord(String brainKey) {
-        return lastSaid(brainKey).map(text -> isWholeWord(RELEASE, text)).orElse(false);
+    /** Whether the typed message is the release word, judged by the one pattern RELEASE; null is not it. No state, no side effect. */
+    public static boolean isReleaseWord(String typed) {
+        return isWholeWord(RELEASE, typed);
     }
 
     /**
-     * Whether a release word this key gave earlier is still recorded, is under 24 hours old by the clock, and, when it named a tag, names
-     * this one (one leading v is ignored on both).
+     * Whether the tag a release word or a release order named fits the tag a release asks for: one leading v is ignored on both, and a word or order
+     * that named no tag (null or empty) fits any tag.
      */
-    public static boolean recordedWordFits(String brainKey, String tag) {
-        Word word = brainKey == null ? null : RECORD.get(brainKey);
-        if (word == null || !Instant.now().isBefore(word.at().plus(LIFETIME))) {
-            return false;
-        }
-        return word.tag().map(named -> withoutV(named).equals(withoutV(tag))).orElse(true);
+    public static boolean namedTagFits(String named, String tag) {
+        return named == null || named.isEmpty() || withoutV(named).equals(withoutV(tag));
     }
 
     /** Whether the person's last message to the principal presenting this key, stripped, is exactly this text. */
@@ -85,14 +63,7 @@ public final class PersonsWords {
         return lastSaid(caller).map(text -> text.strip().equals(exactText)).orElse(false);
     }
 
-    /** Removes the release word recorded for this key: a release uses it once. */
-    public static void consumeRecordedWord(String brainKey) {
-        if (brainKey != null) {
-            RECORD.remove(brainKey);
-        }
-    }
-
-    private static Optional<String> tagIn(String text) {
+    public static Optional<String> tagIn(String text) {
         var tag = TAG_AFTER_ORDER.matcher(text);
         return tag.find() ? Optional.of(tag.group(1)) : Optional.empty();
     }

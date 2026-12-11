@@ -54,6 +54,19 @@ public final class PrincipalGrant {
         return modeOf(callerKey).flatMap(mode -> refuseHire(mode, hired));
     }
 
+    /**
+     * Why the hire of this seat is refused to this caller (28i 1.9 (a), I6a). For the release manager the person's release order alone decides, whatever
+     * the mode ({@link ReleaseManagerSeat#refuseHire}); for every other seat it is {@link #refuseHire(String, Optional)}.
+     *
+     * @param callerKey the key the principal brain presents
+     * @param seat      the name of the seat to hire
+     * @param hired     the role of the seat as the seat tree declares it; none when the tree does not know the seat
+     * @param held      the release order the chat holds, if any
+     */
+    public static Optional<String> refuseHire(String callerKey, String seat, Optional<Role> hired, Optional<org.jawata.mcp.learn.ReleaseOrder> held) {
+        return ReleaseManagerSeat.NAME.equals(seat) ? ReleaseManagerSeat.refuseHire(held) : refuseHire(callerKey, hired);
+    }
+
     /** The tools left out of the list this caller is sent: the shell while its switch is on; none while it is off, and none for another caller. */
     public static Set<String> hidden(String callerKey) {
         return modeOf(callerKey).map(mode -> hidden(mode)).orElse(Set.of());

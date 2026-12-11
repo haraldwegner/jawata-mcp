@@ -15,7 +15,8 @@ import org.jawata.mcp.models.ToolResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * The actions of the git tool that reach the remote repository: push, fetch, merge and delete_ref. Nothing here rewrites history: there is no
+ * The actions that reach the remote repository, both tools through this class: the git tool's fetch and merge, and the publish tool's push,
+ * delete_ref and ci_rerun. Nothing here rewrites history: there is no
  * rebase, no reset and no amend, and what cannot be taken back (a force push, the deletion of a remote ref) is done only on the person's own
  * message. An AI agent as the configured author, or as author or co-author of an unpushed commit, refuses a push and a merge.
  */
