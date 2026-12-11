@@ -504,6 +504,105 @@ pkill -f "$WS/FakeAcpAgent.java" 2>/dev/null
 kill "$ALLOW_HIRE_PID" 2>/dev/null
 wait "$ALLOW_HIRE_PID" 2>/dev/null
 
+
+# --- stage1-front-door (T4b) -----------------------------------------------------------------------
+stop_resident
+mkdir -p "$WS/plans"
+printf ';%s' 'release-manager=claude-code/Haiku 5.5' >> "$WS/seats-brains"
+start_resident "-Djawata.plans.folder=$WS/plans"
+
+echo "SPRINT_ADD: $(call project '{"action":"sprint_add","name":"28e2e"}')"
+echo "STAGE_ADD: $(call project '{"action":"stage_add","sprint":"28e2e","id":"1","title":"e2e stage one","origin":"from the plan","releaseAdvice":"no","releaseReason":"e2e harness"}')"
+echo "STAGE_ADD: $(call project '{"action":"stage_add","sprint":"28e2e","id":"2","title":"e2e stage two","origin":"from the plan","releaseAdvice":"no","releaseReason":"e2e harness"}')"
+
+# 1. stage1-snapshot-after-a-host-mark
+S1_OUT="$(python3 -I - "$JAR" "$PORT" "$TOKEN" <<'PY'
+import json, subprocess, sys
+jar, port, token = sys.argv[1:4]
+def marked(o, sid):
+    if isinstance(o, dict):
+        if str(o.get("stage", o.get("id", ""))) == sid and (o.get("marked") is True or o.get("mark") is True):
+            return True
+        return any(marked(v, sid) for v in o.values())
+    if isinstance(o, list):
+        return any(marked(v, sid) for v in o)
+    return False
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i:
+            return m
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+send({"jsonrpc": "2.0", "id": 1, "method": "_jawata/project/command",
+      "params": {"name": "mark", "arguments": {"sprint": "28e2e", "stage": "1"}}})
+mark = until(1)
+send({"jsonrpc": "2.0", "id": 2, "method": "_jawata/project/snapshot", "params": {}})
+snap = json.dumps(until(2), separators=(",", ":"))
+p.stdin.close()
+print("MARK-ANSWER:" + json.dumps(mark))
+print("SNAP:" + snap)
+print("STAGE1-MARKED:" + str(marked(json.loads(snap), "1")))
+PY
+)"
+answered stage1-snapshot-after-a-host-mark "$S1_OUT" && true
+case "$S1_OUT" in
+    *"STAGE1-MARKED:True"*) pass "stage1-snapshot-after-a-host-mark a HOST mark is seen by the snapshot as a marked stage" ;;
+    *) fail "stage1-snapshot-after-a-host-mark the snapshot does not show the host's mark: $(printf '%s' "$S1_OUT" | head -c 4000)" ;;
+esac
+
+# 2. stage1-mark-refused-for-a-hire: the MCP door's project action=mark is refused and stage 2 stays unmarked
+S2_MCP="$(call project '{"action":"mark","sprint":"28e2e","stage":"2"}')"
+answered stage1-mark-refused-for-a-hire "$S2_MCP" && true
+S2_OUT="$(python3 -I - "$JAR" "$PORT" "$TOKEN" <<'PY'
+import json, subprocess, sys
+jar, port, token = sys.argv[1:4]
+def marked(o, sid):
+    if isinstance(o, dict):
+        if str(o.get("stage", o.get("id", ""))) == sid and (o.get("marked") is True or o.get("mark") is True):
+            return True
+        return any(marked(v, sid) for v in o.values())
+    if isinstance(o, list):
+        return any(marked(v, sid) for v in o)
+    return False
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i:
+            return m
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+send({"jsonrpc": "2.0", "id": 2, "method": "_jawata/project/snapshot", "params": {}})
+snap = json.dumps(until(2), separators=(",", ":"))
+p.stdin.close()
+print("SNAP:" + snap)
+print("STAGE2-MARKED:" + str(marked(json.loads(snap), "2")))
+PY
+)"
+case "$S2_MCP" in
+    *'"ok":true'*) MCP_REFUSED=0 ;;
+    *) MCP_REFUSED=1 ;;
+esac
+case "$S2_OUT" in
+    *"STAGE2-MARKED:False"*) S2_UNMARKED=1 ;;
+    *) S2_UNMARKED=0 ;;
+esac
+if [ "$MCP_REFUSED" = "1" ] && [ "$S2_UNMARKED" = "1" ]; then
+    pass "stage1-mark-refused-for-a-hire the MCP project action=mark is refused and stage 2 stays unmarked"
+else
+    fail "stage1-mark-refused-for-a-hire refused=$MCP_REFUSED stage2-unmarked=$S2_UNMARKED MCP-answer: $(printf '%s' "$S2_MCP" | head -c 4000) SNAP: $(printf '%s' "$S2_OUT" | head -c 4000)"
+fi
+
+# CHECKS 3 to 7 ARE NOT WRITTEN YET (see the evidence file for the list still open)
+
+stop_resident
+start_resident
 # --- tool-count: no tool silently appeared or vanished -----------------------
 # The release-note sentence "the tool count is still N" gets its live check
 # (Sprint 28 outcome audit, F7 — the sentence had no check behind it).
