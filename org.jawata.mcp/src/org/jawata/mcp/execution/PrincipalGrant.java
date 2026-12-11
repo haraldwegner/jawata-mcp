@@ -105,8 +105,8 @@ public final class PrincipalGrant {
 
     /** Why the shell is refused in this mode: in Team; none in Single. */
     public static Optional<String> refuseShell(Mode mode) {
-        return Optional.of(mode).filter(m -> m == Mode.TEAM).map(m -> "autocontinue is on: main works the plan through its project manager and has no shell; "
-            + "switch autocontinue off to work yourself");
+        return Optional.of(mode).filter(m -> m == Mode.TEAM).map(m -> "the mode is Team: main works the plan through its project manager and has no shell; "
+            + "switch the mode to Single to work yourself");
     }
 
     /**
@@ -116,8 +116,8 @@ public final class PrincipalGrant {
      */
     public static Optional<String> refuseHire(Mode mode, Optional<Role> hired) {
         return Optional.of(mode).filter(m -> m == Mode.SINGLE).filter(m -> hired.filter(role -> role == Role.REVIEWER).isEmpty())
-            .map(m -> "autocontinue is off: main changes code itself, with the shell, and hires only the seats whose role is reviewer, which "
-                + "change none; switch autocontinue on to work the plan through a project manager");
+            .map(m -> "the mode is Single: main changes code itself, with the shell, and hires only the seats whose role is reviewer, which "
+                + "change none; switch the mode to Team to work the plan through a project manager");
     }
 
     /** The tools left out of the list sent in this mode: the shell in Team; none in Single. */

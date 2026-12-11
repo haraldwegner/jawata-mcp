@@ -42,7 +42,7 @@ class PrincipalGrantTest {
             PrincipalGrant.set(key, Mode.SINGLE);
             assertAll(
                 () -> assertTrue(PrincipalGrant.refuseHire(key, Optional.of(SeatTree.Role.REVIEWER)).isEmpty(), "off refused a reviewer, which changes no code"),
-                () -> assertTrue(PrincipalGrant.refuseHire(key, Optional.of(SeatTree.Role.LEAD)).orElse("").contains("autocontinue is off"),
+                () -> assertTrue(PrincipalGrant.refuseHire(key, Optional.of(SeatTree.Role.LEAD)).orElse("").contains("the mode is Single"),
                     "off did not refuse a lead by name"),
                 () -> assertTrue(PrincipalGrant.refuseHire(key, Optional.of(SeatTree.Role.WORKER)).isPresent(), "off did not refuse a worker"),
                 () -> assertTrue(PrincipalGrant.refuseHire(key, Optional.empty()).isPresent(), "off did not refuse a seat of no known role"),
@@ -50,7 +50,7 @@ class PrincipalGrantTest {
                 () -> assertEquals(Set.of(), PrincipalGrant.hidden(key), "off hides hire from main's tool list"));
             PrincipalGrant.set(key, Mode.TEAM);
             assertAll(
-                () -> assertTrue(PrincipalGrant.refuseShell(key).orElse("").contains("autocontinue is on"), "on did not refuse the shell by name"),
+                () -> assertTrue(PrincipalGrant.refuseShell(key).orElse("").contains("the mode is Team"), "on did not refuse the shell by name"),
                 () -> assertTrue(PrincipalGrant.refuseHire(key, Optional.of(SeatTree.Role.LEAD)).isEmpty(), "on refused the hire of a lead"),
                 () -> assertEquals(Set.of("shell"), PrincipalGrant.hidden(key)));
         } finally {
@@ -86,7 +86,7 @@ class PrincipalGrantTest {
             assertAll(
                 () -> assertEquals(on, PrincipalGrant.refuseShell(Mode.TEAM), "the key set to Team does not answer what Team gives"),
                 () -> assertEquals(off, PrincipalGrant.refuseShell(Mode.SINGLE), "the key set to Single does not answer what Single gives"),
-                () -> assertTrue(PrincipalGrant.refuseShell(Mode.TEAM).orElse("").contains("autocontinue is on"), "Team did not refuse the shell by name"),
+                () -> assertTrue(PrincipalGrant.refuseShell(Mode.TEAM).orElse("").contains("the mode is Team"), "Team did not refuse the shell by name"),
                 () -> assertTrue(PrincipalGrant.refuseShell(Mode.SINGLE).isEmpty(), "Single refused the shell"));
         } finally {
             PrincipalGrant.remove(key);
@@ -113,7 +113,7 @@ class PrincipalGrantTest {
             }
             assertAll(
                 () -> assertTrue(PrincipalGrant.refuseHire(Mode.SINGLE, Optional.of(SeatTree.Role.REVIEWER)).isEmpty(), "Single refused a reviewer"),
-                () -> assertTrue(PrincipalGrant.refuseHire(Mode.SINGLE, Optional.of(SeatTree.Role.LEAD)).orElse("").contains("autocontinue is off"),
+                () -> assertTrue(PrincipalGrant.refuseHire(Mode.SINGLE, Optional.of(SeatTree.Role.LEAD)).orElse("").contains("the mode is Single"),
                     "Single did not refuse a lead by name"));
         } finally {
             PrincipalGrant.remove(key);

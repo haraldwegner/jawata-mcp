@@ -394,7 +394,7 @@ class ShellToolTest {
                 () -> assertTrue(String.valueOf(field(remoteLog, "output")).contains("main-commits"),
                     "main's commit did not reach the remote: " + field(remoteLog, "output")),
                 () -> assertEquals("SHELL_NOT_ALLOWED", code(on), "main with autocontinue on ran the shell"),
-                () -> assertTrue(code(on).equals("success") || on.getError().getMessage().contains("autocontinue is on"), "the refusal does not name the switch"),
+                () -> assertTrue(code(on).equals("success") || on.getError().getMessage().contains("the mode is Team"), "the refusal does not name the switch"),
                 () -> assertEquals("SHELL_NOT_ALLOWED", code(pm), "CONTROL: the pm ran the shell"));
         } finally {
             org.jawata.mcp.execution.PrincipalGrant.remove(key);
@@ -422,7 +422,7 @@ class ShellToolTest {
                 () -> assertEquals(code(off), code(single), "Single is not what autonomy off gives"),
                 () -> assertEquals("SHELL_NOT_ALLOWED", code(team), "main in Team ran the shell"),
                 () -> assertEquals(code(on), code(team), "Team is not what autonomy on gives"),
-                () -> assertTrue(team.getError().getMessage().contains("autocontinue is on"), "the refusal in Team does not name the switch"),
+                () -> assertTrue(team.getError().getMessage().contains("the mode is Team"), "the refusal in Team does not name the switch"),
                 () -> assertEquals(on.getError().getMessage(), team.getError().getMessage(), "Team and autonomy on refuse in different words"));
         } finally {
             org.jawata.mcp.execution.PrincipalGrant.remove(key);

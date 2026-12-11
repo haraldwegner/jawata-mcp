@@ -249,7 +249,7 @@ class ReleaseManagerHireTest {
             Hired open = hireBy(chat -> recordHolding(ReleaseOrder.State.OPEN), mode, "release-manager");
             waitUntilTheHireHasLeft("release-manager");
             assertAll(mode + ": " + saidBy(open),
-                () -> assertFalse(saidBy(open).contains("autocontinue is off"), saidBy(open)),
+                () -> assertFalse(saidBy(open).contains("the mode is Single"), saidBy(open)),
                 () -> assertFalse(saidBy(open).startsWith("HIRE_NOT_ALLOWED"), saidBy(open)),
                 () -> assertEquals(1, open.brainsStarted(), "the hire did not go on to start its brain"));
         }
@@ -268,7 +268,7 @@ class ReleaseManagerHireTest {
             () -> assertEquals("HIRE_NOT_ALLOWED", single.answer().isSuccess() ? "" : single.answer().getError().getCode()),
             () -> assertEquals(existing, single.answer().isSuccess() ? "" : single.answer().getError().getMessage(), "the refusal is not the existing one"),
             () -> assertFalse(saidBy(team).contains("a release order is needed"), "the order rule judged another seat: " + saidBy(team)),
-            () -> assertFalse(saidBy(team).contains("autocontinue is off"), "the mode refused in Team: " + saidBy(team)));
+            () -> assertFalse(saidBy(team).contains("the mode is Single"), "the mode refused in Team: " + saidBy(team)));
     }
 
     @Test
@@ -280,7 +280,7 @@ class ReleaseManagerHireTest {
         assertRefusedByTheOrder(releaseManager, "none is held");
         assertAll(saidBy(developer),
             () -> assertFalse(developer.answer().isSuccess(), saidBy(developer)),
-            () -> assertTrue(saidBy(developer).contains("autocontinue is off"), saidBy(developer)),
+            () -> assertTrue(saidBy(developer).contains("the mode is Single"), saidBy(developer)),
             () -> assertEquals(0, developer.brainsStarted()));
     }
 

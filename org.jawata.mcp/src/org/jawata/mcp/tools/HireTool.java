@@ -896,7 +896,7 @@ public class HireTool extends NeutralTool {
             return ToolResponse.error("HIRE_NOT_ALLOWED", switchedOff.get(),
                 releaseManager
                     ? "the person gives the release order by typing the release word or in the release view; the release manager is hired only while that order is open"
-                    : "hire a reviewer (its role in the seat tree), or switch autocontinue on to hire the project manager");
+                    : "hire a reviewer (its role in the seat tree), or switch the mode to Team to hire the project manager");
         }
         Optional<String> notHirable = deciding.refuseClaim(hirer, call.getServing()
             .flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id())), call.getServing().isPresent());

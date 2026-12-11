@@ -4316,7 +4316,7 @@ class HireToolTest {
             assertAll(
                 () -> assertFalse(refused.isSuccess(), "main hired the project manager with autocontinue off"),
                 () -> assertEquals("HIRE_NOT_ALLOWED", refused.isSuccess() ? "" : refused.getError().getCode()),
-                () -> assertTrue(refused.isSuccess() || refused.getError().getMessage().contains("autocontinue is off"), "the refusal does not name the switch"),
+                () -> assertTrue(refused.isSuccess() || refused.getError().getMessage().contains("the mode is Single"), "the refusal does not name the switch"),
                 () -> assertTrue(allowed.isSuccess() || !"HIRE_NOT_ALLOWED".equals(allowed.getError().getCode()),
                     "main was refused hire with autocontinue on: " + (allowed.isSuccess() ? "" : allowed.getError().getMessage())),
                 () -> assertTrue(reviewerWhileOff.isSuccess() || !"HIRE_NOT_ALLOWED".equals(reviewerWhileOff.getError().getCode()),
@@ -4362,7 +4362,7 @@ class HireToolTest {
                 ToolResponse r = e.getValue();
                 checks.add(() -> assertFalse(r.isSuccess(), seat + " was hired in Single mode"));
                 checks.add(() -> assertEquals("HIRE_NOT_ALLOWED", r.isSuccess() ? "" : r.getError().getCode(), seat + " was not refused HIRE_NOT_ALLOWED: " + String.valueOf(r.getError())));
-                checks.add(() -> assertTrue(!r.isSuccess() && String.valueOf(r.getError().getMessage()).contains("autocontinue is off"),
+                checks.add(() -> assertTrue(!r.isSuccess() && String.valueOf(r.getError().getMessage()).contains("the mode is Single"),
                     seat + " was refused, but the message does not name autocontinue: " + String.valueOf(r.getError())));
             }
             checks.add(() -> assertFalse("HIRE_NOT_ALLOWED".equals(team.isSuccess() ? "" : team.getError().getCode()),

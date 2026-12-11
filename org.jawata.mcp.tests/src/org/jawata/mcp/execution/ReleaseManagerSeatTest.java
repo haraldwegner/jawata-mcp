@@ -120,7 +120,7 @@ class ReleaseManagerSeatTest {
             PrincipalGrant.set(key, Mode.SINGLE);
             assertAll(
                 () -> assertEquals(PrincipalGrant.refuseHire(key, Optional.of(SeatTree.Role.WORKER)), viaTheGrant(key, "developer", open)),
-                () -> assertTrue(viaTheGrant(key, "developer", open).orElse("").contains("autocontinue is off"), "another worker seat is still refused in Single"));
+                () -> assertTrue(viaTheGrant(key, "developer", open).orElse("").contains("the mode is Single"), "another worker seat is still refused in Single"));
             PrincipalGrant.set(key, Mode.TEAM);
             assertAll(
                 () -> assertEquals(Optional.empty(), viaTheGrant(key, "developer", none), "another worker seat is still allowed in Team"));
