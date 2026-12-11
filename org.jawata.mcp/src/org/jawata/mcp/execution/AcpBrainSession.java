@@ -1664,6 +1664,11 @@ public final class AcpBrainSession {
                 HireRegistry.shared().noteUsage(used.isNumber() ? java.util.OptionalLong.of(used.asLong()) : java.util.OptionalLong.empty(),
                     amount.isNumber() ? OptionalDouble.of(amount.asDouble()) : OptionalDouble.empty());
             }
+            // 28hb-231: the end of a call, whether or not the same update also carried its input, so the hire's facts stop showing it as current.
+            String status = update.path("status").asText("");
+            if ("tool_call_update".equals(kind) && ("completed".equals(status) || "failed".equals(status))) {
+                HireRegistry.shared().noteToolCallEnd(update.path("toolCallId").asText(""));
+            }
         }
 
         /** Counts a streamed tool call or cost against the ceilings as it arrives; true, with {@link #stoppedBy} set, once one is passed. */

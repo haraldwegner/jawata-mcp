@@ -623,4 +623,108 @@ class HireWaitToolTest {
             other.join(5_000);
         }
     }
+
+    @Test
+    @DisplayName("W2 (28hb-230): a running lead's soFar counts the hire running below it, once, with that hire's own cost; the ended-only ledger shows nothing for it")
+    void aRunningLeadCountsTheRunningHireBelowIt() throws Exception {
+        CountDownLatch end = new CountDownLatch(1);
+        CountDownLatch spending = new CountDownLatch(1);
+        Thread child = new Thread(() -> {
+            try (HireRegistry.Registration hire = hires.begin("developer", "w2a child", "", "plan-w2a-lead", Optional.empty())) {
+                hires.planOpened("plan-w2a-child");
+                hires.noteUsage(java.util.OptionalLong.empty(), java.util.OptionalDouble.of(0.25));
+                spending.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        child.setDaemon(true);
+        child.start();
+        try (HireRegistry.Registration lead = hires.begin("pm", "w2a lead", "", "", Optional.empty())) {
+            hires.planOpened("plan-w2a-lead");
+            assertTrue(spending.await(5, TimeUnit.SECONDS), "the child did not report its usage");
+
+            Map<?, ?> soFar = (Map<?, ?>) dataOf(ask("plan-w2a-lead", 0)).get("soFar");
+            Map<?, ?> below = soFar.get("below") instanceof Map<?, ?> found ? found : Map.of();
+
+            assertAll(
+                () -> assertEquals(1, below.get("hires"), "the running hire below the lead is not counted: " + soFar),
+                () -> assertEquals(0.25, below.get("costUsd"), "the running hire's own cost is not below the lead: " + soFar));
+        } finally {
+            end.countDown();
+            child.join(5_000);
+        }
+    }
+
+    @Test
+    @DisplayName("W2 (28hb-230): a lead whose child has ended and whose grandchild still runs counts both below it, each once")
+    void aLeadCountsAnEndedChildAndARunningGrandchildOnce() throws Exception {
+        CountDownLatch end = new CountDownLatch(1);
+        CountDownLatch spending = new CountDownLatch(1);
+        CountDownLatch leadUp = new CountDownLatch(1);
+        Thread lead = new Thread(() -> {
+            try (HireRegistry.Registration hire = hires.begin("pm", "w2b lead", "", "", Optional.empty())) {
+                hires.planOpened("plan-w2b-lead");
+                leadUp.countDown();
+                end.await();
+            } catch (InterruptedException ended) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        lead.setDaemon(true);
+        lead.start();
+        assertTrue(leadUp.await(5, TimeUnit.SECONDS), "the lead did not register as running");
+        try (HireRegistry.Registration child = hires.begin("developer", "w2b child", "", "plan-w2b-lead", Optional.empty())) {
+            hires.planOpened("plan-w2b-child");
+        }
+        hires.record("developer", "w2b child", JSON.createObjectNode().put("plan", "plan-w2b-child").put("costUsd", 0.25));
+        {
+            Thread grandchild = new Thread(() -> {
+                try (HireRegistry.Registration hire = hires.begin("developer", "w2b grandchild", "", "plan-w2b-child", Optional.empty())) {
+                    hires.planOpened("plan-w2b-grandchild");
+                    hires.noteUsage(java.util.OptionalLong.empty(), java.util.OptionalDouble.of(0.5));
+                    spending.countDown();
+                    end.await();
+                } catch (InterruptedException ended) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            grandchild.setDaemon(true);
+            grandchild.start();
+            try {
+                assertTrue(spending.await(5, TimeUnit.SECONDS), "the grandchild did not report its usage");
+
+                Map<String, Object> asked = dataOf(ask("plan-w2b-lead", 0));
+                assertTrue(asked.get("soFar") instanceof Map<?, ?>, "the lead carries no soFar: " + asked);
+                Map<?, ?> soFar = (Map<?, ?>) asked.get("soFar");
+                Map<?, ?> below = soFar.get("below") instanceof Map<?, ?> found ? found : Map.of();
+
+                assertAll(
+                    () -> assertEquals(2, below.get("hires"), "the ended child and the running grandchild are not both counted once: " + soFar),
+                    () -> assertEquals(0.75, below.get("costUsd"), "the cost below is not the child's 0.25 plus the grandchild's 0.5: " + soFar));
+            } finally {
+                end.countDown();
+                grandchild.join(5_000);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("W2 pin: an ended lead's hire_wait answer is finished and carries no soFar, before and after the running-hire figure changes")
+    void aFinishedLeadsAnswerCarriesNoSoFar() throws Exception {
+        String plan = "plan-w2c-lead";
+        hires.nextHireIsBackground();
+        try (HireRegistry.Registration lead = hires.begin("pm", "w2c lead", "", "", Optional.empty())) {
+            hires.planOpened(plan);
+        }
+        hires.record("pm", "w2c lead", JSON.createObjectNode().put("plan", plan).put("name", "Wen")
+            .put("record", "/tmp/records/w/proposal.md").put("answer", "done\nREPORT: Done. Open: nothing."));
+
+        Map<String, Object> answer = dataOf(ask(plan, 0));
+
+        assertAll(
+            () -> assertEquals("finished", answer.get("state"), String.valueOf(answer)),
+            () -> assertTrue(!answer.containsKey("soFar"), "a finished hire's answer carries a running figure: " + answer));
+    }
 }

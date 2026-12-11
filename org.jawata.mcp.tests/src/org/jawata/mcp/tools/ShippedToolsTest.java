@@ -2,8 +2,12 @@ package org.jawata.mcp.tools;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -13,8 +17,18 @@ import java.util.TreeSet;
 import org.jawata.mcp.ShippedTools;
 import org.jawata.mcp.engine.ProviderPorts;
 import org.jawata.mcp.fixtures.InertShippedTools;
+import org.jawata.mcp.learn.GatedStep;
+import org.jawata.mcp.learn.PlannedStep;
+import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.learn.ProjectRecord.Sprint;
+import org.jawata.mcp.models.ToolResponse;
+import org.jawata.mcp.step.GateOutcome;
+import org.jawata.mcp.step.PlanId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * Which tools ship can be ASKED (Sprint 28g C9a-1).
@@ -51,6 +65,51 @@ class ShippedToolsTest {
 
         assertEquals(0, registry.getToolCount(),
             "the producer builds; only the application registers what it returns");
+    }
+
+    /** The plan_board tool exactly as {@link ShippedTools} builds it over {@code record}, called on a fresh plan file; answers the file's text. */
+    private static String shippedBoardDrawnFrom(ProjectRecord record, Path directory) throws IOException {
+        ShippedTools.Wiring wiring = InertShippedTools.wiring(new ToolRegistry()).withRecord(record);
+        ShippedTools.Built built = ShippedTools.neutral(wiring, new ProviderPorts(() -> null, () -> null, java.util.List::of,
+            () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, () -> null));
+        Tool board = built.tools().stream().filter(tool -> "plan_board".equals(tool.getName())).findFirst().orElseThrow();
+        Path file = directory.resolve("shipped-plan.md");
+        Files.writeString(file, "# Plan\n\n" + PlanBoardTool.BEGIN + "\n" + PlanBoardTool.END + "\n");
+
+        ToolResponse response = board.execute(new ObjectMapper().createObjectNode().put("file", file.toString()));
+
+        assertTrue(response.isSuccess(), String.valueOf(response));
+        return Files.readString(file);
+    }
+
+    @Test
+    @DisplayName("the shipped plan_board draws the stage of the project record, with its name and its check bar")
+    void theShippedPlanBoardDrawsTheStageOfTheRecord(@TempDir Path scratch) throws IOException {
+        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        Sprint sprint = record.addSprint("28j");
+        sprint.addStage("1", "", "First", "from the plan", "", false, "");
+        PlanId work = record.ledger().openSprint("work one", "", List.of(
+            new PlannedStep("step 0", "compile_workspace", new ObjectMapper().createObjectNode(), null, false, false),
+            new PlannedStep("step 1", "compile_workspace", new ObjectMapper().createObjectNode(), null, false, false)));
+        record.attach(work, "28j", "1");
+        record.ledger().advanceIfGatePassed(work, new GateOutcome("compile_workspace", new ObjectMapper().createObjectNode(), 0, true));
+
+        String text = shippedBoardDrawnFrom(record, scratch);
+
+        assertTrue(text.contains("- 28j stage 1 First: checks 1 of 2\n"), text);
+    }
+
+    @Test
+    @DisplayName("the shipped plan_board over a record with no stage draws the old block, without a stage line")
+    void theShippedPlanBoardOverARecordWithNoStageDrawsTheOldBlock(@TempDir Path scratch) throws IOException {
+        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"));
+        record.ledger().open(List.of(new GatedStep(0, "compile_workspace", new ObjectMapper().createObjectNode())));
+
+        String text = shippedBoardDrawnFrom(record, scratch);
+
+        assertAll(
+            () -> assertTrue(text.contains("| plan | state | passed | steps |"), text),
+            () -> assertFalse(text.contains(" stage "), text));
     }
 
     @Test

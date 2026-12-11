@@ -143,7 +143,7 @@ public final class HireWaitTool implements Tool {
         }
         // 28h z136: the money and time are seen while the hire still runs, so its hirer can decide to stop it.
         hires.soFarOfPlan(hireId).ifPresent(running -> data.put("soFar",
-            org.jawata.mcp.execution.HireReport.soFar(running, hires.usedUnder(hireId))));
+            org.jawata.mcp.execution.HireReport.soFar(running, hires.rolledUpUnder(hireId))));
         // Phase 1b H3: what the engine itself knows of it, from what ran: working or waiting, since when, the current call, its own last sentence
         hires.factsOf(hireId).ifPresent(facts -> data.put("facts", facts));
         // Phase 1b H4: what it last answered in its own words when its team was asked, also an answer that came after the ask had returned
