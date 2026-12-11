@@ -901,7 +901,7 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage and release_order are his commands: refused for agents, they change nothing.",
+     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order and run are his commands: refused for agents, they change nothing.",
      "enum": [
       "list",
       "add",
@@ -917,7 +917,8 @@
       "sign_off",
       "close_plan",
       "remove_stage",
-      "release_order"
+      "release_order",
+      "run"
      ],
      "type": "string"
     },
