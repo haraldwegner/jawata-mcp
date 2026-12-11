@@ -137,6 +137,7 @@ public final class AcpServer {
         connectionClosed = true;
         endSubscription.run();
         jobSubscription.run();
+        projectNewsEnd.run();
         deliveries.shutdownNow();
         modelReads.shutdownNow();
         brain.close();
@@ -195,7 +196,9 @@ public final class AcpServer {
             case "_jawata/hire/stop" -> hireStop(id, params);
             case "_jawata/hire/stopAll" -> hireStopAll(id, params);
             case "_jawata/consult/brief" -> consultBrief(id, params);
-            default -> JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + request.getMethod(), null);
+            case "_jawata/project/snapshot" -> projectSnapshot(id);
+            case "_jawata/project/command" -> projectCommand(id, params, from);
+            default ->JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + request.getMethod(), null);
         };
     }
 
@@ -726,7 +729,7 @@ public final class AcpServer {
             // 28h-bugfixes 2a_2 P2: another program takes the conversation over the same way as a reopen: its own kept session of it, or its most
             // recent turns; the turns are the lane's when it holds any, else the finished turns this server holds of the conversation whatever
             // the recording setting (28hb-74 (a)); a conversation with neither hands nothing over, because the brain keeps no copy of its own
-            List<AgentRecorder.Turn> said = turnsHeld.said(recorder, session.id());
+            List<AgentRecorder.Turn> said = recorder.turns(session.id());
             if (!said.isEmpty()) {
                 brain.reopen(session.id(), said);
                 brainsConversation = session.id();
@@ -918,7 +921,7 @@ public final class AcpServer {
         boolean quiet = "stalled".equals(event.kind());
         // 28hb-13 (K11): a pm sent back to one step of its plan for the second time has no report yet either; main hears of it as a turn
         boolean returned = "returned".equals(event.kind());
-        String who = event.name() + " · " + event.seat();
+        String who = event.label();
         // 2b_0, the architect's C2b finding 2: marked delivered once the turn that carries it has been given, not before, so a turn that
         // could not be given leaves the report kept for this chat's next connection instead of lost
         aTurnOfItsOwn(session,
@@ -932,7 +935,7 @@ public final class AcpServer {
      * (28hb-13): who, where the plan stands, that the lead still runs, and what can be done. Information from the engine, not an instruction.
      */
     private String returnedNotice(HireRegistry.Event event) {
-        return "A lead you hired has come back to the same step a second time: " + event.name() + " · " + event.seat() + " ended a turn with "
+        return "A lead you hired has come back to the same step a second time: " + event.label() + " ended a turn with "
             + "that step of its plan still open and was sent back to it by the engine, for the second time with no step passed in between. "
             + org.jawata.mcp.execution.HireReport.standingLine(event.answer()) + "\nIt is still running, and this is information from the engine, "
             + "not an instruction. Tell the person; you can ask the lead what blocks it (hire with action ask), stop it, or leave it.";
@@ -1076,15 +1079,12 @@ public final class AcpServer {
      */
     private volatile String brainsConversation;
 
-    /** The finished principal turns of the conversations this server ran, held whatever the recording setting (28hb-74 (a)). */
-    private final ConversationTurnsHeld turnsHeld = new ConversationTurnsHeld();
-
     /** Hands the brain the conversation whose turn starts, when it is not the one it last answered and there is something to hand over. */
     private void comeIntoTheConversationOf(PrincipalSession session) {
         if (session.id().equals(brainsConversation)) {
             return;
         }
-        List<AgentRecorder.Turn> said = turnsHeld.said(recorder, session.id());
+        List<AgentRecorder.Turn> said = recorder.turns(session.id());
         if (!said.isEmpty() || brainsConversation != null) {
             brain.reopen(session.id(), said);
         }
@@ -1162,7 +1162,7 @@ public final class AcpServer {
 
     /** What the brain is told when a hire it started has gone quiet: who, for how long, that it still runs, and what can be done (28h Stage 27, z28). */
     private String quietNotice(HireRegistry.Event event) {
-        return "A hire you started has gone quiet: " + event.name() + " · " + event.seat() + " has shown no sign of life for "
+        return "A hire you started has gone quiet: " + event.label() + " has shown no sign of life for "
             + HireRegistry.shared().quietCeiling() + " seconds. It is still running, and this is information from the engine, not an instruction. "
             + "The engine stops it if it stays quiet much longer, and its report then comes to you as usual; you can also stop it yourself from the "
             + "Agent Control panel, or leave it.";
@@ -1228,6 +1228,8 @@ public final class AcpServer {
         if (from == Channel.HOST) {
             // Only the person's message is the person's word: it restarts the tries. The same call from a hired agent does not.
             boundary.personSpoke(session);
+            // 28hb-227: his message begins the chat's hire names again; a turn the engine starts by itself never comes through here
+            HireRegistry.shared().messageBegins(session.id());
             // 28h D57 (j): his message is what a release is checked against; only this path, the host's, writes it.
             brain.toolSessionKey().ifPresent(key -> org.jawata.mcp.execution.PersonsWords.said(key, typed));
             // D57 (m): the grant is ONE state, switched by the button or by his typed /autocontinue and /autocontinue-off alike. A message
@@ -1329,7 +1331,6 @@ public final class AcpServer {
             // A hire is kept as its card, so a session loaded later shows the hire's figures and state again; any other call as one finished line.
             List<String> toolLines = toolState.entrySet().stream()
                 .map(call -> hires.entry(call.getKey()).map(HireEntry::cardLine).orElseGet(() -> toolLine(call.getValue()))).toList();
-            turnsHeld.add(session.id(), new AgentRecorder.Turn(List.of(typed), List.of(said.toString()), toolLines));
             recorder.record(AgentRecorder.Level.PRINCIPAL, session, messageId, typed, said.toString(), toolLines,
                 why -> {
                     if (toldNotSaved.add(session.id())) {
@@ -1687,7 +1688,7 @@ public final class AcpServer {
         }
         if (why.contains(org.jawata.mcp.execution.AcpBrainSession.NOT_LOADED)) {
             String hint = org.jawata.mcp.execution.AcpBrainSession.asksForLogin(why) ? "." + PrincipalBrain.CONNECT_HINT : "";
-            tellLoadFailure(sessionId, event.seat(), answer.path("name").asText(event.name()) + " · " + event.seat() + ": " + why + hint);
+            tellLoadFailure(sessionId, event.seat(), event.label() + ": " + why + hint);
         } else if (answer.path("cleanExit").asBoolean(false)) {
             tellLoadFailure(sessionId, event.seat(), "");
         }
@@ -1738,5 +1739,62 @@ public final class AcpServer {
             }
         }
         return text.toString();
+    }
+
+    /** What says "no project record" to the host: the refusal of both project requests when none was offered. */
+    private static final String NO_PROJECT_RECORD = "the engine has no project record";
+
+    /** Where the engine's project record is read from, each time it is asked for; none offered, or a source that gives none, reads as no record. */
+    private volatile Supplier<org.jawata.mcp.learn.ProjectRecord> projectRecord = () -> null;
+
+    /**
+     * Installs the source of the engine's project record (application wiring), which the connection-level requests {@code _jawata/project/snapshot}
+     * and {@code _jawata/project/command} read. The server only routes to the record: every rule, and the refusal of a command that is not the
+     * person's, stays in the record.
+     */
+    void offerProjectRecord(Supplier<org.jawata.mcp.learn.ProjectRecord> record) {
+        this.projectRecord = record == null ? () -> null : record;
+        // the record's changes are told to the host from the moment the record is offered until the connection ends; an earlier offer is let go first
+        projectNewsEnd.run();
+        org.jawata.mcp.learn.ProjectRecord offered = this.projectRecord.get();
+        projectNewsEnd = offered == null ? () -> { } : offered.onChanged(this::tellProjectChanged);
+    }
+
+    /** Ends this connection's listening to the project record's changes; it does nothing while no record was offered. */
+    private volatile Runnable projectNewsEnd = () -> { };
+
+    /**
+     * Tells every session of the connection that the project record changed, as news of jawata's own in {@code _meta} of a session info update.
+     * It only notes the change and returns: the record may tell it on the plan ledger's lock.
+     */
+    private void tellProjectChanged() {
+        if (connectionClosed) {
+            return;
+        }
+        for (PrincipalSession session : sessions.values()) {
+            update(session.id(), ownNews("jawata/project", JSON.createObjectNode().put("changed", true)));
+        }
+    }
+
+    /** The whole snapshot of the project record, format 1; a connection with no record is refused, saying so. */
+    private JsonRpcMessage projectSnapshot(Object id) {
+        org.jawata.mcp.learn.ProjectRecord held = projectRecord.get();
+        if (held == null) {
+            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, NO_PROJECT_RECORD, null);
+        }
+        return JsonRpcMessage.successResponse(id, org.jawata.mcp.learn.ProjectSnapshot.of(held));
+    }
+
+    /**
+     * A command of the person for the project record, with the channel it arrived on: the record refuses any channel but the person's and any
+     * name it does not know, and its small answer is the result. This method decides nothing itself.
+     */
+    private JsonRpcMessage projectCommand(Object id, JsonNode params, Channel from) {
+        org.jawata.mcp.learn.ProjectRecord held = projectRecord.get();
+        if (held == null) {
+            return JsonRpcMessage.successResponse(id, JSON.createObjectNode().put("ok", false).put("refused", NO_PROJECT_RECORD));
+        }
+        String name = textField(params, "name");
+        return JsonRpcMessage.successResponse(id, held.command(from, name == null ? "" : name, params == null ? null : params.get("arguments")));
     }
 }

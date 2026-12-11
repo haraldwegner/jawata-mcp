@@ -1,0 +1,437 @@
+package org.jawata.mcp.learn;
+
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.jawata.mcp.learn.PlanLedger.Advance;
+import org.jawata.mcp.learn.PlanLedger.Entry;
+import org.jawata.mcp.learn.PlanMarks.Reserved;
+import org.jawata.mcp.learn.ProjectRecord.PhaseEntry;
+import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.ReleaseChoice;
+import org.jawata.mcp.learn.ProjectRecord.ReleaseStage;
+import org.jawata.mcp.learn.ProjectRecord.Removal;
+import org.jawata.mcp.learn.ProjectRecord.Sprint;
+import org.jawata.mcp.learn.ProjectRecord.ToDo;
+import org.jawata.mcp.step.GateOutcome;
+import org.jawata.mcp.step.PlanId;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+public class PlanRecordFile {
+    /** Where the entered sprint plans are kept, or null for a ledger that keeps its plans in memory only. */
+    private Path planFile;
+
+    public PlanRecordFile() {
+    }
+
+    Path getPlanFile() {
+        return planFile;
+    }
+
+    void setPlanFile(Path planFile) {
+        this.planFile = planFile;
+    }
+
+    /** The one file that holds the whole project record, or null while this file keeps no record. */
+    private Path controlFile;
+
+    /** The record that {@link #controlFile} holds. */
+    private ProjectRecord record;
+
+    /**
+     * Makes {@code file} the one file of {@code kept}: what it holds is restored into the record first, and from then on every change to the
+     * record and every save of the ledger's plans writes it whole.
+     */
+    void keepRecord(ProjectRecord kept, Path file) {
+        restoreRecord(kept, file);
+        this.controlFile = file;
+        this.record = kept;
+        saveRecord(kept);
+    }
+
+    /** Writes the record's file after a change of the record; nothing when this file keeps no record, or another one. */
+    void saveRecord(ProjectRecord changed) {
+        if (controlFile == null || record != changed) {
+            return;
+        }
+        ObjectNode shape = shapeOf(changed);
+        changed.holdShape(shape);
+        writeRecord(shape, changed.ledger());
+    }
+
+    /**
+     * The SHA-256 (hex) of the record's file as saved, without its {@code history} key and as compact json: the file cannot hold the hash of
+     * itself, so a history entry carries the hash of the file as it was saved after the change, and the history is written after it. The empty
+     * string when this file keeps no record or nothing was saved yet.
+     */
+    String hashOfSavedFile() {
+        Path saved = controlFile;
+        if (saved == null || !Files.isRegularFile(saved)) {
+            return "";
+        }
+        try {
+            JsonNode root = PlanLedger.JSON.readTree(Files.readAllBytes(saved));
+            ((ObjectNode) root).remove("history");
+            return sha256Hex(PlanLedger.JSON.writeValueAsBytes(root));
+        } catch (IOException | RuntimeException unreadable) {
+            PlanLedger.LOG.warn("the saved project record {} could not be hashed: {}", saved, unreadable.toString());
+            return "";
+        }
+    }
+
+    /** The SHA-256 of {@code content} as 64 lower-case hex characters. */
+    static String sha256Hex(byte[] content) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("every Java platform has SHA-256", impossible);
+        }
+    }
+
+    /** Writes the record's file after a change of a plan, beside the sprints as the record last held them. */
+    private void saveFromLedger(PlanLedger ledger) {
+        if (controlFile == null || record == null) {
+            return;
+        }
+        ObjectNode shape = record.shape();
+        writeRecord(shape == null ? PlanLedger.JSON.createObjectNode() : shape, ledger);
+        record.planChanged();
+    }
+
+    /**
+     * Writes the sprints and the ledger's sprint plans as one document with its keys in sorted order. The ledger is locked before this file, as
+     * the record locks it, so a plan's save and a record's save cannot wait for each other.
+     */
+    private void writeRecord(ObjectNode shape, PlanLedger ledger) {
+        synchronized (ledger) {
+            synchronized (this) {
+                try {
+                    ObjectNode document = shape.deepCopy();
+                    putPlans(ledger, document);
+                    writeAtomically(controlFile, (ObjectNode) sortedKeys(document));
+                } catch (IOException | RuntimeException failed) {
+                    PlanLedger.LOG.warn("the project record could not be written to {}: {}", controlFile, failed.toString());
+                }
+            }
+        }
+    }
+
+    private static JsonNode sortedKeys(JsonNode node) {
+        if (node.isObject()) {
+            Map<String, JsonNode> ordered = new TreeMap<>();
+            node.fields().forEachRemaining(field -> ordered.put(field.getKey(), sortedKeys(field.getValue())));
+            ObjectNode sorted = PlanLedger.JSON.createObjectNode();
+            ordered.forEach(sorted::set);
+            return sorted;
+        }
+        if (node.isArray()) {
+            ArrayNode copy = PlanLedger.JSON.createArrayNode();
+            node.forEach(item -> copy.add(sortedKeys(item)));
+            return copy;
+        }
+        return node;
+    }
+
+    /** The sprints of the record as a json tree: phases, stages in order with their decisions and attached plans, release stages, removals. */
+    private ObjectNode shapeOf(ProjectRecord shaped) {
+        ObjectNode shape = PlanLedger.JSON.createObjectNode();
+        ArrayNode sprints = shape.putArray("sprints");
+        for (Sprint sprint : shaped.sprints()) {
+            ObjectNode stored = sprints.addObject();
+            stored.put("name", sprint.name());
+            ObjectNode phases = stored.putObject("phases");
+            for (ProjectRecord.Phase phase : ProjectRecord.Phase.values()) {
+                PhaseEntry entry = sprint.phase(phase);
+                phases.putObject(phase.name()).put("document", entry.document()).put("state", entry.state().name());
+            }
+            ArrayNode stages = stored.putArray("stages");
+            for (ProjectRecord.Stage stage : sprint.stages()) {
+                ObjectNode storedStage = stages.addObject();
+                storedStage.put("id", stage.id());
+                storedStage.put("title", stage.title());
+                storedStage.put("origin", stage.origin());
+                storedStage.put("checkpoint", stage.checkpoint());
+                storedStage.put("order", stage.order());
+                storedStage.put("releaseAdvice", stage.releaseAdvice());
+                if (!stage.releaseReason().isEmpty()) {
+                    storedStage.put("releaseReason", stage.releaseReason());
+                }
+                stage.releaseChoice().ifPresent(choice -> storedStage.putObject("releaseChoice")
+                    .put("release", choice.release()).put("at", choice.at().toString()));
+                ObjectNode toDo = storedStage.putObject("toDo");
+                toDo.put("marked", stage.toDo().marked());
+                if (stage.toDo().at() != null) {
+                    toDo.put("at", stage.toDo().at().toString());
+                }
+                ArrayNode plans = storedStage.putArray("plans");
+                for (PlanId plan : shaped.plansUnder(sprint.name(), stage.id())) {
+                    plans.add(plan.value());
+                }
+            }
+            ArrayNode release = stored.putArray("releaseStages");
+            for (ReleaseStage row : sprint.releaseStages()) {
+                release.add(row.stageId());
+            }
+            ArrayNode removed = stored.putArray("removed");
+            for (Removal removal : sprint.removed()) {
+                removed.addObject().put("stageId", removal.stageId()).put("at", removal.at().toString());
+            }
+        }
+        List<ProjectRecord.CommandEntry> applied = shaped.history();
+        if (!applied.isEmpty()) {
+            ArrayNode history = shape.putArray("history");
+            for (ProjectRecord.CommandEntry entry : applied) {
+                ObjectNode stored = history.addObject();
+                stored.put("name", entry.name());
+                stored.set("arguments", entry.arguments());
+                stored.put("channel", entry.channel());
+                stored.put("at", entry.at().toString());
+                stored.put("hash", entry.hash());
+            }
+        }
+        List<ProjectRecord.ReleaseOrder> ordered = shaped.releaseOrders();
+        if (!ordered.isEmpty()) {
+            ArrayNode orders = shape.putArray("releaseOrders");
+            for (ProjectRecord.ReleaseOrder order : ordered) {
+                orders.addObject().put("sprint", order.sprint()).put("stage", order.stage())
+                    .put("channel", order.channel().name()).put("at", order.at().toString());
+            }
+        }
+        return shape;
+    }
+
+    /**
+     * Puts what {@code file} holds into the record: the plans into its ledger, then the sprints with their phases, stages and decisions, then
+     * the attachments of the plans. A file that cannot be restored is moved aside as {@code .corrupt} and the record starts as far as it got.
+     */
+    private void restoreRecord(ProjectRecord into, Path file) {
+        if (!Files.isRegularFile(file)) {
+            return;
+        }
+        try {
+            JsonNode root = PlanLedger.JSON.readTree(Files.readAllBytes(file));
+            restorePlans(into.ledger(), root);
+            List<String[]> attachments = new ArrayList<>();
+            for (JsonNode stored : root.path("sprints")) {
+                String sprintName = stored.path("name").asText();
+                Sprint sprint = into.addSprint(sprintName);
+                for (ProjectRecord.Phase phase : ProjectRecord.Phase.values()) {
+                    JsonNode entry = stored.path("phases").path(phase.name());
+                    if (entry.isObject()) {
+                        sprint.setPhase(phase, entry.path("document").asText(), PhaseState.valueOf(entry.path("state").asText()));
+                    }
+                }
+                for (JsonNode storedStage : stored.path("stages")) {
+                    String id = storedStage.path("id").asText();
+                    sprint.addStage(id, "", storedStage.path("title").asText(), storedStage.path("origin").asText(),
+                        storedStage.path("checkpoint").asText(), storedStage.path("releaseAdvice").asBoolean(), storedStage.path("releaseReason").asText(""));
+                    JsonNode toDo = storedStage.path("toDo");
+                    JsonNode choice = storedStage.path("releaseChoice");
+                    sprint.stage(id).ifPresent(held -> held.restoreDecisions(
+                        new ToDo(toDo.path("marked").asBoolean(), toDo.has("at") ? Instant.parse(toDo.path("at").asText()) : null),
+                        choice.isObject() ? new ReleaseChoice(choice.path("release").asBoolean(), Instant.parse(choice.path("at").asText())) : null));
+                    for (JsonNode plan : storedStage.path("plans")) {
+                        attachments.add(new String[] {sprintName, id, plan.asText()});
+                    }
+                }
+                for (JsonNode removal : stored.path("removed")) {
+                    sprint.restoreRemoval(new Removal(removal.path("stageId").asText(), Instant.parse(removal.path("at").asText())));
+                }
+            }
+            for (String[] attachment : attachments) {
+                into.attach(new PlanId(attachment[2]), attachment[0], attachment[1]);
+            }
+            List<ProjectRecord.CommandEntry> applied = new ArrayList<>();
+            for (JsonNode stored : root.path("history")) {
+                JsonNode arguments = stored.path("arguments");
+                applied.add(new ProjectRecord.CommandEntry(stored.path("name").asText(),
+                    arguments.isObject() ? (ObjectNode) arguments : PlanLedger.JSON.createObjectNode(), stored.path("channel").asText(),
+                    Instant.parse(stored.path("at").asText()), stored.path("hash").asText("")));
+            }
+            into.restoreHistory(applied);
+            List<ProjectRecord.ReleaseOrder> ordered = new ArrayList<>();
+            for (JsonNode stored : root.path("releaseOrders")) {
+                ordered.add(new ProjectRecord.ReleaseOrder(stored.path("sprint").asText(), stored.path("stage").asText(),
+                    org.jawata.mcp.agent.Channel.valueOf(stored.path("channel").asText()), Instant.parse(stored.path("at").asText())));
+            }
+            into.restoreOrders(ordered);
+        } catch (IOException | RuntimeException unrestorable) {
+            into.ledger().plans.clear();
+            Path kept = file.resolveSibling(file.getFileName() + ".corrupt");
+            try {
+                Files.move(file, kept, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException | RuntimeException notMoved) {
+                PlanLedger.LOG.warn("the unrestorable project record {} could not be moved to {}: {}", file, kept, notMoved.toString());
+            }
+            PlanLedger.LOG.warn("the project record {} could not be restored, so the record starts as far as it got: {}", file, unrestorable.toString());
+        }
+    }
+
+    /**
+     * Writes every entered sprint plan to the plan file, when the ledger has one: a temporary file next to it, moved over it. A write that
+     * fails is logged and changes nothing in memory, so the plan stays valid.
+     *
+     * @param ledger the ledger whose entered sprint plans are written
+     */
+    void save(PlanLedger ledger) {
+        saveFromLedger(ledger);
+        if (getPlanFile() == null) {
+            return;
+        }
+        try {
+            ObjectNode root = PlanLedger.JSON.createObjectNode();
+            putPlans(ledger, root);
+            writeAtomically(getPlanFile(), root);
+        } catch (IOException | RuntimeException failed) {
+            PlanLedger.LOG.warn("the sprint plans could not be written to {}: {}", getPlanFile(), failed.toString());
+        }
+    }
+
+    private void writeAtomically(Path target, ObjectNode root) throws IOException, JsonProcessingException {
+        Path folder = target.toAbsolutePath().getParent();
+        if (folder != null) {
+            Files.createDirectories(folder);
+        }
+        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+        Files.write(temporary, PlanLedger.JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(root));
+        try {
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private void putPlans(PlanLedger ledger, ObjectNode root) {
+        ArrayNode all = root.putArray("plans");
+        List<Map.Entry<PlanId, Entry>> bySequence = new ArrayList<>(ledger.plans.entrySet());
+        bySequence.sort(Comparator.comparingLong((Map.Entry<PlanId, Entry> plan) -> plan.getValue().sequence)
+            .thenComparing(plan -> plan.getKey().value()));
+        for (Map.Entry<PlanId, Entry> plan : bySequence) {
+            Entry entry = plan.getValue();
+            if (entry.marks == null) {
+                continue;
+            }
+            ObjectNode stored = all.addObject();
+            stored.put("id", plan.getKey().value());
+            stored.put("name", entry.marks.name());
+            stored.put("closed", entry.closed);
+            stored.put("owner", entry.owner);
+            stored.put("sequence", entry.sequence);
+            if (!entry.stage.isEmpty()) {
+                stored.put("stage", entry.stage);
+            }
+            stored.put("returns", entry.returns);
+            stored.put("returnsAtStep", entry.returnsAtStep);
+            ArrayNode steps = stored.putArray("steps");
+            for (GatedStep step : entry.steps) {
+                ObjectNode storedStep = steps.addObject();
+                storedStep.put("title", entry.marks.titles().get(step.index()));
+                storedStep.put("tool", step.tool());
+                storedStep.set("arguments", step.gateArguments());
+                storedStep.set("expect", step.expect());
+                storedStep.put("checkpoint", entry.marks.checkpoints().contains(step.index()));
+            }
+            ArrayNode person = stored.putArray("person");
+            for (Reserved reserved : entry.marks.reserved()) {
+                person.addObject().put("title", reserved.title()).put("after", reserved.after());
+            }
+            ArrayNode passed = stored.putArray("passed");
+            for (GateOutcome outcome : entry.passed) {
+                ObjectNode storedOutcome = passed.addObject();
+                storedOutcome.put("tool", outcome.tool());
+                storedOutcome.set("arguments", outcome.arguments());
+                storedOutcome.put("errorCount", outcome.errorCount());
+                storedOutcome.put("succeeded", outcome.succeeded());
+            }
+        }
+    }
+
+    /**
+     * Restores the sprint plans the plan file holds into {@code ledger}. Each plan's passed steps are replayed, in order, through
+     * {@link PlanLedger#advance} — the check {@link PlanLedger#advanceIfGatePassed} applies — so a restored plan is only where its gates
+     * took it, and a replay that is refused fails the load.
+     *
+     * @param ledger the ledger the stored plans are put into
+     */
+    void restore(PlanLedger ledger) {
+        if (!Files.isRegularFile(getPlanFile())) {
+            return;
+        }
+        JsonNode root;
+        try {
+            root = PlanLedger.JSON.readTree(Files.readAllBytes(getPlanFile()));
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("the sprint plan file " + getPlanFile() + " cannot be read", unreadable);
+        }
+        restorePlans(ledger, root);
+    }
+
+    /**
+     * Reads the plans of an old plan-ledger.json into {@code ledger} once, and leaves the file as it is: it is never written and never moved,
+     * also when it cannot be read, so the old file stays what the engine before this one left.
+     *
+     * @param ledger the ledger the old plans are put into
+     * @param old    the old plan file
+     */
+    void readOldLedger(PlanLedger ledger, Path old) {
+        try {
+            restorePlans(ledger, PlanLedger.JSON.readTree(Files.readAllBytes(old)));
+        } catch (IOException | RuntimeException unreadable) {
+            ledger.plans.clear();
+            PlanLedger.LOG.warn("the old sprint plan file {} could not be read, so its plans are not taken over: {}", old, unreadable.toString());
+        }
+    }
+
+    private void restorePlans(PlanLedger ledger, JsonNode root) {
+        for (JsonNode stored : root.path("plans")) {
+            List<GatedStep> chain = new ArrayList<>();
+            List<String> titles = new ArrayList<>();
+            List<Integer> checkpoints = new ArrayList<>();
+            for (JsonNode step : stored.path("steps")) {
+                if (step.path("checkpoint").asBoolean()) {
+                    checkpoints.add(chain.size());
+                }
+                JsonNode expect = step.path("expect");
+                chain.add(new GatedStep(chain.size(), step.path("tool").asText(), step.path("arguments"), expect.isObject() ? expect : null));
+                titles.add(step.path("title").asText());
+            }
+            List<Reserved> reserved = new ArrayList<>();
+            for (JsonNode person : stored.path("person")) {
+                reserved.add(new Reserved(person.path("title").asText(), person.path("after").asInt()));
+            }
+            Entry entry = new Entry(List.copyOf(chain));
+            entry.marks = new PlanMarks(stored.path("name").asText(), titles, checkpoints, reserved);
+            for (JsonNode outcome : stored.path("passed")) {
+                JsonNode arguments = outcome.path("arguments");
+                GateOutcome replayed = new GateOutcome(outcome.path("tool").asText(), arguments.isObject() ? arguments : null,
+                    outcome.path("errorCount").asLong(), outcome.path("succeeded").asBoolean());
+                Advance moved = ledger.advance(replayed, entry);
+                if (!moved.advanced()) {
+                    throw new IllegalStateException("the sprint plan " + stored.path("id").asText() + " cannot be restored: " + moved.refusedBecause());
+                }
+            }
+            entry.closed = stored.path("closed").asBoolean();
+            JsonNode storedOwner = stored.path("owner");
+            entry.owner = storedOwner.isTextual() ? storedOwner.asText() : "";
+            entry.sequence = stored.path("sequence").asLong(0);
+            entry.stage = stored.path("stage").asText("");
+            entry.returns = stored.path("returns").asInt(0);
+            entry.returnsAtStep = stored.path("returnsAtStep").asInt(-1);
+            ledger.entered = Math.max(ledger.entered, entry.sequence);
+            ledger.plans.put(new PlanId(stored.path("id").asText()), entry);
+        }
+    }
+}

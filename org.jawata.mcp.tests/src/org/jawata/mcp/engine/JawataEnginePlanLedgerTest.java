@@ -1,6 +1,8 @@
 package org.jawata.mcp.engine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -40,13 +42,25 @@ class JawataEnginePlanLedgerTest {
     void theEnginesLedgerIsKeptInTheWorkspaceFolder() {
         FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of());
         PlanLedger first = JawataEngine.planLedgerFor(host);
-        PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId id = first.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
 
         PlanLedger second = JawataEngine.planLedgerFor(host);
 
         assertEquals(true, Files.isRegularFile(host.directories().workspaceRoot().orElseThrow().resolve("plan-ledger.json")));
         assertEquals(1, second.planCount());
         assertEquals(id, second.view().get(0).id());
+        assertSame(JawataEngine.projectRecordFor(host).ledger(), JawataEngine.planLedgerFor(host));
+    }
+
+    @Test
+    @DisplayName("the engine hands out one project record for a workspace folder, and two workspace folders get two records")
+    void theEngineHoldsOneRecordPerWorkspace() {
+        FakeHost one = new FakeHost(scratch.resolve("one"), Map.of());
+        FakeHost other = new FakeHost(scratch.resolve("other"), Map.of());
+
+        assertSame(JawataEngine.projectRecordFor(one), JawataEngine.projectRecordFor(one));
+        assertNotSame(JawataEngine.projectRecordFor(one), JawataEngine.projectRecordFor(other));
+        assertNotSame(JawataEngine.projectRecordFor(one).ledger(), JawataEngine.projectRecordFor(other).ledger());
     }
 
     /** A host that answers only its folders, and those answer only that the workspace has no folder of its own. */
@@ -62,7 +76,7 @@ class JawataEnginePlanLedgerTest {
     void aHostWithoutAWorkspaceFolderGetsALedgerInMemory() throws IOException {
         PlanLedger ledger = JawataEngine.planLedgerFor(hostWithoutAWorkspaceFolder());
 
-        ledger.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
 
         assertEquals(1, ledger.planCount());
         try (var files = Files.walk(scratch)) {

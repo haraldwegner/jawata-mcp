@@ -1,0 +1,79 @@
+package org.jawata.mcp.tools;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+
+import org.jawata.mcp.agent.Channel;
+import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.models.ToolResponse;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+/**
+ * 1.4b-4: his commands (mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order) are given on
+ * the person's channel; the {@code project} tool, which an agent calls, refuses each of them naming it as his command and applies none.
+ */
+class ProjectToolHostOnlyTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
+        "close_plan", "remove_stage", "release_order");
+
+    @TempDir
+    Path scratch;
+
+    /** A record with one sprint and one stage whose release he has chosen and ordered, so that marks, history and orders are not empty. */
+    private ProjectRecord recordWithHisWork() throws IOException {
+        ProjectRecord record = ProjectRecord.placed(scratch.resolve("engine"), Files.createDirectories(scratch.resolve("plans")).toString());
+        new ProjectTool(() -> null, null, record).execute(JSON.readTree("{\"action\":\"sprint_add\",\"name\":\"28j\"}"));
+        new ProjectTool(() -> null, null, record).execute(JSON.readTree("{\"action\":\"stage_add\",\"sprint\":\"28j\",\"id\":\"1.4\",\"title\":\"T\","
+            + "\"origin\":\"from the plan\",\"releaseAdvice\":\"yes\"}"));
+        assertTrue(record.command(Channel.HOST, "mark", JSON.readTree("{\"sprint\":\"28j\",\"stage\":\"1.4\"}")).path("ok").asBoolean());
+        assertTrue(record.command(Channel.HOST, "release_yes", JSON.readTree("{\"sprint\":\"28j\",\"stage\":\"1.4\"}")).path("ok").asBoolean());
+        assertTrue(record.command(Channel.HOST, "release_order", JSON.readTree("{\"sprint\":\"28j\",\"stage\":\"1.4\"}")).path("ok").asBoolean());
+        return record;
+    }
+
+    /** What the record holds: its stages with marks and choices, the history, the orders, and the bytes of the control file. */
+    private String held(ProjectRecord record) throws IOException {
+        StringBuilder held = new StringBuilder();
+        record.sprints().forEach(sprint -> sprint.stages().forEach(stage -> held.append(stage.id()).append(" marked=").append(stage.toDo().marked())
+            .append(" choice=").append(stage.releaseChoice().isPresent()).append('\n')));
+        held.append("history=").append(record.history().size()).append(" orders=").append(record.releaseOrders().size()).append('\n');
+        try (Stream<Path> files = Files.walk(scratch)) {
+            for (Path file : files.filter(f -> f.getFileName().toString().equals("project-control.json")).sorted().toList()) {
+                held.append(Files.readString(file));
+            }
+        }
+        return held.toString();
+    }
+
+    @Test
+    @DisplayName("each of his nine commands called through the project tool is refused naming it as his command, and the record is equal before and after")
+    void eachOfHisCommandsIsRefusedAndTheRecordIsUnchanged() throws IOException {
+        ProjectRecord record = recordWithHisWork();
+        String before = held(record);
+        assertTrue(before.contains("history=3 orders=1"), before);
+
+        for (String name : HIS_COMMANDS) {
+            ToolResponse answer = new ProjectTool(() -> null, null, record).execute(JSON.readTree("{\"action\":\"" + name
+                + "\",\"sprint\":\"28j\",\"stage\":\"1.4\",\"phase\":\"SPEC\",\"plan\":\"p1\",\"channel\":\"HOST\"}"));
+
+            assertFalse(answer.isSuccess(), name + " must be refused");
+            String why = answer.getError().getMessage();
+            assertTrue(why.contains(name) && why.contains("his command"), name + " is refused naming it as his command: " + why);
+            assertEquals(before, held(record), name + " changed the record");
+        }
+    }
+}

@@ -77,10 +77,6 @@ class ABrainSwitchOfAnUnrecordedConversationTest {
             .put("configId", AcpServer.PRINCIPAL_BRAIN).put("value", "codex")));
     }
 
-    private static AgentRecorder.Turn turn(String said) {
-        return new AgentRecorder.Turn(List.of(said), List.of("answer"), List.of());
-    }
-
     /** A lane that keeps nothing and answers every recall with one turn of its own: LANEQUESTION and LANEANSWER. */
     private static ToolCalls aLaneHoldingOneTurn() {
         return new ToolCalls() {
@@ -143,12 +139,12 @@ class ABrainSwitchOfAnUnrecordedConversationTest {
     @Test
     @DisplayName("(c) the turns held are bounded: the 21st turn of a conversation drops its first")
     void aConversationKeepsItsLastTwentyTurns() {
-        ConversationTurnsHeld held = new ConversationTurnsHeld();
+        AgentRecorder held = AgentRecorder.off();
         for (int i = 1; i <= 21; i++) {
-            held.add("c", turn("q" + i));
+            held.record(AgentRecorder.Level.PRINCIPAL, new PrincipalSession("c", "", false), "k" + i, "q" + i, "answer", List.of());
         }
 
-        List<AgentRecorder.Turn> kept = held.of("c");
+        List<AgentRecorder.Turn> kept = held.turns("c");
 
         assertEquals(20, kept.size(), "a conversation holds its last twenty turns");
         assertEquals("q2", kept.get(0).his().get(0), "the first turn was not the one dropped");
@@ -158,15 +154,15 @@ class ABrainSwitchOfAnUnrecordedConversationTest {
     @Test
     @DisplayName("(c) the turns held are bounded: the 51st conversation drops the oldest, and a conversation never held has no turns")
     void theServerKeepsAtMostFiftyConversations() {
-        ConversationTurnsHeld held = new ConversationTurnsHeld();
+        AgentRecorder held = AgentRecorder.off();
         for (int i = 1; i <= 51; i++) {
-            held.add("conv" + i, turn("q"));
+            held.record(AgentRecorder.Level.PRINCIPAL, new PrincipalSession("conv" + i, "", false), "k" + i, "q", "answer", List.of());
         }
 
-        assertTrue(held.of("conv1").isEmpty(), "the oldest conversation was not dropped");
-        assertEquals(1, held.of("conv2").size());
-        assertEquals(1, held.of("conv51").size());
-        assertTrue(held.of("never-held").isEmpty(), "CONTROL: a conversation never held has turns");
+        assertTrue(held.turns("conv1").isEmpty(), "the oldest conversation was not dropped");
+        assertEquals(1, held.turns("conv2").size());
+        assertEquals(1, held.turns("conv51").size());
+        assertTrue(held.turns("never-held").isEmpty(), "CONTROL: a conversation never held has turns");
     }
 
     @Test

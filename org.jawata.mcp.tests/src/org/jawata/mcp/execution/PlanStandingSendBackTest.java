@@ -44,7 +44,7 @@ class PlanStandingSendBackTest {
 
     /** Enters a sprint plan owned by this lead and passes the steps whose tools are named, each through its own gate. */
     private void entered(String leadId, List<PlannedStep> steps, String... passedTools) {
-        PlanId id = plans.openSprint("the sprint of " + leadId, steps);
+        PlanId id = plans.openSprint("the sprint of " + leadId, "", steps);
         plans.ownedBy(id, leadId);
         for (String tool : passedTools) {
             plans.advanceIfGatePassed(id, new GateOutcome(tool, empty(), 0, true));

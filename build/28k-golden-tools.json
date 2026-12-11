@@ -901,12 +901,40 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "Which workspace-membership action to run.",
+     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage and release_order are his commands: refused for agents, they change nothing.",
      "enum": [
       "list",
       "add",
-      "remove"
+      "remove",
+      "sprint_add",
+      "stage_add",
+      "status",
+      "mark",
+      "unmark",
+      "release_yes",
+      "release_no",
+      "approve_plan",
+      "sign_off",
+      "close_plan",
+      "remove_stage",
+      "release_order"
      ],
+     "type": "string"
+    },
+    "after": {
+     "description": "stage_add: id of the stage it enters after; empty puts it last.",
+     "type": "string"
+    },
+    "id": {
+     "description": "stage_add: the stage's id; an id is used once.",
+     "type": "string"
+    },
+    "name": {
+     "description": "sprint_add: the sprint's name.",
+     "type": "string"
+    },
+    "origin": {
+     "description": "stage_add: his quoted words, or finding ids, or 'from the plan'.",
      "type": "string"
     },
     "precedentOverride": {
@@ -919,6 +947,30 @@
     },
     "projectPath": {
      "description": "add: absolute path of the project to add.",
+     "type": "string"
+    },
+    "releaseAdvice": {
+     "description": "stage_add: the plan's advice about a release.",
+     "enum": [
+      "yes",
+      "no"
+     ],
+     "type": "string"
+    },
+    "releaseReason": {
+     "description": "stage_add: the reason for the advice (kept in the record, shown by status).",
+     "type": "string"
+    },
+    "sprint": {
+     "description": "stage_add: the sprint the stage enters.",
+     "type": "string"
+    },
+    "startupDocument": {
+     "description": "sprint_add: path of the start-up document the sprint was cut from.",
+     "type": "string"
+    },
+    "title": {
+     "description": "stage_add: the stage's title.",
      "type": "string"
     }
    },
@@ -3636,6 +3688,10 @@
     },
     "precedentOverride": {
      "description": "One line why to call despite a surfaced past failure; logged.",
+     "type": "string"
+    },
+    "stage": {
+     "description": "enter: the id of the stage of the project record this plan hangs under; optional, an unknown stage is refused and no plan is opened.",
      "type": "string"
     },
     "steps": {

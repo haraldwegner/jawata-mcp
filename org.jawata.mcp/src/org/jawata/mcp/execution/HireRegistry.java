@@ -273,6 +273,9 @@ public final class HireRegistry {
 
     private static final HireRegistry SHARED = new HireRegistry();
 
+    /** The seat whose hires carry no first name (28hb-227): the observer, a check on another hire. */
+    private static final String NO_NAME_SEAT = "observer";
+
     private final List<Running> running = new CopyOnWriteArrayList<>();
     private final Set<Thread> stopped = ConcurrentHashMap.newKeySet();
 
@@ -294,8 +297,10 @@ public final class HireRegistry {
     public synchronized Registration begin(String seat, String brief, String task, String conversationKey, Optional<String> continuing) {
         // The names are drawn for the whole chat the hire traces back to, not for the lead that issued it: two chief engineers under two project
         // managers of one chat were given the same name by a run with Cursor, and a row must tell them apart.
-        String name = continuing.filter(kept -> running.stream().noneMatch(other -> other.name.equals(kept)))
-            .orElseGet(() -> HireNames.shared().assign(rootOf(conversationKey)));
+        // 28hb-227: an observer is a check on the hire it observes, not a person of the team: it takes no first name and draws none from the chat
+        String name = NO_NAME_SEAT.equals(seat) ? ""
+            : continuing.filter(kept -> running.stream().noneMatch(other -> other.name.equals(kept)))
+                .orElseGet(() -> nextFreeName(rootOf(conversationKey)));
         Running hire = new Running(seat, normal(brief), name, leadOf(conversationKey), Thread.currentThread());
         hire.task = task == null ? "" : task.strip();
         stopped.remove(hire.thread);
@@ -513,6 +518,11 @@ public final class HireRegistry {
 
         public Event(String kind, String planId, String name, String seat, String brief, String leadId, com.fasterxml.jackson.databind.JsonNode answer) {
             this(kind, planId, name, seat, brief, leadId, answer, false);
+        }
+
+        /** How the hire this event is about reads in a line: first name, a dot and seat; the seat alone for a hire that has no name (28hb-227). */
+        public String label() {
+            return name.isEmpty() ? seat : name + " · " + seat;
         }
     }
 
@@ -988,7 +998,7 @@ public final class HireRegistry {
                 hire.planId = planId;
                 hire.lastActivityMs = System.currentTimeMillis();
                 issuedBy.put(planId, hire.leadId);
-                labels.put(planId, hire.name + " · " + hire.seat);
+                labels.put(planId, labelOfHire(hire));
                 java.util.function.BiConsumer<String, String> told = planListeners.get(hire.thread);
                 if (told != null) {
                     told.accept(planId, hire.name);
@@ -999,6 +1009,11 @@ public final class HireRegistry {
                 tell(new Event("started", planId, hire.name, hire.seat, hire.brief, hire.leadId, null, hire.background));
             }
         }
+    }
+
+    /** How a hire reads in a label, a refusal or a list: first name, a dot and seat; the seat alone for a hire that has no name (28hb-227). */
+    private String labelOfHire(Running hire) {
+        return hire.name.isEmpty() ? hire.seat : hire.name + " · " + hire.seat;
     }
 
     /**
@@ -1080,7 +1095,7 @@ public final class HireRegistry {
                     String heldForm = comparable(held);
                     String askedForm = comparable(asked);
                     if (heldForm.equals(askedForm) || heldForm.startsWith(askedForm + "/") || askedForm.startsWith(heldForm + "/")) {
-                        return Optional.of("claim " + asked + " overlaps " + held + ", which is held by " + holder.name + " · " + holder.seat
+                        return Optional.of("claim " + asked + " overlaps " + held + ", which is held by " + labelOfHire(holder)
                             + (holder.planId.isEmpty() ? "" : " (hire " + holder.planId + ")") + " since "
                             + java.time.LocalTime.ofInstant(java.time.Instant.ofEpochMilli(holder.claimedAtMs), java.time.ZoneId.systemDefault())
                                 .truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
@@ -1119,7 +1134,7 @@ public final class HireRegistry {
         for (Running hire : running) {
             for (String claimed : hire.claims) {
                 if (!claimed.startsWith("sprint:")) {
-                    held.add(new Held(comparable(claimed), hire.name + " · " + hire.seat + (hire.planId.isEmpty() ? "" : " (hire " + hire.planId + ")")));
+                    held.add(new Held(comparable(claimed), labelOfHire(hire) + (hire.planId.isEmpty() ? "" : " (hire " + hire.planId + ")")));
                 }
             }
         }
@@ -1204,7 +1219,7 @@ public final class HireRegistry {
             for (String claimed : holder.claims) {
                 String held = comparable(claimed);
                 if (path.equals(held) || path.startsWith(held + "/")) {
-                    return Optional.of(holder.name + " · " + holder.seat + " (hire " + holder.planId + ")");
+                    return Optional.of(labelOfHire(holder) + " (hire " + holder.planId + ")");
                 }
             }
         }
@@ -1340,7 +1355,7 @@ public final class HireRegistry {
         stopped.add(hire.thread);
         hire.onStop.forEach(Runnable::run);
         hire.thread.interrupt();
-        stoppedNames.add(hire.name + " · " + hire.seat);
+        stoppedNames.add(labelOfHire(hire));
     }
 
     /**
@@ -1534,7 +1549,7 @@ public final class HireRegistry {
         List<String> names = new java.util.ArrayList<>();
         for (Running hire : running) {
             if (hire.leadId.equals(callerId) && !hire.leadId.isEmpty()) {
-                names.add(hire.name + " · " + hire.seat);
+                names.add(labelOfHire(hire));
             }
         }
         return names;
@@ -1572,7 +1587,7 @@ public final class HireRegistry {
         List<RunningHire> listed = new java.util.ArrayList<>();
         for (Running hire : running) {
             if (hire.leadId.equals(callerId) && !hire.leadId.isEmpty()) {
-                listed.add(new RunningHire(hire.name + " · " + hire.seat + " (" + hire.planId + ")", hire.planId));
+                listed.add(new RunningHire(labelOfHire(hire) + " (" + hire.planId + ")", hire.planId));
             }
         }
         return listed;
@@ -1630,7 +1645,7 @@ public final class HireRegistry {
     public Optional<String> nameOf(String seat, String brief) {
         for (Running hire : running) {
             if (hire.seat.equals(seat) && hire.brief.equals(normal(brief))) {
-                return Optional.of(hire.name);
+                return hire.name.isEmpty() ? Optional.empty() : Optional.of(hire.name);
             }
         }
         return Optional.empty();
@@ -1696,6 +1711,10 @@ public final class HireRegistry {
 
     /** Keeps the answer of the hire of this seat for this brief, replacing an earlier one and dropping the oldest past the bound. */
     public void record(String seat, String brief, com.fasterxml.jackson.databind.JsonNode answer) {
+        // 28hb-227: a hire that has no first name (an observer) leaves no empty name in the answer kept and told, so no card is built with one
+        if (answer instanceof com.fasterxml.jackson.databind.node.ObjectNode object && object.path("name").isTextual() && object.path("name").asText().isEmpty()) {
+            object.remove("name");
+        }
         String key = seat + "\u0000" + normal(brief);
         synchronized (this) {
             finished.remove(key);
@@ -2074,7 +2093,7 @@ public final class HireRegistry {
         }
         // Told outside the lock: a subscriber answers a host and takes locks of its own.
         told.forEach(this::tell);
-        return told.stream().map(event -> event.name() + " · " + event.seat()).toList();
+        return told.stream().map(Event::label).toList();
     }
 
     /**
@@ -2096,7 +2115,7 @@ public final class HireRegistry {
                 stopped.add(hire.thread);
                 hire.onStop.forEach(Runnable::run);
                 hire.thread.interrupt();
-                stoppedNames.add(hire.name + " · " + hire.seat);
+                stoppedNames.add(labelOfHire(hire));
             }
         }
         return stoppedNames;
@@ -2381,7 +2400,9 @@ public final class HireRegistry {
         java.util.Map<String, java.util.Map<String, Object>> rows = new java.util.LinkedHashMap<>();
         for (Running hire : team) {
             java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
-            row.put("name", hire.name);
+            if (!hire.name.isEmpty()) {
+                row.put("name", hire.name);
+            }
             row.put("seat", hire.seat);
             row.put("planId", hire.planId);
             if (!hire.task.isEmpty()) {
@@ -2645,7 +2666,9 @@ public final class HireRegistry {
             }
             java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("planId", hire.planId);
-            row.put("name", hire.name);
+            if (!hire.name.isEmpty()) {
+                row.put("name", hire.name);
+            }
             row.put("seat", hire.seat);
             row.put("task", hire.task);
             row.put("brief", hire.brief);
@@ -2799,5 +2822,29 @@ public final class HireRegistry {
             }
         }
         return false;
+    }
+
+    /**
+     * The person sent a message to a chat (28hb-227): the names of its hires begin again from the first name of the chat's sequence, so the
+     * same few names return message after message. The key is reduced to the chat it traces back to, as {@link #begin} reduces it before it
+     * draws a name. A hire still running keeps its name, and {@link #begin} does not give that name to another hire.
+     *
+     * @param chatKey the id of the chat, or of a caller that traces back to it
+     */
+    public void messageBegins(String chatKey) {
+        HireNames.shared().restart(rootOf(chatKey));
+    }
+
+    /** The next name of this chat's sequence that no running hire carries (28hb-227): after a restart the sequence meets names that still run. */
+    private String nextFreeName(String chat) {
+        String name = HireNames.shared().assign(chat);
+        while (carriedByRunningHire(name)) {
+            name = HireNames.shared().assign(chat);
+        }
+        return name;
+    }
+
+    private boolean carriedByRunningHire(String name) {
+        return running.stream().anyMatch(other -> other.name.equals(name));
     }
 }

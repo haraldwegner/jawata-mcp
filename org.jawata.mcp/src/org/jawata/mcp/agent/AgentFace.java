@@ -230,6 +230,8 @@ public final class AgentFace implements RoutedFace {
         server.offerConsultBrains(this::consultBrain);
         // C1b-2 audit: a pick in the consult's panel is held to the consult's own rule, another company's agent than main's
         server.offerConsultRule(PrincipalBrain.consultRule(attached));
+        // 28i 1.4c-2: the page of the sprints reads the engine's project record through the server's three routes; an API with none gives null
+        server.offerProjectRecord(attached::projectRecord);
         return server;
     }
 

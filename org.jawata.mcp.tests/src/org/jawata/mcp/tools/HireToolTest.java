@@ -3379,7 +3379,7 @@ class HireToolTest {
             public ToolResponse execute(JsonNode arguments) {
                 String hirePlan = plans.view().stream().filter(plan -> plans.marks(plan.id()).isEmpty()).findFirst().orElseThrow().id().value();
                 if (owner.compareAndSet(null, hirePlan)) {
-                    org.jawata.mcp.step.PlanId entered = plans.openSprint("the sprint of " + hirePlan, List.of(
+                    org.jawata.mcp.step.PlanId entered = plans.openSprint("the sprint of " + hirePlan, "", List.of(
                         new org.jawata.mcp.learn.PlannedStep("Compile", "compile_workspace", JSON.createObjectNode(), null, false, false),
                         new org.jawata.mcp.learn.PlannedStep("Review", "get_diagnostics", JSON.createObjectNode(), null, true, false)));
                     plans.ownedBy(entered, hirePlan);

@@ -1,7 +1,6 @@
 package org.jawata.mcp.learn;
 
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -21,8 +20,6 @@ import org.jawata.mcp.step.PlanId;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Which step of a plan has actually been passed, keyed by the plan
@@ -139,9 +136,9 @@ public final class PlanLedger {
     }
 
     /** One plan: its declared steps, and how far it has actually got. */
-    private static final class Entry {
+    static final class Entry {
 
-        private final List<GatedStep> steps;
+        final List<GatedStep> steps;
 
         /**
          * The field this whole type exists to protect. Private, with no accessor
@@ -151,22 +148,22 @@ public final class PlanLedger {
         private int currentStep = -1;
 
         /** Set when the plan's work has ended, by {@link PlanLedger#close}; a closed plan is remembered and never pending. */
-        private boolean closed;
+        boolean closed;
 
         /** The gate outcomes that moved the plan, in step order, whoever ran the gate. */
-        private final List<GateOutcome> passed = new ArrayList<>();
+        final List<GateOutcome> passed = new ArrayList<>();
 
         /** The session that opened the plan, or empty when nobody said: a plan's pending step is that session's to answer for (S10). */
-        private String owner = "";
+        String owner = "";
 
         /** The number openSprint gave the plan when it was entered, counting up; a plan restored from the plan file keeps the number it was stored with, and has 0 only when the file stores no number (the older format). Entry order is never read off the access-ordered map. */
-        private long sequence;
+        long sequence;
 
         /** How many times the plan was sent back to its pm at the step {@link #returnsAtStep} (28hb-13); 0 when it never was. */
-        private int returns;
+        int returns;
 
         /** The step the plan stood at when the last return was counted; a plan whose step moved on since has no returns at its current step. */
-        private int returnsAtStep = -1;
+        int returnsAtStep = -1;
 
         /** The tools the hired seat may call, or null when no list was given (S13): the choke refuses a call outside it. */
         private java.util.Set<String> allowed;
@@ -175,7 +172,10 @@ public final class PlanLedger {
         private RoleText roleText;
 
         /** What a sprint plan marks beside its chain (its name, titles, checkpoints and the person's steps), or null for a plan opened without them. */
-        private PlanMarks marks;
+        PlanMarks marks;
+
+        /** The id of the project stage the plan hangs under, or the empty string for a plan that is not attached to a stage (28i 1.3). */
+        String stage = "";
 
         Entry(List<GatedStep> steps) {
             this.steps = steps;
@@ -212,28 +212,27 @@ public final class PlanLedger {
     /** The prefix of a step that gates the seat's ANSWER, not the tree: it can pass only once the brain has answered. */
     public static final String ANSWER_GATE_PREFIX = "answer_gate:";
 
-    private final LinkedHashMap<PlanId, Entry> plans = new LinkedHashMap<>(16, 0.75f, true);
+    final LinkedHashMap<PlanId, Entry> plans = new LinkedHashMap<>(16, 0.75f, true);
 
-    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(PlanLedger.class);
+    static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(PlanLedger.class);
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    static final ObjectMapper JSON = new ObjectMapper();
 
-    /** Where the entered sprint plans are kept, or null for a ledger that keeps its plans in memory only. */
-    private final Path planFile;
+    private PlanRecordFile planRecordFile = new PlanRecordFile();
 
     /** How many sprint plans {@link #openSprint} has entered into this ledger: the source of each plan's sequence number. */
-    private long entered;
+    long entered;
 
     /** A ledger that keeps its plans in memory only and writes nothing. */
     public PlanLedger() {
-        this.planFile = null;
+        this.planRecordFile.setPlanFile(null);
     }
 
     /** A ledger that also keeps the sprint plans entered through {@link #openSprint} in {@code planFile}, and restores them from it when it is built. */
     public PlanLedger(Path planFile) {
-        this.planFile = planFile;
+        this.planRecordFile.setPlanFile(planFile);
         try {
-            load();
+            planRecordFile.restore(this);
         } catch (RuntimeException unrestorable) {
             plans.clear();
             Path kept = planFile.resolveSibling(planFile.getFileName() + ".corrupt");
@@ -248,19 +247,22 @@ public final class PlanLedger {
 
     /**
      * Keeps the ledger bounded without forgetting a running plan: past {@link #MAX_PLANS} the oldest ENDED plans go, and past
-     * {@link #HARD_LIMIT} the oldest goes whatever its state (plans nobody closed would otherwise be kept for good).
+     * {@link #HARD_LIMIT} the oldest goes whatever its state (plans nobody closed would otherwise be kept for good). Only the plans a hire
+     * opened with {@link #open} go: a sprint plan entered with {@link #openSprint} is the project's record and is never dropped (28i 1.2).
      */
     private void dropEndedPlansPastTheLimit() {
         java.util.Iterator<Map.Entry<PlanId, Entry>> oldestFirst = plans.entrySet().iterator();
         while (plans.size() > MAX_PLANS && oldestFirst.hasNext()) {
-            if (oldestFirst.next().getValue().closed) {
+            Entry oldest = oldestFirst.next().getValue();
+            if (oldest.closed && oldest.marks == null) {
                 oldestFirst.remove();
             }
         }
         oldestFirst = plans.entrySet().iterator();
         while (plans.size() > HARD_LIMIT && oldestFirst.hasNext()) {
-            oldestFirst.next();
-            oldestFirst.remove();
+            if (oldestFirst.next().getValue().marks == null) {
+                oldestFirst.remove();
+            }
         }
     }
 
@@ -318,12 +320,12 @@ public final class PlanLedger {
         }
         Advance result = advance(gate, entry);
         if (result.advanced() && entry.marks != null) {
-            persist();
+            planRecordFile.save(this);
         }
         return result;
     }
 
-    private Advance advance(GateOutcome gate, Entry entry) {
+    Advance advance(GateOutcome gate, Entry entry) {
         int next = entry.currentStep + 1;
         if (next >= entry.steps.size()) {
             return Advance.refused(entry.currentStep,
@@ -477,7 +479,7 @@ public final class PlanLedger {
         }
         entry.closed = true;
         if (entry.marks != null) {
-            persist();
+            planRecordFile.save(this);
         }
         return true;
     }
@@ -528,7 +530,7 @@ public final class PlanLedger {
         if (entry != null) {
             entry.owner = owner == null ? "" : owner;
             if (entry.marks != null) {
-                persist();
+                planRecordFile.save(this);
             }
         }
     }
@@ -624,12 +626,13 @@ public final class PlanLedger {
      * through {@link #advanceIfGatePassed}.
      *
      * @param name  the plan's name; compared after stripping, and an open plan already holding it refuses the entry
+     * @param stage the id of the project stage the plan hangs under; the empty string (or null) means the plan is not attached to a stage
      * @param steps the plan's steps in order, at least one with a check
      * @return the new plan's identity
      * @throws IllegalArgumentException if the name is blank, the list is empty, or no step carries a check
      * @throws PlanExists               if an open plan already holds the name
      */
-    public synchronized PlanId openSprint(String name, List<PlannedStep> steps) {
+    public synchronized PlanId openSprint(String name, String stage, List<PlannedStep> steps) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("a sprint plan needs a name that is not blank");
         }
@@ -663,9 +666,10 @@ public final class PlanLedger {
         Entry entry = new Entry(List.copyOf(chain));
         entry.marks =new PlanMarks(name.strip(), titles, checkpoints, reserved);
         entry.sequence = ++entered;
+        entry.stage = stage == null ? "" : stage.strip();
         plans.put(id, entry);
         dropEndedPlansPastTheLimit();
-        persist();
+        planRecordFile.save(this);
         return id;
     }
 
@@ -678,120 +682,6 @@ public final class PlanLedger {
     public synchronized Optional<PlanMarks> marks(PlanId id) {
         Entry entry = id == null ? null : plans.get(id);
         return entry == null ? Optional.empty() : Optional.ofNullable(entry.marks);
-    }
-
-    /**
-     * Writes every entered sprint plan to the plan file, when the ledger has one: a temporary file next to it, moved over it. A write that
-     * fails is logged and changes nothing in memory, so the plan stays valid.
-     */
-    private void persist() {
-        if (planFile == null) {
-            return;
-        }
-        try {
-            ObjectNode root = JSON.createObjectNode();
-            ArrayNode all = root.putArray("plans");
-            for (Map.Entry<PlanId, Entry> plan : plans.entrySet()) {
-                Entry entry = plan.getValue();
-                if (entry.marks == null) {
-                    continue;
-                }
-                ObjectNode stored = all.addObject();
-                stored.put("id", plan.getKey().value());
-                stored.put("name", entry.marks.name());
-                stored.put("closed", entry.closed);
-                stored.put("owner", entry.owner);
-                stored.put("sequence", entry.sequence);
-                stored.put("returns", entry.returns);
-                stored.put("returnsAtStep", entry.returnsAtStep);
-                ArrayNode steps = stored.putArray("steps");
-                for (GatedStep step : entry.steps) {
-                    ObjectNode storedStep = steps.addObject();
-                    storedStep.put("title", entry.marks.titles().get(step.index()));
-                    storedStep.put("tool", step.tool());
-                    storedStep.set("arguments", step.gateArguments());
-                    storedStep.set("expect", step.expect());
-                    storedStep.put("checkpoint", entry.marks.checkpoints().contains(step.index()));
-                }
-                ArrayNode person = stored.putArray("person");
-                for (PlanMarks.Reserved reserved : entry.marks.reserved()) {
-                    person.addObject().put("title", reserved.title()).put("after", reserved.after());
-                }
-                ArrayNode passed = stored.putArray("passed");
-                for (GateOutcome outcome : entry.passed) {
-                    ObjectNode storedOutcome = passed.addObject();
-                    storedOutcome.put("tool", outcome.tool());
-                    storedOutcome.set("arguments", outcome.arguments());
-                    storedOutcome.put("errorCount", outcome.errorCount());
-                    storedOutcome.put("succeeded", outcome.succeeded());
-                }
-            }
-            Path folder = planFile.toAbsolutePath().getParent();
-            if (folder != null) {
-                Files.createDirectories(folder);
-            }
-            Path temporary = planFile.resolveSibling(planFile.getFileName() + ".tmp");
-            Files.write(temporary, JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(root));
-            try {
-                Files.move(temporary, planFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException unsupported) {
-                Files.move(temporary, planFile, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException | RuntimeException failed) {
-            LOG.warn("the sprint plans could not be written to {}: {}", planFile, failed.toString());
-        }
-    }
-
-    /**
-     * Restores the sprint plans the plan file holds. Each plan's passed steps are replayed, in order, through {@link #advance} — the check
-     * {@link #advanceIfGatePassed} applies — so a restored plan is only where its gates took it, and a replay that is refused fails the load.
-     */
-    private void load() {
-        if (!Files.isRegularFile(planFile)) {
-            return;
-        }
-        JsonNode root;
-        try {
-            root = JSON.readTree(Files.readAllBytes(planFile));
-        } catch (IOException unreadable) {
-            throw new IllegalStateException("the sprint plan file " + planFile + " cannot be read", unreadable);
-        }
-        for (JsonNode stored : root.path("plans")) {
-            List<GatedStep> chain = new ArrayList<>();
-            List<String> titles = new ArrayList<>();
-            List<Integer> checkpoints = new ArrayList<>();
-            for (JsonNode step : stored.path("steps")) {
-                if (step.path("checkpoint").asBoolean()) {
-                    checkpoints.add(chain.size());
-                }
-                JsonNode expect = step.path("expect");
-                chain.add(new GatedStep(chain.size(), step.path("tool").asText(), step.path("arguments"), expect.isObject() ? expect : null));
-                titles.add(step.path("title").asText());
-            }
-            List<PlanMarks.Reserved> reserved = new ArrayList<>();
-            for (JsonNode person : stored.path("person")) {
-                reserved.add(new PlanMarks.Reserved(person.path("title").asText(), person.path("after").asInt()));
-            }
-            Entry entry = new Entry(List.copyOf(chain));
-            entry.marks = new PlanMarks(stored.path("name").asText(), titles, checkpoints, reserved);
-            for (JsonNode outcome : stored.path("passed")) {
-                JsonNode arguments = outcome.path("arguments");
-                GateOutcome replayed = new GateOutcome(outcome.path("tool").asText(), arguments.isObject() ? arguments : null,
-                    outcome.path("errorCount").asLong(), outcome.path("succeeded").asBoolean());
-                Advance moved = advance(replayed, entry);
-                if (!moved.advanced()) {
-                    throw new IllegalStateException("the sprint plan " + stored.path("id").asText() + " cannot be restored: " + moved.refusedBecause());
-                }
-            }
-            entry.closed = stored.path("closed").asBoolean();
-            JsonNode storedOwner = stored.path("owner");
-            entry.owner = storedOwner.isTextual() ? storedOwner.asText() : "";
-            entry.sequence = stored.path("sequence").asLong(0);
-            entry.returns = stored.path("returns").asInt(0);
-            entry.returnsAtStep = stored.path("returnsAtStep").asInt(-1);
-            entered = Math.max(entered, entry.sequence);
-            plans.put(new PlanId(stored.path("id").asText()), entry);
-        }
     }
 
     /**
@@ -863,7 +753,7 @@ public final class PlanLedger {
         }
         newest.returns = newest.returnsAtStep == newest.currentStep ? newest.returns + 1 : 1;
         newest.returnsAtStep = newest.currentStep;
-        persist();
+        planRecordFile.save(this);
         return standingWhere(ownerPlanId::equals);
     }
 
@@ -876,5 +766,21 @@ public final class PlanLedger {
             }
         }
         return newest;
+    }
+
+    /**
+     * The stage a plan was entered under by {@link #openSprint}.
+     *
+     * @param id the plan
+     * @return the stage id, or the empty string for a plan that is not attached to a stage, for a plan opened with {@link #open}, and for a
+     *         plan the ledger does not hold
+     */
+    public synchronized String stageOf(PlanId id) {
+        Entry entry = id == null ? null : plans.get(id);
+        return entry == null ? "" : entry.stage;
+    }
+
+    public PlanRecordFile getPlanRecordFile() {
+        return this.planRecordFile;
     }
 }

@@ -1208,6 +1208,9 @@ public final class AcpBrainSession {
 
         private void end() throws InterruptedException {
             disarm();
+            // 28hb-2c z91: what the brain program started, taken while the brain is alive: once the brain has exited by itself these are nobody's
+            // children any more and no later sweep finds them, so they are ended below whether or not the brain had to be killed.
+            List<ProcessHandle> startedByTheBrain = child.descendants().toList();
             try {
                 child.getOutputStream().close();
             } catch (IOException ignored) {
@@ -1219,6 +1222,7 @@ public final class AcpBrainSession {
                 HostProcesses.reap(child);
                 child.waitFor(2, TimeUnit.SECONDS);
             }
+            startedByTheBrain.forEach(ProcessHandle::destroyForcibly);
             drain.join(2_000);
         }
 

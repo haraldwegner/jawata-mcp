@@ -1,0 +1,369 @@
+package org.jawata.mcp.learn;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+
+import org.jawata.mcp.agent.Channel;
+import org.jawata.mcp.learn.ProjectRecord.Answer;
+import org.jawata.mcp.learn.ProjectRecord.CommandEntry;
+import org.jawata.mcp.learn.ProjectRecord.Phase;
+import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.Sprint;
+import org.jawata.mcp.step.PlanId;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * 1.4b instruction 2: his commands on the project record. Each is refused from any channel but HOST with nothing changed, and applied from HOST
+ * with one entry in the command history that carries the time and the SHA-256 of the saved project-control.json (without its history, which
+ * cannot hold the hash of the file it is part of).
+ */
+class ProjectRecordCommandsTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    @TempDir
+    Path scratch;
+
+    private Path file;
+    private Path spec;
+    private ProjectRecord record;
+    private Sprint sprint;
+    private PlanId plan;
+
+    @BeforeEach
+    void aRecordWithASprintTwoStagesADocumentAndAPlan() throws IOException {
+        file = scratch.resolve("project-control.json");
+        spec = scratch.resolve("spec.md");
+        Files.writeString(spec, "# the spec\n");
+        record = ProjectRecord.keptInFile(file);
+        sprint = record.addSprint("28i");
+        sprint.addStage("1.4", "", "advised", "from the plan", "", true, "the person sees it");
+        sprint.addStage("1.5", "1.4", "not advised", "from the plan", "", false, "");
+        sprint.setPhase(Phase.SPEC, spec.toString(), PhaseState.DONE);
+        plan = record.ledger().openSprint("a plan", "", List.of(new PlannedStep("A", "compile_workspace", JSON.createObjectNode(), null, false, false)));
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    /** The SHA-256 of the saved file without its history, as the compact JSON of what the file holds. */
+    private String hashOfTheSavedFile() throws IOException {
+        JsonNode root = JSON.readTree(Files.readAllBytes(file));
+        ((ObjectNode) root).remove("history");
+        return sha256(JSON.writeValueAsBytes(root));
+    }
+
+    private void refusedFromBrain(BooleanSupplier command) throws IOException {
+        byte[] before = Files.readAllBytes(file);
+        List<CommandEntry> historyBefore = record.history();
+
+        assertFalse(command.getAsBoolean(), "a command that arrived on the BRAIN channel must be refused");
+
+        assertArrayEquals(before, Files.readAllBytes(file), "a refused command changes nothing in the saved file");
+        assertEquals(historyBefore, record.history(), "a refused command adds no history entry");
+    }
+
+    private CommandEntry appliedFromHost(String name, BooleanSupplier command) throws IOException {
+        int before = record.history().size();
+
+        assertTrue(command.getAsBoolean(), "a command of HOST is applied");
+
+        List<CommandEntry> after = record.history();
+        assertEquals(before + 1, after.size(), "an applied command adds one history entry");
+        CommandEntry entry = after.get(after.size() - 1);
+        assertEquals(name, entry.name());
+        assertEquals("HOST", entry.channel());
+        assertNotNull(entry.at());
+        assertEquals(hashOfTheSavedFile(), entry.hash(), "the entry holds the SHA-256 of the saved file");
+        return entry;
+    }
+
+    @Test
+    @DisplayName("mark: refused from BRAIN with nothing changed; from HOST applied and one history entry with the time and the file's hash")
+    void markIsHostOnlyAndRecorded() throws IOException {
+        refusedFromBrain(() -> sprint.mark(Channel.BRAIN, "1.4"));
+        CommandEntry entry = appliedFromHost("mark", () -> sprint.mark(Channel.HOST, "1.4"));
+        assertEquals("1.4", entry.arguments().path("stage").asText());
+        assertEquals("28i", entry.arguments().path("sprint").asText());
+        assertTrue(sprint.stage("1.4").orElseThrow().toDo().marked());
+    }
+
+    @Test
+    @DisplayName("unmark: refused from BRAIN with nothing changed; from HOST applied and recorded")
+    void unmarkIsHostOnlyAndRecorded() throws IOException {
+        sprint.mark(Channel.HOST, "1.4");
+        refusedFromBrain(() -> sprint.unmark(Channel.BRAIN, "1.4"));
+        appliedFromHost("unmark", () -> sprint.unmark(Channel.HOST, "1.4"));
+    }
+
+    @Test
+    @DisplayName("release yes: refused from BRAIN with nothing changed; from HOST applied and recorded")
+    void releaseYesIsHostOnlyAndRecorded() throws IOException {
+        refusedFromBrain(() -> sprint.chooseRelease(Channel.BRAIN, "1.5", true));
+        appliedFromHost("release_yes", () -> sprint.chooseRelease(Channel.HOST, "1.5", true));
+    }
+
+    @Test
+    @DisplayName("release no: refused from BRAIN with nothing changed; from HOST applied and recorded")
+    void releaseNoIsHostOnlyAndRecorded() throws IOException {
+        refusedFromBrain(() -> sprint.chooseRelease(Channel.BRAIN, "1.4", false));
+        appliedFromHost("release_no", () -> sprint.chooseRelease(Channel.HOST, "1.4", false));
+    }
+
+    @Test
+    @DisplayName("remove stage: refused from BRAIN with nothing changed; from HOST applied and recorded")
+    void removeStageIsHostOnlyAndRecorded() throws IOException {
+        refusedFromBrain(() -> sprint.removeStage(Channel.BRAIN, "1.5"));
+        appliedFromHost("remove_stage", () -> sprint.removeStage(Channel.HOST, "1.5"));
+        assertTrue(sprint.stage("1.5").isEmpty());
+    }
+
+    @Test
+    @DisplayName("approve plan: refused from BRAIN with nothing changed; from HOST applied and recorded")
+    void approvePlanIsHostOnlyAndRecorded() throws IOException {
+        refusedFromBrain(() -> record.approvePlan(Channel.BRAIN, "28i").applied());
+        appliedFromHost("approve_plan", () -> record.approvePlan(Channel.HOST, "28i").applied());
+    }
+
+    @Test
+    @DisplayName("sign off: refused from BRAIN with nothing changed; from HOST applied and recorded")
+    void signOffIsHostOnlyAndRecorded() throws IOException {
+        refusedFromBrain(() -> record.signOff(Channel.BRAIN, "28i", Phase.SPEC).applied());
+        appliedFromHost("sign_off", () -> record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
+    }
+
+    @Test
+    @DisplayName("close plan: refused from BRAIN with nothing changed; from HOST applied and recorded")
+    void closePlanIsHostOnlyAndRecorded() throws IOException {
+        refusedFromBrain(() -> record.closePlan(Channel.BRAIN, plan).applied());
+        appliedFromHost("close_plan", () -> record.closePlan(Channel.HOST, plan).applied());
+    }
+
+    @Test
+    @DisplayName("release order: refused from BRAIN with nothing changed; from HOST applied, recorded, and the order is kept")
+    void releaseOrderIsHostOnlyAndRecorded() throws IOException {
+        refusedFromBrain(() -> record.releaseOrder(Channel.BRAIN, "28i", "1.4").applied());
+        assertTrue(record.releaseOrders().isEmpty());
+        appliedFromHost("release_order", () -> record.releaseOrder(Channel.HOST, "28i", "1.4").applied());
+        assertEquals(1, record.releaseOrders().size());
+        assertEquals("1.4", record.releaseOrders().get(0).stage());
+        assertEquals(Channel.HOST, record.releaseOrders().get(0).channel());
+    }
+
+    @Test
+    @DisplayName("approve plan sets the choice to the plan's advice only where he had not chosen; his own choice stays")
+    void approvePlanSetsTheChoiceOnlyWhereHeHadNotChosen() {
+        sprint.chooseRelease(Channel.HOST, "1.5", true);
+
+        Answer answer = record.approvePlan(Channel.HOST, "28i");
+
+        assertTrue(answer.applied());
+        assertTrue(sprint.stage("1.4").orElseThrow().releaseChoice().orElseThrow().release(), "advice yes became his choice yes");
+        assertTrue(sprint.stage("1.5").orElseThrow().releaseChoice().orElseThrow().release(), "his earlier choice yes stays, the advice was no");
+    }
+
+    @Test
+    @DisplayName("sign off records the SHA-256 of the document's content, and a changed document gives another hash at the next sign-off")
+    void signOffRecordsTheContentHashAndAChangedDocumentGivesAnotherOne() throws IOException {
+        assertTrue(record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
+        Files.writeString(spec, "# the spec, changed\n");
+        assertTrue(record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
+
+        List<CommandEntry> history = record.history();
+        CommandEntry first = history.get(0);
+        CommandEntry second = history.get(1);
+        assertEquals(sha256("# the spec\n".getBytes(StandardCharsets.UTF_8)), first.arguments().path("contentSha256").asText());
+        assertEquals(sha256(Files.readAllBytes(spec)), second.arguments().path("contentSha256").asText());
+        assertNotEquals(first.arguments().path("contentSha256").asText(), second.arguments().path("contentSha256").asText());
+        assertEquals(spec.toString(), first.arguments().path("document").asText());
+        assertEquals("SPEC", first.arguments().path("phase").asText());
+    }
+
+    @Test
+    @DisplayName("sign off is refused for a phase that has no document and for a document whose file does not exist, and records nothing")
+    void signOffNeedsADocumentThatExists() {
+        Answer noDocument = record.signOff(Channel.HOST, "28i", Phase.AUDIT);
+        sprint.setPhase(Phase.DESIGN, scratch.resolve("missing.md").toString(), PhaseState.DONE);
+        Answer noFile = record.signOff(Channel.HOST, "28i", Phase.DESIGN);
+
+        assertFalse(noDocument.applied());
+        assertFalse(noFile.applied());
+        assertTrue(noDocument.reason().contains("document"), noDocument.reason());
+        assertTrue(noFile.reason().contains("missing.md"), noFile.reason());
+        assertTrue(record.history().isEmpty());
+    }
+
+    @Test
+    @DisplayName("release order is refused for a stage he chose no release for, and records no order")
+    void releaseOrderIsRefusedForANoReleaseStage() {
+        sprint.chooseRelease(Channel.HOST, "1.4", false);
+        int historyBefore = record.history().size();
+
+        Answer answer = record.releaseOrder(Channel.HOST, "28i", "1.4");
+
+        assertFalse(answer.applied());
+        assertTrue(answer.reason().contains("no release"), answer.reason());
+        assertTrue(record.releaseOrders().isEmpty());
+        assertEquals(historyBefore, record.history().size());
+    }
+
+    @Test
+    @DisplayName("close plan twice: the second answers as already closed and adds no history entry")
+    void closePlanTwiceAnswersAlreadyClosed() {
+        assertTrue(record.closePlan(Channel.HOST, plan).applied());
+        int historyAfterFirst = record.history().size();
+
+        Answer second = record.closePlan(Channel.HOST, plan);
+
+        assertFalse(second.applied());
+        assertTrue(second.reason().contains("already closed"), second.reason());
+        assertEquals(historyAfterFirst, record.history().size());
+    }
+
+    @Test
+    @DisplayName("the history keeps only the last 200 entries")
+    void theHistoryKeepsOnlyTheLastTwoHundredEntries() {
+        for (int command = 0; command < 205; command++) {
+            sprint.chooseRelease(Channel.HOST, "1.4", command % 2 == 0);
+        }
+
+        List<CommandEntry> history = record.history();
+
+        assertEquals(200, history.size());
+        assertEquals("release_no", history.get(0).name(), "the first 5 commands (0 to 4) fell out; command 5 is the oldest left");
+        assertEquals("release_yes", history.get(199).name(), "command 204 is the newest");
+    }
+
+    @Test
+    @DisplayName("the history survives a save and a restore")
+    void theHistorySurvivesASaveAndARestore() {
+        sprint.mark(Channel.HOST, "1.4");
+        record.signOff(Channel.HOST, "28i", Phase.SPEC);
+        record.approvePlan(Channel.HOST, "28i");
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file);
+
+        assertEquals(3, restored.history().size());
+        assertEquals(record.history(), restored.history());
+    }
+
+    @Test
+    @DisplayName("two saves of one state, with a history in it, are byte-equal")
+    void twoSavesOfOneStateWithAHistoryAreByteEqual() throws IOException {
+        sprint.mark(Channel.HOST, "1.4");
+        record.approvePlan(Channel.HOST, "28i");
+        byte[] first = Files.readAllBytes(file);
+
+        ProjectRecord again = ProjectRecord.keptInFile(file);
+
+        assertEquals(2, again.history().size());
+        assertArrayEquals(first, Files.readAllBytes(file));
+    }
+
+    @Test
+    @DisplayName("a file without a history restores with an empty history")
+    void aFileWithoutAHistoryRestoresEmpty() throws IOException {
+        sprint.mark(Channel.HOST, "1.4");
+        JsonNode root = JSON.readTree(Files.readAllBytes(file));
+        ((ObjectNode) root).remove("history");
+        Files.write(file, JSON.writeValueAsBytes(root));
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file);
+
+        assertTrue(restored.history().isEmpty());
+        assertTrue(restored.sprint("28i").orElseThrow().stage("1.4").orElseThrow().toDo().marked());
+    }
+
+    @Test
+    @DisplayName("an in-memory record has no file, so its history entries hold an empty hash")
+    void anInMemoryRecordsEntriesHaveAnEmptyHash() {
+        ProjectRecord memory = ProjectRecord.inMemory();
+        Sprint held = memory.addSprint("28i");
+        held.addStage("1.4", "", "advised", "from the plan", "", true, "");
+
+        assertTrue(held.mark(Channel.HOST, "1.4"));
+
+        assertEquals(1, memory.history().size());
+        assertEquals("", memory.history().get(0).hash());
+        assertEquals("mark", memory.history().get(0).name());
+    }
+
+    @Test
+    @DisplayName("the dispatcher routes all nine names from HOST, and answers ok")
+    void theDispatcherRoutesTheNineNames() throws IOException {
+        String[][] calls = {
+            {"mark", "{\"sprint\":\"28i\",\"stage\":\"1.4\"}"},
+            {"unmark", "{\"sprint\":\"28i\",\"stage\":\"1.4\"}"},
+            {"release_no", "{\"sprint\":\"28i\",\"stage\":\"1.4\"}"},
+            {"release_yes", "{\"sprint\":\"28i\",\"stage\":\"1.4\"}"},
+            {"approve_plan", "{\"sprint\":\"28i\"}"},
+            {"sign_off", "{\"sprint\":\"28i\",\"phase\":\"SPEC\"}"},
+            {"close_plan", "{\"plan\":\"" + plan + "\"}"},
+            {"release_order", "{\"sprint\":\"28i\",\"stage\":\"1.4\"}"},
+            {"remove_stage", "{\"sprint\":\"28i\",\"stage\":\"1.5\"}"},
+        };
+        for (String[] call : calls) {
+            ObjectNode answer = record.command(Channel.HOST, call[0], JSON.readTree(call[1]));
+            assertTrue(answer.path("ok").asBoolean(), call[0] + " answered " + answer);
+        }
+        assertEquals(9, record.history().size());
+    }
+
+    @Test
+    @DisplayName("the dispatcher refuses a command from BRAIN, and an unknown name, naming it")
+    void theDispatcherRefusesAnUnknownNameAndAnyChannelButHost() throws IOException {
+        ObjectNode fromBrain = record.command(Channel.BRAIN, "mark", JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"1.4\"}"));
+        ObjectNode unknown = record.command(Channel.HOST, "fly", JSON.createObjectNode());
+
+        assertFalse(fromBrain.path("ok").asBoolean());
+        assertFalse(sprint.stage("1.4").orElseThrow().toDo().marked());
+        assertFalse(unknown.path("ok").asBoolean());
+        assertTrue(unknown.path("refused").asText().contains("fly"), unknown.toString());
+        assertTrue(record.history().isEmpty());
+    }
+
+    @Test
+    @DisplayName("each of the nine names is refused from BRAIN, naming itself, with the saved file as it was and no history entry")
+    void everyNameIsRefusedFromBrainAndChangesNothing() throws IOException {
+        String[] names = {"mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off", "close_plan", "remove_stage", "release_order"};
+        byte[] before = Files.readAllBytes(file);
+        JsonNode arguments = JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"1.4\",\"phase\":\"SPEC\",\"plan\":\"" + plan + "\"}");
+
+        for (String name : names) {
+            ObjectNode answer = record.command(Channel.BRAIN, name, arguments);
+
+            assertFalse(answer.path("ok").asBoolean(), name + " answered " + answer);
+            assertTrue(answer.path("refused").asText().contains(name), answer.toString());
+        }
+
+        assertArrayEquals(before, Files.readAllBytes(file));
+        assertTrue(record.history().isEmpty());
+        assertTrue(record.releaseOrders().isEmpty());
+    }
+}

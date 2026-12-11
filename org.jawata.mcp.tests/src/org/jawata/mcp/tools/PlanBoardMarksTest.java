@@ -45,7 +45,7 @@ class PlanBoardMarksTest {
     @Test
     @DisplayName("a sprint plan's row shows each step's title, the checkpoint mark and the person's step between the chain steps it falls between")
     void aSprintPlansRowShowsItsMarks() {
-        PlanId id = ledger.openSprint("sprint", List.of(
+        PlanId id = ledger.openSprint("sprint", "", List.of(
             checked("A", "compile_workspace", false), checked("B", "get_diagnostics", true), person("P"), checked("C", "run_tests", false)));
         ledger.advanceIfGatePassed(id, new GateOutcome("compile_workspace", noArguments(), 0, true));
 
@@ -58,7 +58,7 @@ class PlanBoardMarksTest {
     @Test
     @DisplayName("the board drawn into a real plan file by the tool carries the checkpoint mark and the person's step of an entered plan")
     void theToolDrawsTheMarksIntoThePlanFile() throws IOException {
-        ledger.openSprint("sprint", List.of(checked("A", "compile_workspace", false), checked("B", "get_diagnostics", true), person("P")));
+        ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace", false), checked("B", "get_diagnostics", true), person("P")));
         Path file = Files.createTempDirectory("plan-board-marks").resolve("s-plan.md");
         Files.writeString(file, "# Plan\n\n" + PlanBoardTool.BEGIN + "\n" + PlanBoardTool.END + "\n");
 
@@ -73,7 +73,7 @@ class PlanBoardMarksTest {
     @Test
     @DisplayName("a person step in front of the first chain step is drawn before step 0")
     void aPersonStepFirstIsDrawnBeforeTheFirstChainStep() {
-        ledger.openSprint("sprint", List.of(person("P"), checked("X", "run_tests", false)));
+        ledger.openSprint("sprint", "", List.of(person("P"), checked("X", "run_tests", false)));
 
         String board = PlanBoardTool.render(ledger.view(), ledger::marks);
 
@@ -83,7 +83,7 @@ class PlanBoardMarksTest {
     @Test
     @DisplayName("a person step after the last chain step is drawn after it")
     void aPersonStepLastIsDrawnAfterTheLastChainStep() {
-        ledger.openSprint("sprint", List.of(checked("X", "run_tests", false), person("P")));
+        ledger.openSprint("sprint", "", List.of(checked("X", "run_tests", false), person("P")));
 
         String board = PlanBoardTool.render(ledger.view(), ledger::marks);
 
@@ -93,7 +93,7 @@ class PlanBoardMarksTest {
     @Test
     @DisplayName("a closed plan with marks draws its unpassed chain steps as not reached, and the person's step still waits for the person")
     void aClosedPlanWithMarksDrawsItsStepsAsNotReached() {
-        PlanId id = ledger.openSprint("sprint", List.of(checked("A", "compile_workspace", false), person("P"), checked("B", "run_tests", false)));
+        PlanId id = ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace", false), person("P"), checked("B", "run_tests", false)));
         ledger.close(id);
 
         String board = PlanBoardTool.render(ledger.view(), ledger::marks);

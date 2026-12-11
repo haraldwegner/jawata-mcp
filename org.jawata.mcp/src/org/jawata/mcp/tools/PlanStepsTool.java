@@ -8,6 +8,7 @@ import java.util.Map;
 import org.jawata.mcp.learn.PlanLedger;
 import org.jawata.mcp.learn.PlanMarks;
 import org.jawata.mcp.learn.PlannedStep;
+import org.jawata.mcp.learn.ProjectRecord;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.step.PlanId;
 
@@ -22,9 +23,17 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 public final class PlanStepsTool implements Tool {
 
     private final PlanLedger plans;
+    private final ProjectRecord record;
 
+    /** The tool over the project record of its workspace: it enters plans into that record's ledger and attaches them to its stages. */
+    public PlanStepsTool(ProjectRecord record) {
+        this.record = record;
+        this.plans = record.ledger();
+    }
+
+    /** The tool over a ledger alone, whose record holds no sprint and no stage. */
     public PlanStepsTool(PlanLedger plans) {
-        this.plans = plans;
+        this(new ProjectRecord(plans, plans.getPlanRecordFile()));
     }
 
     @Override
@@ -82,6 +91,7 @@ public final class PlanStepsTool implements Tool {
                     "description", "list (default) tells the pending steps; enter records a sprint plan's steps."),
                 "all", Map.of("type", "boolean", "description", "Tell of the plans of every session, not only the caller's."),
                 "name", Map.of("type", "string", "description", "enter: the plan's name; an open plan already holding it is refused."),
+                "stage", Map.of("type", "string", "description", "enter: the id of the stage of the project record this plan hangs under; optional, an unknown stage is refused and no plan is opened."),
                 "steps", Map.of("type", "array", "description", "enter: the plan's steps in order, at least one with a check.", "items", step)),
             "required", List.of());
     }
@@ -206,11 +216,16 @@ public final class PlanStepsTool implements Tool {
                     check.path("arguments").isObject() ? check.path("arguments") : JsonNodeFactory.instance.objectNode(),
                     check.path("expect").isObject() ? check.path("expect") : null, checkpoint, false));
         }
+        String stage = arguments.path("stage").asText("").strip();
+        java.util.Optional<String> sprintOfStage = stage.isEmpty() ? java.util.Optional.empty() : record.sprintOfStage(stage);
+        if (!stage.isEmpty() && sprintOfStage.isEmpty()) {
+            return ToolResponse.invalidParameter("stage", "the project record holds no stage '" + stage + "' of exactly one sprint; no plan is opened");
+        }
         PlanId id;
         String takenOverFrom = null;
         java.util.Optional<String> caller = org.jawata.mcp.models.CallerIdentity.serving().map(org.jawata.mcp.models.CallerIdentity::id);
         try {
-            id = plans.openSprint(name, planned);
+            id = plans.openSprint(name, stage, planned);
         } catch (PlanLedger.PlanExists exists) {
             // 28h-bugfixes H17: the plan of a pm that has ended is taken over by the pm entering its name, with its passed steps, so the work
             // already gated is not lost and the new pm's gate calls count for it; a plan whose owner still runs, or is not a hire, stays its own
@@ -225,6 +240,7 @@ public final class PlanStepsTool implements Tool {
             return ToolResponse.invalidParameter("steps", refused.getMessage());
         }
         PlanId entered = id;
+        sprintOfStage.ifPresent(sprint -> record.attach(entered, sprint, stage));
         caller.ifPresent(who -> plans.ownedBy(entered, who));
         PlanMarks marks = plans.marks(id).orElseThrow();
         Map<String, Object> data = new LinkedHashMap<>();

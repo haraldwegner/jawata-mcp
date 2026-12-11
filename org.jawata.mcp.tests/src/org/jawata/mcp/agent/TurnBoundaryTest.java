@@ -39,7 +39,7 @@ class TurnBoundaryTest {
 
     private static PlanLedger ledgerWithTwoSteps() {
         PlanLedger ledger = new PlanLedger();
-        var id = ledger.openSprint("turn boundary", List.of(
+        var id = ledger.openSprint("turn boundary", "", List.of(
             new org.jawata.mcp.learn.PlannedStep("First", "compile_workspace", JSON.createObjectNode(), null, false, false),
             new org.jawata.mcp.learn.PlannedStep("Second", "run_tests", JSON.createObjectNode(), null, false, false)));
         ledger.ownedBy(id, OWNER);

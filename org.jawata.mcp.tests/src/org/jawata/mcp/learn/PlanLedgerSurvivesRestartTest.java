@@ -41,7 +41,7 @@ class PlanLedgerSurvivesRestartTest {
     void anEnteredPlanAndItsPassedStepsSurviveARestart() {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
-        PlanId id = first.openSprint("sprint", List.of(
+        PlanId id = first.openSprint("sprint", "", List.of(
             checked("A", "compile_workspace"), checked("B", "get_diagnostics"), person("P"), checked("C", "run_tests")));
         GateOutcome passed = new GateOutcome("compile_workspace", empty(), 0, true);
         first.advanceIfGatePassed(id, passed);
@@ -63,7 +63,7 @@ class PlanLedgerSurvivesRestartTest {
     void aClosedPlanStaysClosedAfterARestart() {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
-        PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId id = first.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
         first.close(id);
 
         PlanLedger second = new PlanLedger(file);
@@ -78,7 +78,7 @@ class PlanLedgerSurvivesRestartTest {
     void aRestoredPlanKeepsItsOwnerAndIsPendingForThatSessionOnly() {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
-        PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId id = first.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
         first.ownedBy(id, "session-1");
 
         PlanLedger second = new PlanLedger(file);
@@ -118,8 +118,8 @@ class PlanLedgerSurvivesRestartTest {
     void ofTwoPlansOfOneOwnerTheLaterOneStandsAfterARestart() {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
-        first.ownedBy(first.openSprint("one", List.of(checked("A", "compile_workspace"))), "session-1");
-        first.ownedBy(first.openSprint("two", List.of(checked("B", "run_tests"))), "session-1");
+        first.ownedBy(first.openSprint("one", "", List.of(checked("A", "compile_workspace"))), "session-1");
+        first.ownedBy(first.openSprint("two", "", List.of(checked("B", "run_tests"))), "session-1");
 
         PlanLedger second = new PlanLedger(file);
 
@@ -133,9 +133,9 @@ class PlanLedgerSurvivesRestartTest {
     void aPlanEnteredAfterARestartOutranksARestoredOne() {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
-        first.ownedBy(first.openSprint("one", List.of(checked("A", "compile_workspace"))), "session-1");
+        first.ownedBy(first.openSprint("one", "", List.of(checked("A", "compile_workspace"))), "session-1");
         PlanLedger second = new PlanLedger(file);
-        second.ownedBy(second.openSprint("two", List.of(checked("B", "run_tests"))), "session-1");
+        second.ownedBy(second.openSprint("two", "", List.of(checked("B", "run_tests"))), "session-1");
 
         PlanLedger third = new PlanLedger(file);
 
@@ -149,7 +149,7 @@ class PlanLedgerSurvivesRestartTest {
     void aClosedPlanKeepsItsOwnerAfterARestart() {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
-        PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId id = first.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
         first.ownedBy(id, "session-1");
         first.close(id);
 
@@ -180,7 +180,7 @@ class PlanLedgerSurvivesRestartTest {
             + "{\"id\":\"plan-1\",\"name\":\"older\",\"closed\":false,\"owner\":\"session-1\"," + step.formatted("OLD") + ","
             + "{\"id\":\"plan-2\",\"name\":\"seven\",\"closed\":false,\"owner\":\"session-1\",\"sequence\":7," + step.formatted("SEVEN") + "]}");
         PlanLedger ledger = new PlanLedger(file);
-        ledger.ownedBy(ledger.openSprint("new", List.of(checked("NEW", "compile_workspace"))), "session-1");
+        ledger.ownedBy(ledger.openSprint("new", "", List.of(checked("NEW", "compile_workspace"))), "session-1");
 
         var standing = ledger.standingWhere("session-1"::equals);
 
@@ -207,7 +207,7 @@ class PlanLedgerSurvivesRestartTest {
         Path file = directory.resolve("plans.json");
         Files.writeString(file, "this is not json");
         PlanLedger first = new PlanLedger(file);
-        PlanId id = first.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId id = first.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
 
         PlanLedger second = new PlanLedger(file);
 
@@ -246,8 +246,8 @@ class PlanLedgerSurvivesRestartTest {
     void aPlanThatDoesNotRestoreTakesTheEarlierOneWithIt() throws IOException {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
-        first.openSprint("one", List.of(checked("A", "compile_workspace")));
-        PlanId second = first.openSprint("two", List.of(checked("B", "run_tests")));
+        first.openSprint("one", "", List.of(checked("A", "compile_workspace")));
+        PlanId second = first.openSprint("two", "", List.of(checked("B", "run_tests")));
         first.advanceIfGatePassed(second, new GateOutcome("run_tests", empty(), 0, true));
         String stored = Files.readString(file);
         String tool = "\"tool\" : \"run_tests\"";
@@ -265,7 +265,7 @@ class PlanLedgerSurvivesRestartTest {
         Path file = directory.resolve("plans.json");
         PlanLedger first = new PlanLedger(file);
         first.open(List.of(new GatedStep(0, "compile_workspace", empty())));
-        PlanId sprint = first.openSprint("sprint", List.of(checked("A", "run_tests")));
+        PlanId sprint = first.openSprint("sprint", "", List.of(checked("A", "run_tests")));
 
         PlanLedger second = new PlanLedger(file);
 
@@ -277,8 +277,8 @@ class PlanLedgerSurvivesRestartTest {
     @DisplayName("a plan entered after a restart is kept together with the earlier one")
     void aPlanEnteredAfterARestartIsKeptWithTheEarlierOne() {
         Path file = directory.resolve("plans.json");
-        PlanId one = new PlanLedger(file).openSprint("one", List.of(checked("A", "compile_workspace")));
-        PlanId two = new PlanLedger(file).openSprint("two", List.of(checked("B", "run_tests")));
+        PlanId one = new PlanLedger(file).openSprint("one", "", List.of(checked("A", "compile_workspace")));
+        PlanId two = new PlanLedger(file).openSprint("two", "", List.of(checked("B", "run_tests")));
 
         PlanLedger third = new PlanLedger(file);
 
@@ -292,7 +292,7 @@ class PlanLedgerSurvivesRestartTest {
     void noTemporaryFileIsLeftBesideThePlanFile() throws IOException {
         Path file = directory.resolve("plans.json");
         PlanLedger ledger = new PlanLedger(file);
-        PlanId id = ledger.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId id = ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
         ledger.advanceIfGatePassed(id, new GateOutcome("compile_workspace", empty(), 0, true));
 
         try (var files = Files.list(directory)) {

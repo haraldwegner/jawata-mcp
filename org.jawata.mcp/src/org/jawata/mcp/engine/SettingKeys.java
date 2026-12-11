@@ -158,6 +158,11 @@ public final class SettingKeys {
         "When true, a hire names its seat and takes it from the seats sealed in the engine; a seat file given by path is refused. "
             + "Which seats are on, the brain each runs on and the workflow then come from the three seat settings.", null, Audience.LAUNCHER);
 
+    /** The folder of the project's plans, which the host hands over (Sprint 28i, 1.3): the project record's file project-control.json is kept in it. */
+    public static final SettingKey PLANS_FOLDER = register("jawata.plans.folder", "none: the record stays in the engine's own folder",
+        "The folder of the project's plans, which the host sets; the project record is kept in project-control.json in it. When it is not set, "
+            + "or names a folder that does not exist, the record stays in the engine's own folder.", null, Audience.LAUNCHER);
+
     private SettingKeys() {
     }
 
@@ -202,7 +207,8 @@ public final class SettingKeys {
         java.util.Map.entry("jawata.seats.off", "Seats switched off"),
         java.util.Map.entry("jawata.seats.brains", "Brain of each seat"),
         java.util.Map.entry("jawata.seats.workflow", "Place of each seat in the workflow"),
-        java.util.Map.entry("jawata.seats.sealed", "Hire only the seats sealed in the engine"));
+        java.util.Map.entry("jawata.seats.sealed", "Hire only the seats sealed in the engine"),
+        java.util.Map.entry("jawata.plans.folder", "Folder of the project's plans"));
 
     /** The settings that are on or off, so a screen shows each as a checkbox rather than a text field. */
     private static final java.util.Set<String> ON_OFF = java.util.Set.of("jawata.transcript.enabled", "jawata.experience.allowSchemaUpgrade",

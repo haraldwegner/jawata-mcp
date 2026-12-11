@@ -40,7 +40,7 @@ class PlanStepsListMarksTest {
     }
 
     private PlanId sprintWithAPersonStepInTheMiddle() {
-        return ledger.openSprint("sprint", List.of(
+        return ledger.openSprint("sprint", "", List.of(
             checked("A", "compile_workspace", false), checked("B", "get_diagnostics", true), person("P"), checked("C", "run_tests", false)));
     }
 
@@ -95,7 +95,7 @@ class PlanStepsListMarksTest {
     @Test
     @DisplayName("a plan with only the person's steps left is not listed, though the ledger still holds it")
     void aPlanWithOnlyThePersonsStepsLeftIsNotListed() {
-        PlanId id = ledger.openSprint("sprint", List.of(checked("A", "compile_workspace", false), person("P")));
+        PlanId id = ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace", false), person("P")));
         ledger.advanceIfGatePassed(id, new GateOutcome("compile_workspace", noArguments(), 0, true));
 
         assertEquals(List.of(), listed());
@@ -106,7 +106,7 @@ class PlanStepsListMarksTest {
     @Test
     @DisplayName("a person step in front of the first checked step holds nothing: that step is listed at index 0 and the person's step is shown as waiting")
     void aPersonStepInFrontHoldsNothing() {
-        ledger.openSprint("sprint", List.of(person("P"), checked("X", "compile_workspace", false)));
+        ledger.openSprint("sprint", "", List.of(person("P"), checked("X", "compile_workspace", false)));
 
         Map<String, Object> row = listed().get(0);
         Map<String, Object> step = (Map<String, Object>) row.get("step");

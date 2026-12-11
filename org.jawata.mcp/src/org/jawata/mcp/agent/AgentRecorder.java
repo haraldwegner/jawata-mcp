@@ -149,6 +149,9 @@ public final class AgentRecorder {
      */
     public void record(Level level, PrincipalSession session, String turnKey, String his, String agent, List<String> toolLines,
         java.util.function.Consumer<String> notStored) {
+        if (level == Level.PRINCIPAL) {
+            hold(session.id(), new Turn(List.of(his), List.of(agent), List.copyOf(toolLines)));
+        }
         if (!records(level) || tools == null) {
             return;
         }
@@ -172,6 +175,33 @@ public final class AgentRecorder {
         } catch (java.util.concurrent.ExecutionException failed) {
             log.warn("a turn of session {} could not be recorded", session.id(), failed.getCause());
         }
+    }
+
+    /** How many of a conversation's last turns are held in memory, and how many conversations at most (28hb-130; the bounds 28hb-74 (a) set). */
+    static final int TURNS_PER_CONVERSATION = 20;
+    static final int MOST_CONVERSATIONS = 50;
+
+    /** The finished principal turns of the conversations this recorder was given, whatever the recording setting; the conversation least recently added to first. */
+    private final java.util.Map<String, List<Turn>> held = new java.util.LinkedHashMap<>();
+
+    /** Keeps one finished principal turn of {@code conversation}; its oldest turn goes past the twentieth, and the oldest conversation past the fiftieth. */
+    private synchronized void hold(String conversation, Turn turn) {
+        List<Turn> turns = held.remove(conversation);
+        if (turns == null) {
+            turns = new ArrayList<>();
+        }
+        turns.add(turn);
+        if (turns.size() > TURNS_PER_CONVERSATION) {
+            turns.remove(0);
+        }
+        held.put(conversation, turns);
+        if (held.size() > MOST_CONVERSATIONS) {
+            held.remove(held.keySet().iterator().next());
+        }
+    }
+
+    private synchronized List<Turn> heldOf(String conversation) {
+        return List.copyOf(held.getOrDefault(conversation, List.of()));
     }
 
     /** From how long a write to the lane counts as slow, in milliseconds. */
@@ -280,14 +310,19 @@ public final class AgentRecorder {
     private static final int OTHERS_PER_LISTED = 10;
     private static final int MOST_ROWS_READ = 2000;
 
-    /** Every turn of a session in order, in full; empty when the lane holds none. */
+    /**
+     * What was said in a conversation, in order, in full (28hb-130): the turns of the lane, and where the turns held in memory are more than the
+     * lane holds, as when recording was switched on in the middle of the conversation, those; a lane longer than the held tail, as after a restart,
+     * is answered whole. Empty when neither holds any.
+     */
     public List<Turn> turns(String sessionId) {
         JsonNode data = ask(recall().put("session", sessionId).put("full", true));
         List<Turn> found = new ArrayList<>();
         for (JsonNode row : data.path("turns")) {
             found.add(new Turn(strings(row.path("his")), strings(row.path("agent")), strings(row.path("tools"))));
         }
-        return found;
+        List<Turn> kept = heldOf(sessionId);
+        return kept.size() > found.size() ? kept : found;
     }
 
     private static ObjectNode recall() {

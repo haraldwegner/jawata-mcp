@@ -38,7 +38,7 @@ class AutocontinueFiringTest {
     }
 
     private static PlanId sprint(PlanLedger ledger, String name, String owner, boolean firstIsCheckpoint) {
-        PlanId id = ledger.openSprint(name, List.of(
+        PlanId id = ledger.openSprint(name, "", List.of(
             new PlannedStep("First", "compile_workspace", JSON.createObjectNode(), null, firstIsCheckpoint, false),
             new PlannedStep("Second", "run_tests", JSON.createObjectNode(), null, false, false)));
         if (owner != null) {

@@ -56,7 +56,7 @@ class SettingKeyAudienceTest {
             "the on-or-off settings, which a screen shows as checkboxes");
 
         List<String> forThePerson = SettingKeys.all().stream().filter(k -> k.audience() == Audience.PERSON).map(SettingKey::name).toList();
-        assertEquals(SettingKeys.all().size() - 16, forThePerson.size(), "the other keys are the person's: " + forThePerson);
+        assertEquals(SettingKeys.all().size() - 17, forThePerson.size(), "the other keys are the person's: " + forThePerson);
         assertFalse(forThePerson.contains("jawata.dist.root") || forThePerson.contains("jawata.workspace.root")
             || forThePerson.contains("jawata.embed.symptoms"));
     }
@@ -113,6 +113,8 @@ class SettingKeyAudienceTest {
             "When true the paths in health_check answers are absolute instead of relative to the project; the environment variable JAWATA_ABSOLUTE_PATHS is read when this is not set."),
         Map.entry("jawata.memory.roots",
             "The folders and files memory is loaded from when no path is given, separated by the path separator; when set they are the whole answer and nothing else is discovered."),
+        Map.entry("jawata.plans.folder",
+            "The folder of the project's plans, which the host sets; the project record is kept in project-control.json in it. When it is not set, or names a folder that does not exist, the record stays in the engine's own folder."),
         Map.entry("jawata.runtime.dir",
             "Where heap dumps and recordings from debugging and profiling are kept."),
         Map.entry("jawata.coverage.dir",

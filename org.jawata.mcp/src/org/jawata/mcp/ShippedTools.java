@@ -95,6 +95,7 @@ public final class ShippedTools {
      * @param selfEndpoint       this resident's own endpoint, null on stdio and before it listens
      * @param defaultMemoryRoots where the experience tool loads memory files from by default
      * @param hostRuns           how the host runs a program from the person's run configurations, or empty when it runs none
+     * @param record             the project record of the workspace, whose ledger is {@code plans}; {@code plan_steps} enters its plans into it
      */
     public record Wiring(
             HostWorkspace workspace,
@@ -112,7 +113,17 @@ public final class ShippedTools {
             Supplier<LearnerEventStore> learnerEvents,
             Supplier<ToolRegistry> registry,
             Supplier<SelfEndpoint> selfEndpoint,
-            Supplier<List<Path>> defaultMemoryRoots, Supplier<org.jawata.spi.host.Reconciler> reconciler, org.jawata.mcp.runtime.RuntimeArtifactStore runtimeArtifacts, org.jawata.mcp.coverage.CoverageService coverage, org.jawata.spi.host.DebugTurn debugTurn, Supplier<org.jawata.spi.host.EngineSettings> settings, org.jawata.mcp.learn.PlanLedger plans, java.util.Optional<org.jawata.spi.host.HostRuns> hostRuns) {
+            Supplier<List<Path>> defaultMemoryRoots, Supplier<org.jawata.spi.host.Reconciler> reconciler, org.jawata.mcp.runtime.RuntimeArtifactStore runtimeArtifacts, org.jawata.mcp.coverage.CoverageService coverage, org.jawata.spi.host.DebugTurn debugTurn, Supplier<org.jawata.spi.host.EngineSettings> settings, org.jawata.mcp.learn.PlanLedger plans, java.util.Optional<org.jawata.spi.host.HostRuns> hostRuns, org.jawata.mcp.learn.ProjectRecord record) {
+
+        /** The wiring of a host whose project record is the one around {@code plans}: it holds no sprint and no stage. */
+        public Wiring(HostWorkspace workspace, Supplier<Boolean> projectLoaded, Supplier<Integer> toolCount, Supplier<ProjectLoadingState> loadingState, Supplier<String> loadingError, Supplier<Path> fieldDir, Supplier<InFlightCalls> inFlight, RefactoringChangeCache changeCache, ExperienceStore experienceStore, Supplier<ExperienceStore> storeSupplier, Supplier<EmbeddingIndex> embeddingIndex, RuntimeSessionRegistry runtimeSessions, Supplier<LearnerEventStore> learnerEvents, Supplier<ToolRegistry> registry, Supplier<SelfEndpoint> selfEndpoint, Supplier<List<Path>> defaultMemoryRoots, Supplier<org.jawata.spi.host.Reconciler> reconciler, org.jawata.mcp.runtime.RuntimeArtifactStore runtimeArtifacts, org.jawata.mcp.coverage.CoverageService coverage, org.jawata.spi.host.DebugTurn debugTurn, Supplier<org.jawata.spi.host.EngineSettings> settings, org.jawata.mcp.learn.PlanLedger plans, java.util.Optional<org.jawata.spi.host.HostRuns> hostRuns) {
+            this(workspace, projectLoaded, toolCount, loadingState, loadingError, fieldDir, inFlight, changeCache, experienceStore, storeSupplier, embeddingIndex, runtimeSessions, learnerEvents, registry, selfEndpoint, defaultMemoryRoots, reconciler, runtimeArtifacts, coverage, debugTurn, settings, plans, hostRuns, new org.jawata.mcp.learn.ProjectRecord(plans, plans.getPlanRecordFile()));
+        }
+
+        /** This wiring with {@code record} as the project record of the workspace; the plans are the record's ledger. */
+        public Wiring withRecord(org.jawata.mcp.learn.ProjectRecord record) {
+            return new Wiring(workspace, projectLoaded, toolCount, loadingState, loadingError, fieldDir, inFlight, changeCache, experienceStore, storeSupplier, embeddingIndex, runtimeSessions, learnerEvents, registry, selfEndpoint, defaultMemoryRoots, reconciler, runtimeArtifacts, coverage, debugTurn, settings, record.ledger(), hostRuns, record);
+        }
 
         /** The wiring of a host that runs no programs for the engine: the debugger starts programs itself. */
         public Wiring(HostWorkspace workspace, Supplier<Boolean> projectLoaded, Supplier<Integer> toolCount, Supplier<ProjectLoadingState> loadingState, Supplier<String> loadingError, Supplier<Path> fieldDir, Supplier<InFlightCalls> inFlight, RefactoringChangeCache changeCache, ExperienceStore experienceStore, Supplier<ExperienceStore> storeSupplier, Supplier<EmbeddingIndex> embeddingIndex, RuntimeSessionRegistry runtimeSessions, Supplier<LearnerEventStore> learnerEvents, Supplier<ToolRegistry> registry, Supplier<SelfEndpoint> selfEndpoint, Supplier<List<Path>> defaultMemoryRoots, Supplier<org.jawata.spi.host.Reconciler> reconciler, org.jawata.mcp.runtime.RuntimeArtifactStore runtimeArtifacts, org.jawata.mcp.coverage.CoverageService coverage, org.jawata.spi.host.DebugTurn debugTurn, Supplier<org.jawata.spi.host.EngineSettings> settings, org.jawata.mcp.learn.PlanLedger plans) {
@@ -188,7 +199,7 @@ public final class ShippedTools {
 
         // project(action) collapses list/add/remove_project; load_project stays separate because it
         // installs the workspace service, and it is Java's: the Java provider builds it with its tools.
-        tools.add(new ProjectTool(ports.workspace(), w.workspace()));
+        tools.add(new ProjectTool(ports.workspace(), w.workspace(), w.record()));
 
         // The field lane's one front door. Needs no loaded project: it answers about jawata's own
         // use. The registry's in-flight record lets `pile` report calls that never came back.
@@ -209,7 +220,7 @@ public final class ShippedTools {
             w.runtimeArtifacts(),
             planLedger,
             w.learnerEvents(), w.registry(), w.selfEndpoint(), w::experienceStore, w.settings(), experience::areaMapFor, ports.sourceUnits()));
-        tools.add(new PlanStepsTool(planLedger));
+        tools.add(new PlanStepsTool(w.record()));
         // hire_wait is how a client that runs this server without the jawata chat collects a hire's report: nothing can push it into that client's
         // turn, since there jawata is not the principal (28h Stage 27, z30).
         tools.add(new HireWaitTool(org.jawata.mcp.execution.HireRegistry.shared()));

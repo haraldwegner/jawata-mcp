@@ -41,4 +41,15 @@ public interface EngineApi {
     default SeatSettings seats() {
         throw new UnsupportedOperationException("this engine has no seats to show");
     }
+
+    /**
+     * The project record of the workspace this engine serves (Sprint 28i, step 1.4c-2): what the agent face hands its server, so the page
+     * of the sprints can read the snapshot, send his commands and hear the record change.
+     *
+     * @return the record, or null when this API has none, as a stand-in in a test does not; the face then offers its server no record and
+     *         the project requests are refused naming that
+     */
+    default org.jawata.mcp.learn.ProjectRecord projectRecord() {
+        return null;
+    }
 }

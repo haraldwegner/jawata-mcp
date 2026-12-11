@@ -40,7 +40,7 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("entering a plan with a person step in it gives a chain of only the checked steps, none passed and not closed")
     void thePersonStepIsNotInTheChain() {
-        PlanId id = ledger.openSprint("sprint", List.of(
+        PlanId id = ledger.openSprint("sprint", "", List.of(
             checked("A", "compile_workspace"), checked("B", "get_diagnostics"), person("P"), checked("C", "run_tests")));
 
         List<PlanLedger.PlanView> plans = ledger.view();
@@ -57,7 +57,7 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("the marks of an entered plan hold its name, the titles of the chain and the person step with how many chain steps come before it")
     void theMarksHoldTheTitlesTheReservedStepAndTheName() {
-        PlanId id = ledger.openSprint("sprint", List.of(
+        PlanId id = ledger.openSprint("sprint", "", List.of(
             checked("A", "compile_workspace"), checked("B", "get_diagnostics"), person("P"), checked("C", "run_tests")));
 
         PlanMarks marks = ledger.marks(id).orElseThrow();
@@ -69,7 +69,7 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("the checkpoints are the chain indices of the checked steps marked as checkpoints, and a person step is never one of them")
     void theCheckpointsAreChainIndices() {
-        PlanId id = ledger.openSprint("sprint", List.of(
+        PlanId id = ledger.openSprint("sprint", "", List.of(
             checked("A", "compile_workspace"), checkpointed("B", "get_diagnostics"), person("P"), checkpointed("C", "run_tests")));
 
         assertEquals(List.of(1, 2), ledger.marks(id).orElseThrow().checkpoints());
@@ -78,7 +78,7 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("a plan that starts with a person step lists its first checked step as pending, and nothing once that step has passed")
     void aLeadingPersonStepHoldsNothing() {
-        PlanId id = ledger.openSprint("sprint", List.of(person("P"), checked("X", "compile_workspace")));
+        PlanId id = ledger.openSprint("sprint", "", List.of(person("P"), checked("X", "compile_workspace")));
 
         List<PlanLedger.Pending> pending = ledger.pending();
         assertEquals(1, pending.size());
@@ -95,7 +95,7 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("a person step between two checked steps does not hold the step after it: once the first has passed the second is next")
     void aPersonStepDoesNotHoldTheStepAfterIt() {
-        PlanId id = ledger.openSprint("sprint", List.of(checked("A", "compile_workspace"), person("P"), checked("B", "run_tests")));
+        PlanId id = ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace"), person("P"), checked("B", "run_tests")));
 
         ledger.advanceIfGatePassed(id, new GateOutcome("compile_workspace", empty(), 0, true));
 
@@ -109,10 +109,10 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("entering a name an open plan already holds is refused, naming the plan that holds it")
     void aNameAnOpenPlanHoldsIsRefused() {
-        PlanId holder = ledger.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId holder = ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
 
         PlanLedger.PlanExists refused = assertThrows(PlanLedger.PlanExists.class,
-            () -> ledger.openSprint("sprint", List.of(checked("B", "run_tests"))));
+            () -> ledger.openSprint("sprint", "", List.of(checked("B", "run_tests"))));
 
         assertEquals(holder, refused.planId());
     }
@@ -120,10 +120,10 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("a name whose plan has been closed can be entered again")
     void aNameAClosedPlanHeldCanBeEnteredAgain() {
-        PlanId holder = ledger.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId holder = ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
         ledger.close(holder);
 
-        PlanId again = ledger.openSprint("sprint", List.of(checked("B", "run_tests")));
+        PlanId again = ledger.openSprint("sprint", "", List.of(checked("B", "run_tests")));
 
         assertEquals(2, ledger.planCount());
         assertEquals(List.of("B"), ledger.marks(again).orElseThrow().titles());
@@ -132,9 +132,9 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("a different name can be entered while another plan is open")
     void aDifferentNameIsNotBlockedByAnOpenPlan() {
-        ledger.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
 
-        PlanId other = ledger.openSprint("another sprint", List.of(checked("B", "run_tests")));
+        PlanId other = ledger.openSprint("another sprint", "", List.of(checked("B", "run_tests")));
 
         assertEquals(2, ledger.planCount());
         assertEquals("another sprint", ledger.marks(other).orElseThrow().name());
@@ -143,44 +143,44 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("the name is stored stripped, so the same name with spaces added is the same name")
     void theNameIsStoredStripped() {
-        PlanId id = ledger.openSprint("  sprint  ", List.of(checked("A", "compile_workspace")));
+        PlanId id = ledger.openSprint("  sprint  ", "", List.of(checked("A", "compile_workspace")));
 
         assertEquals("sprint", ledger.marks(id).orElseThrow().name());
-        assertThrows(PlanLedger.PlanExists.class, () -> ledger.openSprint(" sprint ", List.of(checked("B", "run_tests"))));
+        assertThrows(PlanLedger.PlanExists.class, () -> ledger.openSprint(" sprint ", "", List.of(checked("B", "run_tests"))));
     }
 
     @Test
     @DisplayName("a blank name is refused and no plan is opened")
     void aBlankNameIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> ledger.openSprint("   ", List.of(checked("A", "compile_workspace"))));
+        assertThrows(IllegalArgumentException.class, () -> ledger.openSprint("   ", "", List.of(checked("A", "compile_workspace"))));
         assertEquals(0, ledger.planCount());
     }
 
     @Test
     @DisplayName("a null name is refused as an illegal argument, not as a null pointer")
     void aNullNameIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> ledger.openSprint(null, List.of(checked("A", "compile_workspace"))));
+        assertThrows(IllegalArgumentException.class, () -> ledger.openSprint(null, "", List.of(checked("A", "compile_workspace"))));
         assertEquals(0, ledger.planCount());
     }
 
     @Test
     @DisplayName("an empty list of steps is refused and no plan is opened")
     void anEmptyListOfStepsIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> ledger.openSprint("sprint", List.of()));
+        assertThrows(IllegalArgumentException.class, () -> ledger.openSprint("sprint", "", List.of()));
         assertEquals(0, ledger.planCount());
     }
 
     @Test
     @DisplayName("a list of only person steps is refused and no plan is opened")
     void aListOfOnlyPersonStepsIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> ledger.openSprint("sprint", List.of(person("P"), person("Q"))));
+        assertThrows(IllegalArgumentException.class, () -> ledger.openSprint("sprint", "", List.of(person("P"), person("Q"))));
         assertEquals(0, ledger.planCount());
     }
 
     @Test
     @DisplayName("a step closes only through its own check: another tool and a failing check leave it, the right tool at zero errors moves it")
     void aStepClosesOnlyThroughItsCheck() {
-        PlanId id = ledger.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId id = ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
 
         assertFalse(ledger.advanceIfGatePassed(id, new GateOutcome("run_tests", empty(), 0, true)).advanced());
         assertEquals(-1, ledger.currentStep(id).getAsInt());
@@ -193,7 +193,7 @@ class PlanLedgerSprintPlanTest {
     @Test
     @DisplayName("the view of an entered plan has nothing passed and is not closed, its steps are the chain, and its components are the ones of PlanView")
     void theViewOfAnEnteredPlanIsThePlainView() {
-        PlanId id = ledger.openSprint("sprint", List.of(checked("A", "compile_workspace")));
+        PlanId id = ledger.openSprint("sprint", "", List.of(checked("A", "compile_workspace")));
 
         PlanLedger.PlanView view = ledger.view().get(0);
 

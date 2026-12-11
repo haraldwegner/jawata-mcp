@@ -142,7 +142,7 @@ class HireStalledDeliveryTest {
         String pmPlan = "k11-delivery-pm-plan";
         aHireIsOut("pm", "k11 the sprint", pmPlan, true);
         org.jawata.mcp.learn.PlanLedger plans = new org.jawata.mcp.learn.PlanLedger();
-        plans.ownedBy(plans.openSprint("the sprint of k11", List.of(
+        plans.ownedBy(plans.openSprint("the sprint of k11", "", List.of(
             new org.jawata.mcp.learn.PlannedStep("Compile", "compile_workspace", JSON.createObjectNode(), null, false, false),
             new org.jawata.mcp.learn.PlannedStep("Test", "run_tests", JSON.createObjectNode(), null, false, false))), pmPlan);
         int promptsBefore = prompts.size();

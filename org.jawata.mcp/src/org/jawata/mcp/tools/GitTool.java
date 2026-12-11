@@ -442,7 +442,7 @@ public final class GitTool implements Tool {
      * is an absolute path or a path from the repository's top folder. One path outside the repository, or one git shows no change for, refuses
      * the whole call.
      */
-    private ToolResponse commitNamed(Path folder, JsonNode named, String message) throws IOException, InterruptedException {
+    ToolResponse commitNamed(Path folder, JsonNode named, String message) throws IOException, InterruptedException {
         Optional<String> attributed = agentIn(message);
         if (attributed.isPresent()) {
             return refused("AGENT_ATTRIBUTION", "the message names an AI agent as co-author: " + attributed.get());

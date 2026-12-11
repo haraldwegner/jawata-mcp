@@ -100,4 +100,92 @@ class HireNamesTest {
             () -> assertEquals("pm — running", entry.title()),
             () -> assertTrue(!entry.toMeta().has("name"), "a card without a name carries a placeholder"));
     }
+
+    @Test
+    @DisplayName("28hb-227: the list holds at least 300 names and no two are equal ignoring case")
+    void theListHoldsHundredsOfDifferentNames() {
+        List<String> listed = new HireNames().names();
+        Set<String> lowered = new HashSet<>();
+        for (String name : listed) {
+            lowered.add(name.toLowerCase(java.util.Locale.ROOT));
+        }
+        assertAll(
+            () -> assertTrue(listed.size() >= 300, "the list holds only " + listed.size() + " names"),
+            () -> assertEquals(listed.size(), lowered.size(), "two names of the list are equal ignoring case"));
+    }
+
+    @Test
+    @DisplayName("28hb-227: 300 successive names of one key are all different and none carries a round number")
+    void threeHundredNamesOfOneKeyAreDifferentAndUnnumbered() {
+        HireNames names = new HireNames();
+        Set<String> seen = new HashSet<>();
+        List<String> numbered = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            String name = names.assign("principal-three-hundred");
+            seen.add(name);
+            if (name.chars().anyMatch(Character::isDigit)) {
+                numbered.add(name);
+            }
+        }
+        assertAll(
+            () -> assertEquals(300, seen.size(), "300 names of one key were not all different"),
+            () -> assertTrue(numbered.isEmpty(), "names that carry a round number: " + numbered));
+    }
+
+    @Test
+    @DisplayName("28hb-227: after restart(key) the next name of that key is the first it was ever given, and another key did not move")
+    void restartGivesTheKeysFirstNameAgainAndLeavesOtherKeysAlone() {
+        HireNames names = new HireNames();
+        String first = names.assign("restart-key-a");
+        names.assign("restart-key-a");
+        names.assign("restart-key-a");
+        names.assign("restart-key-b");
+        names.assign("restart-key-b");
+        HireNames fresh = new HireNames();
+        fresh.assign("restart-key-b");
+        fresh.assign("restart-key-b");
+        String bThird = fresh.assign("restart-key-b");
+
+        names.restart("restart-key-a");
+
+        assertAll(
+            () -> assertEquals(first, names.assign("restart-key-a"), "after restart the key did not begin its sequence again"),
+            () -> assertEquals(bThird, names.assign("restart-key-b"), "the restart of one key moved the sequence of another"));
+    }
+
+    @Test
+    @DisplayName("28hb-227: after messageBegins(chat) the next hire of that chat is given the first name of the chat's sequence again")
+    void aMessageOfTheChatBeginsItsNamesAgain() {
+        HireRegistry registry = HireRegistry.shared();
+        String chat = "message-begins-chat-one";
+        List<String> given = new ArrayList<>();
+        for (int hire = 0; hire < 3; hire++) {
+            try (HireRegistry.Registration earlier = registry.begin("pm", "message begins brief " + hire, "", chat, Optional.empty())) {
+                given.add(earlier.name());
+            }
+        }
+        registry.messageBegins(chat);
+        try (HireRegistry.Registration after = registry.begin("pm", "message begins brief after", "", chat, Optional.empty())) {
+            assertEquals(given.get(0), after.name(), "the hire after the message was not given the chat's first name again; earlier names: " + given);
+        }
+    }
+
+    @Test
+    @DisplayName("28hb-227: a hire still running keeps its name, and a hire begun after the restart is not given that name")
+    void aRunningHireKeepsItsNameAcrossTheRestart() {
+        HireRegistry registry = HireRegistry.shared();
+        String chat = "message-begins-chat-two";
+        HireNames sequence = new HireNames();
+        String firstOfChat = sequence.assign(chat);
+        String secondOfChat = sequence.assign(chat);
+        try (HireRegistry.Registration running = registry.begin("pm", "still running brief", "", chat, Optional.empty())) {
+            registry.messageBegins(chat);
+            try (HireRegistry.Registration after = registry.begin("chief-engineer", "begun after the restart", "", chat, Optional.empty())) {
+                assertAll(
+                    () -> assertEquals(firstOfChat, running.name(), "the running hire does not carry the chat's first name, so this test proves nothing"),
+                    () -> assertNotEquals(running.name(), after.name(), "two running hires carry one name"),
+                    () -> assertEquals(secondOfChat, after.name(), "the hire after the restart skipped the running hire's name but not to the next one"));
+            }
+        }
+    }
 }

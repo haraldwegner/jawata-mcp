@@ -37,6 +37,8 @@ public class JawataEngine {
 
 	/** The one plan ledger: the hire path opens plans in it and the server checks read a hired seat's tool list from it (Sprint 28h, S12, D18), so both hold the same state. */
 	private final org.jawata.mcp.learn.PlanLedger planLedger;
+	/** The project record of this engine's workspace: the ledger above is its ledger, and plan_steps enters its plans into it. */
+	private final org.jawata.mcp.learn.ProjectRecord projectRecord;
 	private ToolRegistry toolRegistry;
 	private ExperienceStore experienceStore;
 	/**
@@ -86,15 +88,41 @@ public class JawataEngine {
 
 	/** The one plan ledger of an engine: kept in the workspace's own folder when the host gives one, else in memory only. */
 	static org.jawata.mcp.learn.PlanLedger planLedgerFor(EngineHost host) {
+		return projectRecordFor(host).ledger();
+	}
+
+	/** The records of the workspaces this process serves, one for each workspace folder. */
+	private static final java.util.concurrent.ConcurrentMap<java.nio.file.Path, org.jawata.mcp.learn.ProjectRecord> RECORDS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
+	 * The one project record of a workspace: kept in the workspace's own folder when the host gives one, and then the same record at every
+	 * call for that folder; a host with no workspace folder gets a record in memory only.
+	 */
+	public static org.jawata.mcp.learn.ProjectRecord projectRecordFor(EngineHost host) {
 		return host.directories().workspaceRoot()
-			.map(root -> new org.jawata.mcp.learn.PlanLedger(root.resolve("plan-ledger.json")))
-			.orElseGet(org.jawata.mcp.learn.PlanLedger::new);
+			.map(root -> RECORDS.computeIfAbsent(root.toAbsolutePath().normalize(),
+				folder -> placedRecord(root, host.settings().get(SettingKeys.PLANS_FOLDER.name()).orElse(null))))
+			.orElseGet(org.jawata.mcp.learn.ProjectRecord::inMemory);
+	}
+
+	/**
+	 * A record kept in the workspace's folders; when its file is in the plans folder the host handed over and that folder is inside a git work
+	 * tree, the record gets the git publisher, so each change it saves is committed and pushed. With no plans folder, or a folder that is no git
+	 * repository, it gets none.
+	 */
+	private static org.jawata.mcp.learn.ProjectRecord placedRecord(Path engineFolder, String plansFolder) {
+		org.jawata.mcp.learn.ProjectRecord record = org.jawata.mcp.learn.ProjectRecord.placed(engineFolder, plansFolder);
+		if ("plans folder".equals(record.fileState())) {
+			org.jawata.mcp.tools.GitRecordPublisher.over(Path.of(plansFolder), record.ledger()).ifPresent(record::publishTo);
+		}
+		return record;
 	}
 
 	public JawataEngine(EngineHost host, RefactoringChangeCache refactoringChangeCache,
 			RuntimeSessionRegistry runtimeSessions) {
 		this.host = host;
-		this.planLedger = planLedgerFor(host);
+		this.projectRecord = projectRecordFor(host);
+		this.planLedger = projectRecord.ledger();
 		this.refactoringChangeCache = refactoringChangeCache;
 		this.runtimeSessions = runtimeSessions;
 	}
@@ -533,7 +561,7 @@ public class JawataEngine {
 				() -> reconciler, new org.jawata.mcp.runtime.RuntimeArtifactStore(this.host().directories().runtimeDir()),
 				new org.jawata.mcp.coverage.CoverageService(
 						new org.jawata.mcp.coverage.CoverageStore(this.host().directories().coverageDir())),
-						this.host().instruments().debugTurn(), () -> this.host().settings(), this.planLedger, this.host().instruments().runs()),
+						this.host().instruments().debugTurn(), () -> this.host().settings(), this.planLedger, this.host().instruments().runs(), this.projectRecord),
 				ports);
 
 		// Kept for what reads them later: the quality ledger's reach to the pre-advice surface (wired in assemble()), and the
@@ -634,6 +662,11 @@ public class JawataEngine {
 			@Override
 			public SeatSettings seats() {
 				return org.jawata.mcp.execution.SeatSettingsService.forEngine(settings(), tools());
+			}
+
+			@Override
+			public org.jawata.mcp.learn.ProjectRecord projectRecord() {
+				return JawataEngine.this.projectRecord;
 			}
 
 			@Override

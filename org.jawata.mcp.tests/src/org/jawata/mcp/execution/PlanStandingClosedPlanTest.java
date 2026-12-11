@@ -38,7 +38,7 @@ class PlanStandingClosedPlanTest {
     /** Enters a plan of two checked steps owned by this lead, with the first step passed and the second not, and returns its id. */
     private PlanId twoSteps(String leadId) {
         PlanId id = plans.openSprint("the sprint of " + leadId,
-            List.of(checked("Compile", "compile_workspace"), checked("Diagnose", "get_diagnostics")));
+            "", List.of(checked("Compile", "compile_workspace"), checked("Diagnose", "get_diagnostics")));
         plans.ownedBy(id, leadId);
         plans.advanceIfGatePassed(id, new GateOutcome("compile_workspace", empty(), 0, true));
         return id;
@@ -89,7 +89,7 @@ class PlanStandingClosedPlanTest {
     void aPlanWithEveryStepPassedIsNotSentBack() {
         String lead = "d11-all-passed";
         PlanId id = plans.openSprint("the sprint of " + lead,
-            List.of(checked("Compile", "compile_workspace"), checked("Diagnose", "get_diagnostics")));
+            "", List.of(checked("Compile", "compile_workspace"), checked("Diagnose", "get_diagnostics")));
         plans.ownedBy(id, lead);
         plans.advanceIfGatePassed(id, new GateOutcome("compile_workspace", empty(), 0, true));
         plans.advanceIfGatePassed(id, new GateOutcome("get_diagnostics", empty(), 0, true));

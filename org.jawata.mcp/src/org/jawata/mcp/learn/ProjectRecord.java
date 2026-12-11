@@ -1,0 +1,821 @@
+package org.jawata.mcp.learn;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
+
+import org.jawata.mcp.agent.Channel;
+import org.jawata.mcp.step.PlanId;
+
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * The project's record (28i 1.3, part A): the aggregate root that holds the sprints of the project, each with its phases and its stages, and
+ * owns the {@link PlanLedger} the work plans are entered into and the {@link PlanRecordFile} the ledger is kept in. A stage may be added by any
+ * caller and enters unmarked; marking it, choosing whether it gets a release and removing it are the person's, so each takes the
+ * {@link Channel} the call arrived on and is refused from any channel but {@link Channel#HOST}. The state is held in memory in this part.
+ */
+public final class ProjectRecord {
+
+    /** The phases of a sprint, in the order a sprint goes through them. */
+    public enum Phase { BRAINSTORM, SPEC, AUDIT, SIGN_OFF, DESIGN, PLAN }
+
+    /** How far a phase has got. */
+    public enum PhaseState { NOT_STARTED, IN_PROGRESS, DONE }
+
+    /**
+     * @param document the path of the phase's document, or the empty string when it has none
+     * @param state    how far the phase has got
+     */
+    public record PhaseEntry(String document, PhaseState state) {
+    }
+
+    /**
+     * The person's to-do mark of a stage: the range of work the engine goes on with is what he marked.
+     *
+     * @param marked whether the stage is marked to be done
+     * @param at     when the mark was last set or removed, or null when it never was
+     */
+    public record ToDo(boolean marked, Instant at) {
+    }
+
+    /**
+     * @param release whether he chose that the stage gets a release
+     * @param at      when he chose
+     */
+    public record ReleaseChoice(boolean release, Instant at) {
+    }
+
+    /** The row of a stage that gets a release, in the sprint's release stages. */
+    public record ReleaseStage(String stageId) {
+    }
+
+    /**
+     * @param stageId the id of the stage that was removed
+     * @param at      when he removed it
+     */
+    public record Removal(String stageId, Instant at) {
+    }
+
+    /** Where a work plan hangs: the sprint and the stage of it. */
+    public record Attachment(String sprint, String stage) {
+    }
+
+    private final PlanLedger ledger;
+    private final PlanRecordFile file;
+    private final Clock clock;
+    private final Map<String, Sprint> sprints = new LinkedHashMap<>();
+    private final Map<PlanId, Attachment> attachments = new LinkedHashMap<>();
+    private static final int HISTORY_LIMIT = 200;
+    private final List<CommandEntry> history = new ArrayList<>();
+    private final List<ReleaseOrder> orders = new ArrayList<>();
+    private final java.util.List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private volatile ObjectNode shape;
+    private volatile String fileState = "in memory: no file";
+    private volatile Path controlFile;
+    private volatile RecordPublisher publisher;
+    private volatile RecordPublisher.PushState pushed = new RecordPublisher.PushState(RecordPublisher.NOT_PUBLISHED,
+        "no plans repository handed over", "");
+
+    /** The record over {@code ledger} and the {@code file} it is kept in. */
+    public ProjectRecord(PlanLedger ledger, PlanRecordFile file) {
+        this(ledger, file, Clock.systemUTC());
+    }
+
+    ProjectRecord(PlanLedger ledger, PlanRecordFile file, Clock clock) {
+        this.ledger = ledger;
+        this.file = file;
+        this.clock = clock;
+    }
+
+    /** A record whose ledger keeps the sprint plans in {@code planFile}. */
+    public static ProjectRecord keptIn(Path planFile) {
+        PlanLedger kept = new PlanLedger(planFile);
+        return new ProjectRecord(kept, kept.getPlanRecordFile());
+    }
+
+    /** A record whose ledger keeps its plans in memory only. */
+    public static ProjectRecord inMemory() {
+        PlanLedger kept = new PlanLedger();
+        return new ProjectRecord(kept, kept.getPlanRecordFile());
+    }
+
+    /** A record kept in {@code controlFile}: what the file holds is restored into it, and each change to it is saved there. */
+    public static ProjectRecord keptInFile(Path controlFile) {
+        return keptInFile(controlFile, null);
+    }
+
+    /**
+     * As {@link #keptInFile(Path)}; when {@code controlFile} does not exist yet and the old plan file {@code oldLedgerFile} does, the old file's
+     * plans are read into the record once, not attached to any stage, and the old file is left as it is.
+     */
+    public static ProjectRecord keptInFile(Path controlFile, Path oldLedgerFile) {
+        PlanLedger kept = new PlanLedger();
+        ProjectRecord record = new ProjectRecord(kept, kept.getPlanRecordFile());
+        if (oldLedgerFile != null && !Files.isRegularFile(controlFile) && Files.isRegularFile(oldLedgerFile)) {
+            record.file.readOldLedger(kept, oldLedgerFile);
+        }
+        record.file.keepRecord(record, controlFile);
+        record.controlFile = controlFile;
+        return record;
+    }
+
+    /** Saves the record to its file after a change of the record, then tells the listeners; a record with no file keeps nothing. */
+    private void changed() {
+        file.saveRecord(this);
+        announce();
+    }
+
+    /** Saves the record to its file without telling the listeners: the first save of a command, whose history entry is saved and told next. */
+    private void save() {
+        file.saveRecord(this);
+    }
+
+    /**
+     * Hands the saved file to the publisher after a meaningful change; what it answers is the push state. A publisher that throws never undoes
+     * the change: the push state then says the push was refused, with the exception's message. A record with no publisher or no file publishes nothing.
+     */
+    private void publish(String message) {
+        RecordPublisher target = publisher;
+        Path saved = controlFile;
+        if (target == null || saved == null) {
+            return;
+        }
+        try {
+            pushed = target.publish(saved, message);
+        } catch (RuntimeException failure) {
+            pushed = new RecordPublisher.PushState(RecordPublisher.PUSH_REFUSED,
+                failure.getMessage() == null ? failure.toString() : failure.getMessage(), "");
+        }
+    }
+
+    /** What the sprints held when the record last changed, for the file to write beside the plans when only a plan changed; null before. */
+    ObjectNode shape() {
+        return shape;
+    }
+
+    void holdShape(ObjectNode held) {
+        this.shape = held;
+    }
+
+    /** The ledger the work plans are entered into. */
+    public PlanLedger ledger() {
+        return ledger;
+    }
+
+    PlanRecordFile file() {
+        return file;
+    }
+
+    /** The sprint of that name; it is created when the record holds none of that name. */
+    public synchronized Sprint addSprint(String name) {
+        boolean added = !sprints.containsKey(name);
+        Sprint sprint = sprints.computeIfAbsent(name, Sprint::new);
+        if (added) {
+            changed();
+            publish("sprint " + name + " added");
+        }
+        return sprint;
+    }
+
+    /** The sprint of that name, or empty when the record holds none. */
+    public synchronized Optional<Sprint> sprint(String name) {
+        return Optional.ofNullable(sprints.get(name));
+    }
+
+    /** The sprints, in the order they were added. */
+    public synchronized List<Sprint> sprints() {
+        return List.copyOf(sprints.values());
+    }
+
+    /** The sprint that holds a stage of that id, or empty when none does or when more than one sprint does. */
+    public synchronized Optional<String> sprintOfStage(String stageId) {
+        List<String> holding = sprints.values().stream().filter(sprint -> sprint.stage(stageId).isPresent()).map(Sprint::name).toList();
+        return holding.size() == 1 ? Optional.of(holding.get(0)) : Optional.empty();
+    }
+
+    /** Hangs the sprint plan under a stage of a sprint; refused (false) for an unknown plan, sprint or stage. */
+    public synchronized boolean attach(PlanId plan, String sprint, String stageId) {
+        Sprint held = sprints.get(sprint);
+        if (ledger.marks(plan).isEmpty() || held == null || held.stage(stageId).isEmpty()) {
+            return false;
+        }
+        attachments.put(plan, new Attachment(sprint, stageId));
+        changed();
+        return true;
+    }
+
+    /** The plans hanging under that stage of that sprint, oldest first. */
+    public synchronized List<PlanId> plansUnder(String sprint, String stageId) {
+        Attachment wanted = new Attachment(sprint, stageId);
+        return sprintPlans().stream().filter(id -> wanted.equals(attachments.get(id))).toList();
+    }
+
+    /** The sprint plans of the ledger that hang under no stage, oldest first. */
+    public synchronized List<PlanId> notAttached() {
+        return sprintPlans().stream().filter(id -> !attachments.containsKey(id)).toList();
+    }
+
+    /** The sprint plans the ledger holds (the plans entered with plan_steps, not a hire's own), oldest first. */
+    private List<PlanId> sprintPlans() {
+        return ledger.view().stream().map(PlanLedger.PlanView::id).filter(id -> ledger.marks(id).isPresent()).toList();
+    }
+
+    /** One stage of a sprint. */
+    public static final class Stage {
+
+        private final String id;
+        private final String title;
+        private final String origin;
+        private final String checkpoint;
+        private final boolean releaseAdvice;
+        private final String releaseReason;
+        private int order;
+        private ReleaseChoice releaseChoice;
+        private ToDo toDo = new ToDo(false, null);
+
+        Stage(String id, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason) {
+            this.id = id;
+            this.title = title;
+            this.origin = origin;
+            this.checkpoint = checkpoint;
+            this.releaseAdvice = releaseAdvice;
+            this.releaseReason = releaseReason == null ? "" : releaseReason;
+        }
+
+        public String id() {
+            return id;
+        }
+
+        public String title() {
+            return title;
+        }
+
+        /** His quoted words, the finding ids, or "from the plan": on whose word the stage exists. */
+        public String origin() {
+            return origin;
+        }
+
+        public String checkpoint() {
+            return checkpoint;
+        }
+
+        /** The place of the stage in its sprint, counted from 0. */
+        public int order() {
+            return order;
+        }
+
+        /** Whether the plan advises a release for this stage. */
+        public boolean releaseAdvice() {
+            return releaseAdvice;
+        }
+
+        /** What he chose about the release, or empty while he has not. */
+        public Optional<ReleaseChoice> releaseChoice() {
+            return Optional.ofNullable(releaseChoice);
+        }
+
+        /** Whether the stage gets a release: his choice, or the plan's advice while he has not chosen. */
+        public boolean getsRelease() {
+            return releaseChoice == null ? releaseAdvice : releaseChoice.release();
+        }
+
+        /** His to-do mark of the stage. */
+        public ToDo toDo() {
+            return toDo;
+        }
+
+        /** Puts back what the file held of his decisions on the stage; the file is the only caller, and it saves nothing while it does. */
+        void restoreDecisions(ToDo restoredToDo, ReleaseChoice restoredChoice) {
+            this.toDo = restoredToDo;
+            this.releaseChoice = restoredChoice;
+        }
+
+        /** Why the plan advises (or does not advise) a release for this stage, in the words it was given; empty when none was given. */
+        public String releaseReason() {
+            return releaseReason;
+        }
+    }
+
+    /** One sprint of the project: its phases, its stages in order and its release stages. */
+    public final class Sprint {
+
+        private final String name;
+        private final Map<Phase, PhaseEntry> phases = new EnumMap<>(Phase.class);
+        private final List<Stage> stages = new ArrayList<>();
+        private final List<Removal> removals = new ArrayList<>();
+
+        Sprint(String name) {
+            this.name = name;
+        }
+
+        public String name() {
+            return name;
+        }
+
+        /** The phase's document and state; a phase nobody set is not started and has no document. */
+        public PhaseEntry phase(Phase phase) {
+            synchronized (ProjectRecord.this) {
+                return phases.getOrDefault(phase, new PhaseEntry("", PhaseState.NOT_STARTED));
+            }
+        }
+
+        /** Records the document and the state of a phase. */
+        public void setPhase(Phase phase, String document, PhaseState state) {
+            synchronized (ProjectRecord.this) {
+                phases.put(phase, new PhaseEntry(document, state));
+                changed();
+            }
+        }
+
+        /** The stages in their order. */
+        public List<Stage> stages() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(stages);
+            }
+        }
+
+        /** The stage of that id, or empty. */
+        public Optional<Stage> stage(String id) {
+            synchronized (ProjectRecord.this) {
+                return stages.stream().filter(stage -> stage.id.equals(id)).findFirst();
+            }
+        }
+
+        /**
+         * Adds a stage after the stage {@code after} (the empty string puts it at the end). The stage enters UNMARKED and starts no work. Any caller
+         * may add one.
+         *
+         * @return whether the stage was added; false when the id is already used or {@code after} names no stage, and then nothing changed
+         */
+        public boolean addStage(String id, String after, String title, String origin) {
+            return addStage(id, after, title, origin, "", false, "");
+        }
+
+        /**
+         * As {@link #addStage(String, String, String, String)}, with the stage's checkpoint, the plan's advice about a release and the reason
+         * it gives for that advice (empty when none).
+         */
+        public boolean addStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason) {
+            synchronized (ProjectRecord.this) {
+                if (stage(id).isPresent()) {
+                    return false;
+                }
+                int at = stages.size();
+                if (after != null && !after.isEmpty()) {
+                    Optional<Stage> before = stage(after);
+                    if (before.isEmpty()) {
+                        return false;
+                    }
+                    at = stages.indexOf(before.get()) + 1;
+                }
+                stages.add(at, new Stage(id, title, origin, checkpoint, releaseAdvice, releaseReason));
+                renumber();
+                changed();
+                publish("stage " + id + " added to sprint " + name);
+                return true;
+            }
+        }
+
+        /** Marks the stage to be done. Only {@link Channel#HOST}; any other channel is refused (false) and nothing changes. */
+        public boolean mark(Channel from, String stageId) {
+            synchronized (ProjectRecord.this) {
+                boolean done = decide(from, stageId, stage -> stage.toDo = new ToDo(true, clock.instant()));
+                if (done) {
+                    recorded("mark", stageArguments(stageId), from);
+                    publish("stage " + stageId + " marked");
+                }
+                return done;
+            }
+        }
+
+        /** Takes the mark off the stage. Only {@link Channel#HOST}. */
+        public boolean unmark(Channel from, String stageId) {
+            synchronized (ProjectRecord.this) {
+                boolean done = decide(from, stageId, stage -> stage.toDo = new ToDo(false, clock.instant()));
+                if (done) {
+                    recorded("unmark", stageArguments(stageId), from);
+                    publish("stage " + stageId + " unmarked");
+                }
+                return done;
+            }
+        }
+
+        /** Records whether the stage gets a release. Only {@link Channel#HOST}. */
+        public boolean chooseRelease(Channel from, String stageId, boolean release) {
+            synchronized (ProjectRecord.this) {
+                boolean done = decide(from, stageId, stage -> stage.releaseChoice = new ReleaseChoice(release, clock.instant()));
+                if (done) {
+                    recorded(release ? "release_yes" : "release_no", stageArguments(stageId), from);
+                    publish("stage " + stageId + " release chosen: " + (release ? "yes" : "no"));
+                }
+                return done;
+            }
+        }
+
+        /** Removes the stage; the plans that hung under it are not attached any more. Only {@link Channel#HOST}. */
+        public boolean removeStage(Channel from, String stageId) {
+            synchronized (ProjectRecord.this) {
+                boolean done = decide(from, stageId, stage -> {
+                    stages.remove(stage);
+                    renumber();
+                    removals.add(new Removal(stageId, clock.instant()));
+                    attachments.values().removeIf(attached -> attached.sprint().equals(name) && attached.stage().equals(stageId));
+                });
+                if (done) {
+                    recorded("remove_stage", stageArguments(stageId), from);
+                    publish("stage " + stageId + " removed");
+                }
+                return done;
+            }
+        }
+
+        /** The arguments of a command on one stage of this sprint, as the history keeps them. */
+        private ObjectNode stageArguments(String stageId) {
+            return PlanLedger.JSON.createObjectNode().put("sprint", name).put("stage", stageId);
+        }
+
+        /** The release rows of the sprint: one for each stage that gets a release, in the order of the stages. */
+        public List<ReleaseStage> releaseStages() {
+            synchronized (ProjectRecord.this) {
+                return stages.stream().filter(Stage::getsRelease).map(stage -> new ReleaseStage(stage.id)).toList();
+            }
+        }
+
+        /** The stages that were removed, with the time. */
+        public List<Removal> removed() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(removals);
+            }
+        }
+
+        /** Puts back a removal the file held; the file is the only caller, and it saves nothing while it does. */
+        void restoreRemoval(Removal removal) {
+            removals.add(removal);
+        }
+
+        /** Applies a decision of the person to the stage when it came on the person's channel and the stage is there. */
+        private boolean decide(Channel from, String stageId, Consumer<Stage> decision) {
+            if (from != Channel.HOST) {
+                return false;
+            }
+            synchronized (ProjectRecord.this) {
+                Optional<Stage> held = stage(stageId);
+                held.ifPresent(decision);
+                if (held.isPresent()) {
+                    save();
+                }
+                return held.isPresent();
+            }
+        }
+
+        private void renumber() {
+            for (int place = 0; place < stages.size(); place++) {
+                stages.get(place).order = place;
+            }
+        }
+    }
+
+    /** Where the record is kept, in words for the header: "plans folder", or why the record stayed in the engine's own folder. */
+    public String fileState() {
+        return fileState;
+    }
+
+    /**
+     * The plans folder the host handed over: the folder of the control file when the record is kept there, else empty. The {@code project} tool
+     * makes a new sprint's folder in it.
+     */
+    public synchronized Optional<Path> plansFolder() {
+        if (!"plans folder".equals(fileState) || controlFile == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(controlFile.getParent());
+    }
+
+    /**
+     * What a command of the person answered.
+     *
+     * @param applied whether the command was applied; false means it was refused and nothing changed
+     * @param reason  why it was refused, or the empty string when it was applied
+     */
+    public record Answer(boolean applied, String reason) {
+    }
+
+    /**
+     * One entry of the command history: a command of the person that was applied.
+     *
+     * @param name      the command's name, as the dispatcher knows it
+     * @param arguments the command's arguments
+     * @param channel   the name of the channel it arrived on
+     * @param at        when it was applied
+     * @param hash      the SHA-256 (hex) of the project-control.json as saved after the change, without its history
+     */
+    public record CommandEntry(String name, ObjectNode arguments, String channel, Instant at, String hash) {
+    }
+
+    /**
+     * An order to release a stage: only the record of the order.
+     *
+     * @param sprint  the sprint of the stage
+     * @param stage   the stage's id
+     * @param channel the channel the order arrived on
+     * @param at      when it was given
+     */
+    public record ReleaseOrder(String sprint, String stage, Channel channel, Instant at) {
+    }
+
+    /** The plan's release advice of every stage of the sprint whose release choice he has not made becomes his choice. Only HOST. Caller arrives in 1.4b-3 (the dispatcher). */
+    public synchronized Answer approvePlan(Channel from, String sprint) {
+        if (from != Channel.HOST) {
+            return new Answer(false, "approve_plan is his command, given on his channel; the " + from + " channel changes nothing");
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        for (Stage stage : held.stages) {
+            if (stage.releaseChoice == null) {
+                stage.releaseChoice = new ReleaseChoice(stage.releaseAdvice, clock.instant());
+            }
+        }
+        save();
+        recorded("approve_plan", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
+        publish("plan of sprint " + sprint + " approved");
+        return new Answer(true, "");
+    }
+
+    /** Records his sign-off of a phase of a sprint with the SHA-256 of the phase's document as it is now. Only HOST. Caller arrives in 1.4b-3 (the dispatcher). */
+    public synchronized Answer signOff(Channel from, String sprint, Phase phase) {
+        if (from != Channel.HOST) {
+            return new Answer(false, "sign_off is his command, given on his channel; the " + from + " channel changes nothing");
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        String document = held.phase(phase).document();
+        if (document.isEmpty()) {
+            return new Answer(false, "phase " + phase + " of sprint " + sprint + " has no document to sign off");
+        }
+        byte[] content;
+        try {
+            content = Files.readAllBytes(Path.of(document));
+        } catch (java.io.IOException | RuntimeException unreadable) {
+            return new Answer(false, "the document " + document + " of phase " + phase + " of sprint " + sprint + " does not exist or cannot be read");
+        }
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("phase", phase.name())
+            .put("document", document).put("contentSha256", PlanRecordFile.sha256Hex(content));
+        recorded("sign_off", arguments, from);
+        publish("phase " + phase + " of sprint " + sprint + " signed off");
+        return new Answer(true, "");
+    }
+
+    /** Closes the work plan in the ledger; a plan already closed answers as already closed. Only HOST. */
+    public synchronized Answer closePlan(Channel from, PlanId plan) {
+        String refusal = hisCommandOnly("close_plan", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        if (!ledger.close(plan)) {
+            boolean known = ledger.view().stream().anyMatch(held -> held.id().equals(plan));
+            return new Answer(false, known ? "plan " + plan.value() + " is already closed" : "no plan " + plan.value());
+        }
+        recorded("close_plan", PlanLedger.JSON.createObjectNode().put("plan", plan.value()), from);
+        publish("plan " + plan.value() + " closed");
+        return new Answer(true, "");
+    }
+
+    /** The words that refuse a command of his that arrived on another channel than his; null when it arrived on his. */
+    private static String hisCommandOnly(String name, Channel from) {
+        return from == Channel.HOST ? null : name + " is his command, given on his channel; the " + from + " channel changes nothing";
+    }
+
+    /** Records an order to release the stage; refused for a stage he chose no release for. Only HOST. */
+    public synchronized Answer releaseOrder(Channel from, String sprint, String stage) {
+        String refusal = hisCommandOnly("release_order", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        Optional<Stage> found = held.stage(stage);
+        if (found.isEmpty()) {
+            return new Answer(false, "no stage " + stage + " in sprint " + sprint);
+        }
+        if (found.get().releaseChoice != null && !found.get().releaseChoice.release()) {
+            return new Answer(false, "stage " + stage + " has no release: he chose no release for it");
+        }
+        orders.add(new ReleaseOrder(sprint, stage, from, clock.instant()));
+        save();
+        recorded("release_order", PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("stage", stage), from);
+        publish("release of stage " + stage + " ordered");
+        return new Answer(true, "");
+    }
+
+    /** The commands of the person that were applied, oldest first, the last 200 at most. Caller arrives in 1.4c (the snapshot). */
+    public synchronized List<CommandEntry> history() {
+        return List.copyOf(history);
+    }
+
+    /** Puts back the history the file held; the file is the only caller, and it saves nothing while it does. */
+    synchronized void restoreHistory(List<CommandEntry> restored) {
+        history.clear();
+        history.addAll(restored);
+    }
+
+    /**
+     * Adds the entry of an applied command to the history after the change was saved: the hash is the one of the file as saved, the history is
+     * trimmed to its last {@value #HISTORY_LIMIT} entries and the record is saved again with the entry in it. The caller holds the record's lock.
+     */
+    private void recorded(String name, ObjectNode arguments, Channel from) {
+        String hash = file.hashOfSavedFile();
+        history.add(new CommandEntry(name, arguments, from.name(), clock.instant(), hash));
+        while (history.size() > HISTORY_LIMIT) {
+            history.remove(0);
+        }
+        changed();
+    }
+
+    /** The orders to release a stage that were recorded, oldest first. Only the record of the order; caller arrives in 1.9 (the release manager). */
+    public synchronized List<ReleaseOrder> releaseOrders() {
+        return List.copyOf(orders);
+    }
+
+    /** Puts back the orders the file held; the file is the only caller, and it saves nothing while it does. */
+    synchronized void restoreOrders(List<ReleaseOrder> restored) {
+        orders.clear();
+        orders.addAll(restored);
+    }
+
+    /**
+     * Routes a command of the person by its name to its method: mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan,
+     * remove_stage, release_order. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
+     */
+    public ObjectNode command(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
+        String refusal = hisCommandOnly(name, from);
+        if (refusal == null) {
+            refusal = route(from, name, arguments == null ? PlanLedger.JSON.createObjectNode() : arguments);
+        }
+        ObjectNode answer = PlanLedger.JSON.createObjectNode();
+        answer.put("ok", refusal == null);
+        if (refusal != null) {
+            answer.put("refused", refusal);
+        }
+        return answer;
+    }
+
+    /** Applies the named command of his with its arguments by name; null when it was applied, else the reason it was refused. */
+    private String route(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
+        String sprint = arguments.path("sprint").asText();
+        String stage = arguments.path("stage").asText();
+        return switch (name) {
+            case "mark" -> onStage(sprint, stage, held -> held.mark(from, stage));
+            case "unmark" -> onStage(sprint, stage, held -> held.unmark(from, stage));
+            case "release_yes" -> onStage(sprint, stage, held -> held.chooseRelease(from, stage, true));
+            case "release_no" -> onStage(sprint, stage, held -> held.chooseRelease(from, stage, false));
+            case "remove_stage" -> onStage(sprint, stage, held -> held.removeStage(from, stage));
+            case "approve_plan" -> reasonOf(approvePlan(from, sprint));
+            case "close_plan" -> reasonOf(closePlan(from, new PlanId(arguments.path("plan").asText())));
+            case "release_order" -> reasonOf(releaseOrder(from, sprint, stage));
+            case "sign_off" -> {
+                try {
+                    yield reasonOf(signOff(from, sprint, Phase.valueOf(arguments.path("phase").asText())));
+                } catch (IllegalArgumentException noSuchPhase) {
+                    yield "no phase " + arguments.path("phase").asText();
+                }
+            }
+            default -> "no command named " + name + "; his commands are mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order";
+        };
+    }
+
+    /** Runs a command on one stage of a sprint; null when it was applied, else why not. */
+    private String onStage(String sprint, String stage, java.util.function.Predicate<Sprint> command) {
+        Optional<Sprint> held = sprint(sprint);
+        if (held.isEmpty()) {
+            return "no sprint " + sprint;
+        }
+        return command.test(held.get()) ? null : "no stage " + stage + " in sprint " + sprint;
+    }
+
+    private static String reasonOf(Answer answer) {
+        return answer.applied() ? null : answer.reason();
+    }
+
+    /**
+     * The record of an engine: kept in {@code project-control.json} in the plans folder the host handed over, or, when it handed over none or a
+     * folder that does not exist, in the engine's own folder where the ledger's file is.
+     *
+     * @param engineFolder the engine's own folder
+     * @param plansFolder  the folder the host named, or null
+     * @return the record, whose {@link #fileState()} says which place it is kept in
+     */
+    public static ProjectRecord placed(Path engineFolder, String plansFolder) {
+        if (plansFolder != null && !plansFolder.isBlank() && Files.isDirectory(Path.of(plansFolder))) {
+            ProjectRecord record = keptInFile(Path.of(plansFolder).resolve("project-control.json"), engineFolder.resolve("plan-ledger.json"));
+            record.fileState = "plans folder";
+            return record;
+        }
+        ProjectRecord record = keptIn(engineFolder.resolve("plan-ledger.json"));
+        record.fileState = "engine folder: no plans folder handed over";
+        return record;
+    }
+
+    /**
+     * Hands the record a publisher: after each meaningful change it saves, the record calls it once with its file. Caller arrives in B2b (the
+     * engine, with the git adapter over the plans repository).
+     */
+    public void publishTo(RecordPublisher target) {
+        this.publisher = target;
+    }
+
+    /**
+     * Where the last published change got to, in words for the header: the publisher's state, and its reason when it gave one; before any
+     * publication, or with no publisher, that no plans repository was handed over. Caller arrives in 1.4 (the snapshot).
+     */
+    public String pushState() {
+        RecordPublisher.PushState held = pushed;
+        return held.reason().isEmpty() ? held.state() : held.state() + ": " + held.reason();
+    }
+
+    /** Where the last published change got to, as the publisher answered it: the state, the reason and the commit. The snapshot reads it. */
+    RecordPublisher.PushState pushedState() {
+        return pushed;
+    }
+
+    /**
+     * The sprint of that name, entered with its folder: when {@code plansFolder} is given the folder is made from the template by
+     * {@link SprintFolders}, and the sprint's brainstorm, spec and plan phases hold the paths of its documents. A folder that is refused (it holds
+     * files already) enters no sprint and changes nothing. With no plans folder it is {@link #addSprint(String)}.
+     *
+     * @param name            the sprint's name
+     * @param plansFolder     the plans folder, or null
+     * @param startupDocument the path of the start-up document the sprint was cut from, or null
+     * @throws java.io.UncheckedIOException wrapping the refusal or the failure of making the folder
+     */
+    public synchronized Sprint addSprint(String name, Path plansFolder, String startupDocument) {
+        if (plansFolder == null) {
+            return addSprint(name);
+        }
+        SprintFolders.Made made;
+        try {
+            made = SprintFolders.create(plansFolder, name, startupDocument);
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+        boolean added = !sprints.containsKey(name);
+        Sprint sprint = sprints.computeIfAbsent(name, Sprint::new);
+        sprint.phases.put(Phase.BRAINSTORM, new PhaseEntry(made.brainstorm().toString(), PhaseState.NOT_STARTED));
+        sprint.phases.put(Phase.SPEC, new PhaseEntry(made.spec().toString(), PhaseState.NOT_STARTED));
+        sprint.phases.put(Phase.PLAN, new PhaseEntry(made.plan().toString(), PhaseState.NOT_STARTED));
+        changed();
+        if (added) {
+            publish("sprint " + name + " added");
+        }
+        return sprint;
+    }
+
+    /**
+     * Registers a listener that is told after each change the record saves: once per change, on the thread that made it, after the file is
+     * written. A listener that throws is logged and neither stops the others nor undoes the change. A change of a plan made through the
+     * ledger is told on the ledger's own lock, so such a listener must not wait for the record; it should only note the change and return.
+     * Caller arrives in 1.4c-2 (the ACP routes).
+     *
+     * @param listener told of each change
+     * @return a Runnable that removes the listener again
+     */
+    public Runnable onChanged(Runnable listener) {
+        listeners.add(listener);
+        return () -> listeners.remove(listener);
+    }
+
+    /**
+     * Tells the listeners that the ledger saved a change of a plan (opened, advanced, closed). The file is the only caller. A thread that holds
+     * the record's lock is inside one of the record's own commands, which tells the listeners itself when it is done, so it is not told twice.
+     */
+    void planChanged() {
+        if (!Thread.holdsLock(this)) {
+            announce();
+        }
+    }
+
+    /** Tells every listener of a change that was saved; a listener that throws is logged and the others are still told. */
+    private void announce() {
+        for (Runnable listener : listeners) {
+            try {
+                listener.run();
+            } catch (RuntimeException failed) {
+                PlanLedger.LOG.warn("a listener of the project record failed: {}", failed.toString());
+            }
+        }
+    }
+}

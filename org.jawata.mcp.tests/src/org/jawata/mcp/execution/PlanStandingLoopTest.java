@@ -70,7 +70,7 @@ class PlanStandingLoopTest {
 
     /** Enters a plan of two checked steps, none passed, owned by this lead. */
     private PlanId entered(String ownerId) {
-        PlanId id = plans.openSprint("the sprint of " + ownerId, List.of(
+        PlanId id = plans.openSprint("the sprint of " + ownerId, "", List.of(
             new PlannedStep("Compile", "compile_workspace", empty(), null, false, false),
             new PlannedStep("Diagnose", "get_diagnostics", empty(), null, false, false)));
         plans.ownedBy(id, ownerId);

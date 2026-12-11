@@ -54,7 +54,7 @@ class PlanStandingReturnsTest {
     /** Enters a plan of three checked steps in this ledger, owned by this lead, and returns its id. */
     private static PlanId threeSteps(PlanLedger plans, String leadId) {
         PlanId id = plans.openSprint("the sprint of " + leadId,
-            List.of(checked("Compile", "compile_workspace"), checked("Diagnose", "get_diagnostics"), checked("Test", "run_tests")));
+            "", List.of(checked("Compile", "compile_workspace"), checked("Diagnose", "get_diagnostics"), checked("Test", "run_tests")));
         plans.ownedBy(id, leadId);
         return id;
     }

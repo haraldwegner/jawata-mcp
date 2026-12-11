@@ -511,7 +511,7 @@ class HireReportTest {
     private static JsonNode theStandingOfAnOpenPlan() {
         org.jawata.mcp.learn.PlanLedger ledger = new org.jawata.mcp.learn.PlanLedger();
         JsonNode none = JSON.createObjectNode();
-        org.jawata.mcp.step.PlanId id = ledger.openSprint("sprint", List.of(
+        org.jawata.mcp.step.PlanId id = ledger.openSprint("sprint", "", List.of(
             new org.jawata.mcp.learn.PlannedStep("Enter", "plan_steps", none, null, false, false),
             new org.jawata.mcp.learn.PlannedStep("Compile", "compile_workspace", none, null, false, false),
             new org.jawata.mcp.learn.PlannedStep("Sign off", null, null, null, false, true),

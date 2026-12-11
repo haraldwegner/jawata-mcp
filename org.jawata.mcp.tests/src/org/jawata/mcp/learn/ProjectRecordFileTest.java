@@ -1,0 +1,167 @@
+package org.jawata.mcp.learn;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.jawata.mcp.agent.Channel;
+import org.jawata.mcp.learn.ProjectRecord.Phase;
+import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.Sprint;
+import org.jawata.mcp.learn.ProjectRecord.Stage;
+import org.jawata.mcp.step.PlanId;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+/** 1.3 part B1: the whole project record is kept in one stable, atomically written json file and restored from it. */
+class ProjectRecordFileTest {
+
+    @TempDir
+    Path folder;
+
+    private static PlannedStep checked(String title) {
+        return new PlannedStep(title, "compile_workspace", new ObjectMapper().createObjectNode(), null, false, false);
+    }
+
+    /** Everything the record holds, in words, so two records can be compared without an equals. */
+    private static String describe(ProjectRecord record) {
+        StringBuilder text = new StringBuilder();
+        for (Sprint sprint : record.sprints()) {
+            text.append("sprint ").append(sprint.name()).append('\n');
+            for (Phase phase : Phase.values()) {
+                text.append(" phase ").append(phase).append(' ').append(sprint.phase(phase)).append('\n');
+            }
+            for (Stage stage : sprint.stages()) {
+                text.append(" stage ").append(stage.id()).append('|').append(stage.title()).append('|').append(stage.origin()).append('|')
+                    .append(stage.checkpoint()).append('|').append(stage.order()).append('|').append(stage.releaseAdvice()).append('|')
+                    .append(stage.releaseChoice()).append('|').append(stage.toDo()).append('|').append(stage.getsRelease()).append('|')
+                    .append(record.plansUnder(sprint.name(), stage.id())).append('\n');
+            }
+            text.append(" release ").append(sprint.releaseStages()).append('\n').append(" removed ").append(sprint.removed()).append('\n');
+        }
+        return text.append("loose ").append(record.notAttached()).append('\n').toString();
+    }
+
+    @Test
+    @DisplayName("a record saved to its file and read back holds the same sprints, stages in order, marks, release choices, release stages and attached plans")
+    void aSavedRecordIsRestoredEqual() {
+        Path file = folder.resolve("plans").resolve("project-control.json");
+        ProjectRecord first = ProjectRecord.keptInFile(file);
+        Sprint sprint = first.addSprint("28i");
+        sprint.setPhase(Phase.SPEC, "spec.md", PhaseState.DONE);
+        sprint.addStage("1.1", "", "First", "from the plan", "cp1", true, "");
+        sprint.addStage("1.3", "1.1", "Third", "his words");
+        sprint.addStage("1.2", "1.1", "Second", "F-1,F-2", "", false, "");
+        sprint.addStage("9", "", "Gone", "nobody");
+        sprint.mark(Channel.HOST, "1.2");
+        sprint.chooseRelease(Channel.HOST, "1.3", true);
+        sprint.chooseRelease(Channel.HOST, "1.1", false);
+        sprint.removeStage(Channel.HOST, "9");
+        first.addSprint("28j");
+        PlanId attached = first.ledger().openSprint("attached", "1.2", List.of(checked("A")));
+        assertTrue(first.attach(attached, "28i", "1.2"));
+        first.ledger().openSprint("loose", "", List.of(checked("B")));
+
+        ProjectRecord second = ProjectRecord.keptInFile(file);
+
+        assertTrue(describe(first).contains("stage 1.2|Second"), describe(first));
+        assertEquals(describe(first), describe(second));
+        assertEquals(List.of(attached), second.plansUnder("28i", "1.2"));
+        assertEquals(1, second.notAttached().size());
+    }
+
+    @Test
+    @DisplayName("two saves of one state are byte-equal, and marking one stage changes only the lines of that stage's mark")
+    void theFileIsStable() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file);
+        Sprint sprint = record.addSprint("28i");
+        sprint.addStage("a", "", "A", "from the plan");
+        sprint.addStage("b", "a", "B", "from the plan");
+        record.ledger().openSprint("plan", "b", List.of(checked("A")));
+        byte[] once = Files.readAllBytes(file);
+
+        sprint.setPhase(Phase.SPEC, "", PhaseState.NOT_STARTED);
+        byte[] twice = Files.readAllBytes(file);
+        sprint.mark(Channel.HOST, "b");
+        com.fasterxml.jackson.databind.ObjectMapper reader = new com.fasterxml.jackson.databind.ObjectMapper();
+        java.util.function.Function<byte[], String> withoutHistory = bytes -> {
+            try {
+                com.fasterxml.jackson.databind.JsonNode root = reader.readTree(bytes);
+                ((com.fasterxml.jackson.databind.node.ObjectNode) root).remove("history");
+                return reader.writerWithDefaultPrettyPrinter().writeValueAsString(root);
+            } catch (IOException unreadable) {
+                throw new java.io.UncheckedIOException(unreadable);
+            }
+        };
+        List<String> before = List.of(withoutHistory.apply(twice).split("\n"));
+        List<String> after = List.of(withoutHistory.apply(Files.readAllBytes(file)).split("\n"));
+
+        assertTrue(java.util.Arrays.equals(once, twice), "the same state is written to the same bytes");
+        String written = new String(twice);
+        assertTrue(written.indexOf("\"plans\"") >= 0 && written.indexOf("\"plans\"") < written.indexOf("\"sprints\""), "the keys are in sorted order");
+        int head = 0;
+        while (head < before.size() && head < after.size() && before.get(head).equals(after.get(head))) {
+            head++;
+        }
+        int tail = 0;
+        while (tail < before.size() - head && tail < after.size() - head
+            && before.get(before.size() - 1 - tail).equals(after.get(after.size() - 1 - tail))) {
+            tail++;
+        }
+        List<String> removed = new ArrayList<>(before.subList(head, before.size() - tail));
+        List<String> added = new ArrayList<>(after.subList(head, after.size() - tail));
+        assertFalse(added.isEmpty(), "the mark is in the file");
+        assertTrue(removed.size() <= 1 && added.size() <= 2, removed + " became " + added);
+        assertTrue(added.stream().allMatch(line -> line.contains("marked") || line.contains("\"at\"")), added.toString());
+    }
+
+    @Test
+    @DisplayName("a save that cannot be written leaves the earlier file as it was and the record goes on in memory")
+    void aFailedSaveLeavesTheEarlierFile() throws IOException {
+        Path plans = Files.createDirectory(folder.resolve("plans"));
+        Path file = plans.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file);
+        record.addSprint("28i");
+        byte[] earlier = Files.readAllBytes(file);
+
+        assertTrue(plans.toFile().setWritable(false));
+        try {
+            record.addSprint("28j");
+        } finally {
+            plans.toFile().setWritable(true);
+        }
+
+        assertTrue(java.util.Arrays.equals(earlier, Files.readAllBytes(file)), "the earlier file is as it was");
+        assertTrue(record.sprint("28j").isPresent(), "the record keeps working in memory");
+        assertFalse(Files.exists(plans.resolve("project-control.json.tmp")), "no half-written file is left");
+    }
+
+    @Test
+    @DisplayName("1.4b-3: the orders to release a stage are saved in the file and restored from it, in order, with their channel and time")
+    void theReleaseOrdersSurviveASaveAndARestore() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file);
+        Sprint sprint = record.addSprint("28i");
+        sprint.addStage("1.4", "", "A", "from the plan", "", true, "");
+        sprint.addStage("1.5", "1.4", "B", "from the plan", "", true, "");
+        assertTrue(record.releaseOrder(Channel.HOST, "28i", "1.5").applied());
+        assertTrue(record.releaseOrder(Channel.HOST, "28i", "1.4").applied());
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file);
+
+        assertEquals(2, restored.releaseOrders().size());
+        assertEquals(record.releaseOrders(), restored.releaseOrders());
+        assertEquals("1.5", restored.releaseOrders().get(0).stage());
+        assertEquals(Channel.HOST, restored.releaseOrders().get(1).channel());
+    }
+}
