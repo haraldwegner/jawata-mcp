@@ -155,7 +155,8 @@ class CoverageMutationChangedLinesTest {
             Path.of("/r/changed-lines.txt"));
         List<String> without = MutationService.command(null, pit, projectCp, reportDir, List.of("a.B"), List.of("a.BTest"), List.of("/p/src"), null);
 
-        assertEquals("-Djawata.pit.changedLines=/r/changed-lines.txt", with.get(1), "got: " + with);
+        // the property carries the file's absolute path, which on Windows takes a drive (CI #198: D:\r\changed-lines.txt)
+        assertEquals("-Djawata.pit.changedLines=" + Path.of("/r/changed-lines.txt").toAbsolutePath(), with.get(1), "got: " + with);
         assertEquals("-cp", with.get(2), "got: " + with);
         assertEquals("-cp", without.get(1), "got: " + without);
         assertFalse(without.stream().anyMatch(one -> one.contains("jawata.pit.changedLines")), "got: " + without);

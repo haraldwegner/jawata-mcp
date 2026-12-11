@@ -65,9 +65,7 @@ class GitToolCiAndIssuesTest {
         log = work.resolve("gh.log");
         canned = work.resolve("gh.canned");
         Files.writeString(canned, "");
-        gh = work.resolve("gh-stand-in.sh");
-        Files.writeString(gh, "#!/bin/bash\necho \"$*\" >> '" + log + "'\ncat '" + canned + "'\n");
-        assertTrue(gh.toFile().setExecutable(true), "the stand-in gh could not be made executable");
+        gh = GhStandIn.write(work, "gh-stand-in", "echo \"$*\" >> '" + GhStandIn.inScript(log) + "'\ncat '" + GhStandIn.inScript(canned) + "'\n");
         key = "principal-" + System.nanoTime();
     }
 

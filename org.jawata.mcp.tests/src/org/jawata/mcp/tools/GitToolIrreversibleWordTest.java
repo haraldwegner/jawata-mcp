@@ -136,9 +136,7 @@ class GitToolIrreversibleWordTest {
     @DisplayName("28hb-221 P1 R1: a release with publish calls the gh program the tool was built with, with the tag and notes, and answers success")
     void thePublishGoesThroughTheConfiguredGhProgram() throws Exception {
         Path log = work.resolve("gh.log");
-        Path gh = work.resolve("gh-stand-in.sh");
-        Files.writeString(gh, "#!/bin/bash\necho \"$*\" >> '" + log + "'\n");
-        assertTrue(gh.toFile().setExecutable(true), "the stand-in gh could not be made executable");
+        Path gh = GhStandIn.write(work, "gh-stand-in", "echo \"$*\" >> '" + GhStandIn.inScript(log) + "'\n");
         Files.writeString(repo.resolve("b.txt"), "two\n");
         run(repo, "add", "b.txt");
         run(repo, "commit", "-q", "-m", "clean commit");
@@ -280,9 +278,7 @@ class GitToolIrreversibleWordTest {
     @DisplayName("28hb-221 R2c: deleting a release needs exactly his message /delete <name>; a refusal never calls gh, with the word gh release delete <name> --yes runs")
     void aReleaseIsDeletedOnlyOnHisWord() throws Exception {
         Path log = work.resolve("gh-release.log");
-        Path gh = work.resolve("gh-release-stand-in.sh");
-        Files.writeString(gh, "#!/bin/bash\necho \"$*\" >> '" + log + "'\n");
-        assertTrue(gh.toFile().setExecutable(true), "the stand-in gh could not be made executable");
+        Path gh = GhStandIn.write(work, "gh-release-stand-in", "echo \"$*\" >> '" + GhStandIn.inScript(log) + "'\n");
         ObjectNode arguments = JSON.createObjectNode().put("action", "delete_ref").put("folder", repo.toString())
             .put("refKind", "release").put("name", "v9.9.9");
 

@@ -272,8 +272,18 @@ public final class GitTool implements Tool {
         if (!Files.isRegularFile(top.resolve(BUMP_SCRIPT))) {
             return ToolResponse.invalidParameter("folder", "the repository has no " + BUMP_SCRIPT + ", so it cannot be bumped: '" + top + "'");
         }
+        String bash = "bash";
+        if (org.jawata.core.host.HostOS.current().isWindows()) {
+            // 28hb-229: on Windows the bare name reaches the WSL launcher, not a bash that runs the script; Git for Windows brings one
+            Optional<Path> found = ScriptBash.gitForWindowsBash(Path.of(git(top, "--exec-path")));
+            if (found.isEmpty()) {
+                return ToolResponse.error("BASH_NOT_FOUND", "no bash of Git for Windows was found beside git (" + git(top, "--exec-path")
+                    + "), so " + BUMP_SCRIPT + " was not run; the bash of the Windows Subsystem for Linux is not used", "Nothing was changed.");
+            }
+            bash = found.get().toString();
+        }
         HostProcessOutcome ran = HostProcesses.system().run(
-            HostCommand.of(List.of("bash", BUMP_SCRIPT, version)).in(top).waitingAtMost(Duration.ofSeconds(SECONDS)));
+            HostCommand.of(List.of(bash, BUMP_SCRIPT, version)).in(top).waitingAtMost(Duration.ofSeconds(SECONDS)));
         List<String> output = ran.output().strip().lines().toList();
         String tail = String.join("\n", output.subList(Math.max(0, output.size() - 20), output.size()));
         List<String> changed = changedFiles(top);
