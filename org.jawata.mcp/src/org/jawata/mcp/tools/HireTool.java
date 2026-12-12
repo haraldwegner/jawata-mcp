@@ -347,10 +347,36 @@ public class HireTool extends NeutralTool {
         HireCall call = new HireCall(arguments, org.jawata.mcp.models.CallerIdentity.serving());
         String action = arguments == null ? "hire" : arguments.path("action").asText("hire");
         if ("ask".equals(action) || "widen".equals(action)) {
-            return ToolResponse.invalidParameter("action", "this tool only hires; use the team tool: team(action=\"ask\", question=...) "
-                + "or team(action=\"widen\", hireId=..., claims=[...])");
+            return withNoFilesChanged(ToolResponse.invalidParameter("action", "this tool only hires; use the team tool: team(action=\"ask\", question=...) "
+                + "or team(action=\"widen\", hireId=..., claims=[...])"));
         }
-        return startInBackground(arguments, call);
+        return withNoFilesChanged(startInBackground(arguments, call));
+    }
+
+    /**
+     * The one place every refusal of this tool passes (2d fix engine E1b, S4): an error answer whose data does not name {@code changedFileCount}
+     * is given 0 beside the data it already has, because a hire that was refused, or whose start failed, changed nothing and a reader of the
+     * answer is told that as a number. The error keeps its code, message, hint, reason and next step. A success is left as it is: the
+     * acknowledgement of a hire that is running is not an ended hire's answer.
+     */
+    private static ToolResponse withNoFilesChanged(ToolResponse answer) {
+        if (answer.isSuccess() || answer.getError() == null || (answer.getData() != null && !(answer.getData() instanceof Map))) {
+            return answer;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (answer.getData() instanceof Map<?, ?> given) {
+            given.forEach((key, value) -> data.put(String.valueOf(key), value));
+        }
+        if (data.containsKey("changedFileCount")) {
+            return answer;
+        }
+        data.put("changedFileCount", 0);
+        return answer.withData(data);
+    }
+
+    /** The number of changed files a refused or failed hire's answer names in its data, and 0 when it names none: nothing was looked at then. */
+    private static int changedFileCountOf(ToolResponse failed) {
+        return failed.getData() instanceof Map<?, ?> data && data.get("changedFileCount") instanceof Number count ? count.intValue() : 0;
     }
 
     /** The keys of the projects the gates' registry has loaded, as its project tool lists them; empty when it cannot say, which refuses nothing. */
@@ -451,14 +477,19 @@ public class HireTool extends NeutralTool {
      * What a hire that was stopped answers: a stop the engine made because the hire showed no sign of life says so and for how long, so its hirer can
      * tell a stall from a person's stop; a person's stop is answered as before.
      */
-    static ToolResponse stoppedAnswer(HireRegistry.Registration stopped) {
+    public static ToolResponse stoppedAnswer(HireRegistry.Registration stopped) {
         // 28h D58 (c): a hire that ran on past its context limit was stopped by the engine; its lead gets its progress lines and hires a successor.
         java.util.OptionalLong cut = stopped.cutAt();
         if (cut.isPresent()) {
+            // The sizes as numbers, and the count of the files its census names: none here, the caller that has a census says it (2d fix engine E1b, S4).
+            Map<String, Object> numbers = new LinkedHashMap<>();
+            stopped.limitReachedAt().ifPresent(at -> numbers.put("limitReachedAt", at));
+            numbers.put("cutAt", cut.getAsLong());
+            numbers.put("changedFileCount", 0);
             return ToolResponse.error("HIRE_AT_LIMIT",
                 "the hire was stopped by the engine: its context reached " + cut.getAsLong() + " tokens, a quarter past the size at which its role"
                     + " is replaced, and it had not ended. Its progress lines: " + String.join(" | ", stopped.progressLines()),
-                "check what it changed, keep what passes, and hire a new one for what is left; the task stays open until its checks pass");
+                "check what it changed, keep what passes, and hire a new one for what is left; the task stays open until its checks pass", numbers);
         }
         // 28hb-73 (K22): a stopped hire wrote no report of its own, so its reader is handed what it had said it had done; a pm stopped while it
         // waited for a suite left its lead nothing but the stop, and the state of its work with it.
@@ -500,9 +531,15 @@ public class HireTool extends NeutralTool {
         if (left.isEmpty()) {
             return answered;
         }
+        // What the answer carried as data (the cut's numbers) stays, and the count is the files the census names (2d fix engine E1b, S4).
+        Map<String, Object> carried = new LinkedHashMap<>();
+        if (answered.getData() instanceof Map<?, ?> given) {
+            given.forEach((key, value) -> carried.put(String.valueOf(key), value));
+        }
+        carried.put("changedFileCount", left.size());
         return ToolResponse.error(answered.getError().getCode(), answered.getError().getMessage()
             + ". Since it started the tree shows uncommitted, unchecked changes, left as they are: " + String.join(", ", left),
-            answered.getError().getHint());
+            answered.getError().getHint(), carried);
     }
 
     private static java.util.List<String> leftChanged(org.jawata.mcp.execution.TreeAttribution census) {
@@ -690,7 +727,8 @@ public class HireTool extends NeutralTool {
         java.util.Optional<HireRegistry.Ended> ended = HireRegistry.shared().takeEnded();
         // Every exit of the hire, a refusal included, is kept for the agent face, which cannot rely on a brain echoing the answer back.
         JsonNode outcome = response.isSuccess() ? JSON.valueToTree(response.getData())
-            : JSON.createObjectNode().put("cleanExit", false).put("error", response.getError().getMessage());
+            : JSON.createObjectNode().put("cleanExit", false).put("error", response.getError().getMessage())
+                .put("changedFileCount", changedFileCountOf(response));
         // A hire that opened its plan and then failed or was stopped is announced under that plan and name, or no card and no lead can tell it ended.
         if (!response.isSuccess() && outcome instanceof com.fasterxml.jackson.databind.node.ObjectNode failed) {
             ended.ifPresent(end -> {
@@ -1139,6 +1177,13 @@ public class HireTool extends NeutralTool {
             proposal = run.issue(seat, base, briefForTheBrain, steps, new ToolGateRunner(registry.get(), running::claims),
                 hiddenTools, acp);
         } catch (IOException e) {
+            if (running.wasStopped()) {
+                // FX-E1p2: a stop (the person's, a stall's, or the cut past the context limit) reaps the brain's process, and a read of its closed
+                // stream ends in this IOException ("Stream closed") as often as in a plain end of stream. The stop is the cause and the answer.
+                // The stop also interrupted this thread, and no InterruptedException cleared it here, so it is cleared for the next request.
+                Thread.interrupted();
+                return stoppedAnswer(running, leftChanged(census));
+            }
             return ToolResponse.error("INTERNAL_ERROR",
                 "the brain could not be spawned: " + e.getMessage(),
                 "the " + dialect.name() + " dialect runs its own executable — check that"
@@ -1365,8 +1410,13 @@ public class HireTool extends NeutralTool {
         }
         data.put("toolSteps", ran.hire.getProposal().outcome().toolSteps());
         // 28h D58 (c): a hire that reached its role's context limit says so, so its lead hires a successor for what it left.
-        ran.hire.getRunning().limitReachedAt().ifPresent(at -> data.put("replacement", "this hire's context reached " + at
-            + " tokens, the size at which its role is replaced; hire a new one for what is left, and keep the task open until its checks pass"));
+        // The two sizes are published as numbers beside the sentence, each only when the hire reached it (2d fix engine E1b, S4).
+        reachedAt.ifPresent(at -> {
+            data.put("limitReachedAt", at);
+            data.put("replacement", "this hire's context reached " + at
+                + " tokens, the size at which its role is replaced; hire a new one for what is left, and keep the task open until its checks pass");
+        });
+        cut.ifPresent(at -> data.put("cutAt", at));
         // M11: WHICH calls, classified by the ENGINE's own flag. A count of calls says nothing
         // about whether any of them changed code; the names do, and the three lists that are not
         // "changed code" are reported beside the zero because a zero that hides a shell call, an

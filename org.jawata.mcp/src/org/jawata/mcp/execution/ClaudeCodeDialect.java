@@ -279,7 +279,7 @@ public final class ClaudeCodeDialect implements BrainDialect {
      */
     @Override
     public WriteContainment writeContainment() {
-        return AcpAdapter.of("claude-code").writeContainment(new AcpAdapter.Writes(readOnly, self != null, builtIns, ""));
+        return SeatHire.Brain.CLAUDE_CODE.adapter().writeContainment(new AcpAdapter.Writes(readOnly, self != null, builtIns, ""));
     }
 
     @Override

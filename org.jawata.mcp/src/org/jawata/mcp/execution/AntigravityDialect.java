@@ -67,7 +67,7 @@ public final class AntigravityDialect implements BrainDialect {
 
     @Override
     public WriteContainment writeContainment() {
-        return AcpAdapter.of("antigravity").writeContainment(new AcpAdapter.Writes(false, false, List.of(), ""));
+        return SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), ""));
     }
 
     @Override

@@ -151,7 +151,7 @@ public final class CursorDialect implements BrainDialect {
      */
     @Override
     public WriteContainment writeContainment() {
-        return AcpAdapter.of("cursor").writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), ""));
+        return SeatHire.Brain.CURSOR.adapter().writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), ""));
     }
 
     @Override

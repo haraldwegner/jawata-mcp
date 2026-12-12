@@ -178,7 +178,7 @@ public final class CopilotDialect implements BrainDialect {
      */
     @Override
     public WriteContainment writeContainment() {
-        return AcpAdapter.of("copilot").writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), ""));
+        return SeatHire.Brain.COPILOT.adapter().writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), ""));
     }
 
     @Override

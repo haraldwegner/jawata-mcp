@@ -378,4 +378,22 @@ public class ToolResponse {
     private static boolean isCancellation(Throwable e) {
         return e instanceof java.util.concurrent.CancellationException || "OperationCanceledException".equals(e.getClass().getSimpleName());
     }
+
+    /**
+     * THE SAME RESPONSE, CARRYING OTHER DATA.
+     *
+     * <p>A copy that equals this one in everything but its data: success, the error with its code, message, hint, reason and
+     * next step, and the meta. It exists so a layer that adds a fact to an answer it did not build (a count every refusal of a
+     * tool carries) need not rebuild the error by hand and lose what the refusal's own site set. This response is not changed.</p>
+     *
+     * @param given the data of the copy, possibly null
+     */
+    public ToolResponse withData(Object given) {
+        ToolResponse copy = new ToolResponse();
+        copy.success = success;
+        copy.data = given;
+        copy.error = error;
+        copy.meta = meta;
+        return copy;
+    }
 }

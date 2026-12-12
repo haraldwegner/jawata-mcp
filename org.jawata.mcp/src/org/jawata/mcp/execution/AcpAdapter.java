@@ -16,29 +16,17 @@ public interface AcpAdapter {
     AcpAdapter NEUTRAL = new AcpAdapter() {
     };
 
-    /**
-     * The adapter of the program a brain id names: {@code claude-code}, {@code cursor}, {@code antigravity}, {@code codex}, {@code copilot}
-     * (ignoring case), and the neutral adapter for any other id, null included.
-     */
-    static AcpAdapter of(String brain) {
-        for (AcpAdapter known : KNOWN) {
-            if (known.brain().equalsIgnoreCase(brain)) {
-                return known;
-            }
-        }
-        return NEUTRAL;
+    /** The five programs' adapters, each the one its brain holds ({@link SeatHire.Brain#adapter}), in the order the brains are listed. */
+    static java.util.List<AcpAdapter> known() {
+        return SeatHire.Brain.programs().stream().map(SeatHire.Brain::adapter).toList();
     }
-
-    /** The five programs' adapters. */
-    java.util.List<AcpAdapter> KNOWN = java.util.List.of(new ClaudeCodeAcpAdapter(), new CursorAcpAdapter(), new AntigravityAcpAdapter(),
-        new CodexAcpAdapter(), new CopilotAcpAdapter());
 
     /**
      * The tool of the resident a permission title names in the form of any program that has one, or null: for a reader that has a title and no
      * program, such as the card of a hire.
      */
     static String residentToolInAnyTitle(String title) {
-        for (AcpAdapter known : KNOWN) {
+        for (AcpAdapter known : known()) {
             String tool = known.residentToolIn(title);
             if (tool != null) {
                 return tool;
@@ -49,7 +37,7 @@ public interface AcpAdapter {
 
     /** The tool of the resident a raw input names in the form of any program that has one, or null. */
     static String residentToolInAnyInput(JsonNode rawInput) {
-        for (AcpAdapter known : KNOWN) {
+        for (AcpAdapter known : known()) {
             String tool = known.residentToolOf(rawInput);
             if (tool != null) {
                 return tool;

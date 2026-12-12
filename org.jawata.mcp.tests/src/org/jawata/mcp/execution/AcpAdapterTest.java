@@ -3,6 +3,7 @@ package org.jawata.mcp.execution;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -30,6 +31,11 @@ class AcpAdapterTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final List<String> OTHERS = List.of("cursor", "antigravity", "codex", "copilot", "some-unknown-brain");
 
+    /** The adapter of the program a brain id names, and the neutral adapter for any other id, as the session asks for it. */
+    private static AcpAdapter adapterOf(String brain) {
+        return SeatHire.Brain.named(brain).map(SeatHire.Brain::adapter).orElse(AcpAdapter.NEUTRAL);
+    }
+
     private static JsonNode json(String text) throws Exception {
         return JSON.readTree(text);
     }
@@ -42,7 +48,7 @@ class AcpAdapterTest {
 
     private static ObjectNode optionsOf(String brain, AcpBrainSession.OwnTools ownTools) {
         ObjectNode params = JSON.createObjectNode();
-        AcpAdapter.of(brain).sessionOptions(params, ownTools);
+        adapterOf(brain).sessionOptions(params, ownTools);
         return params;
     }
 
@@ -77,14 +83,14 @@ class AcpAdapterTest {
         JsonNode editor = json("{\"sessionUpdate\":\"tool_call\",\"kind\":\"edit\",\"title\":\"Preparing file\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Write\"}}}");
         JsonNode shell = json("{\"sessionUpdate\":\"tool_call\",\"kind\":\"execute\",\"title\":\"ls -la\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Bash\"}}}");
         JsonNode reader = json("{\"sessionUpdate\":\"tool_call\",\"kind\":\"read\",\"title\":\"Read File\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Read\"}}}");
-        AcpAdapter claude = AcpAdapter.of("claude-code");
+        AcpAdapter claude = adapterOf("claude-code");
         assertEquals("Write", claude.openedCallName(editor, "Preparing file"));
         assertEquals("Bash", claude.openedCallName(shell, "ls -la"));
         assertEquals("Read", claude.openedCallName(reader, "Read File"));
         for (String brain : OTHERS) {
-            assertEquals("Preparing file", AcpAdapter.of(brain).openedCallName(editor, "Preparing file"), brain);
-            assertEquals("ls -la", AcpAdapter.of(brain).openedCallName(shell, "ls -la"), brain);
-            assertEquals("Read File", AcpAdapter.of(brain).openedCallName(reader, "Read File"), brain);
+            assertEquals("Preparing file", adapterOf(brain).openedCallName(editor, "Preparing file"), brain);
+            assertEquals("ls -la", adapterOf(brain).openedCallName(shell, "ls -la"), brain);
+            assertEquals("Read File", adapterOf(brain).openedCallName(reader, "Read File"), brain);
         }
     }
 
@@ -92,12 +98,12 @@ class AcpAdapterTest {
     @DisplayName("a Cursor call is named by providerIdentifier and toolName in a later update, as mcp__server__tool, and no other adapter reads that form")
     void aCursorCallIsNamedByItsProvider() throws Exception {
         JsonNode update = json("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c1\",\"rawInput\":{\"providerIdentifier\":\"jawata\",\"toolName\":\"health_check\",\"args\":{\"a\":1}}}");
-        Optional<ToolCall> call = AcpAdapter.of("cursor").callOfUpdate(update);
+        Optional<ToolCall> call = adapterOf("cursor").callOfUpdate(update);
         assertTrue(call.isPresent(), "Cursor's call was not read");
         assertEquals("mcp__jawata__health_check", call.get().name());
         assertEquals(json("{\"a\":1}"), call.get().arguments());
         for (String brain : List.of("claude-code", "antigravity", "codex", "copilot", "some-unknown-brain")) {
-            assertTrue(AcpAdapter.of(brain).callOfUpdate(update).isEmpty(), brain + " read Cursor's form");
+            assertTrue(adapterOf(brain).callOfUpdate(update).isEmpty(), brain + " read Cursor's form");
         }
     }
 
@@ -107,13 +113,13 @@ class AcpAdapterTest {
         ToolCall byInput = new ToolCall("MCP Tool experience",
             json("{\"Arguments\":{\"kind\":\"stats\"},\"ServerName\":\"jawata-javata-dev\",\"ToolName\":\"experience\"}"));
         ToolCall byTitle = new ToolCall("Run mcp_jawata-javata-dev_find_references", json("{}"));
-        AcpAdapter antigravity = AcpAdapter.of("antigravity");
+        AcpAdapter antigravity = adapterOf("antigravity");
         assertEquals("mcp__jawata-javata-dev__experience", antigravity.callSpelledByProgram(byInput).name());
         assertEquals(json("{\"kind\":\"stats\"}"), antigravity.callSpelledByProgram(byInput).arguments(), "the call's arguments are the Arguments of its input");
         assertEquals("mcp__jawata-javata-dev__find_references", antigravity.callSpelledByProgram(byTitle).name());
         for (String brain : List.of("claude-code", "cursor", "codex", "copilot", "some-unknown-brain")) {
-            assertEquals(byInput, AcpAdapter.of(brain).callSpelledByProgram(byInput), brain + " read Antigravity's input");
-            assertEquals(byTitle, AcpAdapter.of(brain).callSpelledByProgram(byTitle), brain + " read Antigravity's title");
+            assertEquals(byInput, adapterOf(brain).callSpelledByProgram(byInput), brain + " read Antigravity's input");
+            assertEquals(byTitle, adapterOf(brain).callSpelledByProgram(byTitle), brain + " read Antigravity's title");
         }
     }
 
@@ -122,11 +128,11 @@ class AcpAdapterTest {
     void onlyClaudeReportsACompaction() throws Exception {
         JsonNode began = json("{\"sessionUpdate\":\"tool_call\",\"status\":\"in_progress\",\"_meta\":{\"claudeCode\":{\"toolName\":\"compact\"}}}");
         JsonNode ended = json("{\"sessionUpdate\":\"tool_call_update\",\"status\":\"completed\",\"_meta\":{\"claudeCode\":{\"toolName\":\"compact\"}}}");
-        assertEquals(Optional.of(true), AcpAdapter.of("claude-code").compactionIn(began));
-        assertEquals(Optional.of(false), AcpAdapter.of("claude-code").compactionIn(ended));
+        assertEquals(Optional.of(true), adapterOf("claude-code").compactionIn(began));
+        assertEquals(Optional.of(false), adapterOf("claude-code").compactionIn(ended));
         for (String brain : OTHERS) {
-            assertEquals(Optional.empty(), AcpAdapter.of(brain).compactionIn(began), brain);
-            assertEquals(Optional.empty(), AcpAdapter.of(brain).compactionIn(ended), brain);
+            assertEquals(Optional.empty(), adapterOf(brain).compactionIn(began), brain);
+            assertEquals(Optional.empty(), adapterOf(brain).compactionIn(ended), brain);
         }
     }
 
@@ -136,41 +142,41 @@ class AcpAdapterTest {
         JsonNode named = json("{\"sessionUpdate\":\"session_info_update\",\"title\":\"Analyze latency\",\"updatedAt\":\"2026-10-18T21:45:51.060Z\"}");
         JsonNode untitled = json("{\"sessionUpdate\":\"session_info_update\",\"updatedAt\":\"2026-10-18T21:45:51.060Z\"}");
         JsonNode other = json("{\"sessionUpdate\":\"agent_message_chunk\",\"title\":\"Analyze latency\"}");
-        assertEquals(Optional.of("Analyze latency"), AcpAdapter.of("claude-code").sessionTitleIn(named));
-        assertEquals(Optional.empty(), AcpAdapter.of("claude-code").sessionTitleIn(untitled));
-        assertEquals(Optional.empty(), AcpAdapter.of("claude-code").sessionTitleIn(other));
+        assertEquals(Optional.of("Analyze latency"), adapterOf("claude-code").sessionTitleIn(named));
+        assertEquals(Optional.empty(), adapterOf("claude-code").sessionTitleIn(untitled));
+        assertEquals(Optional.empty(), adapterOf("claude-code").sessionTitleIn(other));
         for (String brain : OTHERS) {
-            assertEquals(Optional.empty(), AcpAdapter.of(brain).sessionTitleIn(named), brain);
+            assertEquals(Optional.empty(), adapterOf(brain).sessionTitleIn(named), brain);
         }
     }
 
     @Test
     @DisplayName("Cursor's and Antigravity's adapters each read their own title of the resident's tool, and a tool of another server is never taken for the resident")
     void eachAdapterReadsItsOwnResidentTitle() throws Exception {
-        assertEquals("health_check", AcpAdapter.of("cursor").residentToolIn("jawata-health_check: health_check"));
-        assertNull(AcpAdapter.of("cursor").residentToolIn("Run mcp_jawata-javata-dev_experience"), "Cursor's adapter read Antigravity's title");
-        assertNull(AcpAdapter.of("cursor").residentToolIn("other-inspect: inspect"), "a tool of another server was taken for ours");
-        assertEquals("find_references", AcpAdapter.of("antigravity").residentToolIn("Run mcp_jawata_find_references"));
-        assertNull(AcpAdapter.of("antigravity").residentToolIn("jawata-health_check: health_check"), "Antigravity's adapter read Cursor's title");
-        assertNull(AcpAdapter.of("antigravity").residentToolIn("Run mcp_fake_experience"), "a foreign server's tool was taken for ours");
+        assertEquals("health_check", adapterOf("cursor").residentToolIn("jawata-health_check: health_check"));
+        assertNull(adapterOf("cursor").residentToolIn("Run mcp_jawata-javata-dev_experience"), "Cursor's adapter read Antigravity's title");
+        assertNull(adapterOf("cursor").residentToolIn("other-inspect: inspect"), "a tool of another server was taken for ours");
+        assertEquals("find_references", adapterOf("antigravity").residentToolIn("Run mcp_jawata_find_references"));
+        assertNull(adapterOf("antigravity").residentToolIn("jawata-health_check: health_check"), "Antigravity's adapter read Cursor's title");
+        assertNull(adapterOf("antigravity").residentToolIn("Run mcp_fake_experience"), "a foreign server's tool was taken for ours");
 
         JsonNode own = json("{\"ServerName\":\"jawata-javata-dev\",\"ToolName\":\"experience\",\"Arguments\":{}}");
         JsonNode foreign = json("{\"ServerName\":\"someone-else\",\"ToolName\":\"experience\"}");
-        assertEquals("experience", AcpAdapter.of("antigravity").residentToolOf(own));
-        assertNull(AcpAdapter.of("antigravity").residentToolOf(foreign));
+        assertEquals("experience", adapterOf("antigravity").residentToolOf(own));
+        assertNull(adapterOf("antigravity").residentToolOf(foreign));
         for (String brain : List.of("claude-code", "cursor", "codex", "copilot", "some-unknown-brain")) {
-            assertNull(AcpAdapter.of(brain).residentToolOf(own), brain + " read Antigravity's raw input");
+            assertNull(adapterOf(brain).residentToolOf(own), brain + " read Antigravity's raw input");
         }
     }
 
     @Test
     @DisplayName("the model value of a display name: \"Haiku 5.5\" is \"haiku\" for claude-code, and a Cursor display name is passed as it is")
     void theModelValueOfADisplayName() {
-        assertEquals("haiku", AcpAdapter.of("claude-code").commandLineModel("Haiku 5.5"));
-        assertEquals("haiku", AcpAdapter.of("Claude-Code").commandLineModel("Haiku 5.5"), "the brain id is read ignoring case");
-        assertEquals("sonnet", AcpAdapter.of("claude-code").commandLineModel("sonnet"));
-        assertEquals("GPT 5.5 Fast", AcpAdapter.of("cursor").commandLineModel("GPT 5.5 Fast"));
-        assertEquals("Haiku 5.5", AcpAdapter.of("some-unknown-brain").commandLineModel("Haiku 5.5"));
+        assertEquals("haiku", adapterOf("claude-code").commandLineModel("Haiku 5.5"));
+        assertEquals("haiku", adapterOf("Claude-Code").commandLineModel("Haiku 5.5"), "the brain id is read ignoring case");
+        assertEquals("sonnet", adapterOf("claude-code").commandLineModel("sonnet"));
+        assertEquals("GPT 5.5 Fast", adapterOf("cursor").commandLineModel("GPT 5.5 Fast"));
+        assertEquals("Haiku 5.5", adapterOf("some-unknown-brain").commandLineModel("Haiku 5.5"));
         assertEquals("haiku", AcpBrainSession.commandLineModelIn("{}", "claude-code", "Haiku 5.5"));
         assertEquals("Haiku 5.5", AcpBrainSession.commandLineModelIn("{}", "cursor", "Haiku 5.5"));
     }
@@ -178,9 +184,9 @@ class AcpAdapterTest {
     @Test
     @DisplayName("the usage report's note names Claude's adapter only in Claude's adapter")
     void theUsageNoteNamesClaudesAdapterOnlyInClaudes() {
-        assertTrue(AcpAdapter.of("claude-code").usageNote().contains("Claude's adapter"));
+        assertTrue(adapterOf("claude-code").usageNote().contains("Claude's adapter"));
         for (String brain : OTHERS) {
-            assertFalse(AcpAdapter.of(brain).usageNote().contains("Claude"), brain);
+            assertFalse(adapterOf(brain).usageNote().contains("Claude"), brain);
         }
     }
 
@@ -188,10 +194,35 @@ class AcpAdapterTest {
     @DisplayName("the lookup answers each program's own adapter by its brain id, and a neutral one for any other id")
     void theLookupAnswersEachProgramsAdapter() {
         for (String brain : List.of("claude-code", "cursor", "antigravity", "codex", "copilot")) {
-            assertEquals(brain, AcpAdapter.of(brain).brain());
+            assertEquals(brain, adapterOf(brain).brain());
         }
-        assertEquals("", AcpAdapter.of("some-unknown-brain").brain(), "an unknown id gets the neutral adapter");
-        assertEquals("", AcpAdapter.of(null).brain());
+        assertEquals("", adapterOf("some-unknown-brain").brain(), "an unknown id gets the neutral adapter");
+        assertEquals("", adapterOf(null).brain());
+    }
+
+    @Test
+    @DisplayName("each brain holds its program's adapter, which names the program's id, and the script brain holds the neutral adapter (28h-bugfixes 2d, F1 M1)")
+    void everyBrainHoldsItsProgramsAdapter() {
+        assertEquals("claude-code", SeatHire.Brain.CLAUDE_CODE.adapter().brain());
+        assertEquals("cursor", SeatHire.Brain.CURSOR.adapter().brain());
+        assertEquals("antigravity", SeatHire.Brain.ANTIGRAVITY.adapter().brain());
+        assertEquals("codex", SeatHire.Brain.CODEX.adapter().brain());
+        assertEquals("copilot", SeatHire.Brain.COPILOT.adapter().brain());
+        assertSame(AcpAdapter.NEUTRAL, SeatHire.Brain.SCRIPT.adapter());
+        for (SeatHire.Brain program : SeatHire.Brain.programs()) {
+            assertSame(AcpAdapter.known().stream().filter(known -> known.brain().equals(program.adapter().brain())).findFirst().orElseThrow(),
+                program.adapter(), program + " holds an adapter that is not the one the known list holds");
+        }
+    }
+
+    @Test
+    @DisplayName("a session program built for each program id asks that program's adapter, and a program of an unknown id the neutral one")
+    void aSessionProgramAsksItsProgramsAdapter() {
+        for (SeatHire.Brain program : SeatHire.Brain.programs()) {
+            assertSame(program.adapter(), new AcpBrainSession.Program(List.of(), java.util.Map.of(), program.adapter().brain()).adapter(), program.toString());
+        }
+        assertSame(AcpAdapter.NEUTRAL, new AcpBrainSession.Program(List.of(), java.util.Map.of(), "some-unknown-brain").adapter());
+        assertSame(AcpAdapter.NEUTRAL, new AcpBrainSession.Program(List.of(), java.util.Map.of()).adapter());
     }
 
     @Test

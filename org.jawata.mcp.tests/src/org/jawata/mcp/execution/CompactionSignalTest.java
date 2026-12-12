@@ -35,19 +35,19 @@ class CompactionSignalTest {
             + "\"rawOutput\":{\"trigger\":\"manual\",\"preTokens\":265250,\"postTokens\":12154,\"durationMs\":11438},"
             + "\"_meta\":{\"claudeCode\":{\"toolName\":\"compact\"}}}");
 
-        assertEquals(Optional.of(true), AcpAdapter.of("claude-code").compactionIn(began));
-        assertEquals(Optional.of(false), AcpAdapter.of("claude-code").compactionIn(ended));
-        assertEquals(Optional.empty(), AcpAdapter.of("claude-code").compactionIn(sizes));
+        assertEquals(Optional.of(true), SeatHire.Brain.CLAUDE_CODE.adapter().compactionIn(began));
+        assertEquals(Optional.of(false), SeatHire.Brain.CLAUDE_CODE.adapter().compactionIn(ended));
+        assertEquals(Optional.empty(), SeatHire.Brain.CLAUDE_CODE.adapter().compactionIn(sizes));
     }
 
     @Test
     @DisplayName("the controls: an ordinary tool call, another brain's update and a message chunk are none of them a compaction")
     void nothingElseIsACompaction() throws Exception {
-        assertEquals(Optional.empty(), AcpAdapter.of("claude-code").compactionIn(update(
+        assertEquals(Optional.empty(), SeatHire.Brain.CLAUDE_CODE.adapter().compactionIn(update(
             "{\"sessionUpdate\":\"tool_call\",\"status\":\"in_progress\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Bash\"}}}")));
-        assertEquals(Optional.empty(), AcpAdapter.of("claude-code").compactionIn(update(
+        assertEquals(Optional.empty(), SeatHire.Brain.CLAUDE_CODE.adapter().compactionIn(update(
             "{\"sessionUpdate\":\"tool_call\",\"title\":\"Compact conversation\",\"status\":\"in_progress\"}")));
-        assertEquals(Optional.empty(), AcpAdapter.of("claude-code").compactionIn(update(
+        assertEquals(Optional.empty(), SeatHire.Brain.CLAUDE_CODE.adapter().compactionIn(update(
             "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"text\":\"compact\"},\"_meta\":{\"claudeCode\":{\"toolName\":\"compact\"}}}")));
     }
 

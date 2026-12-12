@@ -136,10 +136,9 @@ public final class DapServer {
             return;
         }
         ObjectNode call = JSON.createObjectNode().put("action", "launch");
-        if (arguments.has("classpath") || arguments.has("mainClass")) {
-            copy(arguments, "mainClass", call, "mainClass");
-            copy(arguments, "classpath", call, "classpath");
-        } else {
+        copy(arguments, "mainClass", call, "mainClass");
+        copy(arguments, "classpath", call, "classpath");
+        if (!call.has("mainClass") || !call.has("classpath")) {
             String refusal = takeFromProjectModel(arguments, call);
             if (refusal != null) {
                 refuse(requestSeq, "launch", refusal);
@@ -175,9 +174,10 @@ public final class DapServer {
     }
 
     /**
-     * Fills the launch's main class and classpath from the loaded project that the model holds for its program, or for its folder when it
-     * names no program. Exactly one class must qualify: the program's own class, or with no program the one class of that project that
-     * declares main.
+     * Fills the half of the launch that the call lacks, its main class or its classpath or both, from the loaded project that the model
+     * holds for its program, or for its folder when it names no program; a half the person typed is kept as typed (28hb-240). A missing
+     * main class is taken only when exactly one class qualifies: the program's own class, or with no program the one class of that project
+     * that declares main.
      *
      * @return the refusal, or null when the call now carries both
      */
@@ -192,18 +192,22 @@ public final class DapServer {
         if (held.isEmpty()) {
             return "no loaded project holds " + key + ": give the classpath and the main class, or load the project.";
         }
-        Path wanted = program.isEmpty() ? null : Path.of(program).toAbsolutePath().normalize();
-        java.util.List<String> qualifying = held.get().mainClasses().stream()
-            .filter(m -> wanted == null || m.source().toAbsolutePath().normalize().equals(wanted))
-            .map(DapProjectModel.MainClass::className).toList();
-        if (qualifying.isEmpty()) {
-            return "no class of the project declares main(String[]) in " + key + ": give the main class as mainClass.";
+        if (!call.has("mainClass")) {
+            Path wanted = program.isEmpty() ? null : Path.of(program).toAbsolutePath().normalize();
+            java.util.List<String> qualifying = held.get().mainClasses().stream()
+                .filter(m -> wanted == null || m.source().toAbsolutePath().normalize().equals(wanted))
+                .map(DapProjectModel.MainClass::className).toList();
+            if (qualifying.isEmpty()) {
+                return "no class of the project declares main(String[]) in " + key + ": give the main class as mainClass.";
+            }
+            if (qualifying.size() > 1) {
+                return "several classes declare main(String[]): " + String.join(", ", qualifying) + "; name one of them as mainClass.";
+            }
+            call.put("mainClass", qualifying.get(0));
         }
-        if (qualifying.size() > 1) {
-            return "several classes declare main(String[]): " + String.join(", ", qualifying) + "; name one of them as mainClass.";
+        if (!call.has("classpath")) {
+            call.put("classpath", held.get().classpath());
         }
-        call.put("mainClass", qualifying.get(0));
-        call.put("classpath", held.get().classpath());
         return null;
     }
 

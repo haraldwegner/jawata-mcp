@@ -155,7 +155,7 @@ public final class AcpBrainSession {
             return fromCatalogue;
         }
         // A session catalogue's value wins when one is held. With none held, the value is what the program's adapter makes of the name.
-        return AcpAdapter.of(brain).commandLineModel(named);
+        return SeatHire.Brain.named(brain).map(SeatHire.Brain::adapter).orElse(AcpAdapter.NEUTRAL).commandLineModel(named);
     }
 
     /**
@@ -231,7 +231,7 @@ public final class AcpBrainSession {
 
         /** The adapter of this program: the one place its rules are asked. */
         AcpAdapter adapter() {
-            return AcpAdapter.of(brain);
+            return SeatHire.Brain.named(brain).map(SeatHire.Brain::adapter).orElse(AcpAdapter.NEUTRAL);
         }
     }
 

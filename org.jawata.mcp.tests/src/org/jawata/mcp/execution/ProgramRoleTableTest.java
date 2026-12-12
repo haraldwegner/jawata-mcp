@@ -85,11 +85,11 @@ class ProgramRoleTableTest {
     @DisplayName("a seat that must not write: Claude Code's cell is RUN with its adapter's own words, Cursor and Antigravity are WARNED, Codex and Copilot are RUN, each with its own containment")
     void aSeatThatMustNotWriteFollowsEachProgramsOwnContainment() {
         AcpAdapter.Writes plan = new AcpAdapter.Writes(true, false, List.of(), "");
-        String claude = AcpAdapter.of("claude-code").writeContainment(new AcpAdapter.Writes(true, true, List.of(), "")).report();
-        String codex = AcpAdapter.of("codex").writeContainment(new AcpAdapter.Writes(false, false, List.of(), "read-only")).report();
-        String cursor = AcpAdapter.of("cursor").writeContainment(plan).report();
-        String copilot = AcpAdapter.of("copilot").writeContainment(plan).report();
-        String antigravity = AcpAdapter.of("antigravity").writeContainment(plan).report();
+        String claude = SeatHire.Brain.CLAUDE_CODE.adapter().writeContainment(new AcpAdapter.Writes(true, true, List.of(), "")).report();
+        String codex = SeatHire.Brain.CODEX.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), "read-only")).report();
+        String cursor = SeatHire.Brain.CURSOR.adapter().writeContainment(plan).report();
+        String copilot = SeatHire.Brain.COPILOT.adapter().writeContainment(plan).report();
+        String antigravity = SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(plan).report();
 
         assertAll(
             () -> assertEquals(State.RUN, TABLE.cell(SeatHire.Brain.CLAUDE_CODE, Role.MUST_NOT_WRITE).state()),

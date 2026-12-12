@@ -82,21 +82,21 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
                 new Start("claude-code-acp", List.of(), "npm install -g @zed-industries/claude-code-acp")),
             // 28h-bugfixes D3: Claude Code compacts a conversation at this many tokens, for the one process it is set in
             // (https://code.claude.com/docs/en/model-config.md#set-the-auto-compact-window); never its global settings file, which every agent reads
-            List.of(), "CLAUDE_CODE_AUTO_COMPACT_WINDOW"), "claude-code", "claude"),
+            List.of(), "CLAUDE_CODE_AUTO_COMPACT_WINDOW"), new ClaudeCodeAcpAdapter(), "claude-code", "claude"),
         CODEX(new ProgramFacts("Codex", "codex", "codex login", Set.of(Can.START_UNHELD_AGENTS),
-            List.of(new Start("codex-acp", List.of(), "npm install -g @zed-industries/codex-acp")), List.of(), ""), "codex"),
+            List.of(new Start("codex-acp", List.of(), "npm install -g @zed-industries/codex-acp")), List.of(), ""), new CodexAcpAdapter(), "codex"),
         CURSOR(new ProgramFacts("Cursor-Grok", "cursor-agent", "cursor-agent login", Set.of(Can.TAKE_A_MODEL, Can.CHANGE_CODE, Can.WRITE_UNHELD, Can.START_UNHELD_AGENTS),
-            List.of(), List.of("agent"), ""), "cursor", "cursor-agent"),
+            List.of(), List.of("agent"), ""), new CursorAcpAdapter(), "cursor", "cursor-agent"),
         COPILOT(new ProgramFacts("Copilot", "copilot", "copilot login", Set.of(Can.START_UNHELD_AGENTS),
-            List.of(new Start("copilot", List.of("--acp"), "npm install -g @github/copilot")), List.of(), ""), "copilot"),
+            List.of(new Start("copilot", List.of("--acp"), "npm install -g @github/copilot")), List.of(), ""), new CopilotAcpAdapter(), "copilot"),
         /** Google's Antigravity command-line agent, started over ACP as {@code agy acp}, or in print mode through {@link AntigravityDialect} (28h z54). */
         ANTIGRAVITY(new ProgramFacts("Antigravity", "agy", "agy acp --login", Set.of(Can.TAKE_A_MODEL, Can.WRITE_UNHELD, Can.START_UNHELD_AGENTS),
-            List.of(new Start("agy", List.of("acp"), "curl -fsSL https://antigravity.google/cli/install.sh | bash")), List.of(), ""), "antigravity", "agy"),
+            List.of(new Start("agy", List.of("acp"), "curl -fsSL https://antigravity.google/cli/install.sh | bash")), List.of(), ""), new AntigravityAcpAdapter(), "antigravity", "agy"),
         /**
          * Any executable, named by the seat's {@code script:} line — {@link ScriptDialect}, the
          * escape hatch for a CLI with no dialect of its own (S16-6). No program of its own, so no facts.
          */
-        SCRIPT(new ProgramFacts("Script", "", "", Set.of(), List.of(), List.of(), ""), "script");
+        SCRIPT(new ProgramFacts("Script", "", "", Set.of(), List.of(), List.of(), ""), AcpAdapter.NEUTRAL, "script");
 
         /** What a seat may ask of a brain, or what is known to be true of it. */
         public enum Can {
@@ -136,10 +136,12 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         }
 
         private final ProgramFacts program;
+        private final AcpAdapter adapter;
         private final List<String> spellings;
 
-        Brain(ProgramFacts program, String... spellings) {
+        Brain(ProgramFacts program, AcpAdapter adapter, String... spellings) {
             this.program = program;
+            this.adapter = adapter;
             this.spellings = List.of(spellings);
         }
 
@@ -204,6 +206,11 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
                 }
             }
             return Optional.empty();
+        }
+
+        /** What this program's adapter says about how it speaks ACP and what holds its writes back; the neutral adapter for the script seat's own executable. */
+        public AcpAdapter adapter() {
+            return adapter;
         }
     }
 
@@ -514,5 +521,13 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
 
     public SeatHire(String seat, Brain brain, String model, List<String> tools, HiredBrain.Ceilings ceilings, String stance, List<String> answerGates, boolean enabled, String script, boolean acceptsUncontainedWrites, List<String> activities, String command, String launchModel, String effort) {
         this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, activities, command, launchModel, effort, 0L);
+    }
+
+    public AcpAdapter.Writes writes() {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    public ProgramRoleTable.Cell onItsProgram() {
+        throw new UnsupportedOperationException("not implemented");
     }
 }

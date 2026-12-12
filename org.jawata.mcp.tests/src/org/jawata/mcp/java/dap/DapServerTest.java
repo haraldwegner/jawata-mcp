@@ -186,7 +186,7 @@ class DapServerTest {
 
         JsonNode response = responseTo(1);
         assertFalse(response.path("success").asBoolean());
-        assertTrue(response.path("message").asText().contains("launch needs a classpath."), response.toString());
+        assertTrue(response.path("message").asText().contains("the launch names neither a program nor a folder, so no loaded project can be named for it: give the classpath and the main class."), response.toString());
         assertFalse(turn.personIsDebugging());
     }
 

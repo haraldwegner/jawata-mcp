@@ -25,7 +25,7 @@ class AcpAdapterWritesTest {
     @Test
     @DisplayName("Claude's dialect answers what Claude's adapter answers, for a read-only and a writing hire, with and without the resident and with a read-only built-in")
     void claudesDialectAnswersWhatItsAdapterAnswers() {
-        AcpAdapter claude = AcpAdapter.of("claude-code");
+        AcpAdapter claude = SeatHire.Brain.CLAUDE_CODE.adapter();
         List<String> readers = ClaudeCodeDialect.READ_ONLY_BUILT_INS;
         assertEquals(claude.writeContainment(new AcpAdapter.Writes(true, true, List.of(), "")),
             new ClaudeCodeDialect("claude", 0, null, true, SELF).writeContainment());
@@ -43,16 +43,16 @@ class AcpAdapterWritesTest {
     @DisplayName("Cursor's, Copilot's, Codex's and Antigravity's dialects answer what their adapters answer")
     void theOtherDialectsAnswerWhatTheirAdaptersAnswer() {
         for (boolean readOnly : List.of(true, false)) {
-            assertEquals(AcpAdapter.of("cursor").writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), "")),
+            assertEquals(SeatHire.Brain.CURSOR.adapter().writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), "")),
                 new CursorDialect("cursor", readOnly, null).writeContainment(), "cursor " + readOnly);
-            assertEquals(AcpAdapter.of("copilot").writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), "")),
+            assertEquals(SeatHire.Brain.COPILOT.adapter().writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), "")),
                 new CopilotDialect("copilot", true, List.of(), readOnly).writeContainment(), "copilot " + readOnly);
         }
         for (String sandbox : List.of("read-only", "workspace-write")) {
-            assertEquals(AcpAdapter.of("codex").writeContainment(new AcpAdapter.Writes(false, false, List.of(), sandbox)),
+            assertEquals(SeatHire.Brain.CODEX.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), sandbox)),
                 new CodexDialect("codex", sandbox).writeContainment(), "codex " + sandbox);
         }
-        assertEquals(AcpAdapter.of("antigravity").writeContainment(new AcpAdapter.Writes(false, false, List.of(), "")),
+        assertEquals(SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), "")),
             new AntigravityDialect(null, null).writeContainment());
     }
 
@@ -60,21 +60,21 @@ class AcpAdapterWritesTest {
     @DisplayName("the answers are the programs' own: Claude's read-only hire with the resident is bounded by a mechanism, Antigravity's is not bounded, and no answer is empty")
     void theAnswersAreEachProgramsOwn() {
         assertEquals(WriteContainment.Basis.MECHANISM,
-            AcpAdapter.of("claude-code").writeContainment(new AcpAdapter.Writes(true, true, List.of(), "")).basis());
+            SeatHire.Brain.CLAUDE_CODE.adapter().writeContainment(new AcpAdapter.Writes(true, true, List.of(), "")).basis());
         assertEquals(WriteContainment.Basis.NONE,
-            AcpAdapter.of("antigravity").writeContainment(new AcpAdapter.Writes(false, false, List.of(), "")).basis());
+            SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), "")).basis());
         assertEquals(WriteContainment.Basis.MECHANISM,
-            AcpAdapter.of("codex").writeContainment(new AcpAdapter.Writes(false, false, List.of(), "read-only")).basis());
+            SeatHire.Brain.CODEX.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), "read-only")).basis());
         assertEquals(WriteContainment.Basis.INSTRUCTION,
-            AcpAdapter.of("cursor").writeContainment(new AcpAdapter.Writes(true, false, List.of(), "")).basis());
+            SeatHire.Brain.CURSOR.adapter().writeContainment(new AcpAdapter.Writes(true, false, List.of(), "")).basis());
     }
 
     @Test
     @DisplayName("the five adapters answer who can have their own editors withheld by a session option: claude-code yes, the others no")
     void whoCanWithholdOwnEditors() {
-        assertTrue(AcpAdapter.of("claude-code").canWithholdOwnEditors());
+        assertTrue(SeatHire.Brain.CLAUDE_CODE.adapter().canWithholdOwnEditors());
         for (String brain : List.of("cursor", "antigravity", "codex", "copilot", "some-unknown-brain")) {
-            assertFalse(AcpAdapter.of(brain).canWithholdOwnEditors(), brain);
+            assertFalse(SeatHire.Brain.named(brain).map(SeatHire.Brain::adapter).orElse(AcpAdapter.NEUTRAL).canWithholdOwnEditors(), brain);
         }
     }
 
