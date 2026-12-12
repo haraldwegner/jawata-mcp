@@ -124,7 +124,7 @@ public final class DapFace implements RoutedFace {
             throw new IllegalStateException("this host debugs the person's programs itself");
         }
         CallerIdentity caller = CallerIdentity.editor("dap-" + connections.incrementAndGet());
-        DapServer server = new DapServer(attached.tools(), caller, out, turn, this::sourceOf);
+        DapServer server = new DapServer(attached.tools(), caller, out, turn, this::sourceOf, new EngineDapProjectModel(model));
         return new MessageRoute.Session() {
             @Override
             public void receive(JsonRpcMessage message) {
@@ -136,5 +136,10 @@ public final class DapFace implements RoutedFace {
                 server.closed();
             }
         };
+    }
+
+    DapFace(Supplier<Instruments> instruments, Supplier<IJdtService> model) {
+        this.instruments = instruments;
+        this.model = model;
     }
 }

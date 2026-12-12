@@ -63,7 +63,7 @@ class ProgramRoleTableLiveTest {
 
     @BeforeEach
     void makeTheThrowawayFolder() throws Exception {
-        assumeTrue(!HostOS.current().isWindows(), "a live hire is started from a POSIX shell here");
+        assumeTrue(!HostOS.current().isWindows(), "the fixture is a POSIX shell; the Windows path has no equivalent one-liner");
         folder = Files.createTempDirectory("jawata-live-");
         store = H2ExperienceStore.openMemory();
         events = new LearnerEventStore(store);
@@ -137,9 +137,84 @@ class ProgramRoleTableLiveTest {
     }
 
     private ToolResponse liveHire(SeatHire.Brain program, Role role, String model) throws Exception {
-        // OPEN (2d-engine-3, instruction 3): the real hire is not written yet. The forked test JVM has PATH null, so neither the program nor the
-        // node it runs on is found from here; the live cells stay open until a runner that passes the user's PATH on is used.
-        assumeTrue(false, "a live hire of " + program.label() + " as " + role.word() + " is not started from this runner yet");
-        return null;
+        // the real program, started by the engine's own host with the PATH of the shell that runs this class (build/run-class.sh)
+        String used = model == null ? "auto" : model;
+        Path seat = Files.createTempFile(folder, "seat-", ".md");
+        Files.writeString(seat, "---\nname: " + role.word() + "\nbrain: " + program.label() + "\nmodel: " + used + "\nkind: code\neffort: medium\n"
+            + "tools: [" + String.join(", ", role.tools()) + "]\ngates: []\nttl_secs: 900\nmax_iterations: 1\ncost_budget_usd: 2.0\nmax_tool_steps: 80\n---\n"
+            + "You are the " + role.word() + " seat.\n");
+        HireTool hire = new LiveHire(HostProcesses.system(), artifacts, plans, () -> events, ProgramRoleTableLiveTest::gateRegistry,
+            () -> new SelfEndpoint("http://127.0.0.1:1/mcp", "test-token"), role.word() + "=" + program.label() + "/" + used);
+        JsonNode arguments = JSON.createObjectNode()
+            .put("hirer", "chief-engineer")
+            .put("seat", role.word())
+            .put("seatFile", seat.toString())
+            .put("brief", PROMPT)
+            .put("task", "answering one word")
+            .put("workingDirectory", folder.toString())
+            .set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "compile_workspace").set("arguments", JSON.createObjectNode())));
+        ToolResponse response = hire.execute(arguments);
+        long until = System.nanoTime() + 8_000_000_000L;
+        while (System.nanoTime() < until && HireRegistry.shared().nameOf(role.word(), PROMPT).isPresent()) {
+            Thread.sleep(20);
+        }
+        return response;
+    }
+
+    /** The synchronous hire of ProgramRoleTableHireTest, on this class's registry. */
+    private static final class LiveHire extends HireTool {
+
+        LiveHire(HostProcesses host, RuntimeArtifactStore artifacts, PlanLedger plans, java.util.function.Supplier<LearnerEventStore> journal,
+                java.util.function.Supplier<ToolRegistry> registry, java.util.function.Supplier<SelfEndpoint> self, String choice) {
+            super(host, artifacts, plans, journal, registry, self, () -> null, () -> settingsHolding(choice), null, () -> null);
+        }
+
+        @Override
+        public ToolResponse execute(JsonNode arguments) {
+            return runAndKeep(arguments, new HireCall(arguments, CallerIdentity.serving()));
+        }
+    }
+
+    private static EngineSettings settingsHolding(String choice) {
+        return key -> {
+            if (SettingKeys.SEATS_BRAINS.name().equals(key)) {
+                return Optional.of(choice);
+            }
+            if (HireTool.BRAINS_SETTING.equals(key)) {
+                return Optional.of(REGISTRY);
+            }
+            return Optional.empty();
+        };
+    }
+
+    /** The gate the hire's step calls: a fixture answering no errors, so the hire has the step a plan needs; the brain is the real program. */
+    private static ToolRegistry gateRegistry() {
+        ToolRegistry gates = new ToolRegistry();
+        gates.register(new CleanGate());
+        return gates;
+    }
+
+    /** The one gate the hire's step calls, answering no errors. */
+    private static final class CleanGate implements Tool {
+
+        @Override
+        public String getName() {
+            return "compile_workspace";
+        }
+
+        @Override
+        public String getDescription() {
+            return "a gate fixture";
+        }
+
+        @Override
+        public Map<String, Object> getInputSchema() {
+            return Map.of("type", "object", "properties", Map.of());
+        }
+
+        @Override
+        public ToolResponse execute(JsonNode arguments) {
+            return ToolResponse.success(Map.of("errorCount", 0));
+        }
     }
 }

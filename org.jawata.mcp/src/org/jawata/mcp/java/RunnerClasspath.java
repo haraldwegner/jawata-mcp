@@ -113,6 +113,19 @@ public final class RunnerClasspath {
             return Assembled.refused(e.getMessage());
         }
 
+        Assembled own = projectClasspath(project);
+        if (own.isRefused()) {
+            return own;
+        }
+
+        List<Path> cp = new ArrayList<>(tools);
+        cp.addAll(resourceRoots);
+        cp.addAll(own.classpath);
+        return Assembled.of(cp);
+    }
+
+    /** The project's own runtime classpath: its output and dependencies, without the dist's tool jars. */
+    public static Assembled projectClasspath(IJavaProject project) {
         Set<Path> projectCp = new LinkedHashSet<>();
         try {
             IRuntimeClasspathEntry[] unresolved =
@@ -141,11 +154,7 @@ public final class RunnerClasspath {
             return Assembled.refused("The project resolved to an EMPTY runtime classpath — "
                 + "no compiled output to run tests against.");
         }
-
-        List<Path> cp = new ArrayList<>(tools);
-        cp.addAll(resourceRoots);
-        cp.addAll(projectCp);
-        return Assembled.of(cp);
+        return Assembled.of(new ArrayList<>(projectCp));
     }
 
     /**

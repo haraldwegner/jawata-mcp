@@ -13,6 +13,10 @@ import java.util.function.BooleanSupplier;
 
 import org.jawata.mcp.engine.ToolCalls;
 import org.jawata.mcp.engine.ToolNotFoundException;
+import org.jawata.mcp.field.ClientDirectory;
+import org.jawata.mcp.field.FieldEvent;
+import org.jawata.mcp.field.FieldPile;
+import org.jawata.mcp.field.FieldRecorder;
 import org.jawata.mcp.fixtures.TestProjectHelper;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
@@ -27,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -161,5 +166,66 @@ class DapServerLiveTest {
 
         assertTrue(answerTo(send("disconnect", null)).path("success").asBoolean());
         assertFalse(turn.personIsDebugging(), "the turn is the agent's again");
+    }
+
+    @Test
+    @DisplayName("one debug session adds rows to the field recording: the rows it adds are counted in total, among the debug rows and among the wait rows")
+    void oneDebugSessionAddsThisManyRowsToTheFieldRecording(@TempDir Path recordingFolder) throws Exception {
+        FieldPile pile = new FieldPile(recordingFolder);
+        FieldRecorder recorder = new FieldRecorder(pile, new ClientDirectory(), "test");
+        JdtServiceImpl service = helper.loadProjectCopy("debug-target");
+        DebugTool tool = new DebugTool(() -> service, sessions, new RuntimeArtifactStore(Files.createTempDirectory("jawata-dap-count-")), null, turn);
+        ToolCalls recorded = new ToolCalls() {
+            @Override
+            public ToolResponse callTool(String name, JsonNode arguments, CallerIdentity caller) throws ToolNotFoundException {
+                long started = System.nanoTime();
+                ToolResponse response = caller.speaking(() -> tool.execute(arguments));
+                recorder.onCall("dap-live", name, arguments, response, (System.nanoTime() - started) / 1_000_000L);
+                return response;
+            }
+
+            @Override
+            public List<Map<String, Object>> getToolDefinitions() {
+                return List.of();
+            }
+        };
+        server.closed();
+        server = new DapServer(recorded, CallerIdentity.editor("dap-live"), message -> said.add(message.getParams()), turn, className -> java.util.Optional.empty());
+
+        send("initialize", JSON.createObjectNode().put("adapterID", "jawata"));
+        ObjectNode launch = JSON.createObjectNode().put("mainClass", "com.example.debug.DebugTarget").put("classpath", classes.toString());
+        assertTrue(answerTo(send("launch", launch)).path("success").asBoolean(), said.toString());
+        assertTrue(turn.personIsDebugging(), "the turn is the person's while the program runs");
+
+        ObjectNode breakpoints = JSON.createObjectNode();
+        breakpoints.putObject("source").put("path", source.toString());
+        breakpoints.putArray("breakpoints").addObject().put("line", THE_SEAM);
+        JsonNode armed = answerTo(send("setBreakpoints", breakpoints)).path("body").path("breakpoints").path(0);
+        assertEquals(THE_SEAM, armed.path("line").asInt());
+
+        send("configurationDone", null);
+        assertTrue(waitUntil(() -> stops() >= 1), "the breakpoint never stopped the program: " + said);
+        JsonNode stopped = said.stream().filter(m -> "stopped".equals(m.path("event").asText())).findFirst().orElseThrow();
+        long thread = stopped.path("body").path("threadId").asLong();
+
+        JsonNode stack = answerTo(send("stackTrace", JSON.createObjectNode().put("threadId", thread))).path("body").path("stackFrames");
+        int frame = stack.path(0).path("id").asInt();
+        JsonNode scopes = answerTo(send("scopes", JSON.createObjectNode().put("frameId", frame))).path("body").path("scopes");
+        answerTo(send("variables", JSON.createObjectNode().put("variablesReference", scopes.path(0).path("variablesReference").asInt())));
+        answerTo(send("variables", JSON.createObjectNode().put("variablesReference", scopes.path(1).path("variablesReference").asInt())));
+        answerTo(send("evaluate", JSON.createObjectNode().put("expression", "iteration + 5").put("frameId", frame)));
+
+        send("next", JSON.createObjectNode().put("threadId", thread));
+        assertTrue(waitUntil(() -> stops() >= 2), "the step never stopped: " + said);
+        answerTo(send("stackTrace", JSON.createObjectNode().put("threadId", thread)));
+        assertTrue(answerTo(send("disconnect", null)).path("success").asBoolean());
+
+        List<FieldEvent> rows = pile.fold();
+        long debugRows = rows.stream().filter(r -> r.shapeKey().startsWith("debug")).count();
+        long waitRows = rows.stream().filter(r -> r.shapeKey().contains("wait")).count();
+        String report = "rows added=" + rows.size() + " debug rows=" + debugRows + " wait rows=" + waitRows
+            + " shapes=" + rows.stream().map(FieldEvent::shapeKey).collect(java.util.stream.Collectors.toList());
+        long launchRows = rows.stream().filter(r -> r.shapeKey().startsWith("debug/launch")).count();
+        assertTrue(launchRows >= 1, "at least 1 launch row: " + report);
     }
 }
