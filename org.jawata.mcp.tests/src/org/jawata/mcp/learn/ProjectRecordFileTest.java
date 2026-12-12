@@ -161,9 +161,9 @@ class ProjectRecordFileTest {
         sprint.addStage("1.4", "", "A", "from the plan", "", true, "");
         sprint.addStage("1.5", "1.4", "B", "from the plan", "", true, "");
         sprint.addStage("1.6", "1.5", "C", "from the plan", "", true, "");
-        boolean first = record.releaseOrder(Channel.HOST, "28i", "1.5").applied();
+        boolean first = record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.parse("2026-12-12T10:00:00Z")).applied();
         boolean used = record.useReleaseOrder();
-        boolean second = record.releaseOrder(Channel.HOST, "28i", "1.4").applied();
+        boolean second = record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.parse("2026-12-12T11:00:00Z")).applied();
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
@@ -175,9 +175,11 @@ class ProjectRecordFileTest {
             () -> assertEquals(record.givenOrders(), restored.givenOrders()),
             () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.USED, restored.givenOrders().get(0).state()),
             () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, restored.givenOrders().get(1).state()),
-            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.VIEW, restored.givenOrders().get(1).how()),
-            () -> assertTrue(restored.released("28i", "1.5"), "the used order of 1.5 releases it"),
-            () -> assertTrue(restored.released("28i", "1.4"), "the open order of 1.4 releases it"),
+            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, restored.givenOrders().get(1).how()),
+            () -> assertEquals("1.4", restored.givenOrders().get(0).stage(), "the first order binds to the barrier, the first release stage"),
+            () -> assertEquals("1.5", restored.givenOrders().get(1).stage(), "the second order binds to the barrier then, the next release stage"),
+            () -> assertTrue(restored.released("28i", "1.4"), "the used order of 1.4 releases it"),
+            () -> assertTrue(restored.released("28i", "1.5"), "the open order of 1.5 releases it"),
             () -> assertFalse(restored.released("28i", "1.6"), "no order is bound to 1.6"));
     }
 

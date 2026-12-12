@@ -157,7 +157,7 @@ class ProjectRecordResumableTest {
         Run run = new Run();
 
         boolean beforeTheOrder = record.resumable(run);
-        boolean ordered = record.releaseOrder(Channel.HOST, "28j", "S").applied();
+        boolean ordered = record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
         boolean afterTheOrder = record.resumable(run);
 
         assertAll(
@@ -181,16 +181,16 @@ class ProjectRecordResumableTest {
         Run run = new Run();
 
         boolean beforeTheOrder = record.resumable(run);
-        boolean ordered = record.releaseOrder(Channel.HOST, "28j", "2").applied();
+        boolean ordered = record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
         boolean pastTheRow = record.resumable(run);
         boolean ended = record.endReleaseOrder("a red gate");
         boolean afterTheEnd = record.resumable(run);
-        boolean orderedAgain = record.releaseOrder(Channel.HOST, "28j", "2").applied();
+        boolean orderedAgain = record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
         boolean afterTheNewOrder = record.resumable(run);
 
         assertAll(
             () -> assertFalse(beforeTheOrder, "stage 1 is finished and the release row of stage 2 has no order: stage 3 lies after the barrier"),
-            () -> assertTrue(ordered, "the view's order was refused"),
+            () -> assertTrue(ordered, "his order was refused"),
             () -> assertFalse(pastTheRow, "the order of stage 2 is only open, not used: the run stops at its release row (D7), stage 3 does not count"),
             () -> assertTrue(ended, "the open order was not ended"),
             () -> assertFalse(afterTheEnd, "an ended order does not release stage 2: the run is barred at its row again"),

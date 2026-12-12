@@ -138,7 +138,7 @@ class ProjectRecordPublishTest {
         record.publishTo(publisher);
         String before = Files.readString(controlFile());
 
-        assertTrue(sprint.chooseRelease(Channel.HOST, "1.4", true));
+        assertTrue(sprint.chooseRelease(Channel.HOST, "1.4", true).applied());
 
         assertEquals(List.of("stage 1.4 release chosen: yes"), publisher.messages);
         assertEquals(Files.readString(controlFile()), publisher.fileTexts.get(0), "the file was saved before the publisher was called");
@@ -155,7 +155,7 @@ class ProjectRecordPublishTest {
         record.publishTo(publisher);
         String before = Files.readString(controlFile());
 
-        assertTrue(sprint.removeStage(Channel.HOST, "1.4"));
+        assertTrue(sprint.removeStage(Channel.HOST, "1.4").applied());
 
         assertEquals(List.of("stage 1.4 removed"), publisher.messages);
         assertEquals(Files.readString(controlFile()), publisher.fileTexts.get(0), "the file was saved before the publisher was called");

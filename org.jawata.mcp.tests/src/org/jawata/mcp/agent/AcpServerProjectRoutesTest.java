@@ -309,8 +309,8 @@ class AcpServerProjectRoutesTest {
     }
 
     @Test
-    @DisplayName("release_order sent over the route from the person's channel with a sprint and a stage opens one OPEN order bound to that stage and answers ok")
-    void releaseOrderOverTheRouteOpensTheOrderOfTheStage() {
+    @DisplayName("release_order sent over the route from the person's channel is answered ok false as an unknown command, listing his commands, and opens no order")
+    void releaseOrderOverTheRouteIsRefusedAsUnknownAndOpensNoOrder() {
         ProjectRecord record = recordWithOneStage();
         ObjectNode chosen = JSON.createObjectNode().put("sprint", "28j").put("stage", "1");
         assertTrue(record.command(Channel.HOST, "mark", chosen).path("ok").asBoolean());
@@ -320,23 +320,24 @@ class AcpServerProjectRoutesTest {
         server.receive(markRequest(13, "release_order"), Channel.HOST);
 
         JsonNode result = answerTo(13).path("result");
-        assertTrue(result.path("ok").asBoolean(), result.toString());
-        org.jawata.mcp.learn.ReleaseOrder order = record.releaseOrder().orElseThrow();
-        assertEquals("28j", order.sprint());
-        assertEquals("1", order.stage());
-        assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, order.state());
+        assertFalse(result.path("ok").asBoolean(true), result.toString());
+        assertTrue(result.path("refused").asText().startsWith("no command named release_order; his commands are "), result.toString());
+        assertFalse(result.path("refused").asText().replace("no command named release_order", "").contains("release_order"), result.toString());
+        assertTrue(record.releaseOrder().isEmpty(), "an order was opened");
     }
 
     @Test
-    @DisplayName("release_order sent over the route still answers a plain answer with ok, not a refusal of an unknown name")
-    void releaseOrderOverTheRouteAnswersAsBefore() {
-        AcpServer server = serverOver(recordWithOneStage());
+    @DisplayName("release_order sent over the route from a channel that is not the person's is refused and opens no order")
+    void releaseOrderOverTheRouteFromAnotherChannelOpensNoOrder() {
+        ProjectRecord record = recordWithOneStage();
+        AcpServer server = serverOver(record);
 
-        server.receive(markRequest(14, "release_order"), Channel.HOST);
+        server.receive(markRequest(14, "release_order"), Channel.BRAIN);
 
         JsonNode result = answerTo(14).path("result");
-        assertTrue(result.has("ok"), result.toString());
-        assertFalse(result.path("refused").asText().contains("no command named"), result.toString());
+        assertFalse(result.path("ok").asBoolean(true), result.toString());
+        assertFalse(result.path("refused").asText().isEmpty(), result.toString());
+        assertTrue(record.releaseOrder().isEmpty(), "an order was opened");
     }
 
     @Test

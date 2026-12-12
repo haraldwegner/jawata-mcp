@@ -87,8 +87,8 @@ class ProjectRecordTest {
 
         assertFalse(sprint.mark(Channel.BRAIN, "2"));
         assertFalse(sprint.unmark(Channel.BRAIN, "1"));
-        assertFalse(sprint.chooseRelease(Channel.BRAIN, "2", true));
-        assertFalse(sprint.removeStage(Channel.BRAIN, "2"));
+        assertFalse(sprint.chooseRelease(Channel.BRAIN, "2", true).applied());
+        assertFalse(sprint.removeStage(Channel.BRAIN, "2").applied());
 
         assertFalse(sprint.stage("2").orElseThrow().toDo().marked());
         assertTrue(sprint.stage("1").orElseThrow().toDo().marked());
@@ -106,9 +106,9 @@ class ProjectRecordTest {
         assertEquals(new ProjectRecord.ToDo(true, NOW), sprint.stage("1").orElseThrow().toDo());
         assertTrue(sprint.unmark(Channel.HOST, "1"));
         assertEquals(new ProjectRecord.ToDo(false, NOW), sprint.stage("1").orElseThrow().toDo());
-        assertTrue(sprint.chooseRelease(Channel.HOST, "2", true));
+        assertTrue(sprint.chooseRelease(Channel.HOST, "2", true).applied());
         assertEquals(new ProjectRecord.ReleaseChoice(true, NOW), sprint.stage("2").orElseThrow().releaseChoice().orElseThrow());
-        assertTrue(sprint.removeStage(Channel.HOST, "3"));
+        assertTrue(sprint.removeStage(Channel.HOST, "3").applied());
 
         assertEquals(List.of("1", "2"), idsOf(sprint));
         assertEquals(List.of(new ProjectRecord.Removal("3", NOW)), sprint.removed());
@@ -125,8 +125,8 @@ class ProjectRecordTest {
         assertFalse(sprint.stage("2").orElseThrow().getsRelease());
         assertEquals(List.of(new ReleaseStage("1")), sprint.releaseStages());
 
-        sprint.chooseRelease(Channel.HOST, "1", false);
         sprint.chooseRelease(Channel.HOST, "2", true);
+        sprint.chooseRelease(Channel.HOST, "1", false);
 
         assertFalse(sprint.stage("1").orElseThrow().getsRelease());
         assertTrue(sprint.stage("2").orElseThrow().getsRelease());

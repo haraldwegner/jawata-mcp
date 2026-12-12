@@ -98,6 +98,13 @@ public final class ProjectSnapshot {
                     }
                 }
             }
+            // Where his release word binds: the barrier stage the record names, or the json null when every release stage is released.
+            Optional<ProjectRecord.Attachment> barrier = record.barrierStage();
+            if (barrier.isPresent()) {
+                snapshot.putObject("releaseWordBindsTo").put("sprint", barrier.get().sprint()).put("stage", barrier.get().stage());
+            } else {
+                snapshot.putNull("releaseWordBindsTo");
+            }
             List<PlanId> loose = record.notAttached();
             ObjectNode notYet = snapshot.putObject("notInTheRecordYet");
             notYet.put("count", loose.size());

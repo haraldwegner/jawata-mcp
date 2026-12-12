@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * 1.4b-4: his commands (mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, release_order) are given on
+ * 1.4b-4: his commands (mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage) are given on
  * the person's channel; the {@code project} tool, which an agent calls, refuses each of them naming it as his command and applies none.
  */
 class ProjectToolHostOnlyTest {
@@ -28,7 +28,7 @@ class ProjectToolHostOnlyTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "release_order");
+        "close_plan", "remove_stage");
 
     @TempDir
     Path scratch;
@@ -41,7 +41,7 @@ class ProjectToolHostOnlyTest {
             + "\"origin\":\"from the plan\",\"releaseAdvice\":\"yes\"}"));
         assertTrue(record.command(Channel.HOST, "mark", JSON.readTree("{\"sprint\":\"28j\",\"stage\":\"1.4\"}")).path("ok").asBoolean());
         assertTrue(record.command(Channel.HOST, "release_yes", JSON.readTree("{\"sprint\":\"28j\",\"stage\":\"1.4\"}")).path("ok").asBoolean());
-        assertTrue(record.command(Channel.HOST, "release_order", JSON.readTree("{\"sprint\":\"28j\",\"stage\":\"1.4\"}")).path("ok").asBoolean());
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied());
         return record;
     }
 
@@ -60,7 +60,7 @@ class ProjectToolHostOnlyTest {
     }
 
     @Test
-    @DisplayName("each of his nine commands called through the project tool is refused naming it as his command, and the record is equal before and after")
+    @DisplayName("each of his eight commands called through the project tool is refused naming it as his command, and the record is equal before and after")
     void eachOfHisCommandsIsRefusedAndTheRecordIsUnchanged() throws IOException {
         ProjectRecord record = recordWithHisWork();
         String before = held(record);
@@ -92,5 +92,33 @@ class ProjectToolHostOnlyTest {
             assertTrue(description.contains(command), "the description does not name his command " + command);
             assertTrue(actionText.contains(command), "the action parameter does not name his command " + command);
         }
+    }
+
+    @Test
+    @DisplayName("neither the tool's description nor its action parameter names release_order, and its action enum does not list it")
+    void theToolTextDoesNotNameTheDeletedCommand() {
+        ProjectTool tool = new ProjectTool(() -> null, null, ProjectRecord.inMemory());
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> properties = (java.util.Map<String, Object>) tool.getInputSchema().get("properties");
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> action = (java.util.Map<String, Object>) properties.get("action");
+
+        assertFalse(tool.getDescription().contains("release_order"), "the description still names release_order");
+        assertFalse(((String) action.get("description")).contains("release_order"), "the action parameter still names release_order");
+        assertFalse(((List<?>) action.get("enum")).contains("release_order"), "the action enum still lists release_order");
+    }
+
+    @Test
+    @DisplayName("an agent calling the project tool with the action release_order is answered as an unknown action and opens no order")
+    void anAgentsReleaseOrderCallOpensNoOrder() throws IOException {
+        ProjectRecord record = ProjectRecord.inMemory();
+        record.addSprint("28j").addStage("1.4", "", "T", "from the plan", "", true, "");
+
+        ToolResponse answer = new ProjectTool(() -> null, null, record).execute(JSON.readTree("{\"action\":\"release_order\",\"sprint\":\"28j\",\"stage\":\"1.4\"}"));
+
+        assertFalse(answer.isSuccess());
+        assertTrue(answer.getError().getMessage().contains("Unknown action 'release_order'"), answer.getError().getMessage());
+        assertTrue(record.givenOrders().isEmpty());
+        assertTrue(record.history().isEmpty());
     }
 }

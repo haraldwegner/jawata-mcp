@@ -25,7 +25,7 @@ class ProjectRecordReleaseRefusalTest {
     private static ProjectRecord recordShipping(List<String> repositories) {
         ProjectRecord record = ProjectRecord.inMemory();
         assertTrue(record.addSprint("s1").addStage("st1", "", "title", "origin", "", true, "", repositories), "CONTROL: the stage was not added");
-        assertTrue(record.releaseOrder(Channel.HOST, "s1", "st1").applied(), "CONTROL: the order was not opened");
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, Instant.parse("2026-12-12T10:00:00Z")).applied(), "CONTROL: the order was not opened");
         return record;
     }
 

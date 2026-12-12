@@ -189,7 +189,7 @@ class TurnBoundaryResumableTest {
         ProjectRecord record = aReleaseBeforeMarkedWork();
         PrincipalSession session = plain("res-10");
         session.startRun();
-        record.releaseOrder(Channel.HOST, "28j", "S");
+        record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now());
         boolean used = record.useReleaseOrder();
 
         TurnBoundary.Verdict verdict = boundary(() -> record).atTurnEnd(session);

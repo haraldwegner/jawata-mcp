@@ -423,20 +423,28 @@ public final class ProjectRecord {
         }
 
         /** Records whether the stage gets a release. Only {@link Channel#HOST}. */
-        public boolean chooseRelease(Channel from, String stageId, boolean release) {
+        public Answer chooseRelease(Channel from, String stageId, boolean release) {
             synchronized (ProjectRecord.this) {
+                Answer kept = release ? null : keptAsTheLastRelease(from, stageId);
+                if (kept != null) {
+                    return kept;
+                }
                 boolean done = decide(from, stageId, stage -> stage.releaseChoice = new ReleaseChoice(release, clock.instant()));
                 if (done) {
                     recorded(release ? "release_yes" : "release_no", stageArguments(stageId), from);
                     publish("stage " + stageId + " release chosen: " + (release ? "yes" : "no"));
                 }
-                return done;
+                return answered(from, release ? "release_yes" : "release_no", stageId, done);
             }
         }
 
         /** Removes the stage; the plans that hung under it are not attached any more. Only {@link Channel#HOST}. */
-        public boolean removeStage(Channel from, String stageId) {
+        public Answer removeStage(Channel from, String stageId) {
             synchronized (ProjectRecord.this) {
+                Answer kept = keptAsTheLastRelease(from, stageId);
+                if (kept != null) {
+                    return kept;
+                }
                 boolean done = decide(from, stageId, stage -> {
                     stages.remove(stage);
                     renumber();
@@ -447,8 +455,20 @@ public final class ProjectRecord {
                     recorded("remove_stage", stageArguments(stageId), from);
                     publish("stage " + stageId + " removed");
                 }
-                return done;
+                return answered(from, "remove_stage", stageId, done);
             }
+        }
+
+        /**
+         * What a decision of the person on one stage answered: applied when it was done; else refused with the words of the command that
+         * arrived on another channel than his, or, on his channel, with the words that the stage is not in the sprint.
+         */
+        private Answer answered(Channel from, String command, String stageId, boolean done) {
+            if (done) {
+                return new Answer(true, "");
+            }
+            String refusal = hisCommandOnly(command, from);
+            return new Answer(false, refusal != null ? refusal : "no stage " + stageId + " in sprint " + name);
         }
 
         /** The arguments of a command on one stage of this sprint, as the history keeps them. */
@@ -494,6 +514,25 @@ public final class ProjectRecord {
             for (int place = 0; place < stages.size(); place++) {
                 stages.get(place).order = place;
             }
+        }
+
+        /** The id of the last stage, in the stages' order, that gets a release, or empty when none does. */
+        public Optional<String> lastReleaseStage() {
+            synchronized (ProjectRecord.this) {
+                return stages.stream().filter(Stage::getsRelease).reduce((earlier, later) -> later).map(Stage::id);
+            }
+        }
+
+        /**
+         * The refusal of a change that would take the stage away from the release stages while it is the last of them (every sprint ends with a
+         * release stage, signed D4); null when the change may go on. A caller that is not HOST is not asked here: its own refusal comes first.
+         */
+        private Answer keptAsTheLastRelease(Channel from, String stageId) {
+            if (from != Channel.HOST || !lastReleaseStage().filter(stageId::equals).isPresent()) {
+                return null;
+            }
+            return new Answer(false, "stage " + stageId + " is the last release stage of sprint " + name
+                + "; every sprint ends with a release stage (signed D4); a sprint is removed whole, not by its release stage");
         }
     }
 
@@ -604,30 +643,6 @@ public final class ProjectRecord {
     }
 
     /**
-     * The view's order to release the stage: opens the one order, bound to that sprint and stage, given in the view with no tag named (any tag
-     * fits); refused for a stage he chose no release for, and while an order is open. Only HOST.
-     */
-    public synchronized Answer releaseOrder(Channel from, String sprint, String stage) {
-        String refusal = hisCommandOnly("release_order", from);
-        if (refusal != null) {
-            return new Answer(false, refusal);
-        }
-        Sprint held = sprints.get(sprint);
-        if (held == null) {
-            return new Answer(false, "no sprint " + sprint);
-        }
-        Optional<Stage> found = held.stage(stage);
-        if (found.isEmpty()) {
-            return new Answer(false, "no stage " + stage + " in sprint " + sprint);
-        }
-        if (found.get().releaseChoice != null && !found.get().releaseChoice.release()) {
-            return new Answer(false, "stage " + stage + " has no release: he chose no release for it");
-        }
-        return open(from, sprint, stage, "", org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant(), "release_order",
-            PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("stage", stage), "release of stage " + stage + " ordered");
-    }
-
-    /**
      * His command to run the marked stages: takes no argument and changes nothing in the record but its history, where it is kept with the
      * time and the hash like the others. Only HOST. Starting the run is the work of the chat the command came from, not of the record.
      */
@@ -668,11 +683,11 @@ public final class ProjectRecord {
 
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "release_order", "run");
+        "close_plan", "remove_stage", "run");
 
     /**
      * Routes a command of the person by its name to its method: mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan,
-     * remove_stage, release_order, run. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
+     * remove_stage, run. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
      */
     public ObjectNode command(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
         String refusal = hisCommandOnly(name, from);
@@ -692,14 +707,13 @@ public final class ProjectRecord {
         String sprint = arguments.path("sprint").asText();
         String stage = arguments.path("stage").asText();
         return switch (name) {
-            case "mark" -> onStage(sprint, stage, held -> held.mark(from, stage));
-            case "unmark" -> onStage(sprint, stage, held -> held.unmark(from, stage));
+            case "mark" -> onStage(sprint, stage, held -> held.answered(from, "mark", stage, held.mark(from, stage)));
+            case "unmark" -> onStage(sprint, stage, held -> held.answered(from, "unmark", stage, held.unmark(from, stage)));
             case "release_yes" -> onStage(sprint, stage, held -> held.chooseRelease(from, stage, true));
             case "release_no" -> onStage(sprint, stage, held -> held.chooseRelease(from, stage, false));
             case "remove_stage" -> onStage(sprint, stage, held -> held.removeStage(from, stage));
             case "approve_plan" -> reasonOf(approvePlan(from, sprint));
             case "close_plan" -> reasonOf(closePlan(from, new PlanId(arguments.path("plan").asText())));
-            case "release_order" -> reasonOf(releaseOrder(from, sprint, stage));
             case "run" -> reasonOf(run(from));
             case "sign_off" -> {
                 try {
@@ -713,12 +727,12 @@ public final class ProjectRecord {
     }
 
     /** Runs a command on one stage of a sprint; null when it was applied, else why not. */
-    private String onStage(String sprint, String stage, java.util.function.Predicate<Sprint> command) {
+    private String onStage(String sprint, String stage, java.util.function.Function<Sprint, Answer> command) {
         Optional<Sprint> held = sprint(sprint);
         if (held.isEmpty()) {
             return "no sprint " + sprint;
         }
-        return command.test(held.get()) ? null : "no stage " + stage + " in sprint " + sprint;
+        return reasonOf(command.apply(held.get()));
     }
 
     private static String reasonOf(Answer answer) {
@@ -917,7 +931,7 @@ public final class ProjectRecord {
      * The barrier stage of the record: the first stage that gets a release and is not released, over the sprints in the record's order and each
      * sprint's stages in stage order; empty when every release stage is released.
      */
-    private Optional<Attachment> barrierStage() {
+    Optional<Attachment> barrierStage() {
         for (Sprint sprint : sprints.values()) {
             for (Stage stage : sprint.stages) {
                 if (stage.getsRelease() && !released(sprint.name, stage.id)) {
@@ -947,7 +961,7 @@ public final class ProjectRecord {
     }
 
     /**
-     * The one place an order is opened, for the typed word and for the view's command alike: refused while the latest order is open, else the
+     * The one place an order is opened, for the typed word: refused while the latest order is open, else the
      * order is added open, saved, recorded in the history under {@code entry} with {@code arguments}, and published with the message
      * {@code published}.
      */

@@ -93,7 +93,7 @@ class ProjectRecordWhyTheRunStopsTest {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
         aReleaseBeforeMarkedWork(record);
-        record.releaseOrder(Channel.HOST, "28j", "S");
+        record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, clock.instant());
 
         assertEquals(Optional.of(RELEASE), record.whyTheRunStops(new Run(clock)));
     }
@@ -114,7 +114,7 @@ class ProjectRecordWhyTheRunStopsTest {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
         aReleaseBeforeMarkedWork(record);
-        record.releaseOrder(Channel.HOST, "28j", "S");
+        record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, clock.instant());
         record.endReleaseOrder("a gate was red");
 
         assertEquals(Optional.of(RELEASE), record.whyTheRunStops(new Run(clock)));
@@ -128,7 +128,7 @@ class ProjectRecordWhyTheRunStopsTest {
         aReleaseBeforeMarkedWork(record);
         Run run = new Run(clock);
         clock.at(START.plusSeconds(60));
-        record.releaseOrder(Channel.HOST, "28j", "S");
+        record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, clock.instant());
         record.useReleaseOrder();
 
         assertEquals(Optional.of(PUBLISHED), record.whyTheRunStops(run));
@@ -142,7 +142,7 @@ class ProjectRecordWhyTheRunStopsTest {
         aReleaseBeforeMarkedWork(record);
         Run run = new Run(clock);
         clock.at(START.plusSeconds(60));
-        record.releaseOrder(Channel.HOST, "28j", "S");
+        record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, clock.instant());
         record.useReleaseOrder();
         clock.at(START.plusSeconds(120));
 

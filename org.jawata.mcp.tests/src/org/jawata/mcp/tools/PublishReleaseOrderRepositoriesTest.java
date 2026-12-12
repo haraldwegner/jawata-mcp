@@ -86,7 +86,7 @@ class PublishReleaseOrderRepositoriesTest {
     private void anOrderForAStageNaming(List<String> repositories) {
         ProjectRecord.Sprint sprint = record.addSprint("s1");
         assertTrue(sprint.addStage("st1", "", "title", "origin", "", true, "", repositories), "CONTROL: the stage was not added");
-        assertTrue(record.releaseOrder(Channel.HOST, "s1", "st1").applied(), "CONTROL: the order was not opened");
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied(), "CONTROL: the order was not opened");
     }
 
     private ToolResponse releaseIn(Path folder, String tag) throws Exception {
@@ -236,7 +236,7 @@ class PublishReleaseOrderRepositoriesTest {
         Path file = work.resolve("project.json");
         ProjectRecord kept = ProjectRecord.keptInFile(file, work.resolve("no-old-ledger.json"));
         assertTrue(kept.addSprint("s1").addStage("st1", "", "title", "origin", "", true, "", bothRepositories()), "CONTROL: the stage was not added");
-        assertTrue(kept.releaseOrder(Channel.HOST, "s1", "st1").applied(), "CONTROL: the order was not opened");
+        assertTrue(kept.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied(), "CONTROL: the order was not opened");
         assertTrue(kept.repositoryPublished(bothRepositories().get(0)), "CONTROL: the repository was not noted as published");
 
         ProjectRecord reloaded = ProjectRecord.keptInFile(file, work.resolve("no-old-ledger.json"));

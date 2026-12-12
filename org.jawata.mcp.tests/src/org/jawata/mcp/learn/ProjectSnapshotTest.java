@@ -177,11 +177,13 @@ class ProjectSnapshotTest {
     @DisplayName("after his release order the row reads ordered and leaves waitingForYou, and the stage stays closed")
     void anOrderedRowLeavesWaitingForYou() {
         ProjectRecord record = scenario();
-        assertTrue(record.releaseOrder(Channel.HOST, "28j", "3").applied());
+        record.sprint("28j").orElseThrow().chooseRelease(Channel.HOST, "2", false);
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied());
 
         JsonNode snapshot = ProjectSnapshot.of(record);
 
-        assertEquals(List.of("waiting", "ordered"), snapshot.path("releases").findValuesAsText("state"));
+        assertEquals(List.of("ordered"), snapshot.path("releases").findValuesAsText("state"));
+        assertEquals(List.of("3"), snapshot.path("releases").findValuesAsText("stage"));
         assertTrue(snapshot.path("waitingForYou").isEmpty());
         assertEquals(List.of("3"), snapshot.path("closed").findValuesAsText("stage"));
     }
@@ -259,5 +261,70 @@ class ProjectSnapshotTest {
         assertEquals(before, Files.readString(file));
         assertEquals(modified, Files.getLastModifiedTime(file).toMillis());
         assertEquals(history, record.history().size());
+    }
+
+    /** A kept record with one sprint "29a" whose stages are given as id and whether the plan advises a release; nothing is chosen. */
+    private ProjectRecord recordWithStages(Object... idAndAdvice) {
+        ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
+        Sprint sprint = record.addSprint("29a");
+        String previous = "";
+        for (int at = 0; at < idAndAdvice.length; at += 2) {
+            String id = (String) idAndAdvice[at];
+            sprint.addStage(id, previous, "Stage " + id, "from the plan", "", (Boolean) idAndAdvice[at + 1], "");
+            previous = id;
+        }
+        return record;
+    }
+
+    @Test
+    @DisplayName("a sprint with one release stage and no order: releaseWordBindsTo is the sprint and the stage of that stage")
+    void theReleaseWordBindsToTheOneReleaseStage() {
+        JsonNode bound = ProjectSnapshot.of(recordWithStages("1", false, "2", true)).path("releaseWordBindsTo");
+
+        assertEquals("29a", bound.path("sprint").asText());
+        assertEquals("2", bound.path("stage").asText());
+    }
+
+    @Test
+    @DisplayName("a sprint with two release stages and no order: the word binds to the first in order, not the second")
+    void theReleaseWordBindsToTheFirstReleaseStage() {
+        JsonNode snapshot = ProjectSnapshot.of(scenario());
+
+        assertEquals(List.of("waiting", "ready"), snapshot.path("releases").findValuesAsText("state"));
+        assertEquals("28j", snapshot.path("releaseWordBindsTo").path("sprint").asText());
+        assertEquals("2", snapshot.path("releaseWordBindsTo").path("stage").asText());
+    }
+
+    @Test
+    @DisplayName("after the order for the first release stage the word binds to the second release stage")
+    void theReleaseWordMovesOnAfterAnOrder() {
+        ProjectRecord record = scenario();
+        assertTrue(record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied());
+
+        JsonNode bound = ProjectSnapshot.of(record).path("releaseWordBindsTo");
+
+        assertEquals("28j", bound.path("sprint").asText());
+        assertEquals("3", bound.path("stage").asText());
+    }
+
+    @Test
+    @DisplayName("a record with no release stage anywhere writes releaseWordBindsTo as a present json null")
+    void noReleaseStageGivesAPresentNull() {
+        JsonNode empty = ProjectSnapshot.of(ProjectRecord.inMemory());
+        JsonNode noRelease = ProjectSnapshot.of(recordWithStages("1", false, "2", false));
+
+        assertTrue(empty.has("releaseWordBindsTo") && empty.path("releaseWordBindsTo").isNull());
+        assertTrue(noRelease.has("releaseWordBindsTo") && noRelease.path("releaseWordBindsTo").isNull());
+    }
+
+    @Test
+    @DisplayName("format stays 1 and the keys the page reads before it are all still there")
+    void theFormatAndTheEarlierKeysStay() {
+        JsonNode snapshot = ProjectSnapshot.of(scenario());
+
+        assertEquals(1, snapshot.path("format").asInt());
+        for (String key : List.of("sprints", "releases", "waitingForYou", "closed", "notInTheRecordYet", "run", "pushState")) {
+            assertTrue(snapshot.has(key), "the key " + key + " is missing");
+        }
     }
 }

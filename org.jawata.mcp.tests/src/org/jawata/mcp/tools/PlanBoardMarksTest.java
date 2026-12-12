@@ -213,7 +213,7 @@ class PlanBoardMarksTest {
         record.ledger().advanceIfGatePassed(work, new GateOutcome("compile_workspace", noArguments(), 0, true));
         assertEquals(true, drawnFrom(record).contains("  - release row: ready; reason: ships the fix\n"));
 
-        record.releaseOrder(Channel.HOST, "28j", "1");
+        record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now());
         assertEquals(true, drawnFrom(record).contains("  - release row: ordered; reason: ships the fix\n"));
     }
 
