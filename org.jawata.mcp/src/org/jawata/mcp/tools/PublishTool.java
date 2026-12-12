@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import org.jawata.mcp.execution.PersonsWords;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 
@@ -96,41 +95,12 @@ public final class PublishTool implements Tool {
         }
         String caller = CallerIdentity.serving().map(CallerIdentity::id).orElse("");
         org.jawata.mcp.learn.ProjectRecord orderOf = recordOfChat.apply(org.jawata.mcp.execution.HireRegistry.shared().rootOf(caller));
-        String orderRefusal = orderRefusal(orderOf, tag);
-        if (orderRefusal != null) {
-            return GitTool.refused("NO_RELEASE_WORD", "a release is the person's decision and is made only on his release order, which a typed word alone does not give: " + orderRefusal);
+        ReleaseCandidate candidate = ReleaseCandidate.of(folder, tag, notes);
+        Optional<ToolResponse> refused = candidate.refusal(orderOf);
+        if (refused.isPresent()) {
+            return refused.get();
         }
-        String repository = folder.toAbsolutePath().normalize().toString();
-        List<String> shipped = orderOf.repositoriesOfTheOrder();
-        if (shipped.size() > 1 && !shipped.contains(repository)) {
-            return GitTool.refused("NO_RELEASE_WORD", "the stage of this release order ships " + shipped + ", and " + repository + " is not one of them");
-        }
-        if (orderOf.releaseOrder().map(order -> order.published().contains(repository)).orElse(false)) {
-            return GitTool.refused("NO_RELEASE_WORD", "this release order was already published in " + repository);
-        }
-        String head = GitTool.git(folder, "rev-parse", "HEAD");
-        if (!orderOf.releaseOrder().map(order -> order.greenAt(repository, head)).orElse(false)) {
-            return GitTool.refused("NO_GATE_RUN", "this order's release gate has not ended green at this commit (" + head
-                + "): run publish action=gate first, and release when it ends green");
-        }
-        String upstream = GitTool.git(folder, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}");
-        List<String> attributed = GitTool.unpushedAgentCommits(folder, upstream);
-        if (!attributed.isEmpty()) {
-            return GitTool.refused("AGENT_ATTRIBUTION", "unpushed commits name an AI agent as author or co-author: " + attributed
-                + "; they are not pushed, and rewriting them is the person's decision");
-        }
-        String remote = upstream.contains("/") ? upstream.substring(0, upstream.indexOf('/')) : "origin";
-        GitTool.git(folder, "push", "-q");
-        GitTool.git(folder, "tag", "-a", tag, "-m", notes);
-        GitTool.git(folder, "push", "-q", remote, tag);
-        orderOf.repositoryPublished(repository);
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("pushed", GitTool.git(folder, "rev-parse", "HEAD"));
-        data.put("tag", tag);
-        if (arguments.path("publish").asBoolean(true)) {
-            data.put("published", GitTool.run(folder, List.of(getGhProgram(), "release", "create", tag, "--title", tag, "--notes", notes, "--latest")));
-        }
-        return ToolResponse.success(data);
+        return candidate.publish(orderOf, remote, arguments.path("publish").asBoolean(true));
     }
 
     /**
@@ -143,9 +113,9 @@ public final class PublishTool implements Tool {
         org.jawata.mcp.learn.ProjectRecord orderOf = recordOfChat.apply(org.jawata.mcp.execution.HireRegistry.shared().rootOf(caller));
         // any open order permits the gate, so the order is asked for its own stage, which always fits
         String stage = orderOf == null ? "" : orderOf.releaseOrder().map(org.jawata.mcp.learn.ReleaseOrder::releaseStage).orElse("");
-        String orderRefusal = orderRefusal(orderOf, stage);
-        if (orderRefusal != null) {
-            return GitTool.refused("NO_RELEASE_WORD", "the gate is the person's release decision and is started only on his release order, which a typed word alone does not give: " + orderRefusal);
+        Optional<String> orderRefusal = orderOf == null ? Optional.of(org.jawata.mcp.learn.ProjectRecord.NONE_HELD) : orderOf.noOpenOrderFor(stage);
+        if (orderRefusal.isPresent()) {
+            return GitTool.refused("NO_RELEASE_WORD", "the gate is the person's release decision and is started only on his release order, which a typed word alone does not give: " + orderRefusal.get());
         }
         if (jobs.suiteJobRunning()) {
             return GitTool.refused("SUITE_RUNNING", "a full suite already runs in this engine and a second one is not started: wait for it with shell_wait");
@@ -189,25 +159,6 @@ public final class PublishTool implements Tool {
             unsubscribe[0].run();
         }
         return started;
-    }
-
-    /**
-     * Why the chat's record gives no order for this release: null when it holds an open release order whose stage is empty or fits the tag,
-     * else a sentence that says an order is needed and names what the record holds.
-     */
-    private static String orderRefusal(org.jawata.mcp.learn.ProjectRecord chat, String tag) {
-        Optional<org.jawata.mcp.learn.ReleaseOrder> held = chat == null ? Optional.empty() : chat.releaseOrder();
-        if (held.isEmpty()) {
-            return "a release order is needed and none is held";
-        }
-        org.jawata.mcp.learn.ReleaseOrder order = held.get();
-        if (order.state() != org.jawata.mcp.learn.ReleaseOrder.State.OPEN) {
-            return "a release order is needed, and the chat's order is " + order.state();
-        }
-        if (!PersonsWords.namedTagFits(order.releaseStage(), tag)) {
-            return "a release order is needed for this tag, and the chat's open order is for " + order.releaseStage();
-        }
-        return null;
     }
 
     @Override

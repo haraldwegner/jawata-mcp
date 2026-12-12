@@ -1,0 +1,164 @@
+package org.jawata.mcp.learn;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
+
+import org.jawata.mcp.agent.Channel;
+import org.jawata.mcp.learn.ProjectRecord.Phase;
+import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.Sprint;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * 28i R1.1 E9 (D16's first clause and the sentence of D7's sign-off and approval stops): a sprint says what of it waits for his sign-off or
+ * his approval, and his sign-off and his approval move the phase they are about to done in the same command.
+ */
+class ProjectRecordPhasesMoveTest {
+
+    @TempDir
+    Path scratch;
+
+    private ProjectRecord record() {
+        return ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
+    }
+
+    private String document(String name) throws IOException {
+        Path file = scratch.resolve(name);
+        Files.writeString(file, "the text of " + name);
+        return file.toString();
+    }
+
+    /** A sprint named 28j whose spec has a document, and whose plan has one when {@code withPlan}; neither is signed. */
+    private Sprint sprintWithSpec(ProjectRecord record, boolean withPlan) throws IOException {
+        Sprint sprint = record.addSprint("28j");
+        sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
+        if (withPlan) {
+            sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+        }
+        return sprint;
+    }
+
+    @Test
+    @DisplayName("a sprint whose spec has a document and no sign-off says the spec waits for his sign-off")
+    void theSpecWaitsForHisSignOff() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = sprintWithSpec(record, false);
+
+        assertEquals(Optional.of("the spec of 28j waits for your sign-off"), sprint.waitsForHim());
+    }
+
+    @Test
+    @DisplayName("after his sign-off of the spec on his channel the spec phase is done and the sprint names its plan when the plan has a document")
+    void afterTheSignOffTheSprintNamesThePlan() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = sprintWithSpec(record, true);
+
+        boolean applied = record.signOff(Channel.HOST, "28j", Phase.SPEC).applied();
+
+        assertAll(
+            () -> assertTrue(applied, "the sign-off was refused"),
+            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.SPEC).state()),
+            () -> assertEquals(Optional.of("the plan of 28j waits for your approval"), sprint.waitsForHim()));
+    }
+
+    @Test
+    @DisplayName("after his sign-off of the spec a sprint with no plan document waits for nothing")
+    void afterTheSignOffANoPlanSprintWaitsForNothing() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = sprintWithSpec(record, false);
+
+        record.signOff(Channel.HOST, "28j", Phase.SPEC);
+
+        assertEquals(Optional.empty(), sprint.waitsForHim());
+    }
+
+    @Test
+    @DisplayName("a sprint whose spec is signed and whose plan has a document says the plan waits for his approval")
+    void thePlanWaitsForHisApproval() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.DONE);
+        sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+
+        assertEquals(Optional.of("the plan of 28j waits for your approval"), sprint.waitsForHim());
+    }
+
+    @Test
+    @DisplayName("after his approval of the plan the plan phase is done and the sprint waits for nothing")
+    void afterTheApprovalTheSprintWaitsForNothing() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.DONE);
+        sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+
+        boolean applied = record.approvePlan(Channel.HOST, "28j").applied();
+
+        assertAll(
+            () -> assertTrue(applied, "the approval was refused"),
+            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.PLAN).state()),
+            () -> assertEquals(Optional.empty(), sprint.waitsForHim()));
+    }
+
+    @Test
+    @DisplayName("a phase with no document never waits, whatever its state")
+    void aPhaseWithNoDocumentNeverWaits() {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.setPhase(Phase.SPEC, "", PhaseState.IN_PROGRESS);
+        sprint.setPhase(Phase.PLAN, "", PhaseState.NOT_STARTED);
+
+        assertEquals(Optional.empty(), sprint.waitsForHim());
+    }
+
+    @Test
+    @DisplayName("a sign-off that arrived on another channel than his changes no phase and the spec still waits")
+    void aSignOffOnAnotherChannelChangesNoPhase() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = sprintWithSpec(record, true);
+
+        boolean applied = record.signOff(Channel.BRAIN, "28j", Phase.SPEC).applied();
+
+        assertAll(
+            () -> assertFalse(applied, "the brain channel signed off"),
+            () -> assertEquals(PhaseState.NOT_STARTED, sprint.phase(Phase.SPEC).state()),
+            () -> assertEquals(Optional.of("the spec of 28j waits for your sign-off"), sprint.waitsForHim()));
+    }
+
+    @Test
+    @DisplayName("signing off the spec leaves the plan phase as it was")
+    void signingOffTheSpecLeavesThePlanPhase() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = sprintWithSpec(record, true);
+        ProjectRecord.PhaseEntry before = sprint.phase(Phase.PLAN);
+
+        record.signOff(Channel.HOST, "28j", Phase.SPEC);
+
+        assertEquals(before, sprint.phase(Phase.PLAN));
+    }
+
+    @Test
+    @DisplayName("the done phase survives a save and a restore of the record file")
+    void theDonePhaseSurvivesASaveAndARestore() throws IOException {
+        ProjectRecord record = record();
+        sprintWithSpec(record, true);
+        record.signOff(Channel.HOST, "28j", Phase.SPEC);
+        record.approvePlan(Channel.HOST, "28j");
+
+        ProjectRecord restored = record();
+        Sprint back = restored.sprint("28j").orElseThrow();
+
+        assertAll(
+            () -> assertEquals(PhaseState.DONE, back.phase(Phase.SPEC).state()),
+            () -> assertEquals(PhaseState.DONE, back.phase(Phase.PLAN).state()),
+            () -> assertEquals(Optional.empty(), back.waitsForHim()));
+    }
+}

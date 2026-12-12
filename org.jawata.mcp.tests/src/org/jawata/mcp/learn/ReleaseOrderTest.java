@@ -91,7 +91,8 @@ class ReleaseOrderTest {
         assertEquals(new ReleaseOrder("4.6.36", GIVEN, How.TYPED_WORD, State.OPEN), freshRecord().releaseOrder().orElseThrow());
 
         record.useReleaseOrder();
-        assertEquals(new ReleaseOrder("4.6.36", GIVEN, How.TYPED_WORD, State.USED), freshRecord().releaseOrder().orElseThrow());
+        assertEquals(record.releaseOrder().orElseThrow(), freshRecord().releaseOrder().orElseThrow());
+        assertEquals(State.USED, freshRecord().releaseOrder().orElseThrow().state());
 
         record.openReleaseOrder(Channel.HOST, "4.6.37", How.VIEW, GIVEN.plusSeconds(5));
         record.endReleaseOrder("a gate was red");

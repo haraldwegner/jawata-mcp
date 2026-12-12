@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The person's one order to release (28i 1.9 (a), I1): the release manager may act only while this order is {@link State#OPEN}. It lives in the
@@ -23,7 +24,7 @@ import java.util.Map;
  * @param gateGreen    the commit each repository's release gate ended green on, keyed by the absolute normalized path of its folder; empty when no gate has ended green
  */
 public record ReleaseOrder(String sprint, String stage, String releaseStage, Instant given, How how, State state, String gateGreenAt,
-        List<String> published, Map<String, String> gateGreen) {
+        List<String> published, Map<String, String> gateGreen, java.time.Instant usedAt) {
 
     /** A missing sprint, stage, tag or gate commit is the empty string, and a missing list of published repositories or map of green gates is empty, never null. */
     public ReleaseOrder {
@@ -50,6 +51,48 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
         this("", "", releaseStage, given, how, state);
     }
 
+    /** The words every refusal that says no order is held, or the held one does not serve, begins with. */
+    public static final String NEEDED = "a release order is needed";
+
+    /** A refusal of a release: its code (NO_RELEASE_WORD or NO_GATE_RUN) and its sentence. */
+    public record Refusal(String code, String text) {
+    }
+
+    /** Why this order does not serve a release or a gate for the tag; empty when it is open and its stage fits the tag. */
+    Optional<String> notOpenFor(String tag) {
+        if (state != State.OPEN) {
+            return Optional.of(NEEDED + ", and the chat's order is " + state);
+        }
+        if (!org.jawata.mcp.execution.PersonsWords.namedTagFits(releaseStage, tag)) {
+            return Optional.of(NEEDED + " for this tag, and the chat's open order is for " + releaseStage);
+        }
+        return Optional.empty();
+    }
+
+    /** The first reason this order does not let the repository release at the commit; empty when it does. */
+    public Optional<Refusal> refusalFor(String repository, String head, String tag, List<String> shipped) {
+        Optional<String> notOpen = notOpenFor(tag);
+        if (notOpen.isPresent()) {
+            return Optional.of(new Refusal("NO_RELEASE_WORD", notOpen.get()));
+        }
+        if (shipsSeveral(shipped) && !shipped.contains(repository)) {
+            return Optional.of(new Refusal("NO_RELEASE_WORD", "the stage of this release order ships " + shipped + ", and " + repository + " is not one of them"));
+        }
+        if (published.contains(repository)) {
+            return Optional.of(new Refusal("NO_RELEASE_WORD", "this release order was already published in " + repository));
+        }
+        if (!greenAt(repository, head)) {
+            return Optional.of(new Refusal("NO_GATE_RUN", "this order's release gate has not ended green at this commit (" + head
+                + "): run publish action=gate first, and release when it ends green"));
+        }
+        return Optional.empty();
+    }
+
+    /** Whether the stage ships several repositories, so that its release is published in each of them. */
+    public boolean shipsSeveral(List<String> shipped) {
+        return shipped.size() > 1;
+    }
+
     /** How the person gave the order. */
     public enum How { VIEW, TYPED_WORD }
 
@@ -68,6 +111,16 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
     public ReleaseOrder withGreen(String repository, String commit) {
         Map<String, String> kept = new LinkedHashMap<>(gateGreen);
         kept.put(repository, commit);
-        return new ReleaseOrder(sprint, stage, releaseStage, given, how, state, commit, published, kept);
+        return new ReleaseOrder(sprint, stage, releaseStage, given, how, state, commit, published, kept, usedAt);
+    }
+
+    /** An order not yet used: {@code usedAt} is null. */
+    public ReleaseOrder(String sprint, String stage, String releaseStage, Instant given, How how, State state, String gateGreenAt, List<String> published, Map<String,String> gateGreen) {
+        this(sprint, stage, releaseStage, given, how, state, gateGreenAt, published, gateGreen, null);
+    }
+
+    /** Whether this order lets a run that started at the instant go on: it is USED, and was used before the run started (or carries no use instant). */
+    public boolean letsTheRunPast(Instant runStartedAt) {
+        return state == State.USED && (usedAt == null || usedAt.isBefore(runStartedAt));
     }
 }

@@ -141,10 +141,13 @@ public final class TurnBoundary {
         return steps.ownPlan(session).map(own -> own.planStanding().path("personStep")).filter(JsonNode::isTextual).map(JsonNode::asText);
     }
 
-    /** Whether the project record says {@code session}'s run can go on: a record is supplied, a run is started on the session, and the record finds work for it. */
-    private boolean runGoesOn(PrincipalSession session) {
+    /**
+     * Why the project record says {@code session}'s run does not go on, or empty when it does (28i R1.1 E9): the record's own reason, or
+     * "no project record" when none is supplied. The only place this class asks the record whether the run stops.
+     */
+    private java.util.Optional<String> whyTheRunStops(PrincipalSession session) {
         org.jawata.mcp.learn.ProjectRecord held = record == null ? null : record.get();
-        return held != null && held.resumable(session.run());
+        return held == null ? java.util.Optional.of("no project record") : held.whyTheRunStops(session.run());
     }
 
     /**
@@ -163,9 +166,14 @@ public final class TurnBoundary {
         }
         StepLedger.Pending step = waiting.get(0);
         String named = "step " + step.index() + " of plan " + step.planId() + " (its gate is " + step.gateTool() + ")";
-        if (!runGoesOn(session)) {
+        java.util.Optional<String> stops = whyTheRunStops(session);
+        if (stops.isPresent()) {
             // 4.6.32, his words: "My agent I pay for ... tells me 'do it yourself then!'". The person is never told to do the agent's work: the
             // line says why the agent stopped and how it goes on.
+            if (session.run() != null) {
+                return new Verdict(Kind.REPORT, "The turn ended with " + named + " still open. The run does not go on by itself: "
+                    + stops.get() + ". Tell it to go on, or answer what waits for you.");
+            }
             return new Verdict(Kind.REPORT, "The turn ended with " + named + " still open. The mode is Single, so the agent does not go on by"
                 + " itself: tell it to go on, or switch the mode to Team.");
         }

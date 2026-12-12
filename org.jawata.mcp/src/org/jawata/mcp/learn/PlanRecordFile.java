@@ -213,6 +213,9 @@ public class PlanRecordFile {
                 ObjectNode storedOrder = orders.addObject().put("sprint", order.sprint()).put("stage", order.stage()).put("releaseStage", order.releaseStage())
                     .put("given", order.given().toString()).put("how", order.how().name()).put("state", order.state().name())
                     .put("gateGreenAt", order.gateGreenAt());
+                if (order.usedAt() != null) {
+                    storedOrder.put("usedAt", order.usedAt().toString());
+                }
                 if (!order.published().isEmpty()) {
                     ArrayNode done = storedOrder.putArray("published");
                     order.published().forEach(done::add);
@@ -297,7 +300,8 @@ public class PlanRecordFile {
                 given.add(new ReleaseOrder(stored.path("sprint").asText(""), stored.path("stage").asText(""), stored.path("releaseStage").asText(""),
                     Instant.parse(stored.path("given").asText()), ReleaseOrder.How.valueOf(stored.path("how").asText()),
                     ReleaseOrder.State.valueOf(stored.path("state").asText()), stored.path("gateGreenAt").asText(""), textsOf(stored.path("published")),
-                    commitsOf(stored.path("gateGreen"))));
+                    commitsOf(stored.path("gateGreen")),
+                    stored.path("usedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("usedAt").asText())));
             }
             JsonNode held = root.path("releaseOrder");
             if (!root.has("givenOrders") && held.isObject()) {

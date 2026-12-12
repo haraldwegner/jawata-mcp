@@ -12,6 +12,8 @@ import org.jawata.mcp.execution.PersonsWords;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
@@ -178,12 +180,19 @@ final class GitRemote {
 
     /** Reads the latest release of the repository the folder belongs to: its tag, name, publication time and page. */
     ToolResponse latestRelease(Path folder) throws IOException, InterruptedException {
-        JsonNode release = JSON.readTree(GitTool.run(folder, List.of(ghProgram, "api", "repos/{owner}/{repo}/releases/latest")));
+        JsonNode release = release(folder, "{owner}/{repo}", "latest");
         Map<String, Object> data = new LinkedHashMap<>();
         for (String field : List.of("tag_name", "name", "published_at", "html_url")) {
             data.put(field, release.path(field).asText(""));
         }
         return ToolResponse.success(data);
+    }
+
+    /** repository and tag are read from E6 on; today only the defaults are passed. */
+    JsonNode release(Path folder, String repository, String tag)
+            throws JsonProcessingException, JsonMappingException, IOException, InterruptedException {
+        JsonNode release = JSON.readTree(GitTool.run(folder, List.of(ghProgram, "api", "repos/{owner}/{repo}/releases/latest")));
+        return release;
     }
 
     /** What each issue or pull request action runs; a word in braces is the argument of that name. */
@@ -236,5 +245,10 @@ final class GitRemote {
 
     private static void fetchRemoteOf(Path folder, String upstream) throws IOException, InterruptedException {
         GitTool.git(folder, "fetch", "-q", remoteOf(upstream));
+    }
+
+    /** Pushes one tag to the remote of the current branch's upstream, and no other tag. */
+    void pushTag(Path folder, String tag) throws IOException, InterruptedException {
+        GitTool.git(folder, "push", "-q", remoteOf(upstreamOf(folder)), tag);
     }
 }

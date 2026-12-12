@@ -163,7 +163,7 @@ class ProjectRecordResumableTest {
         assertAll(
             () -> assertFalse(beforeTheOrder, "S finished, unmarked, its release not ordered: T lies after the barrier"),
             () -> assertTrue(ordered, "the order was refused"),
-            () -> assertTrue(afterTheOrder, "the release of S is ordered: T counts"));
+            () -> assertFalse(afterTheOrder, "the order of S is only open, not used: the run stops at its release row (D7), T does not count"));
     }
 
     @Test
@@ -191,11 +191,11 @@ class ProjectRecordResumableTest {
         assertAll(
             () -> assertFalse(beforeTheOrder, "stage 1 is finished and the release row of stage 2 has no order: stage 3 lies after the barrier"),
             () -> assertTrue(ordered, "the view's order was refused"),
-            () -> assertTrue(pastTheRow, "the order of stage 2 lifts its row: stage 3 counts"),
+            () -> assertFalse(pastTheRow, "the order of stage 2 is only open, not used: the run stops at its release row (D7), stage 3 does not count"),
             () -> assertTrue(ended, "the open order was not ended"),
             () -> assertFalse(afterTheEnd, "an ended order does not release stage 2: the run is barred at its row again"),
             () -> assertTrue(orderedAgain, "the new order for the same stage was refused"),
-            () -> assertTrue(afterTheNewOrder, "the new order lifts the row again"));
+            () -> assertFalse(afterTheNewOrder, "the new order is again only open: the run still stops at the release row (D7)"));
     }
 
     @Test

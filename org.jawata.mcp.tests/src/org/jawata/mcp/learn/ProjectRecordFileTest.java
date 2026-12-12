@@ -182,6 +182,47 @@ class ProjectRecordFileTest {
     }
 
     @Test
+    @DisplayName("E8: the instant a used order was used is written as ISO-8601 text and restored equal")
+    void theInstantAnOrderWasUsedSurvivesASaveAndARestore() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        boolean opened = record.openReleaseOrder(Channel.HOST, "v9.9.9", ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
+        boolean used = record.useReleaseOrder();
+        java.time.Instant usedAt = record.releaseOrder().orElseThrow().usedAt();
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
+
+        com.fasterxml.jackson.databind.JsonNode stored = new ObjectMapper().readTree(Files.readAllBytes(file)).path("givenOrders").get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(opened && used, "CONTROL: the order was not opened and used"),
+            () -> org.junit.jupiter.api.Assertions.assertNotNull(usedAt, "using the order stamped no usedAt"),
+            () -> assertEquals(String.valueOf(usedAt), stored.path("usedAt").asText("absent")),
+            () -> assertEquals(usedAt, restored.releaseOrder().orElseThrow().usedAt()),
+            () -> assertEquals(ReleaseOrder.State.USED, restored.releaseOrder().orElseThrow().state()));
+    }
+
+    @Test
+    @DisplayName("E8: a record file with no usedAt field, which is every file written before, restores usedAt null and a used order stays used")
+    void aFileWithoutUsedAtRestoresItNull() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        boolean opened = record.openReleaseOrder(Channel.HOST, "v9.9.9", ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
+        boolean used = record.useReleaseOrder();
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("givenOrders").get(0)).remove("usedAt");
+        Files.write(file, json.writeValueAsBytes(root));
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(opened && used, "CONTROL: the order was not opened and used"),
+            () -> assertFalse(Files.readString(file).contains("usedAt"), "CONTROL: the file still names usedAt"),
+            () -> org.junit.jupiter.api.Assertions.assertNull(restored.releaseOrder().orElseThrow().usedAt()),
+            () -> assertEquals(ReleaseOrder.State.USED, restored.releaseOrder().orElseThrow().state()));
+    }
+
+    @Test
     @DisplayName("T2: the commit a gate ended green on is kept in the open order across a save and a restore; a file written without the key restores an empty gateGreenAt")
     void theGreenGateFactSurvivesASaveAndARestore() throws IOException {
         Path file = folder.resolve("project-control.json");

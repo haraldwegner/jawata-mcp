@@ -338,6 +338,21 @@ public final class ProjectRecord {
             }
         }
 
+        /** What of this sprint waits for his sign-off or his approval: the sentence, or empty when nothing does. */
+        public Optional<String> waitsForHim() {
+            synchronized (ProjectRecord.this) {
+                PhaseEntry spec = phase(Phase.SPEC);
+                if (!spec.document().isEmpty() && spec.state() != PhaseState.DONE) {
+                    return Optional.of("the spec of " + name + " waits for your sign-off");
+                }
+                PhaseEntry plan = phase(Phase.PLAN);
+                if (!plan.document().isEmpty() && plan.state() != PhaseState.DONE) {
+                    return Optional.of("the plan of " + name + " waits for your approval");
+                }
+                return Optional.empty();
+            }
+        }
+
         /** The stages in their order. */
         public List<Stage> stages() {
             synchronized (ProjectRecord.this) {
@@ -533,6 +548,7 @@ public final class ProjectRecord {
                 stage.releaseChoice = new ReleaseChoice(stage.releaseAdvice, clock.instant());
             }
         }
+        held.phases.put(Phase.PLAN, new PhaseEntry(held.phase(Phase.PLAN).document(), PhaseState.DONE));
         save();
         recorded("approve_plan", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
         publish("plan of sprint " + sprint + " approved");
@@ -560,6 +576,8 @@ public final class ProjectRecord {
         }
         ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("phase", phase.name())
             .put("document", document).put("contentSha256", PlanRecordFile.sha256Hex(content));
+        held.phases.put(phase, new PhaseEntry(document, PhaseState.DONE));
+        save();
         recorded("sign_off", arguments, from);
         publish("phase " + phase + " of sprint " + sprint + " signed off");
         return new Answer(true, "");
@@ -822,33 +840,63 @@ public final class ProjectRecord {
      * <ul>
      * <li>A stage <em>has work</em> when it is not finished; finished is what {@link StageProgress} says (plans are attached under it and every
      * check they entered passed), so a stage with no plans yet has work.</li>
-     * <li>A stage is <em>released</em> when a given order bound to its sprint and stage is open or used ({@link #released}).</li>
+     * <li>A stage is <em>let past</em> when a given order bound to its sprint and stage is used and was used before the run began.</li>
      * <li>The <em>barrier</em> is the first stage, over all sprints in the record's order and each sprint's stages in stage order, that gets a
-     * release and is not released. Stages up to and including it may count; stages after it do not. With no such stage there is no barrier.</li>
+     * release and is not let past. Stages up to and including it may count; stages after it do not. With no such stage there is no barrier.</li>
      * </ul>
      *
      * Marks are read at each call, so a stage marked during the run joins it and a stage unmarked ends its part in it.
      *
+     * <p>
+     * Since 28i R1.1 E9 this is the projection {@code whyTheRunStops(run).isEmpty()}: a release stage is a barrier unless a used order lets the
+     * run past ({@link ReleaseOrder#letsTheRunPast}), so an open order no longer lifts it. Kept for AcpServerRunPauseTest (2d's) until that
+     * test moves to {@link #whyTheRunStops}.
+     *
      * @param run the run asking; null or paused is never resumable
-     * @return whether a marked stage with work lies at or before the barrier
+     * @return whether the run goes on, that is whether {@link #whyTheRunStops} has no reason
      */
     public synchronized boolean resumable(Run run) {
-        if (run == null || run.paused()) {
-            return false;
+        return whyTheRunStops(run).isEmpty();
+    }
+
+    /**
+     * Why the run does not go on, in the person's words, or empty when it does. The run stops, in this order of asking: when it is missing
+     * ("no run is started") or paused ("the run is paused"); then, walking the sprints in the record's order and each sprint's stages in stage
+     * order, at the first stage that is marked and has work, where the sprint's own wait for his sign-off or approval answers
+     * ({@link Sprint#waitsForHim}) and none means the run goes on; at a stage that gets a release and has no order that lets this run past
+     * ({@link ReleaseOrder#letsTheRunPast}): "waits for your release", or, when a bound order is used but was used after the run began,
+     * "is published; it waits for your Run or go on"; and at the end of the walk, with no marked stage with work left. A stage has work when it
+     * is not finished ({@link StageProgress}). Marks and orders are read at each call.
+     *
+     * @param run the run asking
+     * @return the reason the run stops, or empty when it goes on
+     */
+    public synchronized Optional<String> whyTheRunStops(Run run) {
+        if (run == null) {
+            return Optional.of("no run is started");
+        }
+        if (run.paused()) {
+            return Optional.of("the run is paused");
         }
         Map<PlanId, PlanLedger.PlanView> held = StageProgress.held(this);
         for (Sprint sprint : sprints()) {
             for (Stage stage : sprint.stages()) {
                 boolean hasWork = !StageProgress.of(plansUnder(sprint.name(), stage.id()), held).allPassed();
                 if (stage.toDo().marked() && hasWork) {
-                    return true;
+                    return sprint.waitsForHim();
                 }
-                if (stage.getsRelease() && !released(sprint.name(), stage.id())) {
-                    return false;
+                if (stage.getsRelease()) {
+                    List<ReleaseOrder> bound = givenOrders.stream()
+                        .filter(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id())).toList();
+                    if (bound.stream().noneMatch(order -> order.letsTheRunPast(run.startedAt()))) {
+                        boolean published = bound.stream().anyMatch(order -> order.state() == ReleaseOrder.State.USED);
+                        return Optional.of(sprint.name() + " " + stage.id()
+                            + (published ? " is published; it waits for your Run or go on" : " waits for your release"));
+                    }
                 }
             }
         }
-        return false;
+        return Optional.of("no marked stage has work left");
     }
 
     /**
@@ -944,7 +992,8 @@ public final class ProjectRecord {
         int latest = givenOrders.size() - 1;
         org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
         givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(), to,
-            open.gateGreenAt(), open.published(), open.gateGreen()));
+            open.gateGreenAt(), open.published(), open.gateGreen(),
+            to == org.jawata.mcp.learn.ReleaseOrder.State.USED ? clock.instant() : open.usedAt()));
         save();
         recorded(name, arguments, Channel.HOST);
         publish(name);
@@ -979,6 +1028,20 @@ public final class ProjectRecord {
         return true;
     }
 
+    /** The sentence that says an order is needed and the record holds none. */
+    public static final String NONE_HELD = org.jawata.mcp.learn.ReleaseOrder.NEEDED + " and none is held";
+
+    /** Why this record gives no order that serves the tag; empty when its latest order is open and fits. */
+    public synchronized Optional<String> noOpenOrderFor(String tag) {
+        return releaseOrder().map(order -> order.notOpenFor(tag)).orElse(Optional.of(NONE_HELD));
+    }
+
+    /** The first reason this record's order does not let the repository release at the commit; empty when it does. */
+    public synchronized Optional<org.jawata.mcp.learn.ReleaseOrder.Refusal> releaseRefusal(String repository, String head, String tag) {
+        return releaseOrder().map(order -> order.refusalFor(repository, head, tag, repositoriesOfTheOrder()))
+            .orElse(Optional.of(new org.jawata.mcp.learn.ReleaseOrder.Refusal("NO_RELEASE_WORD", NONE_HELD)));
+    }
+
     /** The repositories the stage of the latest order ships; empty for an unbound order, for no order, and for a stage that names none. */
     public synchronized List<String> repositoriesOfTheOrder() {
         return releaseOrder().flatMap(order -> sprint(order.sprint()).flatMap(held -> held.stage(order.stage()))).map(Stage::repositories).orElse(List.of());
@@ -991,7 +1054,8 @@ public final class ProjectRecord {
      * order is open.
      */
     public synchronized boolean repositoryPublished(String repository) {
-        if (repositoriesOfTheOrder().size() < 2) {
+        Optional<org.jawata.mcp.learn.ReleaseOrder> held = releaseOrder();
+        if (held.isEmpty() || !held.get().shipsSeveral(repositoriesOfTheOrder())) {
             return useReleaseOrder();
         }
         if (!latestOrderIsOpen()) {
@@ -1004,7 +1068,7 @@ public final class ProjectRecord {
             published.add(repository);
         }
         givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
-            open.state(), open.gateGreenAt(), published, open.gateGreen()));
+            open.state(), open.gateGreenAt(), published, open.gateGreen(), open.usedAt()));
         save();
         recorded("release repository published", PlanLedger.JSON.createObjectNode().put("repository", repository), Channel.HOST);
         publish("release repository published");

@@ -2,6 +2,8 @@ package org.jawata.mcp.agent;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -145,6 +147,88 @@ class TurnBoundaryResumableTest {
         TurnBoundary.Verdict verdict = boundary(() -> record).atTurnEnd(session);
 
         assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), verdict.text());
+    }
+
+    /** Sprint 28j: stage S gets a release, is finished and unmarked; stage T after it is marked and has work. */
+    private ProjectRecord aReleaseBeforeMarkedWork() {
+        ProjectRecord record = ResumableRunFixture.emptyRecord(scratch);
+        Sprint sprint = record.addSprint("28j");
+        sprint.addStage("S", "", "S", "from the plan", "", true, "the person sees the page");
+        sprint.addStage("T", "S", "T", "from the plan", "", false, "");
+        sprint.mark(Channel.HOST, "T");
+        PlanId planS = ResumableRunFixture.planOf(record, "work S", 2);
+        record.attach(planS, "28j", "S");
+        for (int step = 0; step < 2; step++) {
+            record.ledger().advanceIfGatePassed(planS, new GateOutcome("compile_workspace", JSON.createObjectNode(), 0, true));
+        }
+        record.attach(ResumableRunFixture.planOf(record, "work T", 2), "28j", "T");
+        return record;
+    }
+
+    private static final String NAMED = "The turn ended with step 0 of plan plan-1 (its gate is compile_workspace) still open. ";
+
+    @Test
+    @DisplayName("a run with no release order before a marked stage with work: the report says what waits for the person, not the mode")
+    void aRunWithNoOrderReportsTheReleaseThatWaits() {
+        ProjectRecord record = aReleaseBeforeMarkedWork();
+        PrincipalSession session = plain("res-9");
+        session.startRun();
+
+        TurnBoundary.Verdict verdict = boundary(() -> record).atTurnEnd(session);
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), verdict.text()),
+            () -> assertEquals(NAMED + "The run does not go on by itself: 28j S waits for your release."
+                + " Tell it to go on, or answer what waits for you.", verdict.text()),
+            () -> assertFalse(verdict.text().contains("The mode is Single"), verdict.text()));
+    }
+
+    @Test
+    @DisplayName("a run and a release used after the run began: the report says it waits for the person's Run or go on")
+    void aReleasePublishedAfterTheRunBeganWaitsForTheRunOrGoOn() {
+        ProjectRecord record = aReleaseBeforeMarkedWork();
+        PrincipalSession session = plain("res-10");
+        session.startRun();
+        record.releaseOrder(Channel.HOST, "28j", "S");
+        boolean used = record.useReleaseOrder();
+
+        TurnBoundary.Verdict verdict = boundary(() -> record).atTurnEnd(session);
+
+        assertAll(
+            () -> assertTrue(used, "the order was not used"),
+            () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), verdict.text()),
+            () -> assertEquals(NAMED + "The run does not go on by itself: 28j S is published; it waits for your Run or go on."
+                + " Tell it to go on, or answer what waits for you.", verdict.text()));
+    }
+
+    @Test
+    @DisplayName("a session with no run keeps the Single sentence, whatever the record says")
+    void noRunKeepsTheSingleSentence() {
+        ProjectRecord record = aReleaseBeforeMarkedWork();
+
+        TurnBoundary.Verdict verdict = boundary(() -> record).atTurnEnd(plain("res-11"));
+
+        assertEquals(NAMED + "The mode is Single, so the agent does not go on by itself: tell it to go on, or switch the mode to Team.",
+            verdict.text());
+    }
+
+    @Test
+    @DisplayName("a paused run reports that the run is paused, and a run with no project record that there is no record")
+    void aPausedRunAndNoRecordGiveTheirOwnReason() {
+        ProjectRecord record = ResumableRunFixture.oneStage(scratch, true);
+        PrincipalSession paused = plain("res-12a");
+        paused.startRun().pause();
+        PrincipalSession noRecord = plain("res-12b");
+        noRecord.startRun();
+
+        TurnBoundary.Verdict whenPaused = boundary(() -> record).atTurnEnd(paused);
+        TurnBoundary.Verdict whenNoRecord = boundary(() -> null).atTurnEnd(noRecord);
+
+        assertAll(
+            () -> assertEquals(NAMED + "The run does not go on by itself: the run is paused. Tell it to go on, or answer what waits for you.",
+                whenPaused.text()),
+            () -> assertEquals(NAMED + "The run does not go on by itself: no project record. Tell it to go on, or answer what waits for you.",
+                whenNoRecord.text()));
     }
 
     @Test
