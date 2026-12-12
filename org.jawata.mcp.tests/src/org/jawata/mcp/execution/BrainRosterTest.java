@@ -360,7 +360,7 @@ class BrainRosterTest {
     void whatIsWrittenForAHireIsWhatAHireReads() throws IOException {
         program("agent", "exit 0");
         String registry = roster().agentSettings().settings().get("jawata.agent.hireBrains");
-        assertEquals(Optional.of(new AcpBrainSession.Program(List.of(bin.resolve("agent").toString(), "acp"), Map.of())), AcpBrainSession.programFor(registry, "cursor"));
+        assertEquals(Optional.of(new AcpBrainSession.Program(List.of(bin.resolve("agent").toString(), "acp"), Map.of()).named("cursor")), AcpBrainSession.programFor(registry, "cursor"));
     }
 
     /** Stage 25m (the studio's ADAPTERS, carried over): each brain whose ACP adapter is on the path is named in the registry, the rest are missing. */
@@ -373,9 +373,9 @@ class BrainRosterTest {
         // the adapter's folder first on its PATH, so an npm script finds the node beside it; this path holds only that folder, and no empty
         // entry (which would mean the current folder) is added
         Map<String, String> folderFirst = Map.of("PATH", bin.toString());
-        assertEquals(Optional.of(new AcpBrainSession.Program(List.of(bin.resolve("claude-code-acp").toString()), folderFirst)),
+        assertEquals(Optional.of(new AcpBrainSession.Program(List.of(bin.resolve("claude-code-acp").toString()), folderFirst).named("claude-code")),
             AcpBrainSession.programFor(registry, "claude-code"), "the second adapter of a brain serves when the first is missing: " + registry);
-        assertEquals(Optional.of(new AcpBrainSession.Program(List.of(bin.resolve("copilot").toString(), "--acp"), folderFirst)),
+        assertEquals(Optional.of(new AcpBrainSession.Program(List.of(bin.resolve("copilot").toString(), "--acp"), folderFirst).named("copilot")),
             AcpBrainSession.programFor(registry, "copilot"), "Copilot's program is started with its ACP argument: " + registry);
         String longer = new BrainRoster("/elsewhere" + java.io.File.pathSeparator + bin).agentSettings().settings().get("jawata.agent.hireBrains");
         assertEquals(bin + java.io.File.pathSeparator + "/elsewhere", AcpBrainSession.programFor(longer, "copilot").orElseThrow().environment().get("PATH"),

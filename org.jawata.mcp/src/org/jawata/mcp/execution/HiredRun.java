@@ -216,6 +216,9 @@ public final class HiredRun {
         // 28hb-121: a hired spec auditor, a seat that may not change code, wrote a file with its program's own Write tool, since every hire
         // that is no lead kept its program's editors; the seat's own word on editing now decides
         editsCode = seat.editsFiles();
+        // 28h-bugfixes 2d (C27-51): who this hire is, for the warning its manifest carries when the seat must not write on a brain nothing contains
+        warnedSeat = seat.seat();
+        warnedBrain = seat.brain().label();
         // Sprint 28h-bugfixes D1: where the role text came from, so a refused tool names it.
         if (roleText != null) {
             plans.readFrom(plan, roleText);
@@ -226,7 +229,7 @@ public final class HiredRun {
             // brief, asked now, so a job described after the build is in this hire's prompt; a lookup that failed says so in the text.
             ExperienceRetrieval.AreaMap ground = area == null || !seat.editsFiles() ? null : groundFor(brief);
             // 28h z52: every hired brain is asked for the summary its lead will be told; the rest of its answer stays in the record.
-            return conduct(asThisHire, base, seat.prompt(brief, binding, ground == null ? "" : ground.text()) + HireReport.ASK, seat.tools(),
+            return conduct(asThisHire, base, seat.prompt(HireRegistry.shared().nameOfThisThreadsHire().orElse(null), brief, binding, ground == null ? "" : ground.text()) + HireReport.ASK, seat.tools(),
                 seat.ceilings(), gates, planned, plan, seat.model(), acp, ground == null ? List.of() : ground.shown(), seat.effort());
         } finally {
             plans.close(plan);
@@ -407,6 +410,11 @@ public final class HiredRun {
 
     /** Whether the seat of this run may change code; a run whose seat may not has its program's own editors withheld (28hb-121). */
     private boolean editsCode = true;
+
+    /** The seat and the brain of the hire made from a {@link SeatHire}, for its manifest's seat write warning; null when the hire was made from a bare dialect. */
+    private String warnedSeat;
+
+    private String warnedBrain;
 
     /**
      * Says whether the seat of this run may hire others (Stage 24, M12). A seat that may is run as a lead: its brain stays alive while the hires
@@ -759,8 +767,17 @@ public final class HiredRun {
                     java.util.stream.Collectors.joining("\n")) + "\n";
         }
         Files.writeString(record, rendered, StandardCharsets.UTF_8);
-        artifacts.writeManifest(artifactId,
-            provenance(plan, dialect, outcome, planned, passed, changed));
+        Map<String, Object> manifest = provenance(plan, dialect, outcome, planned, passed, changed);
+        // 28h-bugfixes 2d (C27-51): the seat's own sentence after the brain's, and as data; the scheduler-started hire says the same words as the hire tool
+        if (warnedSeat != null) {
+            SeatWriteWarning.about(warnedSeat, editsCode, warnedBrain, dialect.writeContainment()).ifPresent(warning -> {
+                @SuppressWarnings("unchecked")
+                List<String> brainsOwn = (List<String>) manifest.getOrDefault("warnings", List.of());
+                manifest.put("warnings", warning.appendedTo(brainsOwn));
+                manifest.put("seatWriteWarning", warning.asMap());
+            });
+        }
+        artifacts.writeManifest(artifactId, manifest);
 
         // JOURNALLED. Its own try: a run that happened must not be lost because
         // recording it failed.

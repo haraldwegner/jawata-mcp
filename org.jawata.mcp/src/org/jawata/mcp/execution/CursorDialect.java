@@ -151,13 +151,7 @@ public final class CursorDialect implements BrainDialect {
      */
     @Override
     public WriteContainment writeContainment() {
-        if (readOnly) {
-            return WriteContainment.instruction("--mode plan",
-                "breached in 5 of 15 measured runs; --sandbox enabled, also sent, added no write"
-                    + " bound (ten of ten runs wrote with --mode plan omitted)");
-        }
-        return WriteContainment.none("--mode plan is not passed, by explicit request: writes and"
-            + " shell commands are permitted in the working directory");
+        return AcpAdapter.of("cursor").writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), ""));
     }
 
     @Override

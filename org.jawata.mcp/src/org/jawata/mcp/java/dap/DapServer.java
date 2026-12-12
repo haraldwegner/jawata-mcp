@@ -57,6 +57,7 @@ public final class DapServer {
     private volatile boolean ending;
     private volatile Thread stopLoop;
     private final Function<String, Optional<Path>> sources;
+    private final DapProjectModel model;
 
     /** How long one wait for the program's next stop lasts; the loop asks again when nothing stopped. */
     private static final long WAIT_MILLIS = 60_000;
@@ -70,11 +71,20 @@ public final class DapServer {
      *                that is not in source of a loaded project, whose frame then shows no file
      */
     public DapServer(ToolCalls tools, CallerIdentity caller, Consumer<JsonRpcMessage> out, PersonDebugTurn turn, Function<String, Optional<Path>> sources) {
+        this(tools, caller, out, turn, sources, DapProjectModel.NONE);
+    }
+
+    /**
+     * @param model the project model a launch takes its classpath and main class from when it names neither
+     */
+    public DapServer(ToolCalls tools, CallerIdentity caller, Consumer<JsonRpcMessage> out, PersonDebugTurn turn, Function<String, Optional<Path>> sources,
+                     DapProjectModel model) {
         this.tools = tools;
         this.caller = caller;
         this.out = out;
         this.turn = turn;
         this.sources = sources;
+        this.model = model;
     }
 
     /** One message from the editor: a request is served, and anything else a debug client sends is not a request and is left alone. */
@@ -125,10 +135,18 @@ public final class DapServer {
             refuse(requestSeq, "launch", "a program is already running under this debugger");
             return;
         }
-        PersonDebugTurn.Launch begun = turn.begin();
         ObjectNode call = JSON.createObjectNode().put("action", "launch");
-        copy(arguments, "mainClass", call, "mainClass");
-        copy(arguments, "classpath", call, "classpath");
+        if (arguments.has("classpath") || arguments.has("mainClass")) {
+            copy(arguments, "mainClass", call, "mainClass");
+            copy(arguments, "classpath", call, "classpath");
+        } else {
+            String refusal = takeFromProjectModel(arguments, call);
+            if (refusal != null) {
+                refuse(requestSeq, "launch", refusal);
+                return;
+            }
+        }
+        PersonDebugTurn.Launch begun = turn.begin();
         copy(arguments, "cwd", call, "workingDirectory");
         copy(arguments, "args", call, "args");
         copy(arguments, "jvmArgs", call, "jvmArgs");
@@ -154,6 +172,39 @@ public final class DapServer {
         sessionId = JSON.valueToTree(answer.getData()).path("sessionId").asText();
         respond(requestSeq, "launch", null);
         say(event("jawata/session", JSON.createObjectNode().put("sessionId", sessionId)));
+    }
+
+    /**
+     * Fills the launch's main class and classpath from the loaded project that the model holds for its program, or for its folder when it
+     * names no program. Exactly one class must qualify: the program's own class, or with no program the one class of that project that
+     * declares main.
+     *
+     * @return the refusal, or null when the call now carries both
+     */
+    private String takeFromProjectModel(JsonNode arguments, ObjectNode call) {
+        String program = arguments.path("program").asText("");
+        String folder = arguments.path("cwd").asText("");
+        String key = program.isEmpty() ? folder : program;
+        if (key.isEmpty()) {
+            return "the launch names neither a program nor a folder, so no loaded project can be named for it: give the classpath and the main class.";
+        }
+        Optional<DapProjectModel.ProjectLaunch> held = model.holding(Path.of(key));
+        if (held.isEmpty()) {
+            return "no loaded project holds " + key + ": give the classpath and the main class, or load the project.";
+        }
+        Path wanted = program.isEmpty() ? null : Path.of(program).toAbsolutePath().normalize();
+        java.util.List<String> qualifying = held.get().mainClasses().stream()
+            .filter(m -> wanted == null || m.source().toAbsolutePath().normalize().equals(wanted))
+            .map(DapProjectModel.MainClass::className).toList();
+        if (qualifying.isEmpty()) {
+            return "no class of the project declares main(String[]) in " + key + ": give the main class as mainClass.";
+        }
+        if (qualifying.size() > 1) {
+            return "several classes declare main(String[]): " + String.join(", ", qualifying) + "; name one of them as mainClass.";
+        }
+        call.put("mainClass", qualifying.get(0));
+        call.put("classpath", held.get().classpath());
+        return null;
     }
 
     private void configurationDone(int requestSeq) {

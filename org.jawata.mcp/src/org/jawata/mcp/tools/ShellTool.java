@@ -1,14 +1,18 @@
 package org.jawata.mcp.tools;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import org.jawata.core.host.HostCommand;
@@ -44,6 +48,10 @@ public final class ShellTool implements Tool {
     private static final int LARGEST_ANSWER = 30_000;
     /** As for a hire (z29): under this much free memory no run of many tests is started. */
     private static final long LEAST_FREE_MB = 1024;
+    /** The system property naming the folder of the hires' logs (28h z31); unset, the temporary folder's jawata-hire-shell is used. */
+    static final String HIRE_LOG_PROPERTY = "jawata.hire.shell.log";
+    /** The number a command's start and end carry in its hire's log, so that the two lines of one command can be told apart. */
+    private static final java.util.concurrent.atomic.AtomicLong LOG_JOBS = new java.util.concurrent.atomic.AtomicLong();
 
     private final Supplier<OptionalLong> freeMemoryMb;
     /** Variables added to the command's environment on top of the engine's own; empty but in a test that sets the engine's environment. */
@@ -145,18 +153,19 @@ public final class ShellTool implements Tool {
 
     private ToolResponse underHiredRules(JsonNode arguments, String command, String folder, Optional<String> seat) {
         // a hired worker reads Java through jawata's tools, in this shell as in its own (the same rule the engine puts to its brain's shell)
+        String plan = CallerIdentity.serving().orElseThrow().id();
         Optional<String> search = org.jawata.mcp.access.LookupDriver.refusal(arguments);
         if (search.isPresent()) {
-            return ToolResponse.error("JAVA_BY_JAWATA", search.get(), "search_symbols, find_references, analyze, inspect");
+            return logRefusal(plan, command, folder, ToolResponse.error("JAVA_BY_JAWATA", search.get(), "search_symbols, find_references, analyze, inspect"));
         }
         Optional<String> write = org.jawata.mcp.access.JavaWrites.refusal(command);
         if (write.isPresent()) {
-            return ToolResponse.error("JAVA_BY_JAWATA", write.get(), "rename_symbol, extract, move, refactoring");
+            return logRefusal(plan, command, folder, ToolResponse.error("JAVA_BY_JAWATA", write.get(), "rename_symbol, extract, move, refactoring"));
         }
         Optional<String> record = org.jawata.mcp.access.GitCommands.refusal(command);
         if (record.isPresent()) {
-            return ToolResponse.error("GIT_BY_JAWATA", record.get(),
-                "report what you changed, or which file of yours is to be thrown away; the lead commits and discards with the git tool");
+            return logRefusal(plan, command, folder, ToolResponse.error("GIT_BY_JAWATA", record.get(),
+                "report what you changed, or which file of yours is to be thrown away; the lead commits and discards with the git tool"));
         }
         if (TestCommands.runsMoreThanOneTest(command)) {
             // in a shell a full run is the tester's alone: the test writer runs the tests it wrote one at a time or through run_tests (z31)
@@ -164,13 +173,80 @@ public final class ShellTool implements Tool {
                 .map(writer -> writer + " does not start a full test run in a shell: the tester does")
                 .or(() -> new Hirer(SeatTree.standard(), Map.of(), java.util.Set.of()).refusePackageRun(seat));
             if (refused.isPresent()) {
-                return ToolResponse.error("PACKAGE_RUN_NOT_ALLOWED", refused.get(), "run the one test your change reaches, or ask the test-manager");
+                return logRefusal(plan, command, folder, ToolResponse.error("PACKAGE_RUN_NOT_ALLOWED", refused.get(), "run the one test your change reaches, or ask the test-manager"));
             }
         }
         // 28h-bugfixes 1a M4: a hire's command carries its plan, so stop-all ends what it leaves running
         Map<String, String> marked = new LinkedHashMap<>(environment);
-        marked.put(org.jawata.mcp.execution.HireProcesses.VARIABLE, CallerIdentity.serving().orElseThrow().id());
-        return run(command, Path.of(folder), arguments, marked);
+        marked.put(org.jawata.mcp.execution.HireProcesses.VARIABLE, plan);
+        boolean background = arguments.path("background").asBoolean(false);
+        long job = LOG_JOBS.incrementAndGet();
+        logLine(plan, "job=" + job + " started command=" + command + " folder=" + folder + (background ? " background" : ""));
+        ToolResponse answer = run(command, Path.of(folder), arguments, marked);
+        if (background && answer.isSuccess() && answer.getData() instanceof Map<?, ?> started) {
+            watchTheEnd(plan, job, String.valueOf(started.get("jobId")));
+        } else {
+            logEnd(plan, job, answer);
+        }
+        return answer;
+    }
+
+    /** The folder of the hires' logs: the system property, else the temporary folder's jawata-hire-shell (28h z31). */
+    static Path hireLogFolder() {
+        String named = System.getProperty(HIRE_LOG_PROPERTY);
+        return named != null && !named.isBlank() ? Path.of(named) : Path.of(System.getProperty("java.io.tmpdir"), "jawata-hire-shell");
+    }
+
+    /** Appends one line, with the time, to the log of the hire {@code plan}; a log that cannot be written does not stop the command. */
+    static void logLine(String plan, String line) {
+        logLineIn(hireLogFolder(), plan, line);
+    }
+
+    /** As {@link #logLine}, into the folder given: a background job's end is written where its start was, whatever the folder is when it ends. */
+    static void logLineIn(Path folder, String plan, String line) {
+        try {
+            Files.createDirectories(folder);
+            Files.writeString(folder.resolve(plan + ".log"), Instant.now() + " " + line + System.lineSeparator(), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            // the command still runs and is answered
+        }
+    }
+
+    /** A command a hired worker's shell refuses is written to its hire's log with its reason, before it is answered (28h z31). */
+    private static ToolResponse logRefusal(String plan, String command, String folder, ToolResponse refusal) {
+        logLine(plan, "job=" + LOG_JOBS.incrementAndGet() + " refused reason=" + refusal.getError().getCode() + ": "
+            + refusal.getError().getMessage() + " command=" + command + " folder=" + folder);
+        return refusal;
+    }
+
+    /** The end of a command in the foreground is written under the number its start carried (28h z31). */
+    private static void logEnd(String plan, long job, ToolResponse answer) {
+        if (answer.isSuccess() && answer.getData() instanceof Map<?, ?> data) {
+            logLine(plan, "job=" + job + " ended exit=" + data.get("exitCode") + " seconds=" + data.get("seconds"));
+        } else {
+            logLine(plan, "job=" + job + " ended exit=none error=" + answer.getError().getCode());
+        }
+    }
+
+    /** The end of a background job is written when the job ends, under the number its start carried (28h z31). */
+    private static void watchTheEnd(String plan, long job, String jobId) {
+        AtomicBoolean written = new AtomicBoolean();
+        Path logs = hireLogFolder();
+        Runnable[] stopListening = new Runnable[1];
+        stopListening[0] = ShellJobs.shared().whenAJobEnds((owner, ended) -> {
+            if (ended.jobId().equals(jobId) && written.compareAndSet(false, true)) {
+                logLineIn(logs, plan, "job=" + job + " ended exit=" + ended.exitCode() + " seconds=" + ended.seconds() + " state=" + ended.state());
+                if (stopListening[0] != null) {
+                    stopListening[0].run();
+                }
+            }
+        });
+        if (!ShellJobs.shared().isRunning(jobId, plan) && written.compareAndSet(false, true)) {
+            // it ended before it was watched: its exit is not read here, since reading it would mark the end seen for its owner (H30)
+            logLineIn(logs, plan, "job=" + job + " ended exit=unknown state=ended before it was watched");
+            stopListening[0].run();
+        }
     }
 
     /** The shell itself, the same for every caller: no run of many tests on a machine short of memory, and no forbidden variable. */

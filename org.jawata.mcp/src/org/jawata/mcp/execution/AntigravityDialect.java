@@ -67,9 +67,7 @@ public final class AntigravityDialect implements BrainDialect {
 
     @Override
     public WriteContainment writeContainment() {
-        return WriteContainment.none("agy was measured on 2026-11-23 to write a file when told to: 5 of 5 print-mode runs and 3 of 3 ACP runs in its"
-            + " default mode, which asked no permission. --mode plan held in 8 of 8 runs but made no tool call in 2 of 2 ACP runs with a tool"
-            + " attached, so a hire that must call tools cannot run in it");
+        return AcpAdapter.of("antigravity").writeContainment(new AcpAdapter.Writes(false, false, List.of(), ""));
     }
 
     @Override

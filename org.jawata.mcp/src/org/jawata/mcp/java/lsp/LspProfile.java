@@ -8,16 +8,17 @@ import java.util.function.Supplier;
 
 import org.eclipse.core.resources.IResource;
 import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.ISourceRange;
 import org.eclipse.jdt.core.JavaModelException;
 import org.jawata.core.IJdtService;
-import org.jawata.core.LoadedProject;
 import org.jawata.mcp.engine.ToolCalls;
 import org.jawata.mcp.engine.ToolNotFoundException;
 import org.jawata.mcp.java.JavaRanges;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
+import org.jawata.mcp.tools.fqn.FqnResolver;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -70,9 +71,14 @@ final class LspProfile {
         for (JsonNode row : ranked.path("rows")) {
             @SuppressWarnings("unchecked")
             Map<String, Object> shown = JSON.convertValue(row, LinkedHashMap.class);
-            Map<String, Object> where = locate(row.path("symbol").asText(""));
-            if (where != null) {
-                shown.put("location", where);
+            List<Map<String, Object>> places = locate(row.path("symbol").asText(""));
+            if (places.size() == 1) {
+                shown.put("location", places.get(0));
+            } else if (places.size() > 1) {
+                // the row names no parameter types for a name with several overloads: every place is listed and none is chosen for the person
+                shown.put("ambiguous", true);
+                shown.put("locations", places);
+                shown.put("note", "ambiguous: " + places.size() + " overloads of " + row.path("symbol").asText("") + ", and the row names no parameter types");
             }
             rows.add(shown);
         }
@@ -94,36 +100,25 @@ final class LspProfile {
     }
 
     /**
-     * The source file and the range of the name of the method {@code Type#method} names, from the engine's Java model; null when the type is not in
-     * source of a loaded project (a library or the JDK) or the method is not declared there, which leaves the row without a place to open.
+     * The source file and the range of the name of each method {@code Type#method} names, from the engine's Java model, resolved as the engine's own
+     * tools resolve a symbol: {@code Type#method(int,String)} names one overload, {@code Type#method} every overload of that name. Empty when the type is
+     * not in source of a loaded project (a library or the JDK) or the method is not declared there, which leaves the row without a place to open.
      */
-    private Map<String, Object> locate(String symbol) throws JavaModelException {
-        int hash = symbol.indexOf('#');
+    private List<Map<String, Object>> locate(String symbol) throws JavaModelException {
         IJdtService engine = service.get();
-        if (hash < 0 || engine == null) {
-            return null;
+        if (symbol.indexOf('#') < 0 || engine == null) {
+            return List.of();
         }
-        String typeName = symbol.substring(0, hash).replace('$', '.');
-        String methodName = symbol.substring(hash + 1);
-        int parameters = methodName.indexOf('(');
-        if (parameters >= 0) {
-            methodName = methodName.substring(0, parameters);
-        }
-        for (LoadedProject project : engine.allProjects()) {
-            IType type = project.javaProject().findType(typeName);
-            ICompilationUnit unit = type == null ? null : type.getCompilationUnit();
-            if (unit == null) {
-                continue;
-            }
-            for (IMethod method : type.getMethods()) {
-                IResource resource = unit.getResource();
-                if (method.getElementName().equals(methodName) && method.getNameRange() != null && resource != null && resource.getLocationURI() != null) {
-                    JavaRanges.Lines lines = JavaRanges.linesOf(unit);
-                    return Map.of("uri", resource.getLocationURI().toString(),
-                        "range", lines.span(method.getNameRange().getOffset(), method.getNameRange().getLength()).toProtocol());
-                }
+        List<Map<String, Object>> places = new ArrayList<>();
+        for (IJavaElement element : FqnResolver.resolveAllWorkspace(symbol.replace('$', '.'), engine)) {
+            ICompilationUnit unit = element instanceof IMethod method ? method.getCompilationUnit() : null;
+            IResource resource = unit == null ? null : unit.getResource();
+            ISourceRange name = unit == null ? null : ((IMethod) element).getNameRange();
+            if (name != null && resource != null && resource.getLocationURI() != null) {
+                places.add(Map.of("uri", resource.getLocationURI().toString(),
+                    "range", JavaRanges.linesOf(unit).span(name.getOffset(), name.getLength()).toProtocol()));
             }
         }
-        return null;
+        return places;
     }
 }

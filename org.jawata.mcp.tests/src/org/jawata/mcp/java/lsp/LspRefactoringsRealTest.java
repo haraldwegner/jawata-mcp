@@ -53,6 +53,14 @@ class LspRefactoringsRealTest {
         throw new AssertionError("no action titled '" + title + "' in " + actions);
     }
 
+    /** What the editor does when the person picks an offered entry that asks nothing: sends the command's own arguments to be staged. */
+    private JsonNode pickedEdit(JsonNode action) throws Exception {
+        assertEquals(LspRefactorings.COMMAND, action.path("command").path("command").asText());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> arguments = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(action.path("command").path("arguments").path(0), Map.class);
+        return session.ask("jawata/refactor/stage", arguments);
+    }
+
     private String afterApplying(JsonNode changes, Path file) throws Exception {
         return JavaLanguageServerRenameTest.applied(Files.readString(file), changes.path(file.toUri().toString()));
     }
@@ -65,8 +73,9 @@ class LspRefactoringsRealTest {
 
         JsonNode inline = actionTitled(offeredAt(shared, text, "public int value()", "value", "refactor.inline"), "Inline method");
 
-        JsonNode changes = inline.path("edit").path("changes");
         assertEquals("refactor.inline", inline.path("kind").asText());
+        assertFalse(inline.has("edit"), "the request stages nothing: the edit comes when the entry is picked");
+        JsonNode changes = pickedEdit(inline).path("changes");
         for (String user : List.of("SharedUserOne.java", "SharedUserTwo.java")) {
             String after = afterApplying(changes, fixtureFile(user));
             assertFalse(after.contains("value()"), user + " still calls the method:\n" + after);
@@ -104,7 +113,7 @@ class LspRefactoringsRealTest {
 
         JsonNode pull = actionTitled(offeredAt(sub, text, "public int doubled()", "doubled", "refactor.move"), "Pull member up");
 
-        JsonNode changes = pull.path("edit").path("changes");
+        JsonNode changes = pickedEdit(pull).path("changes");
         String subAfter = afterApplying(changes, sub);
         String superAfter = afterApplying(changes, fixtureFile("Charge.java"));
         assertFalse(subAfter.contains("doubled()"), subAfter);
@@ -120,7 +129,7 @@ class LspRefactoringsRealTest {
         JsonNode cleanup = actionTitled(offeredAt(targets, text, "public int nestedReturns(", "nestedReturns", "refactor.rewrite"),
             "Make variables that are never reassigned final");
 
-        String after = afterApplying(cleanup.path("edit").path("changes"), targets);
+        String after = afterApplying(pickedEdit(cleanup).path("changes"), targets);
         assertFalse(text.contains("final boolean dead"), "the fixture starts without it");
         assertTrue(after.contains("final boolean dead"), "the parameter was not made final:\n" + after);
     }

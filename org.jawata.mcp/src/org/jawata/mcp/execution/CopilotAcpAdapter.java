@@ -1,0 +1,27 @@
+package org.jawata.mcp.execution;
+
+/** What Copilot's program says over ACP: nothing the neutral adapter does not already answer. */
+final class CopilotAcpAdapter implements AcpAdapter {
+
+    @Override
+    public String brain() {
+        return "copilot";
+    }
+
+    /**
+     * The CLI's own headless default denial is what refuses a write: measured 6 of 6 with this hire's {@code --deny-tool} flags and 3 of 3
+     * without them. The flags state the intent and do not create the bound, and the answer says so.
+     */
+    @Override
+    public WriteContainment writeContainment(AcpAdapter.Writes writes) {
+        if (writes.readOnly()) {
+            return WriteContainment.mechanism("the CLI's own headless default denial of write"
+                + " (measured: permission_denied in 6 of 6 runs, and in a control with and"
+                + " without this hire's --deny-tool flags neither wrote — so the flags state the"
+                + " intent rather than create the bound)");
+        }
+        return WriteContainment.none("--deny-tool is not passed, by explicit request; the CLI's"
+            + " headless default denied the write in the measured control run without the flags,"
+            + " which this hire does not rely on");
+    }
+}

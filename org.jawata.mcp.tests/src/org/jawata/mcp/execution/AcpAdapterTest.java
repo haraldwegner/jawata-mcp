@@ -1,0 +1,216 @@
+package org.jawata.mcp.execution;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * 28h-bugfixes Stage 2d (C26-17): the rules that belong to one program live in that program's adapter, and the session asks the adapter
+ * by the brain id its program carries. Each test reads one rule from the adapter of the program that has it, and shows that the other
+ * programs' adapters, and the neutral one for an id nobody knows, do not apply it.
+ */
+class AcpAdapterTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final List<String> OTHERS = List.of("cursor", "antigravity", "codex", "copilot", "some-unknown-brain");
+
+    private static JsonNode json(String text) throws Exception {
+        return JSON.readTree(text);
+    }
+
+    private static List<String> texts(JsonNode array) {
+        List<String> out = new ArrayList<>();
+        array.forEach(item -> out.add(item.asText()));
+        return out;
+    }
+
+    private static ObjectNode optionsOf(String brain, AcpBrainSession.OwnTools ownTools) {
+        ObjectNode params = JSON.createObjectNode();
+        AcpAdapter.of(brain).sessionOptions(params, ownTools);
+        return params;
+    }
+
+    @Test
+    @DisplayName("Claude's adapter answers the session options its program takes: its own settings only, no bypass, and the own tools left out as the session withholds them")
+    void claudesAdapterAnswersItsSessionOptions() {
+        JsonNode kept = optionsOf("claude-code", AcpBrainSession.OwnTools.KEPT).path("_meta").path("claudeCode").path("options");
+        assertTrue(kept.path("strictMcpConfig").asBoolean(false), "strictMcpConfig is not set");
+        assertEquals(List.of("user"), texts(kept.path("settingSources")));
+        assertTrue(kept.has("allowDangerouslySkipPermissions") && !kept.path("allowDangerouslySkipPermissions").asBoolean(true));
+        assertEquals(AcpBrainSession.OWN_SHELL, texts(kept.path("disallowedTools")), "a kept brain has only its shell disallowed");
+
+        JsonNode withheld = optionsOf("claude-code", AcpBrainSession.OwnTools.WITHHELD).path("_meta").path("claudeCode").path("options");
+        assertEquals(AcpBrainSession.OWN_WRITERS, texts(withheld.path("disallowedTools")), "a withheld brain has its editors and shell disallowed");
+        assertTrue(withheld.path("strictMcpConfig").asBoolean(false));
+    }
+
+    @Test
+    @DisplayName("the other four programs and an unknown id carry no claudeCode block in their session options")
+    void theOtherAdaptersAddNoClaudeOptions() {
+        for (String brain : OTHERS) {
+            for (AcpBrainSession.OwnTools own : AcpBrainSession.OwnTools.values()) {
+                ObjectNode params = optionsOf(brain, own);
+                assertTrue(params.path("_meta").path("claudeCode").isMissingNode(), brain + " " + own + " carries a claudeCode block: " + params);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a Claude call is named by _meta.claudeCode.toolName for its editor, its shell and its reader, and the other programs keep the name they were given")
+    void aClaudeCallIsNamedByItsMeta() throws Exception {
+        JsonNode editor = json("{\"sessionUpdate\":\"tool_call\",\"kind\":\"edit\",\"title\":\"Preparing file\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Write\"}}}");
+        JsonNode shell = json("{\"sessionUpdate\":\"tool_call\",\"kind\":\"execute\",\"title\":\"ls -la\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Bash\"}}}");
+        JsonNode reader = json("{\"sessionUpdate\":\"tool_call\",\"kind\":\"read\",\"title\":\"Read File\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Read\"}}}");
+        AcpAdapter claude = AcpAdapter.of("claude-code");
+        assertEquals("Write", claude.openedCallName(editor, "Preparing file"));
+        assertEquals("Bash", claude.openedCallName(shell, "ls -la"));
+        assertEquals("Read", claude.openedCallName(reader, "Read File"));
+        for (String brain : OTHERS) {
+            assertEquals("Preparing file", AcpAdapter.of(brain).openedCallName(editor, "Preparing file"), brain);
+            assertEquals("ls -la", AcpAdapter.of(brain).openedCallName(shell, "ls -la"), brain);
+            assertEquals("Read File", AcpAdapter.of(brain).openedCallName(reader, "Read File"), brain);
+        }
+    }
+
+    @Test
+    @DisplayName("a Cursor call is named by providerIdentifier and toolName in a later update, as mcp__server__tool, and no other adapter reads that form")
+    void aCursorCallIsNamedByItsProvider() throws Exception {
+        JsonNode update = json("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c1\",\"rawInput\":{\"providerIdentifier\":\"jawata\",\"toolName\":\"health_check\",\"args\":{\"a\":1}}}");
+        Optional<ToolCall> call = AcpAdapter.of("cursor").callOfUpdate(update);
+        assertTrue(call.isPresent(), "Cursor's call was not read");
+        assertEquals("mcp__jawata__health_check", call.get().name());
+        assertEquals(json("{\"a\":1}"), call.get().arguments());
+        for (String brain : List.of("claude-code", "antigravity", "codex", "copilot", "some-unknown-brain")) {
+            assertTrue(AcpAdapter.of(brain).callOfUpdate(update).isEmpty(), brain + " read Cursor's form");
+        }
+    }
+
+    @Test
+    @DisplayName("an Antigravity call is named by ServerName and ToolName in its input, or by its Run mcp_ title, as mcp__server__tool, and no other adapter reads either form")
+    void anAntigravityCallIsNamedByItsInputOrItsTitle() throws Exception {
+        ToolCall byInput = new ToolCall("MCP Tool experience",
+            json("{\"Arguments\":{\"kind\":\"stats\"},\"ServerName\":\"jawata-javata-dev\",\"ToolName\":\"experience\"}"));
+        ToolCall byTitle = new ToolCall("Run mcp_jawata-javata-dev_find_references", json("{}"));
+        AcpAdapter antigravity = AcpAdapter.of("antigravity");
+        assertEquals("mcp__jawata-javata-dev__experience", antigravity.callSpelledByProgram(byInput).name());
+        assertEquals(json("{\"kind\":\"stats\"}"), antigravity.callSpelledByProgram(byInput).arguments(), "the call's arguments are the Arguments of its input");
+        assertEquals("mcp__jawata-javata-dev__find_references", antigravity.callSpelledByProgram(byTitle).name());
+        for (String brain : List.of("claude-code", "cursor", "codex", "copilot", "some-unknown-brain")) {
+            assertEquals(byInput, AcpAdapter.of(brain).callSpelledByProgram(byInput), brain + " read Antigravity's input");
+            assertEquals(byTitle, AcpAdapter.of(brain).callSpelledByProgram(byTitle), brain + " read Antigravity's title");
+        }
+    }
+
+    @Test
+    @DisplayName("only Claude's adapter reports a compaction beginning and ending; the other four report none for the same updates")
+    void onlyClaudeReportsACompaction() throws Exception {
+        JsonNode began = json("{\"sessionUpdate\":\"tool_call\",\"status\":\"in_progress\",\"_meta\":{\"claudeCode\":{\"toolName\":\"compact\"}}}");
+        JsonNode ended = json("{\"sessionUpdate\":\"tool_call_update\",\"status\":\"completed\",\"_meta\":{\"claudeCode\":{\"toolName\":\"compact\"}}}");
+        assertEquals(Optional.of(true), AcpAdapter.of("claude-code").compactionIn(began));
+        assertEquals(Optional.of(false), AcpAdapter.of("claude-code").compactionIn(ended));
+        for (String brain : OTHERS) {
+            assertEquals(Optional.empty(), AcpAdapter.of(brain).compactionIn(began), brain);
+            assertEquals(Optional.empty(), AcpAdapter.of(brain).compactionIn(ended), brain);
+        }
+    }
+
+    @Test
+    @DisplayName("Claude's adapter reads its own session name from a session_info_update; the other four read none from the same update, and Claude reads none from any other update")
+    void onlyClaudeReadsItsOwnSessionName() throws Exception {
+        JsonNode named = json("{\"sessionUpdate\":\"session_info_update\",\"title\":\"Analyze latency\",\"updatedAt\":\"2026-10-18T21:45:51.060Z\"}");
+        JsonNode untitled = json("{\"sessionUpdate\":\"session_info_update\",\"updatedAt\":\"2026-10-18T21:45:51.060Z\"}");
+        JsonNode other = json("{\"sessionUpdate\":\"agent_message_chunk\",\"title\":\"Analyze latency\"}");
+        assertEquals(Optional.of("Analyze latency"), AcpAdapter.of("claude-code").sessionTitleIn(named));
+        assertEquals(Optional.empty(), AcpAdapter.of("claude-code").sessionTitleIn(untitled));
+        assertEquals(Optional.empty(), AcpAdapter.of("claude-code").sessionTitleIn(other));
+        for (String brain : OTHERS) {
+            assertEquals(Optional.empty(), AcpAdapter.of(brain).sessionTitleIn(named), brain);
+        }
+    }
+
+    @Test
+    @DisplayName("Cursor's and Antigravity's adapters each read their own title of the resident's tool, and a tool of another server is never taken for the resident")
+    void eachAdapterReadsItsOwnResidentTitle() throws Exception {
+        assertEquals("health_check", AcpAdapter.of("cursor").residentToolIn("jawata-health_check: health_check"));
+        assertNull(AcpAdapter.of("cursor").residentToolIn("Run mcp_jawata-javata-dev_experience"), "Cursor's adapter read Antigravity's title");
+        assertNull(AcpAdapter.of("cursor").residentToolIn("other-inspect: inspect"), "a tool of another server was taken for ours");
+        assertEquals("find_references", AcpAdapter.of("antigravity").residentToolIn("Run mcp_jawata_find_references"));
+        assertNull(AcpAdapter.of("antigravity").residentToolIn("jawata-health_check: health_check"), "Antigravity's adapter read Cursor's title");
+        assertNull(AcpAdapter.of("antigravity").residentToolIn("Run mcp_fake_experience"), "a foreign server's tool was taken for ours");
+
+        JsonNode own = json("{\"ServerName\":\"jawata-javata-dev\",\"ToolName\":\"experience\",\"Arguments\":{}}");
+        JsonNode foreign = json("{\"ServerName\":\"someone-else\",\"ToolName\":\"experience\"}");
+        assertEquals("experience", AcpAdapter.of("antigravity").residentToolOf(own));
+        assertNull(AcpAdapter.of("antigravity").residentToolOf(foreign));
+        for (String brain : List.of("claude-code", "cursor", "codex", "copilot", "some-unknown-brain")) {
+            assertNull(AcpAdapter.of(brain).residentToolOf(own), brain + " read Antigravity's raw input");
+        }
+    }
+
+    @Test
+    @DisplayName("the model value of a display name: \"Haiku 5.5\" is \"haiku\" for claude-code, and a Cursor display name is passed as it is")
+    void theModelValueOfADisplayName() {
+        assertEquals("haiku", AcpAdapter.of("claude-code").commandLineModel("Haiku 5.5"));
+        assertEquals("haiku", AcpAdapter.of("Claude-Code").commandLineModel("Haiku 5.5"), "the brain id is read ignoring case");
+        assertEquals("sonnet", AcpAdapter.of("claude-code").commandLineModel("sonnet"));
+        assertEquals("GPT 5.5 Fast", AcpAdapter.of("cursor").commandLineModel("GPT 5.5 Fast"));
+        assertEquals("Haiku 5.5", AcpAdapter.of("some-unknown-brain").commandLineModel("Haiku 5.5"));
+        assertEquals("haiku", AcpBrainSession.commandLineModelIn("{}", "claude-code", "Haiku 5.5"));
+        assertEquals("Haiku 5.5", AcpBrainSession.commandLineModelIn("{}", "cursor", "Haiku 5.5"));
+    }
+
+    @Test
+    @DisplayName("the usage report's note names Claude's adapter only in Claude's adapter")
+    void theUsageNoteNamesClaudesAdapterOnlyInClaudes() {
+        assertTrue(AcpAdapter.of("claude-code").usageNote().contains("Claude's adapter"));
+        for (String brain : OTHERS) {
+            assertFalse(AcpAdapter.of(brain).usageNote().contains("Claude"), brain);
+        }
+    }
+
+    @Test
+    @DisplayName("the lookup answers each program's own adapter by its brain id, and a neutral one for any other id")
+    void theLookupAnswersEachProgramsAdapter() {
+        for (String brain : List.of("claude-code", "cursor", "antigravity", "codex", "copilot")) {
+            assertEquals(brain, AcpAdapter.of(brain).brain());
+        }
+        assertEquals("", AcpAdapter.of("some-unknown-brain").brain(), "an unknown id gets the neutral adapter");
+        assertEquals("", AcpAdapter.of(null).brain());
+    }
+
+    @Test
+    @DisplayName("AcpBrainSession names no program in its source: it holds none of claudeCode, Run mcp_, providerIdentifier, ServerName, \"claude-code\"")
+    void theSessionNamesNoProgram() throws Exception {
+        Path root = null;
+        for (Path candidate = Path.of("").toAbsolutePath(); candidate != null; candidate = candidate.getParent()) {
+            if (Files.isDirectory(candidate.resolve("org.jawata.mcp/src"))) {
+                root = candidate;
+                break;
+            }
+        }
+        assumeTrue(root != null, "sources are not present in this run: the rule that the session names no program is UNPROVEN here, not passing");
+        String source = Files.readString(root.resolve("org.jawata.mcp/src/org/jawata/mcp/execution/AcpBrainSession.java"), StandardCharsets.UTF_8);
+        for (String spelling : List.of("claudeCode", "Run mcp_", "providerIdentifier", "ServerName", "\"claude-code\"")) {
+            assertFalse(source.contains(spelling), "AcpBrainSession.java still names a program's spelling: " + spelling);
+        }
+        for (String adapter : List.of("ClaudeCodeAcpAdapter", "CursorAcpAdapter", "AntigravityAcpAdapter", "CodexAcpAdapter", "CopilotAcpAdapter")) {
+            assertFalse(source.contains(adapter), "AcpBrainSession.java names the adapter class " + adapter + ", it may name only AcpAdapter");
+        }
+    }
+}

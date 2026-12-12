@@ -56,6 +56,14 @@ public interface AgentBrain {
     }
 
     /**
+     * The name the agent program gave the conversation itself, the latest it sent (28hb-228); none for a program that sends none, and for an
+     * answerer that is no agent program. A host lists the conversation under it.
+     */
+    default java.util.Optional<String> sessionName() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * The conversation this brain comes into at its next prompt, after a reopen or a switch of agent program, and the turns that conversation
      * holds (28h-bugfixes 2a_2 P2): it reloads its own program's session of it where one was kept, and is otherwise given the most recent turns.
      */

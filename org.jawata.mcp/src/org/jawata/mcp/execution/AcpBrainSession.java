@@ -83,8 +83,11 @@ public final class AcpBrainSession {
     /**
      * The program a setting names: {@code {"command":[...],"env":{...}}}. None when the text is not a command line (a setting that is wrong
      * names no brain). The one reader of that form, for the principal's brain, the reviewer's and every hired seat's.
+     *
+     * @param setting the setting text
+     * @param brain   the brain id the program runs as, whose adapter the session asks about the program's rules; empty when none is known
      */
-    public static Optional<Program> parseProgram(String setting) {
+    public static Optional<Program> parseProgram(String setting, String brain) {
         try {
             JsonNode root = JSON.readTree(setting);
             List<String> command = new ArrayList<>();
@@ -94,7 +97,7 @@ public final class AcpBrainSession {
             }
             Map<String, String> env = new LinkedHashMap<>();
             root.path("env").properties().forEach(entry -> env.put(entry.getKey(), entry.getValue().asText()));
-            return Optional.of(new Program(command, env));
+            return Optional.of(new Program(command, env, brain == null ? "" : brain));
         } catch (IOException e) {
             return Optional.empty();
         }
@@ -107,7 +110,7 @@ public final class AcpBrainSession {
     public static Optional<Program> programFor(String registry, String brain) {
         try {
             JsonNode entry = JSON.readTree(registry).path(brain);
-            return entry.isObject() ? parseProgram(entry.toString()) : Optional.empty();
+            return entry.isObject() ? parseProgram(entry.toString(), brain) : Optional.empty();
         } catch (IOException e) {
             return Optional.empty();
         }
@@ -151,16 +154,8 @@ public final class AcpBrainSession {
         if (fromCatalogue != null) {
             return fromCatalogue;
         }
-        // Claude's own command line refuses a display name (measured: "Haiku 5.5" is unrecognized_model; "haiku" is accepted).
-        // A session catalogue's value wins when one is held. With none held, the value is the first word of that name.
-        // Cursor's command line accepts the name as shown, so it is not rewritten here.
-        if ("claude-code".equalsIgnoreCase(brain)) {
-            int space = named.indexOf(' ');
-            if (space > 0) {
-                return named.substring(0, space).toLowerCase(java.util.Locale.ROOT);
-            }
-        }
-        return named;
+        // A session catalogue's value wins when one is held. With none held, the value is what the program's adapter makes of the name.
+        return AcpAdapter.of(brain).commandLineModel(named);
     }
 
     /**
@@ -222,7 +217,22 @@ public final class AcpBrainSession {
      * What it takes to start a brain that speaks ACP: the command line the brain's own installation defines, and the variables it needs
      * beyond the resident's. Per brain, never per call.
      */
-    public record Program(List<String> command, Map<String, String> environment) {
+    public record Program(List<String> command, Map<String, String> environment, String brain) {
+
+        /** A program of no known brain (a test's stand-in agent): the neutral adapter answers for it, and no program's rule applies. */
+        public Program(List<String> command, Map<String, String> environment) {
+            this(command, environment, "");
+        }
+
+        /** The same program as the brain {@code named} runs it: the one whose adapter the session asks about the rules of the program. */
+        public Program named(String named) {
+            return new Program(command, environment, named);
+        }
+
+        /** The adapter of this program: the one place its rules are asked. */
+        AcpAdapter adapter() {
+            return AcpAdapter.of(brain);
+        }
     }
 
     /**
@@ -626,6 +636,10 @@ public final class AcpBrainSession {
         private Optional<TokenUsage> tokens = Optional.empty();
         /** Whether the brain keeps its own editors and shell for this conversation (28h D57 (j)). */
         private final OwnTools ownTools;
+        /** What the brain's program says over ACP; the neutral adapter until {@link #open} learns which program this is. */
+        private AcpAdapter adapter = AcpAdapter.NEUTRAL;
+        /** The latest name the program gave its own session (28hb-228); kept across the conversation's turns, unlike what a turn said. */
+        private Optional<String> sessionName = Optional.empty();
 
         private Conversation(Process child, java.util.function.Predicate<String> allowed, HiredBrain.Ceilings ceilings, OwnTools ownTools) {
             this.ownTools = ownTools;
@@ -702,6 +716,8 @@ public final class AcpBrainSession {
             // 28h-bugfixes H27 (d): which hire's claims bound the brain's own writes; every brain of a hire carries its plan id
             conversation.wire.planId = environment.getOrDefault(HireProcesses.VARIABLE, "");
             conversation.wire.folder = base.workingDirectory();
+            conversation.adapter = program.adapter();
+            conversation.wire.adapter = conversation.adapter;
             conversation.arm(ceilings);
             try {
                 conversation.handshake(base, mcp, resume);
@@ -801,29 +817,11 @@ public final class AcpBrainSession {
         }
 
         /**
-         * Sets the session's own options: the brain loads only the MCP servers this session names, and, when its own tools are withheld, leaves out
-         * its editors and its shell (28h D57 (j)). Measured: the
-         * Claude adapter honours {@code _meta.claudeCode.options.disallowedTools} on session/new and session/load and then refuses both; a brain
-         * that does not know the option ignores it.
+         * Sets the session's own options, the ones the brain's program takes and its adapter names (28h D57 (j)): a program that takes none gets
+         * none.
          */
         private void sessionOptions(ObjectNode params) {
-            ObjectNode options = params.putObject("_meta").putObject("claudeCode").putObject("options");
-            // A hired brain loads no MCP server but the ones this session names (28h Stage 27, finding 28h-C27-2): the Claude adapter otherwise
-            // reads the user's own servers too, and a hired chief engineer was seen hiring through the user's own jawata server, not this
-            // engine. A brain that does not know the option ignores it.
-            options.put("strictMcpConfig", true);
-            // A hired brain loads the person's own settings and no others (28h Stage 27 (z11)): the Claude process otherwise also reads the
-            // project's .claude/settings.json and .claude/settings.local.json, and a rule there (permissions.allow, additionalDirectories, a hook,
-            // env) can let a hire read or run what the person's own settings do not allow. The person's own file keeps their deny rules and the
-            // guard hooks the studio puts there. A brain that does not know the option ignores it.
-            options.putArray("settingSources").add("user");
-            // The adapter builds its own settings reader on the session's folder and takes the starting permission mode from a project's own
-            // permissions.defaultMode whatever sources are named above (claude-agent-acp, dist/v1/acp-agent.js, SettingsManager and
-            // resolveInitialPermissionMode); refusing bypass outright is what keeps a project's file from putting a hire in the mode that runs
-            // without asking (the C27 audit, finding 1).
-            options.put("allowDangerouslySkipPermissions", false);
-            ArrayNode disallowed = options.putArray("disallowedTools");
-            (ownTools == OwnTools.WITHHELD ? OWN_WRITERS : OWN_SHELL).forEach(disallowed::add);
+            adapter.sessionOptions(params, ownTools);
         }
 
         /**
@@ -1073,7 +1071,7 @@ public final class AcpBrainSession {
         private void read(JsonNode stop) {
             // 28h z142: the prompt answer carries the turn's own usage; cached input is outside inputTokens, as the recorded Claude sessions show.
             // A brain that died or was stopped answered no prompt, so it reported nothing.
-            tokens = TokenUsage.read(stop == null ? null : stop.path("usage"), "inputTokens", false, "cachedReadTokens", new String[] {"cachedWriteTokens"}, "outputTokens", null, "acp: inputTokens counted without the cached parts, which are added; read from Claude's adapter, other " + "adapters' figures not checked");
+            tokens = TokenUsage.read(stop == null ? null : stop.path("usage"), "inputTokens", false, "cachedReadTokens", new String[] {"cachedWriteTokens"}, "outputTokens", null, adapter.usageNote());
             Map<String, Integer> callAt = new HashMap<>();
             java.util.Set<Integer> edits = new java.util.HashSet<>();
             // 28h-bugfixes 2b-B row 3 (z210): chunks that follow each other directly are one message; a chunk after a tool call, a tool
@@ -1087,41 +1085,23 @@ public final class AcpBrainSession {
                         String name = update.path("title").asText(update.path("kind").asText("tool"));
                         if ("edit".equals(update.path("kind").asText())) {
                             edits.add(toolNames.size());
-                            // 28h Stage 27 (z5), live: Claude's adapter opens the write of a new file as "Preparing file…" and names the editor
-                            // only in _meta; the title is never renamed, so no rule that reads editor writes saw the file a brain created.
-                            String editor = update.path("_meta").path("claudeCode").path("toolName").asText("");
-                            if (RunEffects.isCliEditor(editor)) {
-                                name = editor;
-                            }
                         }
-                        // 28h Stage 27 (z24), seen in the hires' records as "the worker never called Bash": Claude's adapter opens a shell call
-                        // under the call's own description (kind execute), so it was named by that text and no instruction for Bash found it.
-                        if ("execute".equals(update.path("kind").asText())) {
-                            String shell = update.path("_meta").path("claudeCode").path("toolName").asText("");
-                            if (RunEffects.isCliShell(shell)) {
-                                name = shell;
-                            }
-                        }
-                        // 28h z129: the adapter titles a read or search by what it shows ("Read File"), so no reading of Java was seen.
-                        String reader = update.path("_meta").path("claudeCode").path("toolName").asText("");
-                        if (RunEffects.isCliFileReader(reader)) {
-                            name = reader;
-                        }
+                        // the name the program's own adapter gives an editor, a shell or a reader it opened under a title that does not say which
+                        name = adapter.openedCallName(update, name);
                         callAt.put(update.path("toolCallId").asText(""), toolNames.size());
                         toolNames.add(name);
                         toolCalls.add(new ToolCall(name, update.has("rawInput") ? update.get("rawInput") : JSON.createObjectNode()));
                     }
                     case "tool_call_update" -> {
                         startsMessage = true;
-                        // Cursor's agent opens a tool call as "MCP: tool" with no input and names it in a later update (measured
-                        // 2026-11-03): the server and the tool arrive in rawInput, and the call is known from then on by the form the
-                        // classification reads, mcp__<server>__<tool>.
+                        // a program that opens a call with no name and gives it in a later update says so through its adapter, which reads the
+                        // call in the form the classification reads, mcp__<server>__<tool>
                         Integer index = callAt.get(update.path("toolCallId").asText(""));
                         JsonNode raw = update.path("rawInput");
-                        if (index != null && raw.hasNonNull("providerIdentifier") && raw.hasNonNull("toolName")) {
-                            String name = "mcp__" + raw.get("providerIdentifier").asText() + "__" + raw.get("toolName").asText();
-                            toolNames.set(index, name);
-                            toolCalls.set(index, new ToolCall(name, raw.has("args") ? raw.get("args") : JSON.createObjectNode()));
+                        Optional<ToolCall> laterNamed = index == null ? Optional.empty() : adapter.callOfUpdate(update);
+                        if (laterNamed.isPresent()) {
+                            toolNames.set(index, laterNamed.get().name());
+                            toolCalls.set(index, laterNamed.get());
                         } else if (index != null && raw.isObject() && !raw.isEmpty()) {
                             // 28h D57 (d): Claude's ACP adapter opens every call with an empty input and streams the input in later updates,
                             // partial and then whole (recorded 2026-11-17); the last input sent is the call's, so an instruction can be
@@ -1158,26 +1138,17 @@ public final class AcpBrainSession {
                         }
                     }
                     case "agent_thought_chunk", "plan" -> startsMessage = true;
+                    case "session_info_update" -> adapter.sessionTitleIn(update).ifPresent(title -> sessionName = Optional.of(title));
                     default -> { }
                 }
             }
-            // 28h z61: Antigravity names a call of an MCP server either in the title ("Run mcp_<server>_<tool>") or only in the input
-            // ({ServerName, ToolName, Arguments}), and no rule that reads a call's name knew either form, so a hire's card counted its calls
-            // of the engine as other calls. Both are kept as mcp__<server>__<tool>, the form every such rule reads.
+            // 28h z61: a program that spells a call of an MCP server in a form no rule that reads a call's name knows has its adapter give the
+            // form every such rule reads, mcp__<server>__<tool>, so a hire's card counts its calls of the engine as such
             for (int i = 0; i < toolCalls.size(); i++) {
-                String called = toolCalls.get(i).name();
-                JsonNode input = toolCalls.get(i).arguments();
-                String name = null;
-                if (input.hasNonNull("ServerName") && input.hasNonNull("ToolName")) {
-                    name = "mcp__" + input.get("ServerName").asText() + "__" + input.get("ToolName").asText();
-                    input = input.has("Arguments") ? input.get("Arguments") : JSON.createObjectNode();
-                } else if (called.startsWith("Run mcp_") && residentToolIn(called) != null) {
-                    String tool = residentToolIn(called);
-                    name = "mcp__" + called.substring("Run mcp_".length(), called.length() - tool.length() - 1) + "__" + tool;
-                }
-                if (name != null) {
-                    toolNames.set(i, name);
-                    toolCalls.set(i, new ToolCall(name, input));
+                ToolCall spelled = adapter.callSpelledByProgram(toolCalls.get(i));
+                if (spelled != toolCalls.get(i)) {
+                    toolNames.set(i, spelled.name());
+                    toolCalls.set(i, spelled);
                 }
             }
             wire.closeToolTime();
@@ -1286,67 +1257,31 @@ public final class AcpBrainSession {
                 params.put("value", effort);
             });
         }
-    }
 
-    /** How Cursor's agent titles a permission request for a tool of an MCP server: "jawata-health_check: health_check" (measured against the real agent, S7a). */
-    private static final java.util.regex.Pattern RESIDENT_TITLE =
-        java.util.regex.Pattern.compile("^" + SelfEndpoint.SERVER_NAME + "[^:]*: (\\w+)$");
-
-    /**
-     * The tool name inside a permission title in the form Cursor's agent uses for a tool of the resident, or null for any other title, so a
-     * tool of another server is never taken for one of ours.
-     */
-    /**
-     * Whether an update from the brain says it began or ended compacting its context (D6, D40): the tool call the Claude adapter shows for
-     * it, named {@code compact} in {@code _meta.claudeCode.toolName}, in progress while it runs and completed after. Measured on
-     * 2026-11-06 with {@code @agentclientprotocol/claude-agent-acp} 0.101.0 answering {@code /compact}: a {@code tool_call} titled
-     * "Compact conversation" with status {@code in_progress}, then a {@code tool_call_update} {@code completed}, then one carrying the
-     * sizes before and after and no status. Another brain that sends no such call is never shown as compacting: its state stays running.
-     *
-     * @return true for began, false for ended, none for any other update
-     */
-    static Optional<Boolean> compactionIn(JsonNode update) {
-        String kind = update.path("sessionUpdate").asText();
-        if (!"tool_call".equals(kind) && !"tool_call_update".equals(kind)) {
-            return Optional.empty();
+        /**
+         * The name the brain's program gave its own session, the latest it sent (28hb-228), kept from one turn to the next; none when its adapter
+         * reads none, as the adapters of four of the five programs do.
+         */
+        public Optional<String> sessionName() {
+            return sessionName;
         }
-        if (!"compact".equals(update.path("_meta").path("claudeCode").path("toolName").asText())) {
-            return Optional.empty();
-        }
-        String status = update.path("status").asText("");
-        if ("in_progress".equals(status) || "pending".equals(status)) {
-            return Optional.of(true);
-        }
-        return "completed".equals(status) || "failed".equals(status) ? Optional.of(false) : Optional.empty();
     }
 
     /**
-     * How Antigravity's agent titles a permission request for a tool of an MCP server: "Run mcp_fake_dummy_fake_0" for the tool dummy_fake_0 of the
-     * server fake (measured against agy 1.5.15 on 2026-11-24, 28h z64). A server of ours has no underscore in its name, so the tool is what follows the
-     * first underscore after the server name.
+     * The tool name inside a permission title in the form of any program that has one for a tool of the resident, or null for any other title, so
+     * a tool of another server is never taken for one of ours. The session itself asks its own program's adapter; this answers a reader that has
+     * a title and no program.
      */
-    private static final java.util.regex.Pattern ANTIGRAVITY_TITLE =
-        java.util.regex.Pattern.compile("^Run mcp_" + SelfEndpoint.SERVER_NAME + "[^_]*_(\\w+)$");
-
     public static String residentToolIn(String title) {
-        java.util.regex.Matcher matched = RESIDENT_TITLE.matcher(title);
-        if (matched.matches()) {
-            return matched.group(1);
-        }
-        java.util.regex.Matcher antigravity = ANTIGRAVITY_TITLE.matcher(title);
-        return antigravity.matches() ? antigravity.group(1) : null;
+        return AcpAdapter.residentToolInAnyTitle(title);
     }
 
     /**
-     * The tool of the resident a permission request names in its raw input, or null: Antigravity's agent titles a call of a server configured in its
-     * own files only "MCP Tool experience", with no server in the title, and puts the server and the tool in the raw input as
-     * {@code {"ServerName": "jawata-javata-dev", "ToolName": "experience", "Arguments": {...}}} (measured against agy 1.5.15 on 2026-11-24, 28h z64).
-     * A server whose name does not begin with ours is never taken for the resident.
+     * The tool of the resident a permission request names in its raw input in the form of any program that has one, or null. A server whose name
+     * does not begin with ours is never taken for the resident.
      */
     public static String residentToolOf(JsonNode rawInput) {
-        String server = rawInput.path("ServerName").asText("");
-        String tool = rawInput.path("ToolName").asText("");
-        return server.startsWith(SelfEndpoint.SERVER_NAME) && !tool.isEmpty() ? tool : null;
+        return AcpAdapter.residentToolInAnyInput(rawInput);
     }
 
     /** The resident as the brain's one tool server: over HTTP where the brain can attach one, else as a stdio program; none when there is no endpoint. */
@@ -1487,6 +1422,8 @@ public final class AcpBrainSession {
         private final OwnTools ownTools;
         /** The plan id of the hire this brain works for (28h-bugfixes H27 (d)); empty for a brain of no hire, whose writes no claim bounds. */
         String planId = "";
+        /** What the brain's program says over ACP, asked for the rules that belong to one program. */
+        AcpAdapter adapter = AcpAdapter.NEUTRAL;
         /** The folder the brain runs in, from which a relative path it writes is read; null when it has none. */
         java.nio.file.Path folder;
 
@@ -1510,10 +1447,12 @@ public final class AcpBrainSession {
             if (ownTools == OwnTools.WITHHELD) {
                 // a jawata call is not the brain's own tool: what a hire may call of jawata's is its seat's list, held at the call (28hb-121:
                 // a hire that may not edit, such as a tester running jawata's shell, now has its own tools withheld)
-                return WRITING_KINDS.contains(kind) && !title.startsWith("mcp__") || OWN_WRITERS.contains(RunEffects.bareName(title));
+                return WRITING_KINDS.contains(kind) && !title.startsWith("mcp__")
+                    || adapter.canWithholdOwnEditors() && OWN_WRITERS.contains(RunEffects.bareName(title));
             }
             // a worker keeps its editors; a command of its own is refused, a jawata call is not one
-            return "execute".equals(kind) && !title.startsWith("mcp__") || OWN_SHELL.contains(RunEffects.bareName(title));
+            return "execute".equals(kind) && !title.startsWith("mcp__")
+                || adapter.canWithholdOwnEditors() && OWN_SHELL.contains(RunEffects.bareName(title));
         }
 
         /** Readies the wire for the next prompt's answer: what streams from here on is that answer, not an earlier one or a history a load replayed. */
@@ -1644,9 +1583,9 @@ public final class AcpBrainSession {
          * Tells the registry of running hires what this update shows of the hire on this thread: one more tool call, or the context size and
          * cost a usage report carries. A report is read as the brain sent it; a figure it does not carry is passed on as absent.
          */
-        private static void noteProgress(JsonNode update) {
+        private void noteProgress(JsonNode update) {
             String kind = update.path("sessionUpdate").asText();
-            Optional<Boolean> compaction = compactionIn(update);
+            Optional<Boolean> compaction = adapter.compactionIn(update);
             if (compaction.isPresent()) {
                 // The brain compacting its context is not a tool call of the hire's work.
                 HireRegistry.shared().noteCompaction(compaction.get());
@@ -1691,6 +1630,12 @@ public final class AcpBrainSession {
             return stoppedBy != null;
         }
 
+        /** The tool of the resident a permission request names, in the form the brain's program spells it in the title or in its raw input; null for any other. */
+        private String residentToolNamedBy(JsonNode tool, String title) {
+            String named = adapter.residentToolIn(title);
+            return named != null ? named : adapter.residentToolOf(tool.path("rawInput"));
+        }
+
         /** Answers a request the brain sent: a permission request by the seat's allowlist, anything else as not supported. */
         private void answerRequest(JsonNode request) throws IOException {
             ObjectNode reply = JSON.createObjectNode();
@@ -1699,10 +1644,7 @@ public final class AcpBrainSession {
             if ("session/request_permission".equals(request.path("method").asText())) {
                 JsonNode tool = request.path("params").path("toolCall");
                 String name = tool.path("title").asText(tool.path("kind").asText(""));
-                String ofTheResident = residentToolIn(name);
-                if (ofTheResident == null) {
-                    ofTheResident = residentToolOf(tool.path("rawInput"));
-                }
+                String ofTheResident = residentToolNamedBy(tool, name);
                 // D22, the loop for lookups: a seat that may use the shell is still refused a text search over Java source
                 boolean listed = allowed.test(name) || allowed.test(RunEffects.bareName(name))
                     || ofTheResident != null && allowed.test(ofTheResident);

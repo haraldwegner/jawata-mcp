@@ -376,9 +376,20 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
      * @return the text the brain is asked
      */
     public String prompt(String brief, List<String> rules, String ground) {
+        return prompt(null, brief, rules, ground);
+    }
+
+    /**
+     * {@link #prompt(String, List, String)} for a hire that carries a name (28hb-236, decision 14): the text starts with the sentence
+     * "You are &lt;name&gt;." as a paragraph of its own, ahead of the seat's stance, so the hire knows the name the engine shows for it.
+     *
+     * @param name the name the engine shows for this hire, or null or blank for a hire with none, which is asked as before
+     */
+    public String prompt(String name, String brief, List<String> rules, String ground) {
         String asked = brief == null ? "" : brief.strip();
         String known = ground == null ? "" : ground.strip();
-        StringBuilder text = new StringBuilder();
+        String own = name == null || name.isBlank() ? "" : "You are " + name.strip() + ".\n\n";
+        StringBuilder text = new StringBuilder(own);
         if (!stance.isEmpty()) {
             text.append(stance).append("\n\n---\n\n");
         }
@@ -402,7 +413,7 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
             text.append("## How you look things up\n\n").append(LookupDriver.RULE).append("\n\n---\n\n");
         }
         if (stance.isEmpty() && rules.isEmpty() && known.isEmpty() && !editsFiles()) {
-            return asked;
+            return own + asked;
         }
         return text.append("## Your brief\n\n").append(asked).toString();
     }
@@ -436,12 +447,9 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
      * on a brain that offers no built-in reader. The first offending name, in list order, is the one the sentence names.
      */
     private static void refuseWhatTheBrainCannotCarry(List<String> names, Brain brain) {
-        for (String name : names) {
-            boolean cannot = ProgramOwnTools.isEditor(name) && !brain.can(Brain.Can.CHANGE_CODE)
-                || ProgramOwnTools.isReader(name) && !brain.can(Brain.Can.READ_FILES);
-            if (cannot) {
-                throw new IllegalArgumentException("seat lists " + name + " on brain " + brain.label() + ", whose dialect cannot carry it");
-            }
+        Optional<String> refusal = ProgramRoleTable.refusalOf(names, brain);
+        if (refusal.isPresent()) {
+            throw new IllegalArgumentException(refusal.get());
         }
     }
 

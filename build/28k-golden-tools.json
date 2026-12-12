@@ -3593,6 +3593,10 @@
      "description": "transcript_append: the conversation the turn belongs to. recall, lane=transcript alone: the conversation read by full, turns and recent.",
      "type": "string"
     },
+    "session_name": {
+     "description": "transcript_append: the name the agent program gave the session itself, when it did; listed as the session's title.",
+     "type": "string"
+    },
     "sessions": {
      "description": "recall, lane=transcript alone: N most recent sessions.",
      "type": "integer"
@@ -3788,12 +3792,13 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "ask: put question to every hire under you, answer-only; widen: grow the claims of your hire hireId; narrow: shrink the claims of your hire hireId to claims; instruct: give the lead hireId an instruction that opens a working turn.",
+     "description": "ask: put question to every hire under you, answer-only; widen: grow the claims of your hire hireId; narrow: shrink the claims of your hire hireId to claims; instruct: give the lead hireId an instruction that opens a working turn; handover: move the running hires, waiting reports and plan of your lead hireId to your lead successorHireId.",
      "enum": [
       "ask",
       "widen",
       "narrow",
-      "instruct"
+      "instruct",
+      "handover"
      ],
      "type": "string"
     },
@@ -3814,6 +3819,10 @@
     },
     "question": {
      "description": "ask: what to ask the team, e.g. what are you doing?",
+     "type": "string"
+    },
+    "successorHireId": {
+     "description": "handover: the hireId of the running lead of the same seat that takes over; it is not hireId.",
      "type": "string"
     },
     "text": {

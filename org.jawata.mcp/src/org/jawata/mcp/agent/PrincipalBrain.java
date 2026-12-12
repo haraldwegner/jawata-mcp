@@ -289,7 +289,7 @@ public final class PrincipalBrain implements AgentBrain {
         Optional<Stored> stored = storedChoice(engine, "main");
         Optional<AcpBrainSession.Program> seatProgram = stored.isPresent() ? Optional.empty() : programOfSeat(engine, "main");
         Optional<AcpBrainSession.Program> program = stored.isPresent() ? programNamed(engine, stored.get().brain())
-            : seatProgram.or(() -> engine.settings().get(SETTING).flatMap(AcpBrainSession::parseProgram));
+            : seatProgram.or(() -> engine.settings().get(SETTING).flatMap(PrincipalBrain::programOfHostSetting));
         SeatPrompts seats = new SeatPrompts(() -> engine.settings().get(ScheduledHires.SEATS_SETTING).filter(folder -> !folder.isBlank()).map(Path::of));
         // The model the setting names beside its command line is the principal's own; a brain the seat file chose is not the one it describes,
         // so with a brain from the seat file the model is the one that file names beside it (D56 (f)), or the brain's own default.
@@ -455,6 +455,11 @@ public final class PrincipalBrain implements AgentBrain {
      */
     static Set<String> codeChangingTools(List<Map<String, Object>> definitions) {
         return SeatTree.codeChangingIn(definitions);
+    }
+
+    /** The program the host setting's command line starts, running as the brain its command line is the binary of; as none when no brain is. */
+    private static Optional<AcpBrainSession.Program> programOfHostSetting(String setting) {
+        return AcpBrainSession.parseProgram(setting, "").map(bare -> bare.named(vendorOf(bare.command()).orElse("")));
     }
 
     /**
@@ -715,6 +720,12 @@ public final class PrincipalBrain implements AgentBrain {
     @Override
     public Optional<String> programSession() {
         return resume;
+    }
+
+    @Override
+    public Optional<String> sessionName() {
+        AcpBrainSession.Conversation open = conversation;
+        return open == null ? Optional.empty() : open.sessionName();
     }
 
     @Override

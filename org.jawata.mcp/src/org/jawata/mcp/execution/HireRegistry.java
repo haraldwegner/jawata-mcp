@@ -1710,6 +1710,155 @@ public final class HireRegistry {
         return Optional.empty();
     }
 
+    /** The plan of each lead that handed over (28hb-236, decision 15), by its plan id, with the plan id of the successor that holds it from then on. */
+    private final java.util.Map<String, String> handedOver = new ConcurrentHashMap<>();
+
+    /** The plan ids of the leads whose plan this lead holds since they handed it over (28hb-236, decision 15), oldest first. */
+    public List<String> plansHeldBy(String successorPlan) {
+        return handedOver.entrySet().stream().filter(held -> held.getValue().equals(successorPlan)).map(java.util.Map.Entry::getKey).sorted().toList();
+    }
+
+    /** A hire moved by a hand-over: how it reads, its plan id, and whether it had already ended (its report is then the one still to come to the successor). */
+    public record MovedHire(String label, String planId, boolean ended) {
+    }
+
+    /** A report moved by a hand-over from the old lead's inbox to the successor's: the hire it came from as it reads, and its plan id. */
+    public record MovedReport(String from, String planId) {
+    }
+
+    /**
+     * What a hand-over did, or why it did nothing (28hb-236, decision 15).
+     *
+     * @param refusal the cause when the hand-over was refused, and then nothing moved; empty otherwise
+     * @param hires   the running hires re-issued under the successor, in the order they began
+     * @param reports the reports that waited undelivered in the old lead's inbox and now wait in the successor's, in the order they came
+     * @param plan    the plan id of the old lead, which the successor holds from now on
+     * @param steps   how many of the old lead's plan steps passed and how many it has, as the registry reads them; empty when it holds none
+     * @param lastCheck how the old lead's last declared check came out, as the registry kept it; empty when none ran
+     */
+    public record HandOver(Optional<String> refusal, List<MovedHire> hires, List<MovedReport> reports, String plan, Optional<int[]> steps, Optional<String> lastCheck) {
+
+        static HandOver refused(String cause) {
+            return new HandOver(Optional.of(cause), List.of(), List.of(), "", Optional.empty(), Optional.empty());
+        }
+    }
+
+    /** Whether the caller issued this hire or a hire above it, which is what lets a lead or a chat act for the hire. */
+    private boolean isAboveHire(String callerId, Running hire) {
+        String issuer = hire.leadId;
+        for (int steps = 0; steps < 16 && !issuer.isEmpty(); steps++) {
+            if (issuer.equals(callerId)) {
+                return true;
+            }
+            issuer = issuedBy.getOrDefault(issuer, "");
+        }
+        return false;
+    }
+
+    /** The running hire with this plan id whose work has not ended, which is the only kind of hire a hand-over names; null when there is none. */
+    private Running liveHireOfPlan(String planId) {
+        for (Running hire : running) {
+            if (!planId.isEmpty() && planId.equals(hire.planId) && !hire.closed) {
+                return hire;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Hands a lead's running hires, their reports and its plan to a successor lead (28hb-236, decision 15), so that a lead at its context limit
+     * can be replaced while its hires still run. Under the lock a report is routed under, so a report is either already in the old lead's inbox
+     * and moves, or is routed to the successor afterwards. Refused, nothing moved, when the lead and its successor are the same hire, when the
+     * lead is not a running lead of the caller, when the successor is not a running lead of the caller or is a lead of another seat.
+     *
+     * @param callerId      the caller handing over, which must be above both leads
+     * @param oldPlan       the plan id of the lead being replaced
+     * @param successorPlan the plan id of the lead that takes over
+     */
+    public HandOver handOver(String callerId, String oldPlan, String successorPlan) {
+        if (oldPlan.equals(successorPlan)) {
+            return HandOver.refused("the lead to replace and its successor are the same hire (" + oldPlan + "); name two leads of one seat");
+        }
+        synchronized (routing) {
+            synchronized (this) {
+                Running old = liveHireOfPlan(oldPlan);
+                if (old == null) {
+                    return HandOver.refused("no running hire has the plan id " + oldPlan + ", so it has nothing to hand over");
+                }
+                if (!isAboveHire(callerId, old)) {
+                    return HandOver.refused("hire " + oldPlan + " is not a lead of the caller: only the lead of hire " + oldPlan + " ("
+                        + (old.leadId.isEmpty() ? "nobody" : old.leadId) + ") or one above it hands it over");
+                }
+                Inbox oldInbox = inboxes.get(oldPlan);
+                if (oldInbox == null) {
+                    return HandOver.refused("hire " + oldPlan + " is no lead (it has no inbox), so it has no hires to hand over");
+                }
+                Running successor = liveHireOfPlan(successorPlan);
+                if (successor == null) {
+                    return HandOver.refused("the successor " + successorPlan + " has ended or never ran; a hand-over goes to a lead that still runs");
+                }
+                if (!old.seat.equals(successor.seat)) {
+                    return HandOver.refused("the successor " + successorPlan + " is a lead of the seat " + successor.seat + " and hire " + oldPlan
+                        + " one of the seat " + old.seat + "; a hand-over goes to a lead of the same seat");
+                }
+                Inbox successorInbox = inboxes.get(successorPlan);
+                if (successorInbox == null) {
+                    return HandOver.refused("the successor " + successorPlan + " is no lead (it has no inbox), so it cannot take hires over");
+                }
+                if (!isAboveHire(callerId, successor)) {
+                    return HandOver.refused("the successor " + successorPlan + " is not a lead of the caller: only the lead of hire " + successorPlan
+                        + " (" + (successor.leadId.isEmpty() ? "nobody" : successor.leadId) + ") or one above it takes a hand-over");
+                }
+                List<MovedHire> hires = new java.util.ArrayList<>();
+                for (Running hire : running) {
+                    if (hire != old && hire != successor && !hire.leadId.isEmpty() && hire.leadId.equals(oldPlan)) {
+                        hire.leadId = successorPlan;
+                        if (!hire.planId.isEmpty()) {
+                            oldInbox.out.remove(hire.planId);
+                            if (hire.background && !hire.reported) {
+                                successorInbox.expect(hire.planId);
+                            }
+                        }
+                        hires.add(new MovedHire(labelOfHire(hire), hire.planId, hire.closed));
+                    }
+                }
+                // every hire the old lead issued, ended ones too, is the successor's from now on, so a report that comes later is routed to it
+                issuedBy.replaceAll((planId, issuer) -> issuer.equals(oldPlan) ? successorPlan : issuer);
+                List<Event> waitingReports = new java.util.ArrayList<>();
+                synchronized (oldInbox) {
+                    oldInbox.reports.drainTo(waitingReports);
+                }
+                List<MovedReport> reports = new java.util.ArrayList<>();
+                for (Event waitingReport : waitingReports) {
+                    Running unreadHire = unread.get(waitingReport.planId());
+                    if (unreadHire != null) {
+                        unreadHire.leadId = successorPlan;
+                    }
+                    route(successorInbox, new Event(waitingReport.kind(), waitingReport.planId(), waitingReport.name(), waitingReport.seat(),
+                        waitingReport.brief(), successorPlan, waitingReport.answer(), waitingReport.background()));
+                    reports.add(new MovedReport(waitingReport.label(), waitingReport.planId()));
+                }
+                handedOver.put(oldPlan, successorPlan);
+                Optional<String> lastCheck = Optional.ofNullable(old.facts.lastCheck)
+                    .map(check -> "check " + check.number() + " of " + check.of() + " (" + check.tool() + ") " + (check.passed() ? "passed" : "failed: " + check.why()));
+                return new HandOver(Optional.empty(), List.copyOf(hires), List.copyOf(reports), oldPlan, stepsOf(oldPlan), lastCheck);
+            }
+        }
+    }
+
+    /**
+     * The first name of the hire running on the current thread, which is the name the engine shows for it (28hb-236, decision 14); none when
+     * this thread runs no hire or its hire carries no name, as an observer's does.
+     */
+    public Optional<String> nameOfThisThreadsHire() {
+        for (Running hire : running) {
+            if (hire.thread == Thread.currentThread()) {
+                return hire.name.isEmpty() ? Optional.empty() : Optional.of(hire.name);
+            }
+        }
+        return Optional.empty();
+    }
+
     /**
      * What the running hire of this seat for this brief works on, in the words of the agent that hired it (28h-bugfixes D4); none when no such
      * hire is running or it was registered without a task.

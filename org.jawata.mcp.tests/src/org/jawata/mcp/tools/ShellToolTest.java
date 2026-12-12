@@ -32,6 +32,8 @@ class ShellToolTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase().startsWith("windows");
+    /** The system property naming the folder where each hire's log of its commands is kept. */
+    static final String HIRE_LOG_PROPERTY = "jawata.hire.shell.log";
 
     @TempDir
     Path dir;
@@ -45,6 +47,33 @@ class ShellToolTest {
         for (Thread thread : held) {
             thread.join(5_000);
         }
+    }
+
+    @Test
+    @DisplayName("28h z31: a hired worker's command is written to the log of its own hire, with its command, its exit code and its time")
+    void aHiredWorkersCommandIsLoggedUnderItsHire(@org.junit.jupiter.api.io.TempDir Path logs) throws Exception {
+        running("developer", "plan-z31-logged");
+        String before = System.getProperty(HIRE_LOG_PROPERTY);
+        System.setProperty(HIRE_LOG_PROPERTY, logs.toString());
+        ToolResponse answer;
+        try {
+            answer = CallerIdentity.supplied("plan-z31-logged").speaking(
+                () -> new ShellTool(() -> java.util.OptionalLong.empty(), java.util.Map.of()).execute(command("exit 3")));
+        } finally {
+            if (before == null) {
+                System.clearProperty(HIRE_LOG_PROPERTY);
+            } else {
+                System.setProperty(HIRE_LOG_PROPERTY, before);
+            }
+        }
+
+        java.nio.file.Path log = logs.resolve("plan-z31-logged.log");
+        assertEquals(Integer.valueOf(3), field(answer, "exitCode"));
+        assertTrue(java.nio.file.Files.exists(log), "the hire has no log of its own in " + logs);
+        String text = java.nio.file.Files.readString(log);
+        assertTrue(text.contains("command=exit 3"), text);
+        assertTrue(text.contains("exit=3"), text);
+        assertTrue(text.contains("seconds="), text);
     }
 
     private ObjectNode command(String line) {

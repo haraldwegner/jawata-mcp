@@ -39,15 +39,22 @@ public final class TeamTool implements Tool {
             + " that would be dropped, and for a path the hire does not hold now (use widen to add one).\n"
             + "- team(action=\"instruct\", hireId=\"...\", text=\"...\") hands a lead you hired, or one below you, an instruction that opens a"
             + " working turn: the lead does it with its own tools and hires if it needs hires. A waiting lead takes it at once, one inside a turn"
-            + " after that turn; refused when you are not above that lead, when the hire is no lead, or when its run has ended.";
+            + " after that turn; refused when you are not above that lead, when the hire is no lead, or when its run has ended.\n"
+            + "- team(action=\"handover\", hireId=\"...\", successorHireId=\"...\") replaces a lead that is at its context limit while its hires run:"
+            + " the hires it started become the successor's (their reports come to it), the reports waiting for the old lead move to the successor,"
+            + " and the old lead's plan is held by the successor. The answer lists the hires moved and which had already ended. Refused, moving"
+            + " nothing, when the successor has ended or is a lead of another seat, when the lead is not yours, or when one lead is named twice.";
     }
 
     @Override
     public Map<String, Object> getInputSchema() {
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put("action", Map.of("type", "string", "enum", List.of("ask", "widen", "narrow", "instruct"),
+        properties.put("action", Map.of("type", "string", "enum", List.of("ask", "widen", "narrow", "instruct", "handover"),
             "description", "ask: put question to every hire under you, answer-only; widen: grow the claims of your hire hireId;"
-                + " narrow: shrink the claims of your hire hireId to claims; instruct: give the lead hireId an instruction that opens a working turn."));
+                + " narrow: shrink the claims of your hire hireId to claims; instruct: give the lead hireId an instruction that opens a working turn;"
+                + " handover: move the running hires, waiting reports and plan of your lead hireId to your lead successorHireId."));
+        properties.put("successorHireId", Map.of("type", "string",
+            "description", "handover: the hireId of the running lead of the same seat that takes over; it is not hireId."));
         properties.put("question", Map.of("type", "string",
             "description", "ask: what to ask the team, e.g. what are you doing?"));
         properties.put("hireId", Map.of("type", "string",
@@ -78,7 +85,60 @@ public final class TeamTool implements Tool {
         if ("instruct".equals(action)) {
             return instructTheLead(arguments, serving.map(CallerIdentity::id).orElse(""));
         }
-        return ToolResponse.invalidParameter("action", "action must be ask, widen, narrow or instruct");
+        if ("handover".equals(action)) {
+            return handOverTheLead(arguments, serving.map(CallerIdentity::id).orElse(""));
+        }
+        return ToolResponse.invalidParameter("action", "action must be ask, widen, narrow, instruct or handover");
+    }
+
+    /**
+     * 28hb-236 (b), decision 15: a lead at its context limit hands its running hires, their reports and its plan to a successor lead of the
+     * same seat. The registry decides and moves nothing when it refuses. The answer lists the hires moved by name and plan id, says which of
+     * them had already ended, and lists the reports that moved with them.
+     */
+    static ToolResponse handOverTheLead(JsonNode arguments, String callerId) {
+        String lead = arguments.path("hireId").asText("");
+        if (lead.isBlank()) {
+            return ToolResponse.invalidParameter("hireId", "handover names the lead being replaced: the hireId its hire call answered");
+        }
+        String successor = arguments.path("successorHireId").asText("");
+        if (successor.isBlank()) {
+            return ToolResponse.invalidParameter("successorHireId", "handover names the lead that takes over: the hireId its hire call answered");
+        }
+        HireRegistry.HandOver done = HireRegistry.shared().handOver(callerId, lead, successor);
+        if (done.refusal().isPresent()) {
+            return ToolResponse.error("HANDOVER_REFUSED", "refused: " + done.refusal().get(),
+                "hand over to a running lead of the same seat that you hired, and name two different leads");
+        }
+        List<Map<String, Object>> hires = new ArrayList<>();
+        for (HireRegistry.MovedHire moved : done.hires()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("hire", moved.label());
+            row.put("planId", moved.planId());
+            row.put("ended", moved.ended());
+            row.put("note", moved.ended() ? "already ended: only its report is still to come, and it comes to the successor"
+                : "still running: its report comes to the successor");
+            hires.add(row);
+        }
+        List<Map<String, Object>> reports = new ArrayList<>();
+        for (HireRegistry.MovedReport moved : done.reports()) {
+            reports.add(new LinkedHashMap<>(Map.of("from", moved.from(), "planId", moved.planId())));
+        }
+        Map<String, Object> plan = new LinkedHashMap<>();
+        plan.put("planId", done.plan());
+        plan.put("heldBy", successor);
+        done.steps().ifPresent(steps -> plan.put("steps", steps[0] + " of " + steps[1] + " passed"));
+        done.lastCheck().ifPresent(check -> plan.put("lastCheck", check));
+        long ended = done.hires().stream().filter(HireRegistry.MovedHire::ended).count();
+        Map<String, Object> answer = new LinkedHashMap<>();
+        answer.put("hireId", lead);
+        answer.put("successorHireId", successor);
+        answer.put("hires", hires);
+        answer.put("reports", reports);
+        answer.put("plan", plan);
+        answer.put("summary", done.hires().size() + " hire(s) moved to " + successor + ", " + ended + " of them already ended; "
+            + done.reports().size() + " waiting report(s) moved; the plan " + done.plan() + " is held by " + successor + " from now on");
+        return ToolResponse.success(answer);
     }
 
     /** How long asking the team waits for the waiting leads' own answers: under the minute after which some clients give up on a call. */

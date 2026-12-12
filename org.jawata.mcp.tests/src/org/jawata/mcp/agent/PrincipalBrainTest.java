@@ -57,7 +57,7 @@ class PrincipalBrainTest {
             Files.write(dir.resolve("FakeAcpAgent.java"), in.readAllBytes());
         }
         fake = new AcpBrainSession.Program(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-            dir.resolve("FakeAcpAgent.java").toString()), Map.of("FAKE_ACP_STATE", dir.toString()));
+            dir.resolve("FakeAcpAgent.java").toString()), Map.of("FAKE_ACP_STATE", dir.toString())).named("claude-code");
     }
 
     @AfterEach
@@ -889,12 +889,12 @@ class PrincipalBrainTest {
     @Test
     @DisplayName("the setting names the brain: a command line is read, text that is not one names none")
     void theSettingNamesTheBrain() {
-        Optional<AcpBrainSession.Program> read = AcpBrainSession.parseProgram("{\"command\":[\"agent\",\"acp\"],\"env\":{\"K\":\"v\"}}");
+        Optional<AcpBrainSession.Program> read = AcpBrainSession.parseProgram("{\"command\":[\"agent\",\"acp\"],\"env\":{\"K\":\"v\"}}", "");
 
         assertEquals(List.of("agent", "acp"), read.orElseThrow().command());
         assertEquals(Map.of("K", "v"), read.orElseThrow().environment());
-        assertEquals(Optional.empty(), AcpBrainSession.parseProgram("not json"));
-        assertEquals(Optional.empty(), AcpBrainSession.parseProgram("{\"command\":[]}"));
+        assertEquals(Optional.empty(), AcpBrainSession.parseProgram("not json", ""));
+        assertEquals(Optional.empty(), AcpBrainSession.parseProgram("{\"command\":[]}", ""));
     }
 
     @Test
@@ -1217,10 +1217,10 @@ class PrincipalBrainTest {
         String offered = fakeOffering("x=Xray,y=Yankee");
         String main = fakeOffering("a=Alpha");
         return engineWith(Map.of(
-            Hirer.BRAINS_SETTING, "{\"cursor\":" + offered.substring(0, offered.length() - 1) + ",\"vendor\":\"" + consultantVendor + "\"}}",
+            Hirer.BRAINS_SETTING, "{\"claude-code\":" + offered.substring(0, offered.length() - 1) + ",\"vendor\":\"" + consultantVendor + "\"}}",
             PrincipalBrain.SETTING, main.substring(0, main.length() - 1) + ",\"vendor\":\"" + mainVendor + "\"}",
             org.jawata.mcp.execution.ScheduledHires.SEATS_SETTING, seats.toString(),
-            org.jawata.mcp.engine.SettingKeys.SEATS_BRAINS.name(), "consultant=cursor/Yankee"));
+            org.jawata.mcp.engine.SettingKeys.SEATS_BRAINS.name(), "consultant=claude-code/Yankee"));
     }
 
     @Test

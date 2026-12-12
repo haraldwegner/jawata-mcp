@@ -584,6 +584,8 @@ public final class ExperienceTool implements Tool {
             "transcript_append: agent's words, verbatim."));
         props.put("tools", Map.of("type", "array", "items", Map.of("type", "string"),
             "description", "transcript_append: one line per tool call, no output."));
+        props.put("session_name", Map.of("type", "string", "description",
+            "transcript_append: the name the agent program gave the session itself, when it did; listed as the session's title."));
         props.put("quote", Map.of("type", "string", "description",
             "transcript_verify: words attributed to the user."));
         props.put("recent", Map.of("type", "integer", "description",
@@ -3708,7 +3710,7 @@ public final class ExperienceTool implements Tool {
         org.jawata.mcp.knowledge.TranscriptStore.Appended result = transcript.append(
             new org.jawata.mcp.knowledge.TranscriptStore.Turn(session, key, ts,
                 text(args, "client"), text(args, "capture"), text(args, "his"),
-                text(args, "agent"), strings(args, "tools")));
+                text(args, "agent"), strings(args, "tools"), text(args, "session_name")));
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("appended", result.name().toLowerCase(java.util.Locale.ROOT));
         out.put("enabled", org.jawata.mcp.knowledge.TranscriptStore.enabled());

@@ -267,7 +267,6 @@ public final class JavaLanguageServer {
         requests.register("textDocument/prepareTypeHierarchy", "typeHierarchyProvider", true, navigation::prepareTypeHierarchy);
         requests.register("typeHierarchy/supertypes", null, null, navigation::supertypes);
         requests.register("typeHierarchy/subtypes", null, null, navigation::subtypes);
-        requests.register("workspace/executeCommand", "executeCommandProvider", Map.of("commands", navigation.commands()), navigation::executeCommand);
         requests.register("java/classFileContents", null, null, navigation::classFileContents);
         requests.register("jawata/javaProjects", null, null, new LspProjects(service)::projects);
         LspTests tests = new LspTests(tools, caller, service, out, TEST_POLL_MILLIS);
@@ -280,10 +279,14 @@ public final class JavaLanguageServer {
         requests.register("textDocument/prepareRename", "renameProvider", Map.of("prepareProvider", true), rename::prepareRename);
         requests.register("textDocument/rename", "renameProvider", Map.of("prepareProvider", true), rename::rename);
         LspCodeActions codeActions = new LspCodeActions(tools, caller, lspEdits);
-        List<String> actionKinds = new ArrayList<>(List.of("quickfix", "source.organizeImports", "refactor.extract"));
+        List<String> actionKinds = new ArrayList<>(List.of("quickfix", "source.organizeImports"));
         actionKinds.addAll(RefactoringCatalogue.kinds());
         requests.register("textDocument/codeAction", "codeActionProvider", Map.of("codeActionKinds", actionKinds), codeActions::codeAction);
         requests.register("jawata/refactor/stage", null, null, codeActions.refactorings()::stage);
+        List<String> commands = new ArrayList<>(navigation.commands());
+        commands.add(LspRefactorings.COMMAND);
+        requests.register("workspace/executeCommand", "executeCommandProvider", Map.of("commands", commands),
+            params -> executeCommand(params, navigation, codeActions.refactorings()));
         LspFileOperations fileOperations = new LspFileOperations(tools, caller, lspEdits, movedFileEdits);
         requests.register("workspace/willRenameFiles", null, null, fileOperations::willRenameFiles); // announced under workspace.fileOperations, which initializeResult owns
         LspFormatting formatting = new LspFormatting(lspEdits);
@@ -302,6 +305,14 @@ public final class JavaLanguageServer {
         requests.register("textDocument/inlayHint", "inlayHintProvider", true, hints::inlayHint);
         requests.register("textDocument/codeLens", "codeLensProvider", Map.of("resolveProvider", true), hints::codeLens);
         requests.register("codeLens/resolve", null, null, hints::resolveLens);
+    }
+
+    /** Runs a listed command: the refactor command goes to the staging of the catalogue, every other listed command to the navigation's tools. */
+    private static Object executeCommand(JsonNode params, LspNavigation navigation, LspRefactorings refactorings) throws Exception {
+        if (LspRefactorings.COMMAND.equals(params.path("command").asText())) {
+            return refactorings.stage(params.path("arguments").path(0));
+        }
+        return navigation.executeCommand(params);
     }
 
     /** Whether the editor has this file open with text that is not saved. */

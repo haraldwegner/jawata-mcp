@@ -387,7 +387,29 @@ public final class SeatSettingsService implements SeatSettings {
         return new Seat(name, textOf(front, "command"), textOf(front, "purpose").orElse(""), on, brain, model, tree.parentOf(name),
             tree.roleOf(name).map(SeatTree.Role::spelling).orElse(""), tree.escalatesTo(name), textOf(front, "fires").orElse(""),
             overrides.off().contains(name) || overrides.brains().containsKey(name), overrides.workflow().containsKey(name),
-            acceptsUncontained(name, front, errors), editsFiles(name, tools, errors), textOf(front, "about").orElse(""), tools);
+            acceptsUncontained(name, front, errors), editsFiles(name, tools, errors), textOf(front, "about").orElse(""), tools,
+            writeWarning(name, brain, tools));
+    }
+
+    /**
+     * The warning the row carries (28h-bugfixes 2d, C27-51): the seat must not write and the brain it is given, the stored one when the person gave
+     * it one, is held back by nothing but an instruction. Null when there is nothing to warn of, and also when the brain is not set or is no brain a
+     * hire can start by name. It only reads: storing a brain never fails or changes because of it.
+     */
+    private static String writeWarning(String name, String brainWord, List<String> tools) {
+        if (brainWord.isBlank() || editsFiles(name, tools, new ArrayList<>())) {
+            return null;
+        }
+        Optional<SeatHire.Brain> brain = SeatHire.Brain.named(brainWord).filter(each -> each != SeatHire.Brain.SCRIPT);
+        if (brain.isEmpty()) {
+            return null;
+        }
+        try {
+            WriteContainment containment = new SeatHire(name, brain.get(), null, tools, HiredBrain.Ceilings.none(), "").dialect(null, List.of()).writeContainment();
+            return SeatWriteWarning.of(name, false, brain.get().label(), containment).orElse(null);
+        } catch (IllegalArgumentException cannotBeStarted) {
+            return null;
+        }
     }
 
     /** Whether the seat's effective tool list holds one of the program's own file editors; a category the table does not know is named in the errors and counts for none. */

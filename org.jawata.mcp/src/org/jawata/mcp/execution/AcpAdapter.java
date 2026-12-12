@@ -1,0 +1,147 @@
+package org.jawata.mcp.execution;
+
+import java.util.Optional;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * What one program's adapter says about how it speaks ACP (28h-bugfixes Stage 2d, C26-17). The session asks it by the brain id its program
+ * carries and holds none of these rules itself. Every default is the neutral answer, which applies no program's rule; a program's adapter
+ * overrides the ones it has.
+ */
+public interface AcpAdapter {
+
+    /** The neutral adapter, which applies no program rule: what any brain id nobody knows is given. */
+    AcpAdapter NEUTRAL = new AcpAdapter() {
+    };
+
+    /**
+     * The adapter of the program a brain id names: {@code claude-code}, {@code cursor}, {@code antigravity}, {@code codex}, {@code copilot}
+     * (ignoring case), and the neutral adapter for any other id, null included.
+     */
+    static AcpAdapter of(String brain) {
+        for (AcpAdapter known : KNOWN) {
+            if (known.brain().equalsIgnoreCase(brain)) {
+                return known;
+            }
+        }
+        return NEUTRAL;
+    }
+
+    /** The five programs' adapters. */
+    java.util.List<AcpAdapter> KNOWN = java.util.List.of(new ClaudeCodeAcpAdapter(), new CursorAcpAdapter(), new AntigravityAcpAdapter(),
+        new CodexAcpAdapter(), new CopilotAcpAdapter());
+
+    /**
+     * The tool of the resident a permission title names in the form of any program that has one, or null: for a reader that has a title and no
+     * program, such as the card of a hire.
+     */
+    static String residentToolInAnyTitle(String title) {
+        for (AcpAdapter known : KNOWN) {
+            String tool = known.residentToolIn(title);
+            if (tool != null) {
+                return tool;
+            }
+        }
+        return null;
+    }
+
+    /** The tool of the resident a raw input names in the form of any program that has one, or null. */
+    static String residentToolInAnyInput(JsonNode rawInput) {
+        for (AcpAdapter known : KNOWN) {
+            String tool = known.residentToolOf(rawInput);
+            if (tool != null) {
+                return tool;
+            }
+        }
+        return null;
+    }
+
+    /** The brain id this adapter speaks for; empty for the neutral adapter. */
+    default String brain() {
+        return "";
+    }
+
+    /** Adds to the parameters of {@code session/new} and {@code session/load} the options this program takes. */
+    default void sessionOptions(ObjectNode params, AcpBrainSession.OwnTools ownTools) {
+    }
+
+    /**
+     * The name this program gives a call it opens, read from the {@code tool_call} update.
+     *
+     * @param update the update
+     * @param named  the name the session has for the call from its title
+     * @return the name to keep, {@code named} when this program spells no other
+     */
+    default String openedCallName(JsonNode update, String named) {
+        return named;
+    }
+
+    /** The call a later {@code tool_call_update} names, in the form this program names it there; none when it does not. */
+    default Optional<ToolCall> callOfUpdate(JsonNode update) {
+        return Optional.empty();
+    }
+
+    /** The call as the form every rule that reads a call's name reads, when this program spells it another way; the call itself otherwise. */
+    default ToolCall callSpelledByProgram(ToolCall call) {
+        return call;
+    }
+
+    /** Whether an update says the program began (true) or ended (false) compacting its context; none for any other update. */
+    default Optional<Boolean> compactionIn(JsonNode update) {
+        return Optional.empty();
+    }
+
+    /**
+     * The name the program gives its own session, read from a {@code session_info_update} update (row 28hb-228); none when the update is
+     * another one, carries no title, or this program sends none.
+     */
+    default Optional<String> sessionTitleIn(JsonNode update) {
+        return Optional.empty();
+    }
+
+    /** The tool of the resident a permission title names in this program's form, or null. */
+    default String residentToolIn(String title) {
+        return null;
+    }
+
+    /** The tool of the resident a permission request's raw input names in this program's form, or null. */
+    default String residentToolOf(JsonNode rawInput) {
+        return null;
+    }
+
+    /**
+     * What a hire's own settings are, as far as they decide how a program's writes are bounded.
+     *
+     * @param readOnly         whether the hire is asked to propose and not to write
+     * @param residentAttached whether the resident's tools are attached to the hire
+     * @param builtIns         the program's own read-only tools the hire is offered; empty for none
+     * @param sandbox          the program's own sandbox mode the hire runs in; empty for none
+     */
+    record Writes(boolean readOnly, boolean residentAttached, java.util.List<String> builtIns, String sandbox) {
+    }
+
+    /** How this program's writes are bounded for a hire with these settings; the one place its sentence is kept. */
+    default WriteContainment writeContainment(Writes writes) {
+        return WriteContainment.none("this program's write bound is not known to the engine");
+    }
+
+    /**
+     * Whether the program's own editors can be left out of its session by a session option. A program that cannot is left in its normal mode
+     * (a read-only mode hides the engine's tools with them) and what it writes with its own editor is read from its stream afterwards.
+     */
+    default boolean canWithholdOwnEditors() {
+        return false;
+    }
+
+    /** The model value this program's command line takes for a display name a seat holds. */
+    default String commandLineModel(String named) {
+        return named;
+    }
+
+    /** The note a token usage report carries about whose figures it is. */
+    default String usageNote() {
+        return "acp: inputTokens counted without the cached parts, which are added; this adapter's figures not checked";
+    }
+}

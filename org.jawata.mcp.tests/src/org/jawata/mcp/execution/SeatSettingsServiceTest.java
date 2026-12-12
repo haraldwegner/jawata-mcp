@@ -322,6 +322,70 @@ class SeatSettingsServiceTest {
         assertFalse(seat("developer").editsFiles(), "changes_code: true with no editor in the list is not an editor");
     }
 
+    /** A seat file whose tools are the given list, so the seat must not write when the list holds no editor. */
+    private void aSeatThatMustNotWrite(String tools) throws IOException {
+        Files.writeString(folder.resolve("developer.md"), "---\nname: developer\ntools: " + tools + "\n---\nbody\n");
+    }
+
+    /** The sentence the seat's row owes for {@code brain}, made from the brain's real dialect the way a hire makes it. */
+    private static String theSentenceFor(SeatHire.Brain brain) {
+        SeatHire hire = new SeatHire("developer", brain, null, List.of("inspect"), HiredBrain.Ceilings.none(), "");
+        return SeatWriteWarning.of("developer", false, brain.label(), hire.dialect(null, List.of()).writeContainment()).orElseThrow();
+    }
+
+    @Test
+    void aSeatThatMustNotWriteOnAStoredBrainWhoseWritesAreNotHeldBackCarriesTheWarning() throws IOException {
+        aSeatThatMustNotWrite("[inspect]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=cursor");
+
+        SeatSettings.Seat developer = seat("developer");
+
+        assertEquals(theSentenceFor(SeatHire.Brain.CURSOR), developer.writeWarning(), "the row: " + developer);
+        assertTrue(developer.writeWarning().contains("must not write"), developer.writeWarning());
+    }
+
+    @Test
+    void theSameSeatOnAStoredBrainAMechanismContainsCarriesNone() throws IOException {
+        aSeatThatMustNotWrite("[inspect]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=codex");
+
+        assertEquals(null, seat("developer").writeWarning());
+    }
+
+    @Test
+    void aSeatThatMayWriteCarriesNoWarningWhateverHoldsItsBrainBack() throws IOException {
+        aSeatThatMustNotWrite("[inspect, Edit]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=cursor");
+
+        assertEquals(null, seat("developer").writeWarning());
+    }
+
+    @Test
+    void aSeatsOwnBrainIsWarnedAboutLikeAStoredOneWhenNothingIsStored() throws IOException {
+        Files.writeString(folder.resolve("developer.md"), "---\nname: developer\nbrain: cursor\ntools: [inspect]\n---\nbody\n");
+
+        assertEquals(theSentenceFor(SeatHire.Brain.CURSOR), seat("developer").writeWarning());
+    }
+
+    @Test
+    void aSeatWithNoBrainAtAllHasNothingToWarnOf() throws IOException {
+        aSeatThatMustNotWrite("[inspect]");
+
+        assertEquals(null, seat("developer").writeWarning(), "the row is not set: " + seat("developer"));
+    }
+
+    @Test
+    void storingSuchABrainThroughTheDoorStillSucceedsAndTheRowThenCarriesTheWarning() throws IOException {
+        aSeatThatMustNotWrite("[inspect]");
+
+        SeatSettings.Edited edited = door().edit(Map.of(), "developer", SeatSettings.Change.brain("cursor", null));
+        stored.putAll(edited.values());
+
+        assertEquals(Optional.empty(), edited.refusal(), "the door refused a brain the person chose");
+        assertEquals("cursor", seat("developer").brain());
+        assertEquals(theSentenceFor(SeatHire.Brain.CURSOR), seat("developer").writeWarning());
+    }
+
     @Test
     void anUnknownCategoryInASeatsListDoesNotThrowAndIsNamedInTheViewsErrors() throws IOException {
         Files.writeString(folder.resolve("developer.md"), "---\nname: developer\ntools: [@nope]\n---\nbody\n");

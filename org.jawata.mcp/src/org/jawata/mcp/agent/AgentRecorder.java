@@ -139,16 +139,18 @@ public final class AgentRecorder {
      * ready has taken the turn when this returns, so a history read at once sees it.
      */
     public void record(Level level, PrincipalSession session, String turnKey, String his, String agent, List<String> toolLines) {
-        record(level, session, turnKey, his, agent, toolLines, why -> { });
+        record(level, session, turnKey, his, agent, toolLines, why -> { }, null);
     }
 
     /**
      * Writes one turn as {@link #record(Level, PrincipalSession, String, String, String, List)} does, and tells {@code notStored} why when the
      * lane did not keep it (28h S19-13): the store answers success even for a write that failed, so nobody noticed that none of the chat's
      * conversations had been kept for days.
+     * @param sessionName the name the brain's program gave the conversation itself (28hb-228), stored with the turn so a host lists the session
+     *     under it; null when the program sent none
      */
     public void record(Level level, PrincipalSession session, String turnKey, String his, String agent, List<String> toolLines,
-        java.util.function.Consumer<String> notStored) {
+        java.util.function.Consumer<String> notStored, String sessionName) {
         if (level == Level.PRINCIPAL) {
             hold(session.id(), new Turn(List.of(his), List.of(agent), List.copyOf(toolLines)));
         }
@@ -164,6 +166,9 @@ public final class AgentRecorder {
         args.put("his", his);
         args.put("agent", agent);
         toolLines.forEach(args.putArray("tools")::add);
+        if (sessionName != null && !sessionName.isBlank()) {
+            args.put("session_name", sessionName);
+        }
         CallerIdentity identity = session.identity();
         java.util.concurrent.Future<?> written = writer.submit(() -> write(session.id(), args, identity, notStored));
         try {

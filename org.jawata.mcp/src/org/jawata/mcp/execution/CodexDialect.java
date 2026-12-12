@@ -114,11 +114,7 @@ public final class CodexDialect implements BrainDialect {
     /** The CLI's own sandbox, observed rejecting an attempted apply_patch — a mechanism while read-only. */
     @Override
     public WriteContainment writeContainment() {
-        if ("read-only".equals(sandbox)) {
-            return WriteContainment.mechanism("--sandbox read-only: the CLI's own sandbox, observed"
-                + " rejecting an attempted apply_patch");
-        }
-        return WriteContainment.none("--sandbox " + sandbox + " permits writes, by explicit request");
+        return AcpAdapter.of("codex").writeContainment(new AcpAdapter.Writes(false, false, List.of(), sandbox));
     }
 
     @Override

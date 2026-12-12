@@ -77,26 +77,36 @@ class LspRefactoringsTest {
 
     private static List<JsonNode> offeredAt(Fake fake, Predicate<String> asked) throws Exception {
         List<Object> actions = new ArrayList<>();
-        over(fake, uri -> false).offered(URI, FILE, cursor(), asked, actions);
+        over(fake, uri -> false).offered(URI, FILE, cursor(), cursor(), asked, actions);
         return actions.stream().map(a -> (JsonNode) JSON.valueToTree(a)).toList();
     }
 
     @Test
-    @DisplayName("at a method the refactorings that apply to methods are offered: those that need nothing as the edit they make, those that need answers as a command that says what to ask")
-    void theRefactoringsThatApplyAtAMethodAreOffered() throws Exception {
+    @DisplayName("a request at a method names every refactoring that applies to methods as a command with its arguments and stages none: the element kind is one call, no staging call is made")
+    void theRefactoringsThatApplyAtAMethodAreOfferedWithoutStagingAny() throws Exception {
         Fake fake = new Fake();
         fake.staged.put("inline", editing("inlined"));
         fake.staged.put("hierarchy", editing("pulled up"));
 
         List<JsonNode> actions = offeredAt(fake, kind -> true);
 
+        assertEquals(List.of("get_at_position"), fake.tools, "the element kind is asked once and nothing is staged by a request");
         List<String> titles = actions.stream().map(a -> a.path("title").asText()).toList();
         assertTrue(titles.contains("Inline method"), titles.toString());
         assertTrue(titles.contains("Pull member up"), titles.toString());
         assertFalse(titles.contains("Inline variable"), "a variable's refactoring is not offered on a method: " + titles);
         JsonNode inline = actions.stream().filter(a -> "Inline method".equals(a.path("title").asText())).findFirst().orElseThrow();
         assertEquals("refactor.inline", inline.path("kind").asText());
-        assertEquals("inlined", inline.path("edit").path("changes").path(URI).path(0).path("newText").asText());
+        assertFalse(inline.has("edit"), "nothing is staged until the person picks the entry");
+        assertEquals(LspRefactorings.COMMAND, inline.path("command").path("command").asText());
+        JsonNode pick = inline.path("command").path("arguments").path(0);
+        assertEquals("inline.method", pick.path("id").asText());
+        assertEquals(URI, pick.path("uri").asText());
+        assertEquals(3, pick.path("line").asInt());
+        assertEquals(4, pick.path("column").asInt());
+        assertEquals(3, pick.path("endLine").asInt());
+        assertEquals(4, pick.path("endColumn").asInt());
+        assertEquals(0, pick.path("inputs").size(), "an entry that asks nothing carries no question");
         JsonNode visibility = actions.stream().filter(a -> "Change method visibility".equals(a.path("title").asText())).findFirst().orElseThrow();
         JsonNode ask = visibility.path("command").path("arguments").path(0);
         assertEquals(LspRefactorings.COMMAND, visibility.path("command").path("command").asText());
@@ -107,34 +117,33 @@ class LspRefactoringsTest {
     }
 
     @Test
-    @DisplayName("a refactoring the engine refuses at this place is not offered, and only the kinds the editor asked for are looked at")
-    void aRefusedRefactoringIsNotOfferedAndOnlyAskedKindsAreTried() throws Exception {
+    @DisplayName("only the kinds the editor asked for are offered, and the request still stages nothing")
+    void onlyTheAskedKindsAreOffered() throws Exception {
         Fake fake = new Fake();
-        fake.staged.put("inline", editing("inlined")); // hierarchy and the rest are refused
 
-        List<JsonNode> actions = offeredAt(fake, kind -> kind.equals("refactor.inline") || kind.equals("refactor.move"));
+        List<JsonNode> actions = offeredAt(fake, kind -> kind.equals("refactor.inline"));
 
         assertEquals(List.of("Inline method"), actions.stream().map(a -> a.path("title").asText()).toList());
-        assertFalse(fake.tools.contains("apply_cleanup"), "a kind the editor did not ask for costs no call");
-        ObjectNode asked = fake.calls.get(fake.tools.indexOf("inline"));
-        assertEquals("method", asked.path("kind").asText());
-        assertFalse(asked.path("auto_apply").asBoolean(true), "it is staged, never applied");
-        assertTrue(asked.path("edits").asBoolean(), "as edits the editor applies itself");
-        assertEquals(FILE, asked.path("filePath").asText());
+        assertEquals(List.of("get_at_position"), fake.tools, "a kind the editor did not ask for costs no call, and an offered one none either");
     }
 
     @Test
-    @DisplayName("a refactoring whose tool the engine does not publish is left out, and the others are still offered rather than the whole request failing")
-    void aRefactoringWhoseToolIsNotPublishedIsLeftOutAndTheRestAreStillOffered() throws Exception {
+    @DisplayName("a selection is offered the extractions with its range in the arguments, and the request stages none of them")
+    void aSelectionIsOfferedTheExtractionsWithItsRange() throws Exception {
         Fake fake = new Fake();
-        fake.unpublished.add("apply_cleanup");
-        fake.staged.put("inline", editing("inlined"));
-        fake.staged.put("hierarchy", editing("pulled up"));
+        fake.element = null;
+        List<Object> actions = new ArrayList<>();
+        JsonNode end = JSON.createObjectNode().put("line", 5).put("character", 9);
 
-        List<String> titles = offeredAt(fake, kind -> true).stream().map(a -> a.path("title").asText()).toList();
+        over(fake, uri -> false).offered(URI, FILE, cursor(), end, kind -> true, actions);
 
-        assertTrue(titles.contains("Inline method") && titles.contains("Pull member up"), titles.toString());
-        assertFalse(titles.contains("Make variables that are never reassigned final"), titles.toString());
+        List<JsonNode> offered = actions.stream().map(a -> (JsonNode) JSON.valueToTree(a)).toList();
+        assertEquals(List.of("Extract to local variable", "Extract to method"), offered.stream().map(a -> a.path("title").asText()).toList());
+        JsonNode pick = offered.get(0).path("command").path("arguments").path(0);
+        assertEquals("extract.variable", pick.path("id").asText());
+        assertEquals(5, pick.path("endLine").asInt());
+        assertEquals(9, pick.path("endColumn").asInt());
+        assertEquals(List.of("get_at_position"), fake.tools, "no extraction is staged by the request");
     }
 
     @Test
@@ -158,10 +167,66 @@ class LspRefactoringsTest {
         JsonNode edit = JSON.valueToTree(over(fake, uri -> false).stage(params));
 
         assertEquals("private", edit.path("changes").path(URI).path(0).path("newText").asText());
-        ObjectNode sent = fake.calls.get(0);
+        assertEquals(List.of("get_at_position", "change_method_signature"), fake.tools, "one look at the place, then the staging, once");
+        ObjectNode sent = fake.calls.get(fake.tools.indexOf("change_method_signature"));
         assertEquals("private", sent.path("visibility").asText(), "the person's answer reaches the tool under the asked name");
         assertEquals("change_signature", sent.path("kind").asText());
         assertFalse(sent.path("auto_apply").asBoolean(true));
+    }
+
+    @Test
+    @DisplayName("an entry that asks nothing is staged once when it is picked, and the answer is its workspace edit")
+    void anEntryThatAsksNothingIsStagedOnceWhenPicked() throws Exception {
+        Fake fake = new Fake();
+        fake.staged.put("inline", editing("inlined"));
+        ObjectNode picked = JSON.createObjectNode().put("id", "inline.method").put("uri", URI).put("line", 3).put("column", 4);
+        picked.putArray("inputs");
+
+        JsonNode edit = JSON.valueToTree(over(fake, uri -> false).stage(picked));
+
+        assertEquals("inlined", edit.path("changes").path(URI).path(0).path("newText").asText());
+        assertEquals(1, fake.tools.stream().filter("inline"::equals).count(), "staged once: " + fake.tools);
+        ObjectNode sent = fake.calls.get(fake.tools.indexOf("inline"));
+        assertFalse(sent.path("auto_apply").asBoolean(true), "it is staged, never applied");
+        assertTrue(sent.path("edits").asBoolean(), "as edits the editor applies itself");
+        assertEquals("method", sent.path("kind").asText());
+        assertEquals(FILE, sent.path("filePath").asText());
+    }
+
+    @Test
+    @DisplayName("a selection's extraction is staged with the range it was picked for, and needs no element at the cursor")
+    void aPickedExtractionCarriesItsRange() throws Exception {
+        Fake fake = new Fake();
+        fake.element = null;
+        fake.staged.put("extract", editing("extracted"));
+        ObjectNode picked = JSON.createObjectNode().put("id", "extract.variable").put("uri", URI).put("line", 3).put("column", 4)
+            .put("endLine", 5).put("endColumn", 9);
+        picked.putArray("inputs");
+
+        JsonNode edit = JSON.valueToTree(over(fake, uri -> false).stage(picked));
+
+        assertEquals("extracted", edit.path("changes").path(URI).path(0).path("newText").asText());
+        ObjectNode sent = fake.calls.get(fake.tools.indexOf("extract"));
+        assertEquals(3, sent.path("startLine").asInt());
+        assertEquals(4, sent.path("startColumn").asInt());
+        assertEquals(5, sent.path("endLine").asInt());
+        assertEquals(9, sent.path("endColumn").asInt());
+        assertFalse(sent.path("auto_apply").asBoolean(true));
+    }
+
+    @Test
+    @DisplayName("picking an entry that is not offered at that place is refused with a sentence that names it, and nothing is staged")
+    void pickingAnEntryThatIsNotOfferedThereIsRefused() {
+        Fake fake = new Fake();
+        fake.element = "Type";
+        fake.staged.put("inline", editing("inlined"));
+        ObjectNode picked = JSON.createObjectNode().put("id", "inline.method").put("uri", URI).put("line", 3).put("column", 4);
+        picked.putArray("inputs");
+
+        String reason = assertThrows(IllegalArgumentException.class, () -> over(fake, u -> false).stage(picked)).getMessage();
+
+        assertTrue(reason.contains("Inline method") && reason.contains("not offered"), reason);
+        assertEquals(List.of("get_at_position"), fake.tools, "a refused pick stages nothing");
     }
 
     @Test
@@ -179,6 +244,7 @@ class LspRefactoringsTest {
         assertTrue(assertThrows(IllegalStateException.class, () -> over(fake, u -> false).stage(answered)).getMessage().contains("not here"),
             "the engine's own reason is carried");
         assertTrue(assertThrows(IllegalStateException.class, () -> over(fake, u -> true).stage(answered)).getMessage().contains("unsaved"));
-        assertEquals(List.of("change_method_signature"), fake.tools, "an answer-less, unknown or unsaved request never reaches a tool");
+        assertEquals(List.of("get_at_position", "change_method_signature"), fake.tools,
+            "an answer-less, unknown or unsaved request never reaches a tool; the one answered pick looks at the place once and stages once");
     }
 }

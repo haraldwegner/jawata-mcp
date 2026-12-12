@@ -1437,17 +1437,72 @@ class HireToolTest {
             + "; the hire runs and the files it changed are listed in changedFiles";
     }
 
+    /**
+     * The sentence a hire of a seat that must not write carries after the brain's own warning (28h-bugfixes 2d, C27-51), made from the
+     * seat file and the brain's real dialect, the way the hire makes it.
+     */
+    private static String theSeatWarningFor(String seatText) {
+        org.jawata.mcp.execution.SeatHire seat = org.jawata.mcp.execution.SeatHire.read(seatText);
+        return org.jawata.mcp.execution.SeatWriteWarning.of(seat.seat(), seat.editsFiles(), seat.brain().label(),
+            seat.dialect(null, List.of()).writeContainment()).orElseThrow(() -> new AssertionError("the seat is not one that must not write: " + seatText));
+    }
+
     @Test
-    @DisplayName("28h Stage 28 (f): a hire on Cursor answers with exactly one warning that its writes are not refused by a mechanism; a hire on a contained brain answers with none")
-    void aHireOnCursorAnswersWithOneWarningThatItsWritesAreNotRefused() throws Exception {
+    @DisplayName("28h Stage 28 (f) and C27-51: a hire on Cursor of a seat that must not write answers with the warning that its writes are not refused by a mechanism and the seat's own; a hire on a contained brain answers with none")
+    void aHireOnCursorAnswersWithTheBrainsWarningAndTheSeatsOwn() throws Exception {
         Map<String, Object> cursor = dataOf(toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate())
             .execute(hireArgs(seatFile(CURSOR_SEAT))));
         Map<String, Object> contained = dataOf(toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate())
             .execute(hireArgs(seatFile(CATALOGUER_SEAT.replace("brain: claude-code", "brain: codex")))));
 
         assertAll(
-            () -> assertEquals(List.of(theWarningFor(CURSOR_SEAT)), cursor.get("warnings"), "the answer: " + cursor),
+            () -> assertEquals(List.of(theWarningFor(CURSOR_SEAT), theSeatWarningFor(CURSOR_SEAT)), cursor.get("warnings"), "the answer: " + cursor),
             () -> assertFalse(contained.containsKey("warnings"), "a contained brain was warned about: " + contained));
+    }
+
+    @Test
+    @DisplayName("C27-51: a seat that must not write, hired on a brain whose writes only an instruction holds back, has the warning in its warnings and in seatWriteWarning, and the hire still runs")
+    void aSeatThatMustNotWriteOnAnInstructionBrainIsWarnedAndStillRuns() throws Exception {
+        StandsIn spy = new StandsIn(host, aBrainThatAnswers());
+
+        Map<String, Object> data = dataOf(toolWith(spy, events, aRegistryWithACleanGate()).execute(hireArgs(seatFile(CURSOR_SEAT))));
+
+        org.jawata.mcp.execution.SeatHire seat = org.jawata.mcp.execution.SeatHire.read(CURSOR_SEAT);
+        Object warned = data.get("seatWriteWarning");
+        assertAll(
+            () -> assertFalse(spy.asked().isEmpty(), "the stand-in brain was not started: the warning stopped the hire"),
+            () -> assertEquals("I catalogued the execution package.", data.get("answer"), "the hire did not run to its answer: " + data),
+            () -> assertTrue(warned instanceof Map, "seatWriteWarning is not an object: " + data),
+            () -> assertEquals("cataloguer", ((Map<?, ?>) warned).get("seat")),
+            () -> assertEquals(seat.brain().label(), ((Map<?, ?>) warned).get("brain")),
+            () -> assertEquals(seat.dialect(null, List.of()).writeContainment().basis().name(), ((Map<?, ?>) warned).get("basis")),
+            () -> assertEquals(theSeatWarningFor(CURSOR_SEAT), ((Map<?, ?>) warned).get("text")),
+            () -> assertTrue(((List<?>) data.get("warnings")).contains(((Map<?, ?>) warned).get("text")),
+                "the sentence is not in the warnings list: " + data.get("warnings")));
+    }
+
+    @Test
+    @DisplayName("C27-51: the same seat on a brain a mechanism contains has neither the sentence nor seatWriteWarning")
+    void theSameSeatOnAMechanismBrainHasNeitherTheSentenceNorTheMember() throws Exception {
+        Map<String, Object> data = dataOf(toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate())
+            .execute(hireArgs(seatFile(CATALOGUER_SEAT.replace("brain: claude-code", "brain: codex")))));
+
+        assertAll(
+            () -> assertFalse(data.containsKey("seatWriteWarning"), "a contained brain was warned about: " + data),
+            () -> assertFalse(data.containsKey("warnings"), "a contained brain has warnings: " + data));
+    }
+
+    @Test
+    @DisplayName("C27-51: a seat that may write (its tools hold an own editor) has no seatWriteWarning, whatever holds the brain back")
+    void aSeatThatMayWriteHasNoSeatWriteWarning() throws Exception {
+        String mayWrite = CURSOR_SEAT.replace("tools: [inspect, search_symbols, analyze]", "tools: [inspect, search_symbols, analyze, Edit]");
+
+        Map<String, Object> data = dataOf(toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate())
+            .execute(hireArgs(seatFile(mayWrite))));
+
+        assertAll(
+            () -> assertFalse(data.containsKey("seatWriteWarning"), "a seat that may write was warned about: " + data),
+            () -> assertEquals(List.of(theWarningFor(mayWrite)), data.get("warnings"), "only the brain's own warning is owed: " + data));
     }
 
     @Test
@@ -1465,7 +1520,7 @@ class HireToolTest {
 
         assertAll(
             () -> assertTrue(refusedOrRan.isSuccess(), "the hire on antigravity was refused: " + refusedOrRan.getError()),
-            () -> assertEquals(List.of(theWarningFor(agy)), antigravity.get("warnings"), "the answer: " + antigravity),
+            () -> assertEquals(List.of(theWarningFor(agy), theSeatWarningFor(agy)), antigravity.get("warnings"), "the answer: " + antigravity),
             () -> assertFalse(claude.containsKey("warnings"), "a contained brain was warned about: " + claude));
     }
 

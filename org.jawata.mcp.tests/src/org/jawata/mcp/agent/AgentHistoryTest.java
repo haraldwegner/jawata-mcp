@@ -145,6 +145,35 @@ class AgentHistoryTest {
     }
 
     @Test
+    @DisplayName("28hb-228: a conversation whose brain's program named its own session is listed by a later connection under that name, and one whose program sent none under its first words")
+    void aSessionTheProgramNamedIsListedUnderThatName() {
+        AgentBrain named = new AgentBrain() {
+            @Override
+            public void answer(String prompt, java.util.function.Consumer<String> chunks) {
+                chunks.accept("pong");
+            }
+
+            @Override
+            public java.util.Optional<String> sessionName() {
+                return java.util.Optional.of("Analyze latency");
+            }
+        };
+        Connection first = new Connection(named, AgentRecorder.Depth.ALL);
+        first.open();
+        first.prompt("Reply with exactly the one word: pong");
+        Connection unnamed = new Connection("pong", AgentRecorder.Depth.ALL);
+        unnamed.open();
+        unnamed.prompt("Say hello");
+
+        JsonNode listed = new Connection("later", AgentRecorder.Depth.ALL).call(2, "session/list", JSON.createObjectNode()).path("result").path("sessions");
+
+        assertEquals(2, listed.size());
+        for (JsonNode row : listed) {
+            assertEquals(first.session.equals(row.path("sessionId").asText()) ? "Analyze latency" : "Say hello", row.path("title").asText());
+        }
+    }
+
+    @Test
     @DisplayName("28h-bugfixes 2a_2 P2: a conversation loaded on a later connection, as after a restart, is handed to the brain with its recorded turns, so "
         + "the brain reloads its own session or is given them")
     void aLoadedConversationIsHandedToTheBrain() {

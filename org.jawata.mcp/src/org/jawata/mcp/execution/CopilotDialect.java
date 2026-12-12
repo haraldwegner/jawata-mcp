@@ -178,15 +178,7 @@ public final class CopilotDialect implements BrainDialect {
      */
     @Override
     public WriteContainment writeContainment() {
-        if (readOnly) {
-            return WriteContainment.mechanism("the CLI's own headless default denial of write"
-                + " (measured: permission_denied in 6 of 6 runs, and in a control with and"
-                + " without this hire's --deny-tool flags neither wrote — so the flags state the"
-                + " intent rather than create the bound)");
-        }
-        return WriteContainment.none("--deny-tool is not passed, by explicit request; the CLI's"
-            + " headless default denied the write in the measured control run without the flags,"
-            + " which this hire does not rely on");
+        return AcpAdapter.of("copilot").writeContainment(new AcpAdapter.Writes(readOnly, false, List.of(), ""));
     }
 
     @Override

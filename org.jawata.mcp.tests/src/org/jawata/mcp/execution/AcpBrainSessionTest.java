@@ -101,6 +101,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h D57 (j): a brain whose own tools are withheld is asked, when its session opens, to disallow its editors and its shell")
     void aWithheldBrainIsAskedToDisallowItsOwnWriters() throws Exception {
+        agent = agent.named("claude-code");
         String withheld = converse("WITHHELD", List.of(), AcpBrainSession.OwnTools.WITHHELD);
 
         for (String tool : List.of("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")) {
@@ -117,6 +118,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28hb-121: a hire whose seat may not change code runs with its program's own editors withheld; a hire whose seat may keeps them")
     void aHireThatMayNotEditRunsWithItsOwnEditorsWithheld() throws Exception {
+        agent = agent.named("claude-code");
         // A hired spec auditor, a seat that may not change code, wrote a file with its program's own Write tool: every hire that is no lead
         // was run with its editors kept.
         HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
@@ -132,6 +134,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h Stage 27 (j), finding 28h-C27-2: a brain is asked, in its session's own options, to load no MCP server but the ones the session names, so a hired brain cannot hire or change files through the user's own jawata server")
     void aBrainIsAskedToLoadOnlyTheServersItIsGiven() throws Exception {
+        agent = agent.named("claude-code");
         assertEquals("only the named servers", converse("ONLYOURSERVERS", List.of(), AcpBrainSession.OwnTools.KEPT), "a worker was left to load every server it can find");
         assertEquals("only the named servers", converse("ONLYOURSERVERS", List.of(), AcpBrainSession.OwnTools.WITHHELD), "a lead was left to load every server it can find");
     }
@@ -139,6 +142,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h Stage 27 (z11): a brain is asked to load only the person's own settings, never a project's or a local one, whichever tools it keeps, so a settings file in the project it works in cannot widen what it may do")
     void aBrainIsAskedToLoadOnlyThePersonsOwnSettings() throws Exception {
+        agent = agent.named("claude-code");
         assertEquals("[\"user\"]", converse("WHICHSETTINGS", List.of(), AcpBrainSession.OwnTools.KEPT), "a worker was left to load a project's settings");
         assertEquals("[\"user\"]", converse("WHICHSETTINGS", List.of(), AcpBrainSession.OwnTools.WITHHELD), "a lead was left to load a project's settings");
         assertEquals("[\"user\"]", hire("WHICHSETTINGS", List.of(), Optional.of("fake-earlier-session"), HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null).text(),
@@ -148,6 +152,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h Stage 27 (z11): a brain is asked never to allow the mode that runs without asking, new or resumed, because the Claude adapter reads a project's own default mode itself whatever settings sources it is told to load")
     void aBrainIsAskedNeverToRunWithoutAsking() throws Exception {
+        agent = agent.named("claude-code");
         assertEquals("bypass refused", converse("WHICHBYPASS", List.of(), AcpBrainSession.OwnTools.KEPT), "a worker could be put in the mode that runs without asking");
         assertEquals("bypass refused", converse("WHICHBYPASS", List.of(), AcpBrainSession.OwnTools.WITHHELD), "a lead could be put in the mode that runs without asking");
         assertEquals("bypass refused", hire("WHICHBYPASS", List.of(), Optional.of("fake-earlier-session"), HiredBrain.Ceilings.of(Duration.ofSeconds(60)), null).text(),
@@ -166,6 +171,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h D57 (j): a brain whose own tools are withheld is refused its shell even where the allowlist names it")
     void aWithheldBrainIsRefusedItsShellWhateverTheAllowlist() throws Exception {
+        agent = agent.named("claude-code");
         assertEquals("permission:reject_once", converse("SHELL:ls", List.of("Bash"), AcpBrainSession.OwnTools.WITHHELD));
         assertEquals("permission:reject_once", converse("SHELL:ls", List.of("Bash"), AcpBrainSession.OwnTools.KEPT), "28h z31: a worker's own shell was allowed");
     }
@@ -326,6 +332,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("S7a: a tool the brain titles in Cursor's form 'jawata-<tool>: <tool>' is judged by the allowlist as that tool, and the same tool of another server is not")
     void theAllowlistReadsCursorsTitleForTheResidentsToolsOnly() throws Exception {
+        agent = agent.named("cursor");
         HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
 
         HiredBrain.Outcome listed = hire("CALL:jawata-inspect: inspect", List.of("inspect"), Optional.empty(), ceilings, null);
@@ -340,6 +347,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h z31: a hired worker's own shell is refused whatever it would run, a Java search, a build or a declared one; the Java-search rule holds in jawata's shell")
     void aShellSearchOverJavaSourceIsRefusedAtThePermissionRequest() throws Exception {
+        agent = agent.named("claude-code");
         HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
         List<String> shellSeat = List.of("Bash");
 
@@ -471,6 +479,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("a tool call that Cursor's agent opens as a placeholder and names in a later update is known by the server and tool named there")
     void aToolCallNamedByALaterUpdateIsKnownByItsName() throws Exception {
+        agent = agent.named("cursor");
         HiredBrain.Outcome outcome = hire("CURSORCALL");
 
         assertEquals(List.of("mcp__jawata__health_check"), outcome.toolNames(), "the placeholder title stayed: " + outcome.toolNames());
@@ -497,6 +506,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h z61: Antigravity's calls of the engine, titled in either of its two forms, are kept under the server and tool, so a hire's card counts them as jawata calls")
     void antigravitysCallsAreKnownByServerAndTool() throws Exception {
+        agent = agent.named("antigravity");
         HiredBrain.Outcome outcome = hire("AGYCALL");
 
         assertEquals(List.of("mcp__jawata-engine__lookup", "mcp__jawata-javata-dev__experience", "mcp__someone-else__experience"), outcome.toolNames());
@@ -517,8 +527,30 @@ class AcpBrainSessionTest {
     }
 
     @Test
+    @DisplayName("28hb-228: a conversation keeps the name Claude's adapter gives its own session in a session_info_update, a later name replaces it, and a program with no such update has none")
+    void aConversationKeepsTheLatestNameOfItsSession() throws Exception {
+        agent = agent.named("claude-code");
+        HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
+        try (AcpBrainSession.Conversation chat = AcpBrainSession.Conversation.start(host, agent, HireSite.in(dir), null, List.of(), Optional.empty(),
+                ceilings, AcpBrainSession.OwnTools.KEPT)) {
+            assertEquals(Optional.empty(), chat.sessionName(), "a conversation that has heard no name has none");
+            chat.prompt("SESSIONNAME:Analyze latency", List.of(), ceilings, piece -> { }, null, null);
+            assertEquals(Optional.of("Analyze latency"), chat.sessionName(), "the name the adapter sent was not kept");
+            chat.prompt("SESSIONNAME:Plan the release", List.of(), ceilings, piece -> { }, null, null);
+            assertEquals(Optional.of("Plan the release"), chat.sessionName(), "a later name did not replace the earlier one");
+        }
+        agent = agent.named("cursor");
+        try (AcpBrainSession.Conversation chat = AcpBrainSession.Conversation.start(host, agent, HireSite.in(dir), null, List.of(), Optional.empty(),
+                ceilings, AcpBrainSession.OwnTools.KEPT)) {
+            chat.prompt("SESSIONNAME:Analyze latency", List.of(), ceilings, piece -> { }, null, null);
+            assertEquals(Optional.empty(), chat.sessionName(), "CONTROL: a program whose adapter reads no name was given one");
+        }
+    }
+
+    @Test
     @DisplayName("28h Stage 27 (z5), live: the write of a new file Claude's ACP adapter opens as 'Preparing file…' is kept as a Write of that file, so the test-first rule and the own-write rule can see it")
     void aNewFileClaudeWritesIsKeptAsAWriteOfThatFile() throws Exception {
+        agent = agent.named("claude-code");
         HiredBrain.Outcome outcome = hire("CLAUDEWRITE:/p/src/main/java/demo/Extra.java");
 
         assertEquals(List.of("Write"), outcome.toolNames(), "the write kept the title the adapter opened it with");
@@ -876,6 +908,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h Stage 27 (z24): a shell call Claude's ACP adapter opens under its own description is kept as a Bash call with its command, so an instruction for Bash can be compared with it")
     void aShellCallClaudeRunsIsKeptAsABashCall() throws Exception {
+        agent = agent.named("claude-code");
         HiredBrain.Outcome outcome = hire("CLAUDEBASH:xvfb-run -a mvn -B verify");
 
         assertEquals(List.of("Bash"), outcome.toolNames(), "the call kept the description the adapter opened it with: " + outcome.toolNames());
@@ -886,6 +919,7 @@ class AcpBrainSessionTest {
     @Test
     @DisplayName("28h z129: a read Claude's ACP adapter titles by what it shows is kept as a Read call with its file, so the card can see a read of Java")
     void aReadClaudeMakesIsKeptAsAReadCall() throws Exception {
+        agent = agent.named("claude-code");
         HiredBrain.Outcome outcome = hire("CLAUDEREAD:/w/src/A.java");
 
         assertEquals(List.of("Read"), outcome.toolNames(), "the call kept the title the adapter opened it with: " + outcome.toolNames());

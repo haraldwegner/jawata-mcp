@@ -33,13 +33,20 @@ public interface SeatSettings {
      * @param about       the short explanation of the seat for the person, from the seat file's about line, unquoted; empty when the file has none;
      *                    it decides nothing
      * @param tools       the seat file's tools list as written, categories not expanded; immutable
+     * @param writeWarning the sentence a screen shows when the seat must not write ({@code editsFiles} is false) and the brain it is given, the stored
+     *                    one when the person gave it one, holds its writes back by nothing but an instruction; null when there is nothing to warn of.
+     *                    A warning only: it never stops a brain from being stored or a seat from being hired (28h-bugfixes 2d, C27-51)
      */
     record Seat(String name, Optional<String> command, String purpose, boolean on, String brain, Optional<String> model, Optional<String> parent,
-        String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean editsFiles, String about, List<String> tools) {
+        String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean editsFiles, String about, List<String> tools, String writeWarning) {
 
         /** The list is copied, so a seat is not changed by whoever built it. */
         public Seat {
             tools = List.copyOf(tools);
+        }
+
+        public Seat(String name, Optional<String> command, String purpose, boolean on, String brain, Optional<String> model, Optional<String> parent, String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean editsFiles, String about, List<String> tools) {
+            this(name, command, purpose, on, brain, model, parent, role, escalatesTo, when, customised, placed, acceptsUncontainedWrites, editsFiles, about, tools, null);
         }
     }
 

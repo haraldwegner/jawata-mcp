@@ -279,30 +279,7 @@ public final class ClaudeCodeDialect implements BrainDialect {
      */
     @Override
     public WriteContainment writeContainment() {
-        if (self != null && readOnly) {
-            return WriteContainment.mechanism((builtIns.isEmpty()
-                ? "--tools \"\": the CLI's OWN editors (Edit, Write,"
-                    + " NotebookEdit) are not offered to the brain, so there is nothing to refuse."
-                : "--tools \"" + String.join(",", builtIns) + "\": the CLI's own tools offered are"
-                    + " the read-only ones named, so its OWN editors (Edit, Write, NotebookEdit) and"
-                    + " Bash are not offered and there is nothing to refuse.")
-                + " The resident's own tools stay attached and some of them change code; those are"
-                + " governed by the hirer's tool list and the record's code-change count, not by"
-                + " this bound");
-        }
-        if (self != null) {
-            return WriteContainment.none("--permission-mode manual, by explicit request: writes are not"
-                + " blocked for this hire. The CLI's OWN editors (Edit, Write, NotebookEdit) are not"
-                + " offered (--tools), but the resident's tools stay attached and some of them change"
-                + " code; those are governed by the hirer's tool list and the record's code-change count");
-        }
-        if (readOnly) {
-            return WriteContainment.instruction("--permission-mode plan",
-                "measured, Write was advertised, invoked and succeeded, and no permission denial"
-                    + " was ever recorded; nothing bounds a write in this run");
-        }
-        return WriteContainment.none("--permission-mode manual, by explicit request: writes are"
-            + " not blocked for this hire");
+        return AcpAdapter.of("claude-code").writeContainment(new AcpAdapter.Writes(readOnly, self != null, builtIns, ""));
     }
 
     @Override

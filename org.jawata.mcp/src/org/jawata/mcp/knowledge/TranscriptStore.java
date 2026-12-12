@@ -134,14 +134,21 @@ public final class TranscriptStore {
      * @param his what he typed, verbatim; may be empty
      * @param agent what the agent said to him, verbatim; may be empty
      * @param tools one line per tool call
+     * @param sessionName the name the agent program gave the session itself, or {@code null} when it
+     *     sent none; the session's title is this name when the program sent one, else the first own
+     *     words with injected blocks left out
      */
     public record Turn(String sessionId, String turnKey, Instant ts, String client, String kind,
-            String his, String agent, List<String> tools) {
+            String his, String agent, List<String> tools, String sessionName) {
         public Turn {
             tools = tools == null ? List.of() : List.copyOf(tools);
             his = his == null ? "" : his;
             agent = agent == null ? "" : agent;
             kind = kind == null || kind.isBlank() ? "turn" : kind;
+        }
+
+        public Turn(String sessionId, String turnKey, Instant ts, String client, String kind, String his, String agent, List<String> tools) {
+            this(sessionId, turnKey, ts, client, kind, his, agent, tools, null);
         }
     }
 
@@ -229,7 +236,19 @@ public final class TranscriptStore {
         if (!enabled()) {
             purge();
         } else {
+            ensureSessionNameColumn();
             ensureHisTerms();
+        }
+    }
+
+    /** Adds the column of a session's own name to a store that predates it; the rows it holds are left as they are (28hb-228). */
+    private void ensureSessionNameColumn() {
+        synchronized (store) {
+            try (Statement s = store.sharedConnection().createStatement()) {
+                SchemaMigrations.addSessionName(s);
+            } catch (Exception e) {
+                log.error("transcript lane: the column of a session's own name could not be prepared; sessions are listed by their first words until it can", e);
+            }
         }
     }
 
@@ -280,6 +299,12 @@ public final class TranscriptStore {
         }
     }
 
+    /** The name the program gave the session, as the column holds it: stripped and cut to its width; null when the turn carries none. */
+    private static String ownName(Turn turn) {
+        String name = turn.sessionName() == null ? "" : turn.sessionName().strip();
+        return name.isEmpty() ? null : name.substring(0, Math.min(name.length(), 200));
+    }
+
     private Appended write(Connection conn, Turn turn) throws Exception {
         byte[] body = compress(encode(turn));
         int chars = charsOf(turn);
@@ -300,7 +325,18 @@ public final class TranscriptStore {
                 }
             }
             if (existingId != null && existingChars >= chars) {
-                conn.rollback();
+                // the turn is held in full, but the name its program gave the session may be newer than the turn
+                String name = ownName(turn);
+                if (name == null) {
+                    conn.rollback();
+                } else {
+                    try (PreparedStatement ps = conn.prepareStatement("UPDATE transcript_turn SET session_name = ? WHERE id = ?")) {
+                        ps.setString(1, name);
+                        ps.setLong(2, existingId);
+                        ps.executeUpdate();
+                    }
+                    conn.commit();
+                }
                 return Appended.DUPLICATE;
             }
             long id;
@@ -313,13 +349,14 @@ public final class TranscriptStore {
                     }
                 }
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "UPDATE transcript_turn SET ts = ?, kind = ?, chars = ?, body = ?"
+                        "UPDATE transcript_turn SET ts = ?, kind = ?, chars = ?, body = ?, session_name = COALESCE(?, session_name)"
                             + " WHERE id = ?")) {
                     ps.setTimestamp(1, Timestamp.from(turn.ts()));
                     ps.setString(2, turn.kind());
                     ps.setInt(3, chars);
                     ps.setBytes(4, body);
-                    ps.setLong(5, existingId);
+                    ps.setString(5, ownName(turn));
+                    ps.setLong(6, existingId);
                     ps.executeUpdate();
                 }
                 id = existingId;
@@ -337,7 +374,7 @@ public final class TranscriptStore {
                 }
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO transcript_turn (session_id, turn_key, turn_no, ts, client,"
-                            + " kind, chars, body, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + " kind, chars, body, workspace_id, session_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, turn.sessionId());
                     ps.setString(2, turn.turnKey());
@@ -348,6 +385,7 @@ public final class TranscriptStore {
                     ps.setInt(7, chars);
                     ps.setBytes(8, body);
                     ps.setString(9, store.provenanceWorkspaceId());
+                    ps.setString(10, ownName(turn));
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -644,7 +682,8 @@ public final class TranscriptStore {
      * @param first when its first turn ended
      * @param last when its latest turn ended
      * @param turns how many turns it holds
-     * @param title the first words he typed in it, clipped, or empty
+     * @param title the latest name the agent program gave the session, when it sent one; else the
+     *     first words he typed in it with injected blocks left out, clipped; empty when neither exists
      */
     public record SessionRow(String sessionId, String client, Instant first, Instant last, int turns, String title) {
     }
@@ -679,8 +718,11 @@ public final class TranscriptStore {
                     }
                     List<SessionRow> titled = new ArrayList<>();
                     for (SessionRow row : rows) {
-                        List<TurnText> first = turnsOf(conn, row.sessionId(), 1);
-                        String title = first.isEmpty() ? "" : titleOf(first.get(0).his());
+                        String title = ownNameOf(conn, row.sessionId());
+                        if (title.isEmpty()) {
+                            List<TurnText> first = turnsOf(conn, row.sessionId(), 1);
+                            title = first.isEmpty() ? "" : titleOf(first.get(0).his());
+                        }
                         titled.add(new SessionRow(row.sessionId(), row.client(), row.first(), row.last(), row.turns(), title));
                     }
                     return titled;
@@ -690,6 +732,17 @@ public final class TranscriptStore {
                 }
             }
         });
+    }
+
+    /** The latest name the program gave the session, or empty when none did (28hb-228). */
+    private static String ownNameOf(Connection conn, String sessionId) throws Exception {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT session_name FROM transcript_turn WHERE session_id = ? AND session_name IS NOT NULL ORDER BY turn_no DESC LIMIT 1")) {
+            ps.setString(1, sessionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : "";
+            }
+        }
     }
 
     /**

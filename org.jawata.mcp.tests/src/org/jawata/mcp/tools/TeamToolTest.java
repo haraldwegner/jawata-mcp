@@ -36,7 +36,7 @@ class TeamToolTest {
         Map<String, Object> action = (Map<String, Object>) ((Map<String, Object>) schema.get("properties")).get("action");
 
         assertAll(
-            () -> assertEquals(Set.of("ask", "widen", "narrow", "instruct"), new HashSet<>((Collection<?>) action.get("enum")), "the actions: " + action),
+            () -> assertEquals(Set.of("ask", "widen", "narrow", "instruct", "handover"), new HashSet<>((Collection<?>) action.get("enum")), "the actions: " + action),
             () -> assertTrue(((Collection<?>) schema.get("required")).contains("action"), "required: " + schema.get("required")));
     }
 

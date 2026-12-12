@@ -16,9 +16,8 @@ import org.jawata.mcp.models.ToolResponse;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
-/** The language server's code actions: quick fixes, organize imports and the engine's extractions (Sprint 28h, S16e d). */
+/** The language server's code actions: quick fixes, organize imports and the refactorings of the catalogue, the extractions among them (Sprint 28h, S16e d). */
 final class LspCodeActions {
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -63,39 +62,8 @@ final class LspCodeActions {
             organizeImports(filePath, actions);
         }
         JsonNode range = params.path("range");
-        if (wanted(only, "refactor.extract") && !range.path("start").equals(range.path("end"))) {
-            extractions(filePath, range, actions);
-        }
-        refactorings.offered(uri, filePath, range.path("start"), kind -> wanted(only, kind), actions);
+        refactorings.offered(uri, filePath, range.path("start"), range.path("end"), kind -> wanted(only, kind), actions);
         return actions;
-    }
-
-    /** What the engine's extract can do with the selected text, each as the edit it stages; a selection it cannot extract offers nothing. */
-    private void extractions(String filePath, JsonNode range, List<Object> actions) throws ToolNotFoundException {
-        String[][] kinds = {{"variable", "Extract to local variable"}, {"method", "Extract to method"}};
-        for (String[] kind : kinds) {
-            ObjectNode arguments = JSON.createObjectNode().put("kind", kind[0]).put("filePath", filePath)
-                .put("startLine", range.path("start").path("line").asInt()).put("startColumn", range.path("start").path("character").asInt())
-                .put("endLine", range.path("end").path("line").asInt()).put("endColumn", range.path("end").path("character").asInt())
-                .put("auto_apply", false).put("edits", true);
-            if (kind[0].equals("method")) {
-                arguments.put("methodName", "extracted");
-            }
-            ToolResponse staged = tools.callTool("extract", arguments, caller);
-            refuseIfBroken(staged);
-            if (!staged.isSuccess()) {
-                continue;
-            }
-            Map<String, List<Object>> changes = new LinkedHashMap<>();
-            try {
-                lspEdits.addStaged(staged, changes, "refactoring");
-            } catch (IllegalStateException e) {
-                continue; // another file the refactoring would change has unsaved text: no action, rather than an error on every cursor move
-            }
-            if (!changes.isEmpty()) {
-                actions.add(Map.of("title", kind[1], "kind", "refactor.extract", "edit", Map.of("changes", changes)));
-            }
-        }
     }
 
     /** Whether the editor asked for this kind of action, or for every kind. */

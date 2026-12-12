@@ -399,6 +399,12 @@ public class FakeAcpAgent {
                 + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"h1\",\"status\":\"completed\",\"rawOutput\":"
                 + "{\"success\":true,\"data\":{\"hireId\":\"" + plan + "\",\"name\":\"Zoe\",\"state\":\"running\",\"hirer\":\"pm\",\"hired\":\"developer\"}}}}}");
             chunk(session, "started");
+        } else if (text.startsWith("SESSIONNAME:")) {
+            // As Claude's ACP adapter names its own session (recorded 2026-10-18, R1.jsonl line 12): a session_info_update with a title, then the answer.
+            String title = text.substring("SESSIONNAME:".length()).strip();
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"session_info_update\",\"title\":\"" + title + "\",\"updatedAt\":\"2026-10-18T21:45:51.060Z\"}}}");
+            chunk(session, "named");
         } else if (text.startsWith("CLAUDECALL")) {
             // As Claude's ACP adapter sends a call (recorded 2026-11-17, 28h D57 (d)): opened with an empty input, the input streamed in later
             // updates, partial and then whole, then updates with no input at all as the call runs and completes.

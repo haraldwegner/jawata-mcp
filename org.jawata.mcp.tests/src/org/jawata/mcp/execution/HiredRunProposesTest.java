@@ -174,6 +174,8 @@ class HiredRunProposesTest {
         String expected = "writes are not refused by a mechanism on " + dialect.name() + ": " + dialect.writeContainment().report()
             + "; the hire runs and the files it changed are listed in changedFiles";
 
+        String seatSentence = SeatWriteWarning.of(cursor.seat(), cursor.editsFiles(), cursor.brain().label(), dialect.writeContainment()).orElseThrow();
+
         HiredRun.Proposal proposal = run.issue(cursor, site(standIn), "Do it.", twoSteps(), HiredRunProposesTest::passed, List.of());
         Map<String, Object> manifest = artifacts.readManifest(proposal.artifactId()).orElseThrow();
 
@@ -185,8 +187,26 @@ class HiredRunProposesTest {
 
         assertAll(
             () -> assertFalse(spy.asked().isEmpty(), "the stand-in was not started"),
-            () -> assertEquals(List.of(expected), manifest.get("warnings"), "the manifest: " + manifest),
-            () -> assertFalse(containedManifest.containsKey("warnings"), "a contained brain was warned about: " + containedManifest));
+            () -> assertEquals(List.of(expected, seatSentence), manifest.get("warnings"), "the manifest: " + manifest),
+            () -> assertEquals(Map.of("seat", "pm", "brain", cursor.brain().label(), "basis", dialect.writeContainment().basis().name(), "text", seatSentence),
+                manifest.get("seatWriteWarning"), "the manifest: " + manifest),
+            () -> assertFalse(containedManifest.containsKey("warnings"), "a contained brain was warned about: " + containedManifest),
+            () -> assertFalse(containedManifest.containsKey("seatWriteWarning"), "a contained brain was warned about: " + containedManifest));
+    }
+
+    @Test
+    @DisplayName("C27-51: a seat that may write (its tools hold an own editor) on a brain nothing contains has the brain's warning in its manifest and no seatWriteWarning")
+    void aSeatThatMayWriteHasNoSeatWriteWarningInItsManifest() throws Exception {
+        HostCommand standIn = brain("echo '{\"type\":\"result\",\"result\":\"done\"}'");
+        SeatHire cursor = SeatHire.read("---\nname: developer\nbrain: cursor\ntools: [inspect, Edit]\nttl_secs: 30\n---\n\nbody\n");
+
+        HiredRun.Proposal proposal = new HiredRun(new RecordsTheArgv(host, standIn), artifacts, plans, events)
+            .issue(cursor, site(standIn), "Do it.", twoSteps(), HiredRunProposesTest::passed, List.of());
+        Map<String, Object> manifest = artifacts.readManifest(proposal.artifactId()).orElseThrow();
+
+        assertAll(
+            () -> assertFalse(manifest.containsKey("seatWriteWarning"), "a seat that may write was warned about: " + manifest),
+            () -> assertEquals(1, ((List<?>) manifest.get("warnings")).size(), "only the brain's own warning is owed: " + manifest));
     }
 
     @Test

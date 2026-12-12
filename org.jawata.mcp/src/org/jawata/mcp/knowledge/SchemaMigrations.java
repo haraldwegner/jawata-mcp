@@ -1256,7 +1256,18 @@ final class SchemaMigrations {
             s.execute("CREATE INDEX IF NOT EXISTS idx_transcript_term_turn "
                 + "ON transcript_term(turn_id)");
             createHisTerms(s);
+            addSessionName(s);
         }
+    }
+
+    /**
+     * The name a program gave its own session (28hb-228), kept on the rows of the turns it came with; null where none was sent. Safe to run
+     * again, and run by the transcript lane when it opens a store whose version 25 was written before this column existed: the column is
+     * nullable, so a resident that does not know it still writes its rows, and the schema version stays 25 (raising it would make every
+     * other resident on a shared store refuse the store, {@link #migrate}).
+     */
+    static void addSessionName(Statement s) throws SQLException {
+        s.execute("ALTER TABLE transcript_turn ADD COLUMN IF NOT EXISTS session_name VARCHAR(200)");
     }
 
     /**

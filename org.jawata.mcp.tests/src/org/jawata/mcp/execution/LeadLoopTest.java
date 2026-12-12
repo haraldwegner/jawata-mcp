@@ -794,6 +794,7 @@ class LeadLoopTest {
     @Test
     @DisplayName("28h D57 (l): a hired lead's session is opened with its brain's own editors and shell withheld, as the principal's is, since a lead plans and hires and changes no code")
     void aLeadRunsWithItsOwnEditorsAndShellWithheld() throws Exception {
+        agent = agent.named("claude-code");
         String lead = "d57l-lead";
         HiredBrain.Outcome outcome = runAsLead("WITHHELD", HiredBrain.Ceilings.of(Duration.ofSeconds(60)), lead, HireRegistry.shared().inboxFor(lead));
 
