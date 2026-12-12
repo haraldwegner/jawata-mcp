@@ -736,6 +736,14 @@ class AcpBrainSessionTest {
     }
 
     @Test
+    @DisplayName("28hb-237b N4: grok-4.7-fast, the id the removed 8dafed20 rule built as <name>-fast and the program does not offer over ACP, is refused and the session stays where it was")
+    void aGrokFastIdTheProgramDoesNotOfferIsRefused() throws Exception {
+        Asked made = askedCursorGrok("grok-4.7-fast");
+        assertFalse(made.choice().moved(), "grok-4.7-fast was accepted: " + made.choice().said());
+        assertEquals("default[]", made.which(), "the brain left the model it started on");
+    }
+
+    @Test
     @DisplayName("28hb-237b: a made-up id grok-9 is refused and the session stays where it was")
     void aMadeUpIdIsRefusedWithCursorsList() throws Exception {
         Asked made = askedCursorGrok("grok-9");
