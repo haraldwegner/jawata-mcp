@@ -90,7 +90,12 @@ class PublishReleaseOrderRepositoriesTest {
     }
 
     private ToolResponse releaseIn(Path folder, String tag) throws Exception {
-        assertTrue(record.gateWentGreen(run(folder, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(folder.toAbsolutePath().normalize().toString(), run(folder, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        return releaseWithTheGatesAsTheyAre(folder, tag);
+    }
+
+    /** The release as the order stands: no gate is noted green first, so what an earlier gate noted is what the release is checked against. */
+    private ToolResponse releaseWithTheGatesAsTheyAre(Path folder, String tag) throws Exception {
         ObjectNode arguments = JSON.createObjectNode().put("action", "release").put("folder", folder.toString())
             .put("tag", tag).put("notes", "notes").put("publish", false);
         return CallerIdentity.supplied(chat).speaking(() -> publish.execute(arguments));
@@ -167,6 +172,42 @@ class PublishReleaseOrderRepositoriesTest {
         assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
         assertEquals(List.of(bothRepositories().get(1)), record.releaseOrder().orElseThrow().published());
         assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
+    }
+
+    @Test
+    @DisplayName("28i E2 (N3): a stage naming two repositories: the gate ends green in the first and then in the second, and a release of the first is accepted, then a release of the second")
+    void bothGatesGreenThenEitherRepositoryIsReleased() throws Exception {
+        anOrderForAStageNaming(bothRepositories());
+        Files.writeString(second.resolve("c.txt"), "three\n");
+        run(second, "add", "c.txt");
+        run(second, "commit", "-q", "-m", "only in the second");
+        assertFalse(run(first, "rev-parse", "HEAD").equals(run(second, "rev-parse", "HEAD")), "CONTROL: the two repositories share one HEAD, so no gate could be mixed up");
+        assertTrue(record.gateWentGreen(bothRepositories().get(0), run(first, "rev-parse", "HEAD")), "CONTROL: the first gate was not taken by the order");
+        assertTrue(record.gateWentGreen(bothRepositories().get(1), run(second, "rev-parse", "HEAD")), "CONTROL: the second gate was not taken by the order");
+
+        ToolResponse inFirst = releaseWithTheGatesAsTheyAre(first, "v1.0.1");
+        assertTrue(inFirst.isSuccess(), "the release of the first repository was refused after both gates ended green: " + inFirst.getError());
+        ToolResponse inSecond = releaseWithTheGatesAsTheyAre(second, "v1.0.1");
+
+        assertTrue(inSecond.isSuccess(), "the release of the second repository was refused: " + inSecond.getError());
+        assertEquals(ReleaseOrder.State.USED, record.releaseOrder().orElseThrow().state());
+    }
+
+    @Test
+    @DisplayName("28i E2 (N3): the gate ended green in the first repository only: a release of the second is refused NO_GATE_RUN and nothing reaches its upstream")
+    void aRepositoryWhoseGateDidNotEndGreenIsRefused() throws Exception {
+        anOrderForAStageNaming(bothRepositories());
+        Files.writeString(second.resolve("c.txt"), "three\n");
+        run(second, "add", "c.txt");
+        run(second, "commit", "-q", "-m", "only in the second");
+        assertFalse(run(first, "rev-parse", "HEAD").equals(run(second, "rev-parse", "HEAD")), "CONTROL: the two repositories share one HEAD, so no gate could be mixed up");
+        assertTrue(record.gateWentGreen(bothRepositories().get(0), run(first, "rev-parse", "HEAD")), "CONTROL: the first gate was not taken by the order");
+
+        ToolResponse inSecond = releaseWithTheGatesAsTheyAre(second, "v1.0.1");
+
+        assertFalse(inSecond.isSuccess(), "the second repository was released with no green gate of its own");
+        assertEquals("NO_GATE_RUN", inSecond.getError().getCode());
+        assertFalse(hasTag(work.resolve("second-upstream.git"), "v1.0.1"), "the tag reached the second upstream");
     }
 
     @Test

@@ -383,7 +383,7 @@ class GitToolTest {
         assertEquals("", run(remote, "tag"), "a tag reached the remote");
 
         assertTrue(record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "CONTROL: the order was not opened");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
         ToolResponse answer = release(caller, "v1.0.1");
 
         assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
@@ -398,7 +398,7 @@ class GitToolTest {
         run(repo, "commit", "-q", "-am", "work\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
         String caller = "principal-" + System.nanoTime();
         assertTrue(record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "CONTROL: the order was not opened");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse answer = release(caller, "v1.0.2");
 

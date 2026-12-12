@@ -217,9 +217,20 @@ public class PlanRecordFile {
                     ArrayNode done = storedOrder.putArray("published");
                     order.published().forEach(done::add);
                 }
+                if (!order.gateGreen().isEmpty()) {
+                    ObjectNode green = storedOrder.putObject("gateGreen");
+                    order.gateGreen().forEach(green::put);
+                }
             }
         }
         return shape;
+    }
+
+    /** The texts of a stored object by their field names, in order; empty when the node is no object (an old file that never held the entry). */
+    private static java.util.Map<String, String> commitsOf(JsonNode object) {
+        java.util.Map<String, String> commits = new java.util.LinkedHashMap<>();
+        object.fields().forEachRemaining(field -> commits.put(field.getKey(), field.getValue().asText()));
+        return commits;
     }
 
     /** The texts of a stored array, in order; empty when the node is no array (an old file that never held the entry). */
@@ -285,7 +296,8 @@ public class PlanRecordFile {
             for (JsonNode stored : root.path("givenOrders")) {
                 given.add(new ReleaseOrder(stored.path("sprint").asText(""), stored.path("stage").asText(""), stored.path("releaseStage").asText(""),
                     Instant.parse(stored.path("given").asText()), ReleaseOrder.How.valueOf(stored.path("how").asText()),
-                    ReleaseOrder.State.valueOf(stored.path("state").asText()), stored.path("gateGreenAt").asText(""), textsOf(stored.path("published"))));
+                    ReleaseOrder.State.valueOf(stored.path("state").asText()), stored.path("gateGreenAt").asText(""), textsOf(stored.path("published")),
+                    commitsOf(stored.path("gateGreen"))));
             }
             JsonNode held = root.path("releaseOrder");
             if (!root.has("givenOrders") && held.isObject()) {

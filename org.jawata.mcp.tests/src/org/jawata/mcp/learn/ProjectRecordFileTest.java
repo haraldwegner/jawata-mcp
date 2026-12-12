@@ -181,7 +181,7 @@ class ProjectRecordFileTest {
         Path file = folder.resolve("project-control.json");
         ProjectRecord record = ProjectRecord.keptInFile(file, null);
         boolean opened = record.openReleaseOrder(Channel.HOST, "v9.9.9", ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
-        boolean marked = record.gateWentGreen("abc123");
+        boolean marked = record.gateWentGreen("/repos/a", "abc123");
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
@@ -202,6 +202,27 @@ class ProjectRecordFileTest {
             () -> assertEquals(ReleaseOrder.State.OPEN, restored.releaseOrder().orElseThrow().state()),
             () -> assertEquals(1, plain.givenOrders().size(), "CONTROL: the file without the key lost the order"),
             () -> assertEquals("", plain.releaseOrder().orElseThrow().gateGreenAt()));
+    }
+
+    @Test
+    @DisplayName("28i E2 (N3): the commit each repository's gate ended green on survives a save and a restore: the restored order is green for A at A's commit and for B at B's commit, and for no third folder")
+    void theGreenGateFactOfEachRepositorySurvivesASaveAndARestore() throws IOException {
+        Path file = folder.resolve("project-per-repository.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        boolean opened = record.openReleaseOrder(Channel.HOST, "v9.9.9", ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
+        boolean markedA = record.gateWentGreen("/repos/a", "commit-a");
+        boolean markedB = record.gateWentGreen("/repos/b", "commit-b");
+
+        ReleaseOrder restored = ProjectRecord.keptInFile(file, null).releaseOrder().orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(opened, "CONTROL: the order was not opened"),
+            () -> assertTrue(markedA && markedB, "CONTROL: a green gate was not taken by the open order"),
+            () -> assertTrue(restored.greenAt("/repos/a", "commit-a"), "A is not green at its commit after a restore"),
+            () -> assertTrue(restored.greenAt("/repos/b", "commit-b"), "B is not green at its commit after a restore"),
+            () -> assertFalse(restored.greenAt("/repos/a", "commit-b"), "A is green at B's commit"),
+            () -> assertFalse(restored.greenAt("/repos/c", "commit-a"), "a third folder is green at A's commit"),
+            () -> assertFalse(restored.greenAt("/repos/c", "commit-c"), "a third folder is green"));
     }
 
     @Test

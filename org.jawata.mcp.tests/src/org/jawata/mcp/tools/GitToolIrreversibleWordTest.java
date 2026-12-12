@@ -73,7 +73,7 @@ class GitToolIrreversibleWordTest {
     /** The person's one release order for this test's chat, OPEN and of no stage, as the host records it. */
     private void theChatHoldsAnOpenOrder() throws Exception {
         assertTrue(record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, Instant.now()).applied(), "CONTROL: the order was not opened");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
     }
 
     @Test

@@ -944,7 +944,7 @@ public final class ProjectRecord {
         int latest = givenOrders.size() - 1;
         org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
         givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(), to,
-            open.gateGreenAt(), open.published()));
+            open.gateGreenAt(), open.published(), open.gateGreen()));
         save();
         recorded(name, arguments, Channel.HOST);
         publish(name);
@@ -963,19 +963,18 @@ public final class ProjectRecord {
     }
 
     /**
-     * Notes that this order's release gate ended green on the commit: the open order keeps it as its {@code gateGreenAt}, saved with the record,
-     * with a history entry {@code release gate green}; false, with nothing changed, when no order is open.
+     * Notes that this order's release gate in the repository (the absolute normalized path of its folder) ended green on the commit: the open order
+     * keeps it per repository, saved with the record, with a history entry {@code release gate green}; the gates of the order's other repositories
+     * are kept. False, with nothing changed, when no order is open.
      */
-    public synchronized boolean gateWentGreen(String commit) {
+    public synchronized boolean gateWentGreen(String repository, String commit) {
         if (!latestOrderIsOpen()) {
             return false;
         }
         int latest = givenOrders.size() - 1;
-        org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
-        givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
-            open.state(), commit, open.published()));
+        givenOrders.set(latest, givenOrders.get(latest).withGreen(repository, commit));
         save();
-        recorded("release gate green", PlanLedger.JSON.createObjectNode().put("commit", commit), Channel.HOST);
+        recorded("release gate green", PlanLedger.JSON.createObjectNode().put("repository", repository).put("commit", commit), Channel.HOST);
         publish("release gate green");
         return true;
     }
@@ -1005,7 +1004,7 @@ public final class ProjectRecord {
             published.add(repository);
         }
         givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
-            open.state(), open.gateGreenAt(), published));
+            open.state(), open.gateGreenAt(), published, open.gateGreen()));
         save();
         recorded("release repository published", PlanLedger.JSON.createObjectNode().put("repository", repository), Channel.HOST);
         publish("release repository published");

@@ -109,7 +109,7 @@ public final class PublishTool implements Tool {
             return GitTool.refused("NO_RELEASE_WORD", "this release order was already published in " + repository);
         }
         String head = GitTool.git(folder, "rev-parse", "HEAD");
-        if (!head.equals(orderOf.releaseOrder().map(org.jawata.mcp.learn.ReleaseOrder::gateGreenAt).orElse(""))) {
+        if (!orderOf.releaseOrder().map(order -> order.greenAt(repository, head)).orElse(false)) {
             return GitTool.refused("NO_GATE_RUN", "this order's release gate has not ended green at this commit (" + head
                 + "): run publish action=gate first, and release when it ends green");
         }
@@ -176,7 +176,7 @@ public final class PublishTool implements Tool {
             unsubscribe[0].run();
             Integer exit = status.exitCode();
             if (exit != null && exit == 0 && orderOf != null && !gateCommit.isEmpty()) {
-                orderOf.gateWentGreen(gateCommit);
+                orderOf.gateWentGreen(folder.toAbsolutePath().normalize().toString(), gateCommit);
             }
             if (exit != null && exit != 0 && orderOf != null) {
                 orderOf.endReleaseOrder("the release gate went red: " + command + " ended " + status.state() + " with exit code " + exit
@@ -229,8 +229,8 @@ public final class PublishTool implements Tool {
 
             release: only on the person's release order, which the chat's project record holds (given when he types the order or in the
             release view), used once, with the tag the order names or any tag when it names none; a typed word the host did not turn into an
-            order gives nothing. Refused NO_GATE_RUN unless this order's gate (publish action=gate) ended green at the folder's current HEAD commit,
-            which the order keeps across a restart. Refused while any unpushed commit names an AI agent as author or co-author. Pushes the branch to its
+            order gives nothing. Refused NO_GATE_RUN unless this order's gate (publish action=gate) ended green at that repository's own current HEAD commit,
+            in any order across the repositories of the order, which the order keeps across a restart. Refused while any unpushed commit names an AI agent as author or co-author. Pushes the branch to its
             upstream, makes the annotated tag and pushes it, and with publish (default true) publishes the GitHub release marked latest through gh.
             push: force=true force-pushes with lease only on his message "/force-push". An AI agent as author refuses push.
             ci_rerun: through gh, starts the failed jobs of the run again.

@@ -1,7 +1,10 @@
 package org.jawata.mcp.learn;
 
 import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The person's one order to release (28i 1.9 (a), I1): the release manager may act only while this order is {@link State#OPEN}. It lives in the
@@ -17,22 +20,24 @@ import java.util.List;
  * @param state        how far the order has got
  * @param gateGreenAt  the commit this order's release gate ended green on; the empty string when no gate of this order has ended green
  * @param published    the repositories of the stage the release has been published in so far, each as the absolute normalized path of its folder; empty when none
+ * @param gateGreen    the commit each repository's release gate ended green on, keyed by the absolute normalized path of its folder; empty when no gate has ended green
  */
 public record ReleaseOrder(String sprint, String stage, String releaseStage, Instant given, How how, State state, String gateGreenAt,
-        List<String> published) {
+        List<String> published, Map<String, String> gateGreen) {
 
-    /** A missing sprint, stage, tag or gate commit is the empty string, and a missing list of published repositories is empty, never null. */
+    /** A missing sprint, stage, tag or gate commit is the empty string, and a missing list of published repositories or map of green gates is empty, never null. */
     public ReleaseOrder {
         sprint = sprint == null ? "" : sprint;
         stage = stage == null ? "" : stage;
         releaseStage = releaseStage == null ? "" : releaseStage;
         gateGreenAt = gateGreenAt == null ? "" : gateGreenAt;
         published = published == null ? List.of() : List.copyOf(published);
+        gateGreen = gateGreen == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(gateGreen));
     }
 
-    /** An order with no repository published yet. */
+    /** An order with no repository published yet and no gate green. */
     public ReleaseOrder(String sprint, String stage, String releaseStage, Instant given, How how, State state, String gateGreenAt) {
-        this(sprint, stage, releaseStage, given, how, state, gateGreenAt, List.of());
+        this(sprint, stage, releaseStage, given, how, state, gateGreenAt, List.of(), Map.of());
     }
 
     /** An order whose gate has not ended green: {@code gateGreenAt} is the empty string. */
@@ -53,4 +58,16 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
      * red gate ended it.
      */
     public enum State { OPEN, USED, ENDED }
+
+    /** Whether the gate of this repository (the absolute normalized path of its folder) ended green on exactly this commit, and on no other repository's. */
+    public boolean greenAt(String repository, String commit) {
+        return !commit.isEmpty() && commit.equals(gateGreen.get(repository));
+    }
+
+    /** This order with the repository's gate noted green on the commit, which is also its latest green commit {@code gateGreenAt}; the other repositories' gates are kept. */
+    public ReleaseOrder withGreen(String repository, String commit) {
+        Map<String, String> kept = new LinkedHashMap<>(gateGreen);
+        kept.put(repository, commit);
+        return new ReleaseOrder(sprint, stage, releaseStage, given, how, state, commit, published, kept);
+    }
 }

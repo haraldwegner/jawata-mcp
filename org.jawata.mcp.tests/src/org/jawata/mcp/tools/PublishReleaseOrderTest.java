@@ -187,7 +187,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: an open order of no stage accepts a release with no word from the person, and the order is USED afterwards")
     void anOpenOrderReleasesAndIsUsed() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse answer = release("v1.0.1");
 
@@ -200,7 +200,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: an open order of stage v1.2.3 accepts v1.2.3 and refuses v9.9.9 NO_RELEASE_WORD, leaving the order OPEN")
     void anOrderOfAStageAcceptsOnlyThatTag() throws Exception {
         theChatHoldsAnOpenOrderForStage("v1.2.3");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse other = release("v9.9.9");
         assertFalse(other.isSuccess(), "a tag other than the order's stage was accepted");
@@ -217,7 +217,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: the order's stage v1.2.3 fits the same tag given without its leading v, the rule a recorded word has")
     void theLeadingVIsIgnoredLikeForARecordedWord() throws Exception {
         theChatHoldsAnOpenOrderForStage("v1.2.3");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse answer = release("1.2.3");
 
@@ -271,7 +271,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: a second release on the same order is refused, because the first used it")
     void aSecondReleaseOnTheSameOrderIsRefused() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
         ToolResponse first = release("v1.0.1");
         assertTrue(first.isSuccess(), String.valueOf(first.getError()));
 
@@ -289,7 +289,7 @@ class PublishReleaseOrderTest {
         Files.writeString(repo.resolve("c.txt"), "three\n");
         run(repo, "add", "c.txt");
         run(repo, "commit", "-q", "-m", "by an agent\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
 
         ToolResponse answer = release("v1.0.1");
 
@@ -331,7 +331,7 @@ class PublishReleaseOrderTest {
     @DisplayName("28i 1.9 I4b: a caller that is a hire under the chat's root uses the chat's order")
     void aHireUnderTheChatUsesTheChatsOrder() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
-        assertTrue(record.gateWentGreen(run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
         String hire = "hire-plan-" + System.nanoTime();
         HireRegistry.shared().startedBy(hire, chat);
         assertEquals(chat, HireRegistry.shared().rootOf(hire), "CONTROL: the hire does not trace back to the chat");
