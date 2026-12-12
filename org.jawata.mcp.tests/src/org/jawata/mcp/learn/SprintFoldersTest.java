@@ -27,7 +27,16 @@ class SprintFoldersTest {
 
     private List<String> everythingUnder(Path folder) throws IOException {
         try (Stream<Path> found = Files.walk(folder)) {
-            return found.filter(path -> !path.equals(folder)).map(path -> folder.relativize(path).toString()).sorted().toList();
+            return found.filter(path -> !path.equals(folder)).map(path -> {
+                StringBuilder joined = new StringBuilder();
+                folder.relativize(path).forEach(element -> {
+                    if (joined.length() > 0) {
+                        joined.append('/');
+                    }
+                    joined.append(element);
+                });
+                return joined.toString();
+            }).sorted().toList();
         }
     }
 

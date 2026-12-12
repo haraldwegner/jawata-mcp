@@ -74,13 +74,17 @@ class TeamToolTest {
     @DisplayName("28hb-234 (6): team(action=narrow) called by the lead narrows the hire's claims to the paths given and answers like widen: the hireId and the claims now held")
     @SuppressWarnings("unchecked")
     void narrowCalledByTheLeadShrinksTheHiresClaimsAndAnswersLikeWiden() throws Exception {
+        String fileA = java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"), "f1t", "src", "A.java")
+            .toAbsolutePath().normalize().toString().replace('\\', '/');
+        String fileB = java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"), "f1t", "src", "B.java")
+            .toAbsolutePath().normalize().toString().replace('\\', '/');
         java.util.concurrent.CountDownLatch registered = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
         Thread thread = new Thread(() -> {
             try (org.jawata.mcp.execution.HireRegistry.Registration hire = org.jawata.mcp.execution.HireRegistry.shared()
                 .begin("developer", "f1t narrow", "", "f1t-lead", java.util.Optional.empty())) {
                 org.jawata.mcp.execution.HireRegistry.shared().planOpened("f1t-hire");
-                hire.claim(java.util.List.of("/f1t/src/A.java", "/f1t/src/B.java"));
+                hire.claim(java.util.List.of(fileA, fileB));
                 registered.countDown();
                 end.await();
             } catch (InterruptedException ended) {
@@ -93,7 +97,7 @@ class TeamToolTest {
         try {
             assertTrue(registered.await(5, java.util.concurrent.TimeUnit.SECONDS), "the hire did not register");
             narrowed = org.jawata.mcp.models.CallerIdentity.supplied("f1t-lead").speaking(() -> new TeamTool().execute(
-                JSON.createObjectNode().put("action", "narrow").put("hireId", "f1t-hire").set("claims", JSON.createArrayNode().add("/f1t/src/A.java"))));
+                JSON.createObjectNode().put("action", "narrow").put("hireId", "f1t-hire").set("claims", JSON.createArrayNode().add(fileA))));
         } finally {
             end.countDown();
             thread.join(5_000);
@@ -103,7 +107,7 @@ class TeamToolTest {
         assertAll(
             () -> assertTrue(narrowed.isSuccess(), "the narrow was refused: " + narrowed.getError()),
             () -> assertEquals("f1t-hire", data.get("hireId"), "the answer: " + data),
-            () -> assertEquals(Set.of("/f1t/src/A.java"), new HashSet<>((Collection<?>) data.get("claims")), "the claims now held: " + data));
+            () -> assertEquals(Set.of(fileA),new HashSet<>((Collection<?>) data.get("claims")), "the claims now held: " + data));
     }
 
     @Test

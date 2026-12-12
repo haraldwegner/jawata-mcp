@@ -134,16 +134,22 @@ class ProjectRecordFileTest {
         record.addSprint("28i");
         byte[] earlier = Files.readAllBytes(file);
 
-        assertTrue(plans.toFile().setWritable(false));
-        try {
-            record.addSprint("28j");
-        } finally {
-            plans.toFile().setWritable(true);
-        }
+        Path blocking = Files.createDirectory(plans.resolve("project-control.json.tmp"));
+        Files.write(blocking.resolve("held.txt"), List.of("held"));
+        record.addSprint("28j");
 
         assertTrue(java.util.Arrays.equals(earlier, Files.readAllBytes(file)), "the earlier file is as it was");
         assertTrue(record.sprint("28j").isPresent(), "the record keeps working in memory");
-        assertFalse(Files.exists(plans.resolve("project-control.json.tmp")), "no half-written file is left");
+        try (java.util.stream.Stream<Path> entries = Files.list(plans)) {
+            assertEquals(List.of("project-control.json", "project-control.json.tmp"),
+                entries.map(entry -> entry.getFileName().toString()).sorted().collect(java.util.stream.Collectors.toList()),
+                "nothing else is in the plans folder");
+        }
+        try (java.util.stream.Stream<Path> held = Files.list(blocking)) {
+            assertEquals(List.of("held.txt"),
+                held.map(entry -> entry.getFileName().toString()).collect(java.util.stream.Collectors.toList()),
+                "the blocking folder still holds its one file");
+        }
     }
 
     @Test
