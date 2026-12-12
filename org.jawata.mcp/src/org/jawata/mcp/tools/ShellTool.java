@@ -53,6 +53,9 @@ public final class ShellTool implements Tool {
     /** The number a command's start and end carry in its hire's log, so that the two lines of one command can be told apart. */
     private static final java.util.concurrent.atomic.AtomicLong LOG_JOBS = new java.util.concurrent.atomic.AtomicLong();
 
+    /** The engine's own log, where a hire's log line that could not be written is told. */
+    private static final java.util.logging.Logger ENGINE_LOG = java.util.logging.Logger.getLogger(ShellTool.class.getName());
+
     private final Supplier<OptionalLong> freeMemoryMb;
     /** Variables added to the command's environment on top of the engine's own; empty but in a test that sets the engine's environment. */
     private final Map<String, String> environment;
@@ -183,6 +186,11 @@ public final class ShellTool implements Tool {
         long job = LOG_JOBS.incrementAndGet();
         logLine(plan, "job=" + job + " started command=" + command + " folder=" + folder + (background ? " background" : ""));
         ToolResponse answer = run(command, Path.of(folder), arguments, marked);
+        if (!answer.isSuccess() && "TOO_LITTLE_MEMORY".equals(answer.getError().getCode())) {
+            // the refusal and the figures it rests on, in the hire's log (the end line below names only the code)
+            logLine(plan, "job=" + job + " refused reason=" + answer.getError().getCode() + ": " + answer.getError().getMessage()
+                + " command=" + command + " folder=" + folder);
+        }
         if (background && answer.isSuccess() && answer.getData() instanceof Map<?, ?> started) {
             watchTheEnd(plan, job, String.valueOf(started.get("jobId")));
         } else {
@@ -209,7 +217,9 @@ public final class ShellTool implements Tool {
             Files.writeString(folder.resolve(plan + ".log"), Instant.now() + " " + line + System.lineSeparator(), StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
-            // the command still runs and is answered
+            // the command still runs and is answered; the log that failed cannot carry its own failure, so the engine's log does (as HireRegistry#tellOne)
+            ENGINE_LOG.log(java.util.logging.Level.WARNING, "the log line of " + plan + " could not be written to " + folder + ": " + e
+                + " (the line was: " + line + ")", e);
         }
     }
 

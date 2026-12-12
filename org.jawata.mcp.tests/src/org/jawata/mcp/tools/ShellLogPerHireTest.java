@@ -115,6 +115,29 @@ class ShellLogPerHireTest {
             () -> assertEquals(startJob, endJob, "the start and the end carry different job numbers: " + lines));
     }
 
+    @Test
+    @DisplayName("FX-E3: a run of many tests refused for too little memory is logged as refused, with the code and the figures it refused on")
+    void aRefusalForTooLittleMemoryIsLogged(@TempDir Path logs) throws Exception {
+        running("tester", "plan-fxe3-memory");
+
+        ToolResponse answer = withLogFolderAnswering(logs, () -> CallerIdentity.supplied("plan-fxe3-memory").speaking(
+            () -> new ShellTool(() -> OptionalLong.of(10), java.util.Map.of()).execute(command("bash build/run-suite.sh"))));
+
+        String text = Files.readString(logs.resolve("plan-fxe3-memory.log"));
+        assertAll(
+            () -> assertEquals("TOO_LITTLE_MEMORY", answer.getError().getCode()),
+            () -> assertTrue(text.contains("refused"), "the refusal is not in the log: " + text),
+            () -> assertTrue(text.contains("TOO_LITTLE_MEMORY"), "the refusal's code is not in the log: " + text),
+            () -> assertTrue(text.contains("10 MB") && text.contains("1024 MB"), "the figures it refused on are not in the log: " + text),
+            () -> assertTrue(text.contains("run-suite.sh"), "the refused command is not in the log: " + text));
+    }
+
+    private static ToolResponse withLogFolderAnswering(Path logs, java.util.function.Supplier<ToolResponse> body) {
+        ToolResponse[] answer = new ToolResponse[1];
+        withLogFolder(logs, () -> answer[0] = body.get());
+        return answer[0];
+    }
+
     private static String jobOf(String line) {
         int at = line.indexOf("job=");
         assertTrue(at >= 0, "no job number in " + line);
