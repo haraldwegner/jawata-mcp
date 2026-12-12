@@ -30,6 +30,12 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
  */
 record ReleaseCandidate(Path folder, String tag, String notes, String head, IOException headError) {
 
+    /** The repository that publishes the engine: a repository whose build/engine.pin names an engine version is released only when that release is there. */
+    static final String ENGINE_HOME = "haraldwegner/jawata-mcp";
+
+    /** The asset the engine's release must carry for a repository that pins it: the linux-x64 download. */
+    static final String ENGINE_DOWNLOAD = "linux-x64.tar.gz";
+
     /**
      * Reads the repository's HEAD. A folder with no commit keeps its error: the order's refusals still come first, and only a release that would
      * reach the gate check throws it.
@@ -52,9 +58,12 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
 
     /**
      * The refusal of this release, or nothing when it may go on: the order's refusal first (with the prefix rule), then the held HEAD error when
-     * the refusal is none or NO_GATE_RUN, then TAG_EXISTS when the tag already exists in this clone, then the agent attribution of the unpushed commits.
+     * the refusal is none or NO_GATE_RUN, then TAG_EXISTS when the tag already exists in this clone, then ENGINE_DOWNLOAD when build/engine.pin
+     * names an engine release that carries no linux-x64 download, then the agent attribution of the unpushed commits, then the credit lines of the
+     * prose files the release adds, then the credit line of the release notes.
+     * @param remote the remote whose gh reads the engine release that build/engine.pin names
      */
-    Optional<ToolResponse> refusal(ProjectRecord orderOf) throws IOException, InterruptedException {
+    Optional<ToolResponse> refusal(ProjectRecord orderOf, GitRemote remote) throws IOException, InterruptedException {
         String repository = repository();
         Optional<ReleaseOrder.Refusal> refusal = orderOf == null
             ? Optional.of(new ReleaseOrder.Refusal("NO_RELEASE_WORD", ProjectRecord.NONE_HELD))
@@ -72,10 +81,29 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
         if (tagExists()) {
             return Optional.of(GitTool.refused("TAG_EXISTS", "tag " + tag + " exists in this clone; it was not pushed. If no release of it was published, delete it with `git tag -d " + tag + "` and release again"));
         }
+        Optional<String> pin = enginePin();
+        if (pin.isPresent()) {
+            if (pin.get().isEmpty()) {
+                return Optional.of(GitTool.refused("ENGINE_DOWNLOAD", "build/engine.pin holds no engine version"));
+            }
+            if (!engineReleaseHasDownload(remote, pin.get())) {
+                return Optional.of(GitTool.refused("ENGINE_DOWNLOAD", "the engine release v" + pin.get() + " carries no linux-x64 download: wait until the engine's Release run attached it (`git ci_runs` on the engine's release commit), then release again"));
+            }
+        }
         List<String> attributed = GitTool.unpushedAgentCommits(folder, upstream());
         if (!attributed.isEmpty()) {
             return Optional.of(GitTool.refused("AGENT_ATTRIBUTION", "unpushed commits name an AI agent as author or co-author: " + attributed
                 + "; they are not pushed, and rewriting them is the person's decision"));
+        }
+        List<String> credits = GitTool.agentCreditsInProse(folder, upstream());
+        if (!credits.isEmpty()) {
+            return Optional.of(GitTool.refused("AGENT_ATTRIBUTION", "credit lines naming an AI agent in files this release adds: " + credits
+                + "; nothing was pushed; scrub them and order the release again"));
+        }
+        Optional<String> notesCredit = GitTool.agentCreditIn(notes);
+        if (notesCredit.isPresent()) {
+            return Optional.of(GitTool.refused("AGENT_ATTRIBUTION", "a credit line naming an AI agent in the release notes: " + notesCredit.get()
+                + "; nothing was pushed; scrub it and order the release again"));
         }
         return Optional.empty();
     }
@@ -130,6 +158,31 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** The engine version build/engine.pin holds, stripped: empty when the file holds no version, and nothing when the folder has no pin file. */
+    Optional<String> enginePin() throws IOException {
+        java.nio.file.Path pin = folder.resolve("build").resolve("engine.pin");
+        if (!java.nio.file.Files.exists(pin)) {
+            return Optional.empty();
+        }
+        return Optional.of(java.nio.file.Files.readString(pin).strip());
+    }
+
+    /** Whether the engine release of that version carries the ENGINE_DOWNLOAD asset; a release gh cannot find carries none. */
+    boolean engineReleaseHasDownload(GitRemote remote, String version) throws InterruptedException {
+        com.fasterxml.jackson.databind.JsonNode release;
+        try {
+            release = remote.release(folder, ENGINE_HOME, "v" + version);
+        } catch (IOException notFound) {
+            return false;
+        }
+        for (com.fasterxml.jackson.databind.JsonNode asset : release.path("assets")) {
+            if (ENGINE_DOWNLOAD.equals(asset.path("name").asText())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String repository() {

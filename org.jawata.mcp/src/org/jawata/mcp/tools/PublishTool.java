@@ -96,7 +96,7 @@ public final class PublishTool implements Tool {
         String caller = CallerIdentity.serving().map(CallerIdentity::id).orElse("");
         org.jawata.mcp.learn.ProjectRecord orderOf = recordOfChat.apply(org.jawata.mcp.execution.HireRegistry.shared().rootOf(caller));
         ReleaseCandidate candidate = ReleaseCandidate.of(folder, tag, notes);
-        Optional<ToolResponse> refused = candidate.refusal(orderOf);
+        Optional<ToolResponse> refused = candidate.refusal(orderOf, remote);
         if (refused.isPresent()) {
             return refused.get();
         }

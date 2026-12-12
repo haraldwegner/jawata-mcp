@@ -45,6 +45,11 @@ final class GitRemote {
             return GitTool.refused("AGENT_ATTRIBUTION", "unpushed commits name an AI agent as author or co-author: " + attributed
                 + "; they are not pushed, and rewriting them is the person's decision");
         }
+        List<String> credits = GitTool.agentCreditsInProse(folder, upstream);
+        if (!credits.isEmpty()) {
+            return GitTool.refused("AGENT_ATTRIBUTION", "credit lines naming an AI agent in files this push adds: " + credits
+                + "; nothing was pushed; scrub them and push again");
+        }
         boolean force = arguments.path("force").asBoolean(false);
         if (force && !PersonsWords.gaveTheOrder(caller(), "/force-push")) {
             return GitTool.refused("NO_HIS_WORD", "a force push rewrites the remote and is made only on the person's own message \"/force-push\""
@@ -188,11 +193,15 @@ final class GitRemote {
         return ToolResponse.success(data);
     }
 
-    /** repository and tag are read from E6 on; today only the defaults are passed. */
+    /**
+     * The release of the repository: the latest one when the tag is "latest", else the release of that tag; the release's JSON as gh answers it.
+     */
     JsonNode release(Path folder, String repository, String tag)
             throws JsonProcessingException, JsonMappingException, IOException, InterruptedException {
-        JsonNode release = JSON.readTree(GitTool.run(folder, List.of(ghProgram, "api", "repos/{owner}/{repo}/releases/latest")));
-        return release;
+        String path = "latest".equals(tag)
+            ? "repos/" + repository + "/releases/latest"
+            : "repos/" + repository + "/releases/tags/" + tag;
+        return JSON.readTree(GitTool.run(folder, List.of(ghProgram, "api", path)));
     }
 
     /** What each issue or pull request action runs; a word in braces is the argument of that name. */
