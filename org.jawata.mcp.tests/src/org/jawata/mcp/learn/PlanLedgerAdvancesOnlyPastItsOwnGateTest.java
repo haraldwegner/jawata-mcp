@@ -280,7 +280,10 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
                 "offerOwnCall(String,String,JsonNode,Function,Predicate)", "passedOutcomes(PlanId)",
                 // 28h Stage 28 (i): openSprint(String,List) opens a sprint plan entered by a pm and moves no step; marks(PlanId) is a READ of what the
                 // plan marks beside its chain. Neither moves a step, so the one-member rule for the step still holds.
-                "openSprint(String,List)", "marks(PlanId)",
+                "openSprint(String,String,List)", "marks(PlanId)",
+                // 28i 1.4: openSprint gained the id of the project stage the plan hangs under (openSprint(String,String,List) replaced openSprint(String,List)); it still only enters a plan and moves no step.
+                // getPlanRecordFile() hands out the holder of the project record's file; that holder's members are package-private, so what it hands out moves no step.
+                "getPlanRecordFile()",
                 // 28h Stage 28 (i) slice 2: standingOf(String) is a READ of where the sprint plan an owner entered stands, returned as a copy; it moves no step.
                 "standingOf(String)",
                 // 28h-bugfixes 1a M3: standingWhere is the same READ for a caller's own plans and its project manager's; it moves no step.
@@ -298,8 +301,9 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
             .findFirst().orElseThrow(() -> new AssertionError("the plan's state has no holder"));
         Field step = entry.getDeclaredField("currentStep");
         assertAll(
-            () -> assertTrue(Modifier.isPrivate(entry.getModifiers()),
-                "the holder is not reachable from outside this class"),
+            // 28i 1.4: the holder is package-private, no longer private: PlanRecordFile, in this package, reads the plans to save them and replays a saved plan's gates through advance(). No public member hands it out and the step field stays private, so the step still moves only through the one gated member.
+            () -> assertTrue(!Modifier.isPublic(entry.getModifiers()) && !Modifier.isProtected(entry.getModifiers()),
+                "the holder is not reachable from outside this package"),
             () -> assertTrue(Modifier.isPrivate(step.getModifiers()),
                 "nor is the field"));
 

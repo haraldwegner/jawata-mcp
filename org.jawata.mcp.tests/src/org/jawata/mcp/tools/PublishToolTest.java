@@ -195,19 +195,22 @@ class PublishToolTest {
     @DisplayName("28i 1.9 I4d1 (was 28i I3a (7)): a hire of the test-manager seat is not refused SEAT_NOT_ALLOWED for any of the five actions (I5b3: gate too); each is answered for its own reason (release and gate NO_RELEASE_WORD without an order, delete_ref NO_HIS_WORD), no tag is made, no gate job is started and the remote does not move")
     void aHireOfAnySeatIsNotRefusedBySeatByPublish() throws Exception {
         String remoteHead = git(upstream, "rev-parse", "main");
+        java.util.Map<String, ToolResponse> answers = new java.util.HashMap<>();
         for (String action : FIVE) {
             ToolResponse answer = callAs("test-manager", arguments(action).put("runId", "55").put("refKind", "tag").put("name", "v9.9.9"));
 
             String code = answer.isSuccess() ? "" : answer.getError().getCode();
             assertFalse("SEAT_NOT_ALLOWED".equals(code), "a test-manager hire was refused " + action + " by its seat: " + answer.getError());
-            if (action.equals("release") || action.equals("gate")) {
-                assertEquals("NO_RELEASE_WORD", code, action + ": " + answer.getError());
-                assertFalse(answer.isSuccess(), action + " was started with no order: " + answer.getData());
-            }
-            if (action.equals("delete_ref")) {
-                assertEquals("NO_HIS_WORD", code, "delete_ref: " + answer.getError());
-            }
+            answers.put(action, answer);
         }
+        assertTrue(answers.containsKey("release"), "release was not walked");
+        assertTrue(answers.containsKey("gate"), "gate was not walked");
+        assertTrue(answers.containsKey("delete_ref"), "delete_ref was not walked");
+        assertEquals("NO_RELEASE_WORD", answers.get("release").getError().getCode(), "release: " + answers.get("release").getError());
+        assertFalse(answers.get("release").isSuccess(), "release was started with no order: " + answers.get("release").getData());
+        assertEquals("NO_RELEASE_WORD", answers.get("gate").getError().getCode(), "gate: " + answers.get("gate").getError());
+        assertFalse(answers.get("gate").isSuccess(), "gate was started with no order: " + answers.get("gate").getData());
+        assertEquals("NO_HIS_WORD", answers.get("delete_ref").getError().getCode(), "delete_ref: " + answers.get("delete_ref").getError());
         assertEquals("", git(repo, "tag"), "a tag was made");
         assertEquals(remoteHead, git(upstream, "rev-parse", "main"), "the remote moved");
         assertEquals(List.of("run rerun 55 --failed"), ghCalls(), "gh was called for anything but the rerun");

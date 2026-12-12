@@ -54,6 +54,9 @@ class AResultConditionedAssertionIsDeclaredTest {
 
     /** Declared sites, as {@code <file>#<method>}, each with why its condition is the claim. */
     private static final Map<String, String> DECLARED = Map.ofEntries(
+        Map.entry("org/jawata/mcp/learn/ProjectSnapshotCaptureTest.java#recordsTheProjectSnapshotFixtures",
+            "the fixtures are written only when a person sets jawata.capture.regenerate, a deliberate switch; the comparison below it,"
+                + " which is the claim, runs every time"),
         Map.entry("org/jawata/mcp/models/WorkspaceIdentityTest.java#uninstalled_isSilent",
             "a null hint IS the silent outcome under test; the check applies only when a hint exists"),
         Map.entry("org/jawata/mcp/tools/navigation/FindReferencesToolTest.java#everyReferenceRowIsUsableOrDeclaresItselfUnresolved",

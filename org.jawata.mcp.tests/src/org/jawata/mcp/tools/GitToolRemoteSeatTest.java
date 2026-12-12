@@ -119,6 +119,7 @@ class GitToolRemoteSeatTest {
     @Test
     @DisplayName("28i I4d2 (was 28hb-221 R5): a hire of the test-manager seat is refused none of the 18 actions but discard by its seat (I5b3: gate among them); each answers its own outcome, delete_ref NO_HIS_WORD and release and gate NO_RELEASE_WORD, no gate job is started; nothing changes; discard is not refused")
     void aTestManagerHireIsNotRefusedAnyActionBySeat() throws Exception {
+        java.util.Map<String, String> codes = new java.util.HashMap<>();
         for (String action : NOT_DISCARD) {
             ObjectNode call = arguments(action);
             if (action.equals("delete_ref")) {
@@ -128,17 +129,12 @@ class GitToolRemoteSeatTest {
 
             String code = answer.isSuccess() ? "" : answer.getError().getCode();
             assertNotEquals("SEAT_NOT_ALLOWED", code, "a test-manager hire was refused " + action + " by its seat");
-            if (action.equals("delete_ref")) {
-                assertEquals("NO_HIS_WORD", code, "delete_ref without his word");
-            }
-            if (action.equals("release")) {
-                assertEquals("NO_RELEASE_WORD", code, "release without an order");
-            }
-            if (action.equals("gate")) {
-                assertEquals("NO_RELEASE_WORD", code, "gate without an order");
-                assertTrue(ShellJobs.shared().runningFor("p4-test-manager-gate").isEmpty(), "a gate job was started with no order");
-            }
+            codes.put(action, code);
         }
+        assertEquals("NO_HIS_WORD", codes.get("delete_ref"), "delete_ref without his word");
+        assertEquals("NO_RELEASE_WORD", codes.get("release"), "release without an order");
+        assertEquals("NO_RELEASE_WORD", codes.get("gate"), "gate without an order");
+        assertTrue(ShellJobs.shared().runningFor("p4-test-manager-gate").isEmpty(), "a gate job was started with no order");
         assertEquals("start", run(repo, "log", "-1", "--format=%s"), "a commit was made");
         assertEquals("", run(repo, "tag"), "a tag was made");
         assertEquals("M a.txt", run(repo, "status", "--porcelain").replaceAll("^\\s+", "M "), "the working tree changed");
