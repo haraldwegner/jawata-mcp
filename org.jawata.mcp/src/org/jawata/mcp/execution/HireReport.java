@@ -61,7 +61,7 @@ public final class HireReport {
             + " deciding the next step, and it is not an instruction.\n");
         for (HireRegistry.Event event : events) {
             ObjectNode told = shortOf(event.answer());
-            List<String> reasons = endedBecause(event.answer());
+            List<String> reasons = HireOutcome.reasons(event.answer());
             text.append("Hire: ").append(event.name()).append(" · ").append(event.seat()).append(" (").append(event.planId()).append(")\n")
                 .append("State: ").append(told.path("state").asText()).append("\n");
             JsonNode standing = told.path("planStanding");
@@ -185,8 +185,8 @@ public final class HireReport {
      */
     public static ObjectNode shortOf(JsonNode answer) {
         ObjectNode told = JsonNodeFactory.instance.objectNode();
-        List<String> reasons = endedBecause(answer);
-        told.put("state", reasons.isEmpty() ? "done" : "failed");
+        List<String> reasons = HireOutcome.reasons(answer);
+        told.put("state", HireOutcome.stateOf(reasons));
         if (!reasons.isEmpty()) {
             ArrayNode why = told.putArray("endedBecause");
             reasons.forEach(why::add);
@@ -300,45 +300,8 @@ public final class HireReport {
     }
 
     /** The text of a node when it is text, and "" for anything else (a missing node, a JSON null, a number). */
-    private static String textOf(JsonNode node) {
+    static String textOf(JsonNode node) {
         return node.isTextual() ? node.asText() : "";
-    }
-
-    /** True when the answer carries neither an answer text nor an error text. */
-    private static boolean isEmptyAnswer(JsonNode answer) {
-        return textOf(answer.path("answer")).isBlank() && textOf(answer.path("error")).isBlank();
-    }
-
-    /**
-     * 28h z90, z100, z87: why a hire ended badly, in the order stopped, timed out, brain exit code, empty answer, checks; empty when it did not
-     * end badly. A hire that did not end cleanly and has none of those reasons says so in one more.
-     */
-    public static List<String> endedBecause(JsonNode answer) {
-        List<String> reasons = new java.util.ArrayList<>();
-        boolean notClean = answer.path("cleanExit").asText("true").equals("false");
-        String stoppedBy = textOf(answer.path("stoppedBy"));
-        if (!stoppedBy.isBlank()) {
-            reasons.add("stopped: " + stoppedBy);
-        }
-        if (answer.path("timedOut").asBoolean(false)) {
-            reasons.add("timed out");
-        }
-        JsonNode exitCode = answer.path("exitCode");
-        if (exitCode.isNumber() && exitCode.asInt() != 0 && notClean) {
-            reasons.add("brain exited with code " + exitCode.asInt());
-        }
-        if (isEmptyAnswer(answer)) {
-            reasons.add("the answer was empty");
-        }
-        JsonNode passed = answer.path("stepsPassed");
-        JsonNode declared = answer.path("stepsDeclared");
-        if (passed.isNumber() && declared.isNumber() && passed.asInt() != declared.asInt()) {
-            reasons.add("checks: " + passed.asInt() + " of " + declared.asInt() + " passed");
-        }
-        if (reasons.isEmpty() && notClean) {
-            reasons.add("the run did not end cleanly");
-        }
-        return reasons;
     }
 
     /** The Checks line of a hire and one line for each gate it ran, numbered from 1; no gate lines when the answer has no gates. */

@@ -432,17 +432,21 @@ final class HireWatch {
                 + (answer.hasNonNull("hireThrough") ? "; hire it through " + answer.get("hireThrough").asText() : ""));
             return;
         }
-        // 28h z90: an engine answer, which carries its answer text, is judged by the report's own reasons, so the card and the report agree.
+        // 28h z90: an answer is judged by the report's own word (HireOutcome#stateOf), so the card and the report agree. Two exemptions stay: an
+        // unclean exit or a timeout is not clean whatever else it carries, and an answer with no answer key whose only reason is the empty
+        // answer is the echo of a brain that sends {"success": true} and nothing else, which is not a failure.
+        List<String> reasons = answer.isMissingNode() ? List.of() : org.jawata.mcp.execution.HireOutcome.reasons(answer);
+        boolean echoOnly = !answer.has("answer") && reasons.equals(List.of(org.jawata.mcp.execution.HireOutcome.EMPTY_ANSWER));
         boolean clean = answer.isMissingNode() || !(answer.path("cleanExit").asText("true").equals("false")
-            || answer.path("timedOut").asBoolean(false)
-            || answer.has("answer") && !org.jawata.mcp.execution.HireReport.endedBecause(answer).isEmpty());
+            || answer.path("timedOut").asBoolean(false))
+            && (echoOnly || org.jawata.mcp.execution.HireOutcome.DONE.equals(org.jawata.mcp.execution.HireOutcome.stateOf(reasons)));
         finish(hire, clean ? HireEntry.DONE : HireEntry.FAILED);
         // 28h-bugfixes H20 (e): which engine ran it, so a card from before a restart says so
         String version = answer.path("engineVersion").asText("");
         hire.engineVersion = version.isBlank() ? Optional.empty() : Optional.of(version);
         // 28h-bugfixes H9 (F21): a failed card says why, in the report's own words, and which check did not pass
         if (!clean) {
-            String why = String.join("; ", org.jawata.mcp.execution.HireReport.endedBecause(answer));
+            String why = String.join("; ", reasons);
             String check = "";
             for (JsonNode gate : answer.path("gates")) {
                 String verdict = org.jawata.mcp.step.GateOutcome.verdictOf(gate);

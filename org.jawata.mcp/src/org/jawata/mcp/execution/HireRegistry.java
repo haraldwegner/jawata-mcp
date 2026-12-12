@@ -1903,7 +1903,7 @@ public final class HireRegistry {
                 newest = kept.getValue();
             }
         }
-        return Optional.ofNullable(newest).map(HireReport::endedBecause).filter(why -> !why.isEmpty()).map(why -> String.join("; ", why));
+        return Optional.ofNullable(newest).map(found -> HireOutcome.reasons(found)).filter(why -> !why.isEmpty()).map(why -> String.join("; ", why));
     }
 
     /** How many finished answers are kept. */
@@ -2949,7 +2949,7 @@ public final class HireRegistry {
             }
             java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("planId", plan);
-            row.put("state", HireReport.endedBecause(answer).isEmpty() ? "done" : "failed");
+            row.put("state", HireOutcome.stateOf(HireOutcome.reasons(answer)));
             rows.add(row);
         }
         return rows;

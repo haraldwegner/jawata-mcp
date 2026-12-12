@@ -86,9 +86,9 @@ class HireReportSurvivorsTest {
     @Test
     @DisplayName("H9 (line 314): endedBecause names the exit code only for an unclean run with a non-zero code")
     void endedBecauseNamesTheExitCodeOnlyForAnUncleanNonZeroRun() throws Exception {
-        List<String> unclean = HireReport.endedBecause(JSON.readTree("{\"cleanExit\":false,\"answer\":\"done\",\"exitCode\":2}"));
-        List<String> clean = HireReport.endedBecause(JSON.readTree("{\"cleanExit\":true,\"answer\":\"done\",\"exitCode\":2}"));
-        List<String> zeroUnclean = HireReport.endedBecause(JSON.readTree("{\"cleanExit\":false,\"answer\":\"done\",\"exitCode\":0}"));
+        List<String> unclean = HireOutcome.reasons(JSON.readTree("{\"cleanExit\":false,\"answer\":\"done\",\"exitCode\":2}"));
+        List<String> clean = HireOutcome.reasons(JSON.readTree("{\"cleanExit\":true,\"answer\":\"done\",\"exitCode\":2}"));
+        List<String> zeroUnclean = HireOutcome.reasons(JSON.readTree("{\"cleanExit\":false,\"answer\":\"done\",\"exitCode\":0}"));
 
         assertAll(
             () -> assertTrue(unclean.contains("brain exited with code 2"), unclean.toString()),
