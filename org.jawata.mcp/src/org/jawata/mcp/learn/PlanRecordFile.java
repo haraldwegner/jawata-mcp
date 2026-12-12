@@ -197,6 +197,25 @@ public class PlanRecordFile {
             for (Removal removal : sprint.removed()) {
                 removed.addObject().put("stageId", removal.stageId()).put("at", removal.at().toString());
             }
+            ArrayNode audits = stored.putArray("audits");
+            for (Audit audit : sprint.audits()) {
+                ObjectNode storedAudit = audits.addObject();
+                storedAudit.put("id", audit.id()).put("gate", audit.gate().name()).put("checkpoint", audit.checkpoint()).put("round", audit.round());
+                storedAudit.put("verdict", audit.verdict().name()).put("baselineSha", audit.baselineSha()).put("auditedSha", audit.auditedSha());
+                storedAudit.put("at", audit.at().toString());
+                ObjectNode source = storedAudit.putObject("source");
+                switch (audit.source()) {
+                    case Audit.Hired hired -> source.put("kind", "hired").put("hireId", hired.hireId());
+                    case Audit.Imported imported -> {
+                        source.put("kind", "imported").put("file", imported.file()).put("fileSha", imported.fileSha());
+                        if (imported.signedAt() == null) {
+                            source.putNull("signedAt");
+                        } else {
+                            source.put("signedAt", imported.signedAt().toString());
+                        }
+                    }
+                }
+            }
         }
         List<ProjectRecord.CommandEntry> applied = shaped.history();
         if (!applied.isEmpty()) {
@@ -238,6 +257,31 @@ public class PlanRecordFile {
         java.util.Map<String, String> commits = new java.util.LinkedHashMap<>();
         object.fields().forEachRemaining(field -> commits.put(field.getKey(), field.getValue().asText()));
         return commits;
+    }
+
+    /**
+     * The audits of a stored sprint, in order; none when the node is absent or no array (an old file that never held them). A row with an unknown
+     * gate, verdict or source kind fails the read strictly, as an unknown standing does: the caller's catch moves the file aside.
+     */
+    private static List<Audit> auditsOf(JsonNode array) {
+        List<Audit> audits = new ArrayList<>();
+        if (!array.isArray()) {
+            return audits;
+        }
+        for (JsonNode row : array) {
+            JsonNode source = row.path("source");
+            String kind = source.path("kind").asText();
+            Audit.Source held = switch (kind) {
+                case "hired" -> new Audit.Hired(source.path("hireId").asText(""));
+                case "imported" -> new Audit.Imported(source.path("file").asText(""), source.path("fileSha").asText(""),
+                    source.path("signedAt").isTextual() ? Instant.parse(source.path("signedAt").asText()) : null);
+                default -> throw new IllegalArgumentException("unknown audit source kind '" + kind + "'");
+            };
+            audits.add(new Audit(row.path("id").asText(""), Audit.Gate.valueOf(row.path("gate").asText()), row.path("checkpoint").asText(""),
+                row.path("round").asInt(), Audit.Verdict.valueOf(row.path("verdict").asText()), row.path("baselineSha").asText(""),
+                row.path("auditedSha").asText(""), Instant.parse(row.path("at").asText()), held));
+        }
+        return audits;
     }
 
     /** The texts of a stored array, in order; empty when the node is no array (an old file that never held the entry). */
@@ -294,6 +338,7 @@ public class PlanRecordFile {
                 for (JsonNode removal : stored.path("removed")) {
                     sprint.restoreRemoval(new Removal(removal.path("stageId").asText(), Instant.parse(removal.path("at").asText())));
                 }
+                sprint.restoreAudits(auditsOf(stored.path("audits")));
             }
             for (String[] attachment : attachments) {
                 into.attach(new PlanId(attachment[2]), attachment[0], attachment[1]);

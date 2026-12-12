@@ -7,9 +7,47 @@ import java.util.regex.Pattern;
  * {@code VERDICT: REFUSE}, or as a bold line that begins with {@code **Verdict: REFUSE.**} or {@code **Verdict: SIGN-OFF.**}; the last
  * readable verdict line of a text is its verdict. Only {@link Verdict#readFrom} turns text into a verdict.
  */
-public final class Audit {
+public record Audit(String id, Gate gate, String checkpoint, int round, Verdict verdict, String baselineSha, String auditedSha,
+    java.time.Instant at, Source source) {
 
-    private Audit() {
+    /** The gate an audit stands at: the raw working document against the spec, the spec against the plan, or one checkpoint. */
+    public enum Gate { RAW_SPEC, SPEC_PLAN, CHECKPOINT }
+
+    /** Where an audit comes from: a spec-auditor hire that ended, or a file that was read in. */
+    public sealed interface Source permits Hired, Imported {
+    }
+
+    /**
+     * An audit written when a spec-auditor hire ended.
+     *
+     * @param hireId the id of the hire
+     */
+    public record Hired(String hireId) implements Source {
+    }
+
+    /**
+     * An audit read from a file.
+     *
+     * @param file     the path of the file
+     * @param fileSha  the SHA-256 of the file's bytes
+     * @param signedAt when he signed the audit, or null until he does
+     */
+    public record Imported(String file, String fileSha, java.time.Instant signedAt) implements Source {
+    }
+
+    /**
+     * Whether the audit counts: a verdict of NONE never counts; a hired audit counts; an imported audit counts once he has signed it.
+     *
+     * @return whether the audit counts
+     */
+    public boolean counts() {
+        if (verdict == Verdict.NONE) {
+            return false;
+        }
+        return switch (source) {
+            case Hired hired -> true;
+            case Imported imported -> imported.signedAt() != null;
+        };
     }
 
     /**

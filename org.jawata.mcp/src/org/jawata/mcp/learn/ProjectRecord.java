@@ -366,6 +366,7 @@ public final class ProjectRecord {
         private final Map<Phase, PhaseEntry> phases = new EnumMap<>(Phase.class);
         private final List<Stage> stages = new ArrayList<>();
         private final List<Removal> removals = new ArrayList<>();
+        private final List<Audit> audits = new ArrayList<>();
 
         Sprint(String name) {
             this.name = name;
@@ -376,18 +377,37 @@ public final class ProjectRecord {
         }
 
         /**
-         * The phase's document and its state, worked out now: DONE when it was signed off (the one state that is stored); for AUDIT the stored
-         * state as it is; else IN_PROGRESS when the phase has a document that exists and is no longer the template ({@link SprintFolders#untouched}),
+         * The phase's document and its state, worked out now: DONE when it was signed off (the one state that is stored); for AUDIT the state worked out from
+         * the audits ({@link #auditPhaseState()}), whatever state is stored for it; else IN_PROGRESS when the phase has a document that exists and is no longer the template ({@link SprintFolders#untouched}),
          * and NOT_STARTED when it has none, it is missing or it is still the template. A phase nobody set is not started and has no document.
          */
         public PhaseEntry phase(Phase phase) {
             synchronized (ProjectRecord.this) {
                 PhaseEntry stored = phases.getOrDefault(phase, new PhaseEntry("", PhaseState.NOT_STARTED));
-                if (stored.state() == PhaseState.DONE || phase == Phase.AUDIT) {
+                if (phase == Phase.AUDIT) {
+                    return new PhaseEntry(stored.document(), auditPhaseState());
+                }
+                if (stored.state() == PhaseState.DONE) {
                     return stored;
                 }
                 return new PhaseEntry(stored.document(), hasBeenEdited(stored.document()) ? PhaseState.IN_PROGRESS : PhaseState.NOT_STARTED);
             }
+        }
+
+        /**
+         * The state of the AUDIT phase, worked out from the audits and never from the stored state: NOT_STARTED with no RAW_SPEC audit; DONE when
+         * the latest RAW_SPEC audit counts, signs off, and saw the spec as it is now (its audited sha is not empty and equals the sha of the
+         * SPEC phase's document now); IN_PROGRESS otherwise.
+         */
+        private PhaseState auditPhaseState() {
+            Optional<Audit> latest = auditFor(Audit.Gate.RAW_SPEC, "");
+            if (latest.isEmpty()) {
+                return PhaseState.NOT_STARTED;
+            }
+            Audit audit = latest.get();
+            boolean signedOffTheCurrentSpec = audit.counts() && audit.verdict() == Audit.Verdict.SIGN_OFF && !audit.auditedSha().isEmpty()
+                && audit.auditedSha().equals(shaOfDocument(phase(Phase.SPEC).document()));
+            return signedOffTheCurrentSpec ? PhaseState.DONE : PhaseState.IN_PROGRESS;
         }
 
         /** Whether the document is a file that exists and holds more than the template; false for no document or an unreadable path. */
@@ -635,6 +655,50 @@ public final class ProjectRecord {
                 return cutFrom;
             }
         }
+
+        /** The audits recorded for this sprint, in the order recorded. */
+        public List<Audit> audits() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(audits);
+            }
+        }
+
+        /**
+         * The latest audit of that gate and checkpoint, or empty when none was recorded; the checkpoint is the empty string for a gate that is not
+         * CHECKPOINT, and a null checkpoint reads as the empty string.
+         */
+        public Optional<Audit> auditFor(Audit.Gate gate, String checkpoint) {
+            synchronized (ProjectRecord.this) {
+                return auditsOf(gate, checkpoint).reduce((earlier, later) -> later);
+            }
+        }
+
+        /** The round the next audit of that gate and checkpoint takes: the audits recorded for it, plus one. */
+        int nextRound(Audit.Gate gate, String checkpoint) {
+            synchronized (ProjectRecord.this) {
+                return (int) auditsOf(gate, checkpoint).count() + 1;
+            }
+        }
+
+        private java.util.stream.Stream<Audit> auditsOf(Audit.Gate gate, String checkpoint) {
+            String wanted = checkpoint == null ? "" : checkpoint;
+            return audits.stream().filter(audit -> audit.gate() == gate && wanted.equals(audit.checkpoint()));
+        }
+
+        /** Appends the audit; it saves nothing, the caller saves. */
+        void recordAudit(Audit audit) {
+            synchronized (ProjectRecord.this) {
+                audits.add(audit);
+            }
+        }
+
+        /** Replaces the audits with what the file held; it saves nothing. The file's reader is the only production caller. */
+        void restoreAudits(List<Audit> held) {
+            synchronized (ProjectRecord.this) {
+                audits.clear();
+                audits.addAll(held);
+            }
+        }
     }
 
     /** Where the record is kept, in words for the header: "plans folder", or why the record stayed in the engine's own folder. */
@@ -720,6 +784,62 @@ public final class ProjectRecord {
         save();
         recorded("sign_off", arguments, from);
         publish("phase " + phase + " of sprint " + sprint + " signed off");
+        return new Answer(true, "");
+    }
+
+    /** The SHA-256 (hex) of the file's bytes, or the empty string for an empty path, a missing file or one that cannot be read. */
+    private static String shaOfDocument(String document) {
+        if (document == null || document.isEmpty()) {
+            return "";
+        }
+        try {
+            return PlanRecordFile.sha256Hex(Files.readAllBytes(Path.of(document)));
+        } catch (java.io.IOException | RuntimeException unreadable) {
+            return "";
+        }
+    }
+
+    /**
+     * Writes the audit of a spec-auditor hire that ended, into the sprint the order names. Only a hire of the seat spec-auditor writes one.
+     *
+     * @param hireId the id of the hire that ended
+     * @param seat   the seat of the hire
+     * @param order  what the hire was ordered to audit
+     * @param answer the hire's final answer, from which the verdict is read
+     * @return applied when an audit row was written, else the reason it was refused
+     */
+    public synchronized Answer auditHireEnded(String hireId, String seat, AuditOrder order, String answer) {
+        if (!"spec-auditor".equals(seat)) {
+            return new Answer(false, "the seat '" + seat + "' does not write an audit; an audit is written by a spec-auditor hire only");
+        }
+        if (hireId == null || hireId.isBlank()) {
+            return new Answer(false, "an audit needs the id of the hire that wrote it");
+        }
+        if (order == null) {
+            return new Answer(false, "no audit order");
+        }
+        Sprint held = sprints.get(order.sprint());
+        if (held == null) {
+            return new Answer(false, "no sprint " + order.sprint());
+        }
+        Audit.Gate gate = order.gate();
+        String checkpoint = order.checkpoint() == null ? "" : order.checkpoint();
+        int round = held.nextRound(gate, checkpoint);
+        String id = (gate == Audit.Gate.CHECKPOINT ? gate.name() + ":" + checkpoint : gate.name()) + "#" + round;
+        String baselineSha = "";
+        String auditedSha = "";
+        if (gate == Audit.Gate.RAW_SPEC) {
+            String baseline = held.documents.raw().isEmpty() ? held.phase(Phase.BRAINSTORM).document() : held.documents.raw();
+            baselineSha = shaOfDocument(baseline);
+            auditedSha = shaOfDocument(held.phase(Phase.SPEC).document());
+        } else if (gate == Audit.Gate.SPEC_PLAN) {
+            baselineSha = shaOfDocument(held.phase(Phase.SPEC).document());
+            auditedSha = shaOfDocument(held.phase(Phase.PLAN).document());
+        }
+        held.recordAudit(new Audit(id, gate, checkpoint, round, Audit.Verdict.readFrom(answer), baselineSha, auditedSha, clock.instant(),
+            new Audit.Hired(hireId)));
+        changed();
+        publish("audit " + id + " of sprint " + held.name() + " recorded");
         return new Answer(true, "");
     }
 

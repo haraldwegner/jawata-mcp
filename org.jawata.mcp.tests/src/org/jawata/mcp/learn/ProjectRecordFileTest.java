@@ -325,4 +325,134 @@ class ProjectRecordFileTest {
             () -> assertTrue(restored.givenOrders().isEmpty(), "an old order was restored as a given order"),
             () -> assertEquals(2, restored.sprint("28i").orElseThrow().stages().size(), "the sprints were not restored"));
     }
+
+    @Test
+    @DisplayName("P4b: a hired audit written through auditHireEnded survives a save and a reload with every field equal")
+    void aHiredAuditSurvivesASaveAndAReload() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord first = ProjectRecord.keptInFile(file, null);
+        Sprint sprint = first.addSprint("28k", Files.createDirectory(folder.resolve("plans")), null);
+        Files.writeString(Path.of(sprint.documents().brainstorm()), "the brainstorm");
+        Files.writeString(Path.of(sprint.documents().spec()), "the spec");
+        first.auditHireEnded("hire-7", "spec-auditor", new AuditOrder("28k", Audit.Gate.RAW_SPEC, ""), "Fine.\nVERDICT: SIGN-OFF\n");
+        Audit written = sprint.audits().get(0);
+
+        ProjectRecord second = ProjectRecord.keptInFile(file, null);
+        List<Audit> read = second.sprint("28k").orElseThrow().audits();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(1, read.size(), "one audit was written"),
+            () -> assertEquals(written.id(), read.get(0).id()),
+            () -> assertEquals(Audit.Gate.RAW_SPEC, read.get(0).gate()),
+            () -> assertEquals("", read.get(0).checkpoint()),
+            () -> assertEquals(1, read.get(0).round()),
+            () -> assertEquals(Audit.Verdict.SIGN_OFF, read.get(0).verdict()),
+            () -> assertEquals(written.baselineSha(), read.get(0).baselineSha()),
+            () -> assertEquals(written.auditedSha(), read.get(0).auditedSha()),
+            () -> assertFalse(written.auditedSha().isEmpty(), "the spec was audited"),
+            () -> assertEquals(written.at(), read.get(0).at()),
+            () -> assertEquals(new Audit.Hired("hire-7"), read.get(0).source()),
+            () -> assertEquals(written, read.get(0)));
+    }
+
+    @Test
+    @DisplayName("P4b: an imported audit with signedAt null survives with signedAt null, and one with signedAt set survives with it")
+    void anImportedAuditSurvivesWithItsSignature() {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord first = ProjectRecord.keptInFile(file, null);
+        Sprint sprint = first.addSprint("28k");
+        java.time.Instant at = java.time.Instant.parse("2026-12-01T10:00:00Z");
+        java.time.Instant signed = java.time.Instant.parse("2026-12-02T11:30:00Z");
+        sprint.recordAudit(new Audit("RAW_SPEC#1", Audit.Gate.RAW_SPEC, "", 1, Audit.Verdict.REFUSE, "b1", "a1", at,
+            new Audit.Imported("audits/one.md", "sha-one", null)));
+        sprint.recordAudit(new Audit("RAW_SPEC#2", Audit.Gate.RAW_SPEC, "", 2, Audit.Verdict.SIGN_OFF, "b2", "a2", at,
+            new Audit.Imported("audits/two.md", "sha-two", signed)));
+        sprint.setPhase(Phase.BRAINSTORM, "", PhaseState.NOT_STARTED);
+
+        List<Audit> read = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow().audits();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(2, read.size()),
+            () -> assertEquals(new Audit.Imported("audits/one.md", "sha-one", null), read.get(0).source(), "unsigned stays unsigned"),
+            () -> assertEquals(new Audit.Imported("audits/two.md", "sha-two", signed), read.get(1).source(), "signed keeps its time"),
+            () -> assertEquals(sprint.audits(), read));
+    }
+
+    @Test
+    @DisplayName("P4b: several audits of one sprint (two gates, two rounds) survive in order and auditFor answers the same after the reload")
+    void severalAuditsSurviveInOrder() {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord first = ProjectRecord.keptInFile(file, null);
+        Sprint sprint = first.addSprint("28k");
+        java.time.Instant at = java.time.Instant.parse("2026-12-01T10:00:00Z");
+        sprint.recordAudit(new Audit("RAW_SPEC#1", Audit.Gate.RAW_SPEC, "", 1, Audit.Verdict.REFUSE, "b1", "a1", at, new Audit.Hired("h1")));
+        sprint.recordAudit(new Audit("SPEC_PLAN#1", Audit.Gate.SPEC_PLAN, "", 1, Audit.Verdict.NONE, "b2", "a2", at.plusSeconds(1), new Audit.Hired("h2")));
+        sprint.recordAudit(new Audit("RAW_SPEC#2", Audit.Gate.RAW_SPEC, "", 2, Audit.Verdict.SIGN_OFF, "b3", "a3", at.plusSeconds(2),
+            new Audit.Imported("audits/raw.md", "sha-raw", at.plusSeconds(3))));
+        sprint.recordAudit(new Audit("SPEC_PLAN#2", Audit.Gate.SPEC_PLAN, "", 2, Audit.Verdict.SIGN_OFF, "b4", "a4", at.plusSeconds(4), new Audit.Hired("h4")));
+        sprint.setPhase(Phase.BRAINSTORM, "", PhaseState.NOT_STARTED);
+
+        Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(sprint.audits(), back.audits(), "the same four, in the order recorded"),
+            () -> assertEquals(List.of("RAW_SPEC#1", "SPEC_PLAN#1", "RAW_SPEC#2", "SPEC_PLAN#2"), back.audits().stream().map(Audit::id).toList()),
+            () -> assertEquals(sprint.auditFor(Audit.Gate.RAW_SPEC, ""), back.auditFor(Audit.Gate.RAW_SPEC, "")),
+            () -> assertEquals(sprint.auditFor(Audit.Gate.SPEC_PLAN, ""), back.auditFor(Audit.Gate.SPEC_PLAN, "")),
+            () -> assertEquals(java.util.Optional.empty(), back.auditFor(Audit.Gate.CHECKPOINT, "C1")));
+    }
+
+    @Test
+    @DisplayName("P4b: a file whose sprint object has no audits key reads as no audits and the record still loads")
+    void aFileWithNoAuditsKeyReadsAsNoAudits() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord first = ProjectRecord.keptInFile(file, null);
+        Sprint sprint = first.addSprint("28k");
+        sprint.recordAudit(new Audit("RAW_SPEC#1", Audit.Gate.RAW_SPEC, "", 1, Audit.Verdict.SIGN_OFF, "b", "a", java.time.Instant.parse("2026-12-01T10:00:00Z"),
+            new Audit.Hired("h1")));
+        sprint.addStage("1.1", "", "First", "from the plan", "", false, "");
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
+        assertTrue(root.path("sprints").get(0).has("audits"), "the writer writes the key for every sprint");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0)).remove("audits");
+        Files.write(file, json.writeValueAsBytes(root));
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(restored.sprint("28k").orElseThrow().audits().isEmpty(), "no key reads as no audits"),
+            () -> assertEquals(1, restored.sprint("28k").orElseThrow().stages().size(), "the rest of the record still loads"),
+            () -> assertFalse(Files.exists(folder.resolve("project-control.json.corrupt")), "the file was not moved aside"));
+    }
+
+    @Test
+    @DisplayName("P4b: the AUDIT phase worked out as done before the save is done after the reload, the spec file unchanged")
+    void aDoneAuditPhaseIsDoneAfterTheReload() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord first = ProjectRecord.keptInFile(file, null);
+        Sprint sprint = first.addSprint("28k", Files.createDirectory(folder.resolve("plans")), null);
+        Files.writeString(Path.of(sprint.documents().spec()), "the spec");
+        first.auditHireEnded("hire-7", "spec-auditor", new AuditOrder("28k", Audit.Gate.RAW_SPEC, ""), "VERDICT: SIGN-OFF\n");
+        assertEquals(PhaseState.DONE, sprint.phase(Phase.AUDIT).state(), "done before the save");
+
+        Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
+
+        assertEquals(PhaseState.DONE, back.phase(Phase.AUDIT).state());
+    }
+
+    @Test
+    @DisplayName("P4b: a file whose AUDIT phase entry says DONE, with no audits, reads as not started for AUDIT")
+    void aStoredDoneOfAuditWithNoAuditsIsNotStarted() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord first = ProjectRecord.keptInFile(file, null);
+        first.addSprint("28k").setPhase(Phase.AUDIT, "audit.md", PhaseState.NOT_STARTED);
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0).path("phases").path("AUDIT")).put("state", "DONE");
+        Files.write(file, json.writeValueAsBytes(root));
+
+        Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
+
+        assertEquals(new ProjectRecord.PhaseEntry("audit.md", PhaseState.NOT_STARTED), back.phase(Phase.AUDIT));
+    }
 }

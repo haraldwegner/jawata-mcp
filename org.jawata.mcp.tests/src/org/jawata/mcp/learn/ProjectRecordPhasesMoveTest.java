@@ -174,13 +174,13 @@ class ProjectRecordPhasesMoveTest {
     }
 
     @Test
-    @DisplayName("P3 (12): the AUDIT phase is as it was: the stored state is kept, whatever the document")
-    void theAuditPhaseKeepsItsStoredState() {
+    @DisplayName("P4b: the AUDIT phase ignores its stored state: with no audits it is not started, and it keeps the document given")
+    void theAuditPhaseIgnoresItsStoredState() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
         sprint.setPhase(Phase.AUDIT, scratch.resolve("no-such-audit.md").toString(), PhaseState.IN_PROGRESS);
 
-        assertEquals(new ProjectRecord.PhaseEntry(scratch.resolve("no-such-audit.md").toString(), PhaseState.IN_PROGRESS), sprint.phase(Phase.AUDIT));
+        assertEquals(new ProjectRecord.PhaseEntry(scratch.resolve("no-such-audit.md").toString(), PhaseState.NOT_STARTED), sprint.phase(Phase.AUDIT));
     }
 
     @Test
