@@ -51,7 +51,7 @@ class PublishGateTest {
 
     @BeforeEach
     void aRepositoryWithAStandInGate() throws IOException {
-        Assumptions.assumeFalse(org.jawata.core.host.HostOS.current().isWindows(), "the stand-in gate is a POSIX shell script");
+        Assumptions.assumeFalse(org.jawata.core.host.HostOS.current().isWindows(), "the stub is a POSIX script: the stand-in gate is a POSIX shell script");
         repo = Files.createDirectories(work.resolve("repo"));
         standInGate(1);
         chat = "chat-" + System.nanoTime();

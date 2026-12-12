@@ -98,7 +98,7 @@ class PublishReleaseOrderTest {
 
     /** Runs the chat's gate through publish action=gate: build/release-gate.sh is a stand-in that exits with the code given; waits until the job has ended. */
     private void theGateRunsAndEndsWith(int exitCode) throws Exception {
-        org.junit.jupiter.api.Assumptions.assumeFalse(org.jawata.core.host.HostOS.current().isWindows(), "the stand-in gate is a POSIX shell script");
+        org.junit.jupiter.api.Assumptions.assumeFalse(org.jawata.core.host.HostOS.current().isWindows(), "the stub is a POSIX script: the stand-in gate is a POSIX shell script");
         Files.createDirectories(repo.resolve("build"));
         Files.writeString(repo.resolve("build").resolve("release-gate.sh"), "#!/bin/bash\nsleep 2\nexit " + exitCode + "\n");
         ShellJobs jobs = new ShellJobs();

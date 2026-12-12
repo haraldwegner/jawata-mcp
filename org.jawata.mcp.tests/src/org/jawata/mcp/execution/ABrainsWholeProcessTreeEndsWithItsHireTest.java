@@ -35,7 +35,7 @@ class ABrainsWholeProcessTreeEndsWithItsHireTest {
 
     @BeforeEach
     void startABrainThatHasAChildOfItsOwn() throws IOException {
-        Assumptions.assumeFalse(System.getProperty("os.name", "").toLowerCase().contains("win"), "the stand-in brain is a POSIX shell line");
+        Assumptions.assumeFalse(System.getProperty("os.name", "").toLowerCase().contains("win"), "the brain fixture is a POSIX shell script: the stand-in brain is a POSIX shell line");
         dir = Files.createTempDirectory("jawata-brain-tree-");
         try (InputStream in = ABrainsWholeProcessTreeEndsWithItsHireTest.class.getResourceAsStream("/test-resources/acp/FakeAcpAgent.java.txt")) {
             assertNotNull(in, "the stand-in agent is not among the test resources");

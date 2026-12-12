@@ -35,7 +35,7 @@ class ShellToolSuiteRunningTest {
 
     @BeforeEach
     void setUp() {
-        Assumptions.assumeFalse(org.jawata.core.host.HostOS.current().isWindows(), "the fixture is a POSIX shell script");
+        Assumptions.assumeFalse(org.jawata.core.host.HostOS.current().isWindows(), "the stub is a POSIX script: the fixture is a POSIX shell script");
         jobs = new ShellJobs();
     }
 

@@ -151,5 +151,9 @@ the marks are read on Linux
 the stub is a POSIX script
 ls is a POSIX command
 
+# 28h-C26-25 T5b: HireToolCallDetailsTest drives a hire through HireTool with the protocol stand-in agent as its brain, a Java program started through the host's java, and reads the callDetails of the finished hire's answer. It is not run on Windows, for the same declaration as the hired-brain entry above: which process starts a brain on Windows is declared by 28h and proved by a hire that runs there, and this test is such a hire. Linux and macOS run it.
+# The cost, stated: on Windows the callDetails of a finished hire's answer are UNVERIFIED. DELETE THIS ENTRY when a hire runs on Windows and the skip in HireToolCallDetailsTest.setUp is removed.
+the stand-in brain is a Java program started through the host's java
+
 # 28hb-217: EngineCardSequenceCaptureTest skips when the jawata-chat fixture is not beside this checkout (CI has none); the skip is stated, not hidden.
 fixture not found at
