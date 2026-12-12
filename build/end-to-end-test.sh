@@ -599,14 +599,42 @@ else
     fail "stage1-mark-refused-for-a-hire refused=$MCP_REFUSED stage2-unmarked=$S2_UNMARKED MCP-answer: $(printf '%s' "$S2_MCP" | head -c 4000) SNAP: $(printf '%s' "$S2_OUT" | head -c 4000)"
 fi
 
-# NEEDS: sprint 28e2e-l3 and stage 1 (no host mark); a counting principal brain (prompts.log); the block restarts the resident and leaves one running with -Djawata.plans.folder=$WS/plans
+# NEEDS: sprints 28e2e-l3u (stage l3u-1, never marked) and 28e2e-l3m (stage l3m-1, marked by the host command mark); a counting principal brain (prompts.log) that enters a plan of ONE open step through plan_steps action=enter, under the key its own calls carry; a run started by the host command run on each ACP chat; the block starts the resident on a project record of its own (-Djawata.plans.folder=$WS/plans3, no mark in it before the host's) and leaves one running with -Djawata.plans.folder=$WS/plans
 # --- stage1-no-resumption-without-a-mark (T4b, line 3) ---------------------------------------------------------------
+# The promise: with no mark, no resumption arrives at a turn's end. The engine's first guard at a turn's end is "no step waiting: forward" and its
+# run rule needs a run started by the host command run, so a check that sends one prompt into a session with no open step and no run stays green
+# with the rule deleted. This one gives the brain a plan with ONE open step and starts a run, then asks the same question twice against the same
+# brain: a stage nobody marked must get exactly the one prompt the host sent; a stage the host marked must get a second one (the resumption).
 stop_resident
 mkdir -p "$WS/plans"
 L3_OLD_BRAIN="$JAWATA_AGENT_BRAIN"
 cat > "$WS/count-brain.py" <<'PY'
-import json, sys
-log = sys.argv[1]
+import json, sys, urllib.request
+log, enter_file, answers = sys.argv[1:4]
+mcp = None
+entered = set()
+def note(text):
+    with open(answers, "a") as f:
+        f.write(text + "\n")
+def enter_plan(name, stage):
+    if mcp is None:
+        note("no-mcp-server " + name)
+        return
+    url = mcp.get("url", "")
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    given = mcp.get("headers", [])
+    if isinstance(given, dict):
+        headers.update(given)
+    else:
+        headers.update({h.get("name"): h.get("value") for h in given})
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "plan_steps", "arguments": {
+        "action": "enter", "name": name, "stage": stage,
+        "steps": [{"title": "the one open step", "check": {"tool": "compile_workspace", "arguments": {}}}]}}}
+    try:
+        request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
+        note("entered " + name + ": " + urllib.request.urlopen(request, timeout=60).read().decode()[:600])
+    except Exception as e:
+        note("enter-failed " + name + ": " + str(e)[:300])
 for line in sys.stdin:
     m = json.loads(line)
     i, method = m.get("id"), m.get("method")
@@ -615,26 +643,32 @@ for line in sys.stdin:
     if method == "initialize":
         reply({"protocolVersion": 1, "agentCapabilities": {"loadSession": False, "mcpCapabilities": {"http": True}}})
     elif method == "session/new":
+        servers = m.get("params", {}).get("mcpServers", [])
+        mcp = servers[0] if servers else None
         reply({"sessionId": "e2e-brain-session"})
     elif method == "session/prompt":
         with open(log, "a") as f:
             f.write("prompt\n")
+        try:
+            wanted = json.load(open(enter_file))
+        except Exception:
+            wanted = []
+        for plan in wanted:
+            if plan["name"] not in entered:
+                entered.add(plan["name"])
+                enter_plan(plan["name"], plan["stage"])
         print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "e2e-brain-session",
               "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "the counting brain answered"}}}}), flush=True)
         reply({"stopReason": "end_turn"})
 PY
-export JAWATA_AGENT_BRAIN="{\"command\":[\"python3\",\"$WS/count-brain.py\",\"$WS/prompts.log\"],\"env\":{}}"
-start_resident "-Djawata.plans.folder=$WS/plans"
-
-L3_SPRINT="$(call project '{"action":"sprint_add","name":"28e2e-l3"}')"
-L3_STAGE="$(call project '{"action":"stage_add","sprint":"28e2e-l3","id":"1","title":"line 3 stage one","origin":"from the plan","releaseAdvice":"no","releaseReason":"line 3 harness"}')"
-answered stage1-no-resumption-without-a-mark "$L3_STAGE" && true
-
-# One host prompt into a session with a stage and NO mark. The bridge is held open 8 seconds so a resumption (a second prompt) would arrive.
-rm -f "$WS/prompts.log"
-L3_ACP_OUT="$(python3 - "$JAR" "$PORT" "$TOKEN" <<'PY'
+cat > "$WS/count-host.py" <<'PY'
 import json, subprocess, sys, time
-jar, port, token = sys.argv[1:4]
+jar, port, token, sprint, stage, marked, log, mode = sys.argv[1:9]
+def prompts():
+    try:
+        return sum(1 for line in open(log) if line.strip() == "prompt")
+    except OSError:
+        return 0
 p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
 def send(o):
@@ -646,20 +680,67 @@ def until(i):
             return m
 send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
 send({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}})
-sid = until(1)["result"]["sessionId"]
-send({"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {"sessionId": sid, "prompt": [{"type": "text", "text": "start the sprint"}]}})
-answer = until(2)
-time.sleep(8)
+chat = until(1)["result"]["sessionId"]
+# In Single a message the person types pauses the run once the brain has answered it, and a paused run is never resumed; the mode Team keeps it going.
+send({"jsonrpc": "2.0", "id": 5, "method": "session/set_config_option", "params": {"sessionId": chat, "configId": "mode", "value": "team"}}); team = until(5)
+mark = None
+if marked == "yes":
+    send({"jsonrpc": "2.0", "id": 2, "method": "_jawata/project/command",
+          "params": {"name": "mark", "arguments": {"sprint": sprint, "stage": stage}}}); mark = until(2)
+send({"jsonrpc": "2.0", "id": 3, "method": "_jawata/project/command", "params": {"name": "run", "sessionId": chat}}); run = until(3)
+send({"jsonrpc": "2.0", "id": 4, "method": "session/prompt",
+      "params": {"sessionId": chat, "prompt": [{"type": "text", "text": "go on with the stage"}]}}); answer = until(4)
+if mode == "quiet":
+    time.sleep(5)
+else:
+    deadline = time.time() + 20
+    while prompts() < 2 and time.time() < deadline:
+        time.sleep(0.5)
+count = prompts()
 p.stdin.close()
+print("MODE-ANSWER:" + json.dumps(team))
+print("MARK-ANSWER:" + json.dumps(mark))
+print("RUN-ANSWER:" + json.dumps(run))
 print("PROMPT-ANSWER:" + json.dumps(answer))
+print("COUNT:" + str(count))
 PY
-)"
-L3_PROMPTS="$(grep -c '^prompt$' "$WS/prompts.log" 2>/dev/null || echo 0)"
-answered stage1-no-resumption-without-a-mark "$L3_ACP_OUT" && true
-if [ "$L3_PROMPTS" = "1" ]; then
-    pass "stage1-no-resumption-without-a-mark with a stage and no host mark, the brain received the one prompt and no resumption arrived at the turn's end"
+export JAWATA_AGENT_BRAIN="{\"command\":[\"python3\",\"$WS/count-brain.py\",\"$WS/prompts.log\",\"$WS/l3-enter.json\",\"$WS/l3-enter-answers.log\"],\"env\":{}}"
+# A record of its own: the run rule reads the marks of the whole record, and a stage with no plan yet has work, so the stage 1 the first check marked in
+# $WS/plans would send any run on, and the unmarked case could not be told from a resumption outside the marks.
+mkdir -p "$WS/plans3"
+start_resident "-Djawata.plans.folder=$WS/plans3"
+
+L3_SPRINT_U="$(call project '{"action":"sprint_add","name":"28e2e-l3u"}')"
+L3_STAGE_U="$(call project '{"action":"stage_add","sprint":"28e2e-l3u","id":"l3u-1","title":"line 3 unmarked stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"line 3 harness"}')"
+L3_SPRINT_M="$(call project '{"action":"sprint_add","name":"28e2e-l3m"}')"
+L3_STAGE_M="$(call project '{"action":"stage_add","sprint":"28e2e-l3m","id":"l3m-1","title":"line 3 marked stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"line 3 harness"}')"
+answered stage1-no-resumption-without-a-mark "$L3_STAGE_U$L3_STAGE_M" && true
+
+l3_case() {   # l3_case <sprint> <stage> <marked: yes|no> <mode: quiet|poll> -> the host's printed answers; the brain's plan entry is in l3-enter-answers.log
+    rm -f "$WS/prompts.log" "$WS/l3-enter-answers.log"
+    printf '[{"name":"%s plan","stage":"%s"}]' "$1" "$2" > "$WS/l3-enter.json"
+    timeout 200 python3 -I "$WS/count-host.py" "$JAR" "$PORT" "$TOKEN" "$1" "$2" "$3" "$WS/prompts.log" "$4"
+}
+
+# (a) UNMARKED stage: the first prompt's turn ends with one step open and a run started; five seconds later the brain has had exactly ONE prompt.
+L3U_OUT="$(l3_case 28e2e-l3u l3u-1 no quiet)"
+L3U_ENTER="$(cat "$WS/l3-enter-answers.log" 2>/dev/null)"
+L3U_N="$(printf '%s' "$L3U_OUT" | sed -n 's/^COUNT://p' | head -1)"
+# (b) MARKED stage (host mark): the same brain, the same plan shape; within twenty seconds the brain has had AT LEAST two prompts (the resumption).
+L3M_OUT="$(l3_case 28e2e-l3m l3m-1 yes poll)"
+L3M_ENTER="$(cat "$WS/l3-enter-answers.log" 2>/dev/null)"
+L3M_N="$(printf '%s' "$L3M_OUT" | sed -n 's/^COUNT://p' | head -1)"
+answered stage1-no-resumption-without-a-mark "$L3U_OUT$L3M_OUT" && true
+L3_PROBLEMS=""
+case "$L3U_ENTER" in *planId*) ;; *) L3_PROBLEMS="$L3_PROBLEMS [unmarked case: the brain's plan with one open step was not entered]" ;; esac
+case "$L3M_ENTER" in *planId*) ;; *) L3_PROBLEMS="$L3_PROBLEMS [marked case: the brain's plan with one open step was not entered]" ;; esac
+[ "${L3U_N:-x}" = "1" ] || L3_PROBLEMS="$L3_PROBLEMS [unmarked case: the brain received ${L3U_N:-no count} prompts after the turn and five seconds, expected exactly 1 (a second one is a resumption outside the marks)]"
+case "${L3M_N:-0}" in 0|1) L3_PROBLEMS="$L3_PROBLEMS [marked case: the brain received ${L3M_N:-no count} prompts within twenty seconds, expected at least 2 (the resumption of a marked stage with a started run and one open step)]" ;; esac
+if [ -z "$L3_PROBLEMS" ]; then
+    pass "stage1-no-resumption-without-a-mark a stage with no host mark got exactly the one prompt ($L3U_N) and the marked stage got $L3M_N (the resumption), both with one open step and a started run"
 else
-    fail "stage1-no-resumption-without-a-mark the brain received $L3_PROMPTS prompts, expected 1 (a resumption would be a second prompt): sprint=$(printf '%s' "$L3_SPRINT" | head -c 300) stage=$(printf '%s' "$L3_STAGE" | head -c 300) acp=$(printf '%s' "$L3_ACP_OUT" | head -c 1000)"
+    L3_FAIL="stage1-no-resumption-without-a-mark$L3_PROBLEMS unmarked-count=${L3U_N:-none} marked-count=${L3M_N:-none} context: sprint-u=$(printf '%s' "$L3_SPRINT_U" | head -c 90) stage-u=$(printf '%s' "$L3_STAGE_U" | head -c 90) sprint-m=$(printf '%s' "$L3_SPRINT_M" | head -c 90) stage-m=$(printf '%s' "$L3_STAGE_M" | head -c 90) enter-u=$(printf '%s' "$L3U_ENTER" | head -c 300) enter-m=$(printf '%s' "$L3M_ENTER" | head -c 300) host-u=$(printf '%s' "$L3U_OUT" | head -c 1000) host-m=$(printf '%s' "$L3M_OUT" | head -c 1000)"
+    fail "$(printf '%s' "$L3_FAIL" | head -c 4000)"
 fi
 
 stop_resident
