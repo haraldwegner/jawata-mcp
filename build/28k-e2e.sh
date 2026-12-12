@@ -73,6 +73,8 @@ if [ "${1:-}" = "--capture" ]; then CAPTURE=1; shift; fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="${1:-$ROOT/build/dist/target/dist}"
+# An absolute path: the P6 and P8 dist copies are symbolic links to the entries of $DIST, and a relative target dangles from the temporary folder the link sits in (C1rep-4). A dist argument that is not a folder stays as typed, so the 'no artifact' message below names it.
+DIST_ABS="$(cd "$DIST" 2>/dev/null && pwd)" && DIST="$DIST_ABS"
 JAR="$DIST/jawata.jar"
 PORT="${JAWATA_PROBE_PORT:-8928}"
 TOKEN="e2e-28k-$$"
