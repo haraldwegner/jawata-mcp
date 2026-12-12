@@ -152,6 +152,10 @@ public class PlanRecordFile {
         for (Sprint sprint : shaped.sprints()) {
             ObjectNode stored = sprints.addObject();
             stored.put("name", sprint.name());
+            stored.put("standing", sprint.standing().name());
+            stored.putObject("documents").put("raw", sprint.documents().raw()).put("brainstorm", sprint.documents().brainstorm())
+                .put("spec", sprint.documents().spec()).put("plan", sprint.documents().plan()).put("design", sprint.documents().design());
+            stored.put("cutFrom", sprint.cutFrom());
             ObjectNode phases = stored.putObject("phases");
             for (ProjectRecord.Phase phase : ProjectRecord.Phase.values()) {
                 PhaseEntry entry = sprint.phase(phase);
@@ -260,10 +264,17 @@ public class PlanRecordFile {
             for (JsonNode stored : root.path("sprints")) {
                 String sprintName = stored.path("name").asText();
                 Sprint sprint = into.addSprint(sprintName);
+                JsonNode storedDocuments = stored.path("documents");
+                sprint.restoreStanding(
+                    stored.has("standing") ? Sprint.Standing.valueOf(stored.path("standing").asText()) : Sprint.Standing.OPEN,
+                    new ProjectRecord.Documents(storedDocuments.path("raw").asText(""), storedDocuments.path("brainstorm").asText(""), storedDocuments.path("spec").asText(""),
+                        storedDocuments.path("plan").asText(""), storedDocuments.path("design").asText("")),
+                    stored.path("cutFrom").asText(""));
                 for (ProjectRecord.Phase phase : ProjectRecord.Phase.values()) {
                     JsonNode entry = stored.path("phases").path(phase.name());
                     if (entry.isObject()) {
-                        sprint.setPhase(phase, entry.path("document").asText(), PhaseState.valueOf(entry.path("state").asText()));
+                        boolean signed = PhaseState.DONE.name().equals(entry.path("state").asText());
+                        sprint.setPhase(phase, entry.path("document").asText(), signed ? PhaseState.DONE : PhaseState.NOT_STARTED);
                     }
                 }
                 for (JsonNode storedStage : stored.path("stages")) {

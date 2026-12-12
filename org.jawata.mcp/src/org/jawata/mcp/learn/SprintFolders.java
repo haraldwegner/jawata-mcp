@@ -47,10 +47,59 @@ public final class SprintFolders {
             }
         }
         Path evidence = java.nio.file.Files.createDirectories(folder.resolve("evidence"));
-        Path brainstorm = java.nio.file.Files.writeString(folder.resolve("brainstorm.md"), "# Sprint " + sprint + " - brainstorm\n"
-            + (startupDocument == null ? "" : "\nCut from the start-up document: " + startupDocument + "\n"));
-        Path spec = java.nio.file.Files.writeString(folder.resolve("spec.md"), "# Sprint " + sprint + " - spec\n");
-        Path plan = java.nio.file.Files.writeString(folder.resolve("plan.md"), "# Sprint " + sprint + " - plan\n");
+        Path brainstorm = java.nio.file.Files.writeString(folder.resolve(BRAINSTORM), template("brainstorm", sprint, startupDocument));
+        Path spec = java.nio.file.Files.writeString(folder.resolve(SPEC), template("spec", sprint, null));
+        Path plan = java.nio.file.Files.writeString(folder.resolve(PLAN), template("plan", sprint, null));
         return new Made(folder, brainstorm, spec, plan, evidence);
+    }
+
+    private static final String BRAINSTORM = "brainstorm.md";
+    private static final String SPEC = "spec.md";
+    private static final String PLAN = "plan.md";
+    private static final String HEADING = "# Sprint ";
+    private static final String STARTUP_LINE = "\nCut from the start-up document: ";
+
+    /** The one template text of a document kind: a heading naming the sprint and, for a brainstorm made with a start-up document, the line naming it. */
+    private static String template(String kind, String sprint, String startupDocument) {
+        return HEADING + sprint + " - " + kind + "\n"
+            + (startupDocument == null ? "" : STARTUP_LINE + startupDocument + "\n");
+    }
+
+    /**
+     * Whether the file is still the template text {@link #create} wrote for its kind (brainstorm.md, spec.md, plan.md).
+     *
+     * @param file the document
+     * @return true only when the file exists and holds exactly the template text of its kind
+     */
+    public static boolean untouched(Path file) {
+        Path fileName = file.getFileName();
+        String kind = fileName == null ? "" : switch (fileName.toString()) {
+            case BRAINSTORM -> "brainstorm";
+            case SPEC -> "spec";
+            case PLAN -> "plan";
+            default -> "";
+        };
+        if (kind.isEmpty()) {
+            return false;
+        }
+        String text;
+        try {
+            text = java.nio.file.Files.readString(file);
+        } catch (IOException | RuntimeException unreadable) {
+            return false;
+        }
+        String closing = " - " + kind;
+        int headingEnd = text.indexOf('\n');
+        if (headingEnd < HEADING.length() + closing.length() || !text.startsWith(HEADING) || !text.substring(0, headingEnd).endsWith(closing)) {
+            return false;
+        }
+        String sprint = text.substring(HEADING.length(), headingEnd - closing.length());
+        String rest = text.substring(headingEnd + 1);
+        String startupDocument = null;
+        if (kind.equals("brainstorm") && rest.startsWith(STARTUP_LINE) && rest.endsWith("\n") && rest.length() > STARTUP_LINE.length()) {
+            String named = rest.substring(STARTUP_LINE.length(), rest.length() - 1);
+            startupDocument = named.indexOf('\n') < 0 ? named : null;
+        }
+        return text.equals(template(kind, sprint, startupDocument));
     }
 }

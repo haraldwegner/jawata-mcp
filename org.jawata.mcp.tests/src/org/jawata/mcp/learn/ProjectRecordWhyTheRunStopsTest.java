@@ -209,6 +209,35 @@ class ProjectRecordWhyTheRunStopsTest {
     }
 
     @Test
+    @DisplayName("P3 (8): a sprint made with its folder whose documents are still the template does not stop the run at its spec or its plan")
+    void aTemplateSpecDoesNotStopTheRun() {
+        SetClock clock = new SetClock(START);
+        ProjectRecord record = recordOn(clock);
+        Sprint sprint = record.addSprint("28j", scratch, null);
+        sprint.addStage("T", "", "T", "from the plan", "", false, "");
+        sprint.mark(Channel.HOST, "T");
+
+        assertEquals(List.of(Optional.empty(), Optional.empty()), List.of(sprint.waitsForHim(), record.whyTheRunStops(new Run(clock))));
+    }
+
+    @Test
+    @DisplayName("P3 (9): after his sign-off of the edited spec the spec phase reads DONE and the run goes on")
+    void afterTheSignOffOfTheEditedSpecTheRunGoesOn() throws IOException {
+        SetClock clock = new SetClock(START);
+        ProjectRecord record = recordOn(clock);
+        Sprint sprint = record.addSprint("28j", scratch, null);
+        sprint.addStage("T", "", "T", "from the plan", "", false, "");
+        sprint.mark(Channel.HOST, "T");
+        Files.writeString(Path.of(sprint.documents().spec()), "# Sprint 28j - spec\nwhat the sprint builds\n");
+        Optional<String> before = record.whyTheRunStops(new Run(clock));
+
+        boolean applied = record.signOff(Channel.HOST, "28j", Phase.SPEC).applied();
+
+        assertEquals(List.of(Optional.of("the spec of 28j waits for your sign-off"), true, PhaseState.DONE, Optional.empty()),
+            List.of(before, applied, sprint.phase(Phase.SPEC).state(), record.whyTheRunStops(new Run(clock))));
+    }
+
+    @Test
     @DisplayName("a paused run answers that the run is paused")
     void aPausedRunSaysSo() {
         SetClock clock = new SetClock(START);

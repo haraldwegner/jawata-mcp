@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 import org.jawata.mcp.agent.Channel;
+import org.jawata.mcp.learn.ProjectRecord.Sprint.Standing;
 import org.jawata.mcp.step.PlanId;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -36,6 +37,23 @@ public final class ProjectRecord {
      * @param state    how far the phase has got
      */
     public record PhaseEntry(String document, PhaseState state) {
+    }
+
+    /**
+     * The documents a sprint was made with; the empty string means the sprint has none of that kind.
+     *
+     * @param raw        the path of the sprint's raw working document
+     * @param brainstorm the path of the brainstorm document
+     * @param spec       the path of the spec document
+     * @param plan       the path of the plan document
+     * @param design     the path of the design document
+     */
+    public record Documents(String raw, String brainstorm, String spec, String plan, String design) {
+
+        /** No documents: five empty strings. */
+        public static Documents none() {
+            return new Documents("", "", "", "", "");
+        }
     }
 
     /**
@@ -172,13 +190,41 @@ public final class ProjectRecord {
 
     /** The sprint of that name; it is created when the record holds none of that name. */
     public synchronized Sprint addSprint(String name) {
+        return enter(name, Documents.none(), Sprint.Standing.OPEN, "");
+    }
+
+    /**
+     * The one place that makes a sprint: the sprint of that name is got or made. A sprint made now takes the standing; documents that are
+     * given (not {@link Documents#none()}) become the sprint's documents with the paths of its brainstorm, spec and plan phases, and the
+     * start-up document it was cut from. The record changes when the sprint is new or documents were given, and it is announced only when new.
+     */
+    private Sprint enter(String name, Documents documents, Standing standing, String cutFrom) {
         boolean added = !sprints.containsKey(name);
         Sprint sprint = sprints.computeIfAbsent(name, Sprint::new);
+        boolean given = !documents.equals(Documents.none());
         if (added) {
+            sprint.standing = standing;
+        }
+        if (given) {
+            sprint.documents = documents;
+            sprint.cutFrom = cutFrom;
+            putPhase(sprint, Phase.BRAINSTORM, documents.brainstorm());
+            putPhase(sprint, Phase.SPEC, documents.spec());
+            putPhase(sprint, Phase.PLAN, documents.plan());
+        }
+        if (added || given) {
             changed();
+        }
+        if (added) {
             publish("sprint " + name + " added");
         }
         return sprint;
+    }
+
+    private static void putPhase(Sprint sprint, Phase phase, String document) {
+        if (!document.isEmpty()) {
+            sprint.phases.put(phase, new PhaseEntry(document, PhaseState.NOT_STARTED));
+        }
     }
 
     /** The sprint of that name, or empty when the record holds none. */
@@ -310,7 +356,13 @@ public final class ProjectRecord {
     /** One sprint of the project: its phases, its stages in order and its release stages. */
     public final class Sprint {
 
+        /** Where a sprint stands in the project: found in the plans folder, imported, open, or closed. */
+        public enum Standing { FOUND, IMPORTED, OPEN, CLOSED }
+
         private final String name;
+        private Standing standing = Standing.OPEN;
+        private Documents documents = Documents.none();
+        private String cutFrom = "";
         private final Map<Phase, PhaseEntry> phases = new EnumMap<>(Phase.class);
         private final List<Stage> stages = new ArrayList<>();
         private final List<Removal> removals = new ArrayList<>();
@@ -323,15 +375,36 @@ public final class ProjectRecord {
             return name;
         }
 
-        /** The phase's document and state; a phase nobody set is not started and has no document. */
+        /**
+         * The phase's document and its state, worked out now: DONE when it was signed off (the one state that is stored); for AUDIT the stored
+         * state as it is; else IN_PROGRESS when the phase has a document that exists and is no longer the template ({@link SprintFolders#untouched}),
+         * and NOT_STARTED when it has none, it is missing or it is still the template. A phase nobody set is not started and has no document.
+         */
         public PhaseEntry phase(Phase phase) {
             synchronized (ProjectRecord.this) {
-                return phases.getOrDefault(phase, new PhaseEntry("", PhaseState.NOT_STARTED));
+                PhaseEntry stored = phases.getOrDefault(phase, new PhaseEntry("", PhaseState.NOT_STARTED));
+                if (stored.state() == PhaseState.DONE || phase == Phase.AUDIT) {
+                    return stored;
+                }
+                return new PhaseEntry(stored.document(), hasBeenEdited(stored.document()) ? PhaseState.IN_PROGRESS : PhaseState.NOT_STARTED);
+            }
+        }
+
+        /** Whether the document is a file that exists and holds more than the template; false for no document or an unreadable path. */
+        private boolean hasBeenEdited(String document) {
+            if (document.isEmpty()) {
+                return false;
+            }
+            try {
+                Path file = Path.of(document);
+                return Files.isRegularFile(file) && !SprintFolders.untouched(file);
+            } catch (RuntimeException invalidPath) {
+                return false;
             }
         }
 
         /** Records the document and the state of a phase. */
-        public void setPhase(Phase phase, String document, PhaseState state) {
+        void setPhase(Phase phase, String document, PhaseState state) {
             synchronized (ProjectRecord.this) {
                 phases.put(phase, new PhaseEntry(document, state));
                 changed();
@@ -342,11 +415,11 @@ public final class ProjectRecord {
         public Optional<String> waitsForHim() {
             synchronized (ProjectRecord.this) {
                 PhaseEntry spec = phase(Phase.SPEC);
-                if (!spec.document().isEmpty() && spec.state() != PhaseState.DONE) {
+                if (spec.state() == PhaseState.IN_PROGRESS) {
                     return Optional.of("the spec of " + name + " waits for your sign-off");
                 }
                 PhaseEntry plan = phase(Phase.PLAN);
-                if (!plan.document().isEmpty() && plan.state() != PhaseState.DONE) {
+                if (plan.state() == PhaseState.IN_PROGRESS) {
                     return Optional.of("the plan of " + name + " waits for your approval");
                 }
                 return Optional.empty();
@@ -490,6 +563,13 @@ public final class ProjectRecord {
             }
         }
 
+        /** Puts back the standing, the documents and the start-up document the file held; the file is the only caller, and it saves nothing while it does. */
+        void restoreStanding(Standing held, Documents documentsHeld, String cutFromHeld) {
+            this.standing = held;
+            this.documents = documentsHeld;
+            this.cutFrom = cutFromHeld;
+        }
+
         /** Puts back a removal the file held; the file is the only caller, and it saves nothing while it does. */
         void restoreRemoval(Removal removal) {
             removals.add(removal);
@@ -533,6 +613,27 @@ public final class ProjectRecord {
             }
             return new Answer(false, "stage " + stageId + " is the last release stage of sprint " + name
                 + "; every sprint ends with a release stage (signed D4); a sprint is removed whole, not by its release stage");
+        }
+
+        /** Where the sprint stands in the project. */
+        public Standing standing() {
+            synchronized (ProjectRecord.this) {
+                return standing;
+            }
+        }
+
+        /** The documents the sprint holds; {@link Documents#none()} when it has none. */
+        public Documents documents() {
+            synchronized (ProjectRecord.this) {
+                return documents;
+            }
+        }
+
+        /** The path of the start-up document the sprint was cut from, or the empty string when it was cut from none. */
+        public String cutFrom() {
+            synchronized (ProjectRecord.this) {
+                return cutFrom;
+            }
         }
     }
 
@@ -800,16 +901,8 @@ public final class ProjectRecord {
         } catch (java.io.IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         }
-        boolean added = !sprints.containsKey(name);
-        Sprint sprint = sprints.computeIfAbsent(name, Sprint::new);
-        sprint.phases.put(Phase.BRAINSTORM, new PhaseEntry(made.brainstorm().toString(), PhaseState.NOT_STARTED));
-        sprint.phases.put(Phase.SPEC, new PhaseEntry(made.spec().toString(), PhaseState.NOT_STARTED));
-        sprint.phases.put(Phase.PLAN, new PhaseEntry(made.plan().toString(), PhaseState.NOT_STARTED));
-        changed();
-        if (added) {
-            publish("sprint " + name + " added");
-        }
-        return sprint;
+        return enter(name, new Documents("", made.brainstorm().toString(), made.spec().toString(), made.plan().toString(), ""),
+            Sprint.Standing.OPEN, startupDocument == null ? "" : startupDocument);
     }
 
     /**

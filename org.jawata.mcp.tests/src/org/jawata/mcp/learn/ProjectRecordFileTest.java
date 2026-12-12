@@ -275,6 +275,33 @@ class ProjectRecordFileTest {
     }
 
     @Test
+    @DisplayName("P3 (11): a file that stores IN_PROGRESS for a phase, as an older engine wrote it, restores the phase worked out from its document; a stored DONE restores DONE")
+    void aStoredInProgressIsWorkedOutFromTheDocumentOnRestore() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        Sprint sprint = record.addSprint("28j", folder.resolve("plans"), null);
+        Files.writeString(Path.of(sprint.documents().plan()), "# Sprint 28j - plan\nthe stages\n");
+        boolean signed = record.signOff(Channel.HOST, "28j", Phase.BRAINSTORM).applied();
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
+        com.fasterxml.jackson.databind.node.ObjectNode phases = (com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0).path("phases");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) phases.path("SPEC")).put("state", "IN_PROGRESS");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) phases.path("PLAN")).put("state", "IN_PROGRESS");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) phases.path("AUDIT")).put("document", "audit.md").put("state", "IN_PROGRESS");
+        Files.write(file, json.writeValueAsBytes(root));
+
+        Sprint back = ProjectRecord.keptInFile(file, null).sprint("28j").orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(signed, "CONTROL: the brainstorm was not signed off"),
+            () -> assertTrue(Files.readString(file).contains("IN_PROGRESS"), "CONTROL: the file does not hold IN_PROGRESS"),
+            () -> assertEquals(PhaseState.NOT_STARTED, back.phase(Phase.SPEC).state(), "a template spec stored IN_PROGRESS"),
+            () -> assertEquals(PhaseState.IN_PROGRESS, back.phase(Phase.PLAN).state(), "an edited plan"),
+            () -> assertEquals(PhaseState.DONE, back.phase(Phase.BRAINSTORM).state(), "a stored DONE"),
+            () -> assertEquals(PhaseState.NOT_STARTED, back.phase(Phase.AUDIT).state(), "a stored IN_PROGRESS of the AUDIT phase is ignored on reading"));
+    }
+
+    @Test
     @DisplayName("T1: a file that holds the old releaseOrders array restores no order for any stage and no exception, and the rest of the record is restored")
     void aFileWithTheOldReleaseOrdersArrayRestoresNoOrderForAnyStage() throws IOException {
         Path file = folder.resolve("project-control.json");

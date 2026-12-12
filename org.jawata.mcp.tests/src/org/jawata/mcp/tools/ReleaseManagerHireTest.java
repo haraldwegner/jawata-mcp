@@ -223,19 +223,21 @@ class ReleaseManagerHireTest {
     }
 
     @Test
-    @DisplayName("the release order command of the view opens the one order: before it main's hire of release-manager is refused, after it the hire goes on")
-    void aReleaseOrderCommandOfTheViewLetsMainHireTheReleaseManager() throws Exception {
+    @DisplayName("his typed release word opens the one order, and an agent's project call of release_order opens none: before it main's hire of release-manager is refused, after it the hire goes on")
+    void hisTypedReleaseWordLetsMainHireTheReleaseManager() throws Exception {
         ProjectRecord record = ProjectRecord.inMemory();
         record.addSprint("28i").addStage("1.9", "", "release", "from the plan", "", true, "the person sees it");
 
         Hired before = hireBy(chat -> record, Mode.TEAM, "release-manager");
-        ObjectNode sent = JSON.createObjectNode().put("sprint", "28i").put("stage", "1.9");
-        boolean ordered = record.command(Channel.HOST, "release_order", sent).path("ok").asBoolean();
+        ObjectNode asked = JSON.createObjectNode().put("action", "release_order").put("sprint", "28i").put("stage", "1.9");
+        boolean agentOpened = new ProjectTool(() -> null, null, record).execute(asked).isSuccess() || record.releaseOrder().isPresent();
+        boolean ordered = record.openReleaseOrder(Channel.HOST, "", ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
         Hired after = hireBy(chat -> record, Mode.TEAM, "release-manager");
 
         assertAll(saidBy(after),
             () -> assertRefusedByTheOrder(before, "none is held"),
-            () -> assertTrue(ordered, "CONTROL: the command release_order was refused"),
+            () -> assertFalse(agentOpened, "an agent's call of the project tool with the action release_order opened an order"),
+            () -> assertTrue(ordered, "CONTROL: his typed release word was refused"),
             () -> assertFalse(saidBy(after).contains("a release order is needed"), saidBy(after)),
             () -> assertFalse(saidBy(after).startsWith("HIRE_NOT_ALLOWED"), saidBy(after)),
             () -> assertEquals(1, after.brainsStarted(), "the hire did not go on to start its brain"));

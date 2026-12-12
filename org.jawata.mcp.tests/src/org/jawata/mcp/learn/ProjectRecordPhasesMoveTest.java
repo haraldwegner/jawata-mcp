@@ -129,7 +129,7 @@ class ProjectRecordPhasesMoveTest {
 
         assertAll(
             () -> assertFalse(applied, "the brain channel signed off"),
-            () -> assertEquals(PhaseState.NOT_STARTED, sprint.phase(Phase.SPEC).state()),
+            () -> assertEquals(PhaseState.IN_PROGRESS, sprint.phase(Phase.SPEC).state()),
             () -> assertEquals(Optional.of("the spec of 28j waits for your sign-off"), sprint.waitsForHim()));
     }
 
@@ -143,6 +143,44 @@ class ProjectRecordPhasesMoveTest {
         record.signOff(Channel.HOST, "28j", Phase.SPEC);
 
         assertEquals(before, sprint.phase(Phase.PLAN));
+    }
+
+    @Test
+    @DisplayName("P3 (7): a sprint whose spec is an edited, unsigned file has the spec phase IN_PROGRESS and waits for his sign-off")
+    void anEditedUnsignedSpecIsInProgressAndWaits() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j", scratch, null);
+        Files.writeString(Path.of(sprint.documents().spec()), "# Sprint 28j - spec\nwhat the sprint builds\n");
+
+        assertAll(
+            () -> assertEquals(PhaseState.IN_PROGRESS, sprint.phase(Phase.SPEC).state()),
+            () -> assertEquals(Optional.of("the spec of 28j waits for your sign-off"), sprint.waitsForHim()));
+    }
+
+    @Test
+    @DisplayName("P3 (10): a stored IN_PROGRESS or NOT_STARTED makes no phase IN_PROGRESS and stops nothing while the document is the template or absent")
+    void aStoredStateOfATemplateOrAbsentDocumentStopsNothing() {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j", scratch, null);
+        sprint.setPhase(Phase.SPEC, sprint.documents().spec(), PhaseState.IN_PROGRESS);
+        sprint.setPhase(Phase.PLAN, scratch.resolve("no-such-plan.md").toString(), PhaseState.IN_PROGRESS);
+        sprint.setPhase(Phase.BRAINSTORM, sprint.documents().brainstorm(), PhaseState.IN_PROGRESS);
+
+        assertAll(
+            () -> assertEquals(PhaseState.NOT_STARTED, sprint.phase(Phase.SPEC).state()),
+            () -> assertEquals(PhaseState.NOT_STARTED, sprint.phase(Phase.PLAN).state()),
+            () -> assertEquals(PhaseState.NOT_STARTED, sprint.phase(Phase.BRAINSTORM).state()),
+            () -> assertEquals(Optional.empty(), sprint.waitsForHim()));
+    }
+
+    @Test
+    @DisplayName("P3 (12): the AUDIT phase is as it was: the stored state is kept, whatever the document")
+    void theAuditPhaseKeepsItsStoredState() {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        sprint.setPhase(Phase.AUDIT, scratch.resolve("no-such-audit.md").toString(), PhaseState.IN_PROGRESS);
+
+        assertEquals(new ProjectRecord.PhaseEntry(scratch.resolve("no-such-audit.md").toString(), PhaseState.IN_PROGRESS), sprint.phase(Phase.AUDIT));
     }
 
     @Test
