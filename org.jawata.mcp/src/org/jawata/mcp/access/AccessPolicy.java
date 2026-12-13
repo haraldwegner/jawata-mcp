@@ -226,6 +226,25 @@ public final class AccessPolicy {
         return deny.stream().anyMatch(at::startsWith);
     }
 
+    /**
+     * Whether a program without the hook guard is to be asked before the resident's shell runs a command: the value of the key
+     * {@code shellWithoutHooks} of the policy file is read, and only the text {@code "allow"} makes this false. It answers true when the
+     * file is missing, when it cannot be read or is not a JSON object, when the key is absent, and when the key holds any other value
+     * (the text {@code "ask"}, any other text, a value that is not text).
+     *
+     * @param file the policy file the studio writes the key into
+     * @return false only for a readable JSON object whose {@code shellWithoutHooks} is the text {@code "allow"}
+     */
+    public static boolean asksBeforeShell(Path file) {
+        try {
+            JsonNode root = JSON.readTree(Files.readString(file));
+            JsonNode setting = root == null ? null : root.path("shellWithoutHooks");
+            return setting == null || !root.isObject() || !setting.isTextual() || !"allow".equals(setting.asText());
+        } catch (IOException e) {
+            return true;
+        }
+    }
+
     private static String firstLine(String message) {
         if (message == null) {
             return "no detail";

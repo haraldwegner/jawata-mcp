@@ -21,6 +21,15 @@ final class CursorAcpAdapter implements AcpAdapter {
     }
 
     /**
+     * Cursor's guard is a {@code beforeShellExecution} hook for text-search commands of Cursor's own shell; Cursor fires no event before a
+     * call of an MCP tool, so a call of the resident is not judged by the hook.
+     */
+    @Override
+    public boolean carriesHookGuard() {
+        return false;
+    }
+
+    /**
      * {@code --mode plan} is an instruction: measured, a brief to create a file was refused in ten runs and carried out in five of fifteen
      * pooled. {@code --sandbox enabled}, which this program's hire also sends, was measured to add NO write bound, so it is not named as a basis.
      */

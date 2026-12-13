@@ -21,6 +21,7 @@ import java.util.function.Function;
 
 import org.jawata.core.host.HostCommand;
 import org.jawata.core.host.HostProcesses;
+import org.jawata.mcp.access.AccessPolicy;
 import org.jawata.mcp.access.LookupDriver;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -287,6 +288,49 @@ public final class AcpBrainSession {
 
     /** The kinds of tool call ACP gives an edit or a command; a permission request for one is refused when the brain's own tools are withheld. */
     static final Set<String> WRITING_KINDS = Set.of("edit", "delete", "move", "execute");
+
+    /**
+     * The person's answer to one tool call of a brain (FX-E4): the host that can ask the person installs one with {@link #askThePersonWith}, and
+     * the session puts a call of the resident's shell to it when the brain's program has no hook guard and the access policy asks.
+     */
+    public interface ToolAsker {
+
+        /**
+         * The person's answer for one tool call.
+         *
+         * @param toolCall the {@code toolCall} object of the brain's permission request
+         * @return true to allow it, false to refuse it; empty when no person could be asked or none answered
+         */
+        Optional<Boolean> allows(JsonNode toolCall);
+    }
+
+    /** The name the resident's shell tool answers to ({@code ShellTool#getName}). */
+    private static final String RESIDENT_SHELL = "shell";
+
+    /** The installed asker, or null when no host can ask the person. */
+    private static volatile ToolAsker asker;
+
+    /** Where the access policy file is found; a test points it at a file of its own and puts the default back. */
+    static volatile java.util.function.Supplier<Optional<java.nio.file.Path>> policyFile = org.jawata.mcp.access.AccessCheck::installedFile;
+
+    /**
+     * Installs the asker that puts a tool call to the person. The host installs one; the last install wins, and null removes it, after which
+     * a call that would be asked about is refused.
+     *
+     * @param toAsk the asker, or null for none
+     */
+    public static void askThePersonWith(ToolAsker toAsk) {
+        asker = toAsk;
+    }
+
+    /**
+     * The asker now installed, so a host that closes can take its own away without removing a later host's.
+     *
+     * @return the installed asker, or null when none is installed
+     */
+    public static ToolAsker installedAsker() {
+        return asker;
+    }
 
     /**
      * Runs one prompt.
@@ -1636,6 +1680,33 @@ public final class AcpBrainSession {
             return named != null ? named : adapter.residentToolOf(tool.path("rawInput"));
         }
 
+        /**
+         * FX-E4: a call of the resident's shell that the seat's list allows is put to the person when the brain's program has no hook guard and
+         * the access policy asks (an absent file, key or other value asks too); it then stays allowed only when the installed asker answers yes.
+         * A request already rejected is never put to the person.
+         *
+         * @param wanted        {@code allow} or {@code reject}, as the seat's list, the claims and the lookup rule decided
+         * @param ofTheResident the tool of the resident the request names, or null
+         * @param tool          the request's {@code toolCall}
+         * @return {@code wanted}, or {@code reject} when the person was to be asked and did not say yes
+         */
+        private String putToThePersonIfShell(String wanted, String ofTheResident, JsonNode tool) {
+            // A program that does not read the Claude form as the resident's tool (ofTheResident null) still names jawata's shell by it; bareName strips
+            // only jawata's own server prefix, so another server's tool named shell stays "mcp__other__shell" and is not the resident's.
+            String name = tool.path("title").asText(tool.path("kind").asText(""));
+            boolean residentShell = RESIDENT_SHELL.equals(ofTheResident)
+                || ofTheResident == null && name.startsWith("mcp__") && RESIDENT_SHELL.equals(RunEffects.bareName(name));
+            if (!"allow".equals(wanted) || !residentShell || adapter.carriesHookGuard()) {
+                return wanted;
+            }
+            var file = policyFile.get();
+            if (file.isPresent() && !AccessPolicy.asksBeforeShell(file.get())) {
+                return wanted;
+            }
+            ToolAsker asking = asker;
+            return asking != null && asking.allows(tool).orElse(false) ? wanted : "reject";
+        }
+
         /** Answers a request the brain sent: a permission request by the seat's allowlist, anything else as not supported. */
         private void answerRequest(JsonNode request) throws IOException {
             ObjectNode reply = JSON.createObjectNode();
@@ -1655,6 +1726,7 @@ public final class AcpBrainSession {
                 if ("allow".equals(wanted) && ofTheResident == null && outsideTheClaims(tool).isPresent()) {
                     wanted = "reject";
                 }
+                wanted = putToThePersonIfShell(wanted, ofTheResident, tool);
                 String chosen = null;
                 for (JsonNode option : request.path("params").path("options")) {
                     if (option.path("kind").asText("").startsWith(wanted)) {

@@ -191,6 +191,18 @@ class AcpAdapterTest {
     }
 
     @Test
+    @DisplayName("only the programs the studio installs the hook guard for carry it: claude-code and antigravity; cursor, codex, copilot and the neutral adapter do not (FX-E4)")
+    void onlyTheProgramsWithTheHookGuardCarryIt() {
+        assertTrue(adapterOf("claude-code").carriesHookGuard(), "claude-code");
+        assertTrue(adapterOf("antigravity").carriesHookGuard(), "antigravity");
+        assertFalse(adapterOf("cursor").carriesHookGuard(), "cursor");
+        assertFalse(adapterOf("codex").carriesHookGuard(), "codex");
+        assertFalse(adapterOf("copilot").carriesHookGuard(), "copilot");
+        assertFalse(AcpAdapter.NEUTRAL.carriesHookGuard(), "the neutral adapter asks");
+        assertFalse(adapterOf("some-unknown-brain").carriesHookGuard(), "an unknown id gets the neutral adapter");
+    }
+
+    @Test
     @DisplayName("the lookup answers each program's own adapter by its brain id, and a neutral one for any other id")
     void theLookupAnswersEachProgramsAdapter() {
         for (String brain : List.of("claude-code", "cursor", "antigravity", "codex", "copilot")) {

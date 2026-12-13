@@ -136,6 +136,15 @@ public interface AcpAdapter {
         return false;
     }
 
+    /**
+     * Whether the program runs under jawata's hook guard, so that its tool calls are judged by the hook before the engine sees a request for
+     * them. The neutral answer is false: a program the engine cannot show to be guarded is one whose resident shell calls the person is asked
+     * about (FX-E4). Every program's adapter answers it explicitly, from where the studio installs the hook for that program.
+     */
+    default boolean carriesHookGuard() {
+        return false;
+    }
+
     /** The model value this program's command line takes for a display name a seat holds. */
     default String commandLineModel(String named) {
         return named;

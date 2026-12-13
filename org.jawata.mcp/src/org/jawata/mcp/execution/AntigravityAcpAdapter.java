@@ -25,6 +25,15 @@ final class AntigravityAcpAdapter implements AcpAdapter {
         return "antigravity";
     }
 
+    /**
+     * The studio installs the guard in agy's own {@code hooks.json}, beside the MCP config agy reads, under PreToolUse for
+     * {@code run_command|...|call_mcp_tool}, measured to run in {@code agy acp}.
+     */
+    @Override
+    public boolean carriesHookGuard() {
+        return true;
+    }
+
     @Override
     public WriteContainment writeContainment(AcpAdapter.Writes writes) {
         return WriteContainment.none("agy was measured on 2026-11-23 to write a file when told to: 5 of 5 print-mode runs and 3 of 3 ACP runs in its"

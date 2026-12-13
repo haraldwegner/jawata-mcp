@@ -52,7 +52,7 @@ public final class BrainsTool implements Tool {
             not be opened carries {error} instead. status answers {brains: [{id, label, installed, login, reason, loginCommand, models, hirable,
             takesModel, takesCompactionSize, writesHeldByInstruction}]}. probe answers {brain, ok, answer, modelsUsed, costUsd, seconds, error, loginCommand}; a model is
             named as a Brain list shows it, and the engine gives the program's command line what it takes. A brain or model the engine does not know
-            is refused by name, never answered with an empty list. choices answers {seats: [{seat, brain, model}]}. set checks the brain and
+            is refused by name, never answered with an empty list. choices answers {seats: [{seat, brain, model, writeWarning, refusal: {state, sentence}}]}, the last three empty when none. set checks the brain and
             model against the registry and answers {seat, brain, model, applies}; a wrong one is refused and not stored. replace writes the set in
             one step and answers {seats, refused: [{seat, reason}], removed, applies}: a refused seat keeps its old choice, an unlisted one loses
             it. remove answers {seat, removed, applies}. The stored choice is what the next hire of that seat starts on. A hire that is already
@@ -177,14 +177,38 @@ public final class BrainsTool implements Tool {
         return row;
     }
 
+    /**
+     * The stored choices, each row with the seat's write warning and refusal from the seats door: both empty when the seat has none or no seat of
+     * that name is listed.
+     */
     private static ToolResponse choices(SeatSettings door) {
         try {
+            Map<String, SeatSettings.Seat> seats = new java.util.HashMap<>();
+            door.seats().seats().forEach(seat -> seats.put(seat.name(), seat));
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (Map<String, String> stored : door.storedSeatChoices()) {
+                rows.add(choiceRow(stored, seats.get(stored.get("seat"))));
+            }
             Map<String, Object> data = new LinkedHashMap<>();
-            data.put("seats", door.storedSeatChoices());
+            data.put("seats", rows);
             return ToolResponse.success(data);
         } catch (IllegalArgumentException refused) {
             return ToolResponse.error("PRECONDITION_NOT_MET", refused.getMessage(), org.jawata.mcp.execution.SeatBrains.WHERE);
         }
+    }
+
+    /**
+     * One stored choice with the seat's write warning and refusal: the warning is "" when the seat has none, and the refusal is {state, sentence},
+     * both "" when the seat has none or {@code seat} is null (no seat of that name is listed).
+     */
+    private static Map<String, Object> choiceRow(Map<String, String> stored, SeatSettings.Seat seat) {
+        Map<String, Object> row = new LinkedHashMap<>(stored);
+        row.put("writeWarning", seat == null || seat.writeWarning() == null ? "" : seat.writeWarning());
+        Map<String, String> refusal = new LinkedHashMap<>();
+        refusal.put("state", seat == null ? "" : seat.refusal().map(SeatSettings.Refusal::state).orElse(""));
+        refusal.put("sentence", seat == null ? "" : seat.refusal().map(SeatSettings.Refusal::sentence).orElse(""));
+        row.put("refusal", refusal);
+        return row;
     }
 
     private static ToolResponse set(SeatSettings door, String seat, String brain, String model) {

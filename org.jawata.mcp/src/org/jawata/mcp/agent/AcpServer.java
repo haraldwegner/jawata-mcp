@@ -88,6 +88,7 @@ public final class AcpServer {
         this.endSubscription = HireRegistry.shared().subscribe(this::registryEvent);
         this.jobSubscription = org.jawata.mcp.tools.ShellJobs.shared().whenAJobEnds(this::jobEnded);
         org.jawata.mcp.execution.SeatBrains.installed().ifPresent(store -> store.listen(this::tellSeatChoice));
+        AcpBrainSession.askThePersonWith(toolAsker);
     }
 
     /** Takes one message from the host, on the person's channel. A request is answered through the sink; a notification needs no answer. */
@@ -100,6 +101,8 @@ public final class AcpServer {
         if (!message.isRequest()) {
             if (from == Channel.HOST && "session/cancel".equals(message.getMethod())) {
                 cancel(message);
+            } else if (from == Channel.HOST && message.isResponse() && String.valueOf(message.getId()).startsWith("jawata-tool-")) {
+                answerTool(message);
             } else if (from == Channel.HOST && message.isResponse()) {
                 answerProposal(message);
             }
@@ -142,6 +145,10 @@ public final class AcpServer {
         modelReads.shutdownNow();
         brain.close();
         sideBrainOf.values().forEach(AgentBrain::close);
+        if (AcpBrainSession.installedAsker() == toolAsker) {
+            AcpBrainSession.askThePersonWith(null);
+        }
+        toolAsks.values().forEach(pending -> pending.complete(null));
     }
 
     /** What a side thread sends is worked beside the main turn, because a person asks it while that turn is running (D53 (b)). */
@@ -771,6 +778,82 @@ public final class AcpServer {
     private final Map<String, Asked> proposals = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger proposalRequests = new java.util.concurrent.atomic.AtomicInteger();
 
+    /** The tool calls put to the person and waiting for the answer, by the id of the request that carries each (FX-E4); the test reads it. */
+    final ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<Boolean>> toolAsks = new ConcurrentHashMap<>();
+    /** Numbers the requests that put a tool call to the person, so each id is {@code jawata-tool-N}. */
+    private final java.util.concurrent.atomic.AtomicInteger toolRequests = new java.util.concurrent.atomic.AtomicInteger();
+    /** How long a tool call waits for the person's answer, in {@link #toolAnswerUnit}; a test shortens it and puts it back, and it is never zero. */
+    static long TOOL_ANSWER_MINUTES = 10;
+    /** The unit of {@link #TOOL_ANSWER_MINUTES}: minutes, until a test shortens the wait to milliseconds and puts it back. */
+    static java.util.concurrent.TimeUnit toolAnswerUnit = java.util.concurrent.TimeUnit.MINUTES;
+    /** The asker this connection installs in the brain sessions; kept so {@link #closed()} removes it only while it is still this connection's. */
+    private final AcpBrainSession.ToolAsker toolAsker = this::askAboutTool;
+
+    /**
+     * Puts a call of the resident's shell to the person, as {@code session/request_permission} on this connection's chat, and waits for the answer
+     * (FX-E4). The thread that waits is the brain's wire thread, inside the turn or the hire that is running; the person's response is read by the
+     * connection's own thread, because {@code AgentFace.runsAtOnce} lets a response (it has no method) act at once beside a running prompt, so the
+     * waiting thread is never the one that completes the wait. The wait ends at {@link #TOOL_ANSWER_MINUTES}, and a connection that closes ends it too.
+     *
+     * @param toolCall the {@code toolCall} object of the brain's permission request
+     * @return yes for the accept option, no for the reject option; empty when the connection has no chat, the wait ran out, the person's outcome
+     *         was cancelled, the response was an error or the thread was interrupted
+     */
+    private Optional<Boolean> askAboutTool(JsonNode toolCall) {
+        PrincipalSession chat = chatOfTheConnection();
+        if (chat == null) {
+            return Optional.empty();
+        }
+        String requestId = "jawata-tool-" + toolRequests.incrementAndGet();
+        String command = toolCall.path("rawInput").path("command").asText("");
+        ObjectNode params = JSON.createObjectNode();
+        params.put("sessionId", chat.id());
+        ObjectNode call = params.putObject("toolCall");
+        call.put("toolCallId", toolCall.path("toolCallId").asText(requestId));
+        call.put("title", "Run the command: " + command);
+        if (toolCall.path("rawInput").isObject()) {
+            call.set("rawInput", toolCall.path("rawInput").deepCopy());
+        }
+        call.put("status", "pending");
+        call.put("kind", "execute");
+        call.putArray("content").addObject().put("type", "content").putObject("content").put("type", "text").put("text", command);
+        ArrayNode options = params.putArray("options");
+        options.addObject().put("optionId", "accept").put("name", "Run the command").put("kind", "allow_once");
+        options.addObject().put("optionId", "reject").put("name", "Do not run it").put("kind", "reject_once");
+        params.putObject("_meta").putObject("jawata/toolRequest").put("tool", "shell").put("command", command);
+        java.util.concurrent.CompletableFuture<Boolean> answer = new java.util.concurrent.CompletableFuture<>();
+        toolAsks.put(requestId, answer);
+        try {
+            out.accept(JsonRpcMessage.request(requestId, "session/request_permission", params));
+            return Optional.ofNullable(answer.get(TOOL_ANSWER_MINUTES, toolAnswerUnit));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | java.util.concurrent.CancellationException e) {
+            return Optional.empty();
+        } finally {
+            toolAsks.remove(requestId);
+        }
+    }
+
+    /**
+     * The person's response to a tool question: the accept option answers yes and the reject option no; a cancelled outcome, another option and an
+     * error response answer nothing. A response to a request that is no longer pending (it timed out, or the connection closed) is ignored.
+     */
+    private void answerTool(JsonRpcMessage response) {
+        java.util.concurrent.CompletableFuture<Boolean> pending = toolAsks.get(String.valueOf(response.getId()));
+        if (pending == null) {
+            return;
+        }
+        if (response.getError() != null || response.getResult() == null) {
+            pending.complete(null);
+            return;
+        }
+        JsonNode outcome = JSON.valueToTree(response.getResult()).path("outcome");
+        String chosen = "selected".equals(outcome.path("outcome").asText()) ? outcome.path("optionId").asText("") : "";
+        pending.complete("accept".equals(chosen) ? Boolean.TRUE : "reject".equals(chosen) ? Boolean.FALSE : null);
+    }
+
     /**
      * A seat's proposal, put to the person as {@code session/request_permission} (R7): when a hire has ended well and changed files, the host is
      * asked once whether to accept it, with the files in the request. The turn is not held for the answer; the answer is recorded when it comes
@@ -835,7 +918,10 @@ public final class AcpServer {
         if (verdict == null) {
             return;
         }
-        java.util.Optional<HireEntry> answered = hires.answered(asked.planId(), verdict);
+        // FX-E1d: the person's word is kept in the engine's registry under the hire's engine plan id (the card's own id when it has none yet)
+        HireRegistry.shared().judge(hires.judgementKeyOf(asked.planId()),
+            new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.PERSON, verdict, java.util.Optional.empty(), java.util.Optional.empty()));
+        java.util.Optional<HireEntry> answered = hires.answered(asked.planId());
         // 28h D58 (h): a no changes no file. It goes to the lead as "not this, fix it", which keeps what is useful and throws away the rest.
         String tookBack = HireEntry.REJECTED.equals(verdict) ? "Not accepted. Nothing was put back; your agent is asked to fix it." : "";
         answered.ifPresent(entry -> {
@@ -885,6 +971,11 @@ public final class AcpServer {
                 recorder.record(AgentRecorder.Level.HIRED, session, "ended_" + ended.planId(), "", "", List.of(ended.cardLine()));
             }
         });
+        // FX-E1d: a lead's fix was just judged on a hire of this chat: its card is shown changed and the change is kept in the lane, as it was when the
+        // fix's own call was seen; the person's own accept or reject is not handed on (it is shown by answerProposal)
+        if ("judged".equals(event.kind())) {
+            hires.takeFixed().ifPresent(fixed -> showFixed(session, fixed));
+        }
         if ("finished".equals(event.kind())) {
             tellHireLoad(session.id(), event);
         }
@@ -1199,8 +1290,7 @@ public final class AcpServer {
         if (seen.created()) {
             shown.put("kind", "execute");
         }
-        boolean working = HireEntry.RUNNING.equals(entry.state()) || HireEntry.COMPACTING.equals(entry.state()) || HireEntry.STALLED.equals(entry.state());
-        shown.put("status", working ? "in_progress" : HireEntry.FAILED.equals(entry.state()) ? "failed" : "completed");
+        shown.put("status", entry.acpStatus());
         shown.putObject("_meta").set("jawata/hire", entry.toMeta());
         update(session.id(), shown);
     }
@@ -1317,7 +1407,8 @@ public final class AcpServer {
                 if (HireEntry.FAILED.equals(entry.state())) {
                     // The wire's call status has only pending, in_progress, completed and failed: a refused hire is not a failed brain, so it
                     // stays completed (the title and the card's state and refusal say it was refused), and an unchanged in_progress would spin.
-                    forwarded.put("status", "failed");
+                    // FX-E5 b: a card that ended with an outcome tells the status of that outcome: failed only for a hire that left nothing.
+                    forwarded.put("status", entry.acpStatus());
                 }
             });
             update(session.id(), forwarded);
@@ -1602,7 +1693,8 @@ public final class AcpServer {
     /**
      * Shows one stored hire card to the host as the tool call it was: the first line of a hire is a {@code tool_call}, a later line of the same
      * hire (its verdict, for one) an update of it. A hire stored as still running or compacting was cut off with its session, so it is shown
-     * as failed with the time it had and never as running forever. The agent no longer holds the hire, so its stop, transcript and brain
+     * with the time it had, its state failed and the outcome CUT_OFF (FX-E5), and never as running forever. The title and the wire status of a card
+     * that carries an outcome are the outcome's words and the status of its kind. The agent no longer holds the hire, so its stop, transcript and brain
      * pick answer that it is unknown.
      */
     private void replayCard(String sessionId, ObjectNode card, java.util.Set<String> shownBefore) {
@@ -1610,6 +1702,18 @@ public final class AcpServer {
         if (HireEntry.RUNNING.equals(state) || HireEntry.COMPACTING.equals(state) || HireEntry.STALLED.equals(state)) {
             card.put("state", HireEntry.FAILED);
             state = HireEntry.FAILED;
+            // FX-E5 b: the state word stays failed as before, and the card says how it ended in the outcome's own words: cut off with its session
+            card.set("outcome", HireEntry.outcomeMeta(org.jawata.mcp.execution.HireOutcome.Kind.CUT_OFF));
+        }
+        // a card that carries an outcome says it in its title and takes the wire status of its kind; one that carries none keeps the old rule
+        String ended = card.path("outcome").path("words").asText(state);
+        String status = HireEntry.FAILED.equals(state) ? "failed" : "completed";
+        if (card.path("outcome").path("kind").isTextual()) {
+            try {
+                status = org.jawata.mcp.execution.HireOutcome.Kind.valueOf(card.path("outcome").path("kind").asText()).acpStatus();
+            } catch (IllegalArgumentException unknownKind) {
+                // a kind this engine does not know: the card's state decides, as it did before there were outcomes
+            }
         }
         String planId = card.path("planId").asText();
         ObjectNode shown = JSON.createObjectNode();
@@ -1617,8 +1721,8 @@ public final class AcpServer {
         shown.put("toolCallId", planId);
         shown.put("kind", "execute");
         shown.put("title", java.util.stream.Stream.of(card.path("seat").asText(""), card.path("brain").asText(""), card.path("model").asText(""))
-            .filter(part -> !part.isEmpty()).collect(java.util.stream.Collectors.joining(" · ")) + " — " + state);
-        shown.put("status", HireEntry.FAILED.equals(state) ? "failed" : "completed");
+            .filter(part -> !part.isEmpty()).collect(java.util.stream.Collectors.joining(" · ")) + " — " + ended);
+        shown.put("status", status);
         shown.putObject("_meta").set("jawata/hire", card);
         update(sessionId, shown);
     }

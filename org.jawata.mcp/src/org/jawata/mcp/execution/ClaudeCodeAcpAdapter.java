@@ -14,6 +14,15 @@ final class ClaudeCodeAcpAdapter implements AcpAdapter {
         return "claude-code";
     }
 
+    /**
+     * The session reads the person's own settings ({@code settingSources} user), where the studio installs the PreToolUse guard for
+     * {@code Bash|...|shell|mcp__jawata.*}, so a call of the resident is judged by the hook before the engine sees a request.
+     */
+    @Override
+    public boolean carriesHookGuard() {
+        return true;
+    }
+
     /** Claude's session options leave out its own editors and its shell, so its own editors can be withheld. */
     @Override
     public boolean canWithholdOwnEditors() {

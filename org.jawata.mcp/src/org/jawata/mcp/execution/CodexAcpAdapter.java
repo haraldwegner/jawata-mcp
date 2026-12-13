@@ -8,6 +8,12 @@ final class CodexAcpAdapter implements AcpAdapter {
         return "codex";
     }
 
+    /** The studio installs no hook for Codex's program, so none judges its calls. */
+    @Override
+    public boolean carriesHookGuard() {
+        return false;
+    }
+
     /** Whatever the seat, Codex's hire runs in the CLI's read-only sandbox, and the dialect passes no read-only flag of its own. */
     @Override
     public Writes writesOf(boolean editsFiles, boolean planMode, java.util.List<String> readers) {

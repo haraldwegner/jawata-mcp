@@ -8,6 +8,12 @@ final class CopilotAcpAdapter implements AcpAdapter {
         return "copilot";
     }
 
+    /** The studio installs no hook for Copilot's program, so none judges its calls. */
+    @Override
+    public boolean carriesHookGuard() {
+        return false;
+    }
+
     /** Whatever the seat, Copilot's hire is started read-only: its dialect is built with the read-only default. */
     @Override
     public Writes writesOf(boolean editsFiles, boolean planMode, java.util.List<String> readers) {
