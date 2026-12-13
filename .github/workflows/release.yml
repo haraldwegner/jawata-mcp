@@ -142,31 +142,10 @@ jobs:
           release-aborts.txt
         if-no-files-found: warn
 
-    # Sprint 28 (D-UNWIRED): no public production member may reach a release
-    # with every one of its callers in test code — the v3.4.0 shape, which
-    # shipped its central deliverable inert past a 1591/1591 suite. This runs
-    # the shipped jar over this repository through its own front door and fails
-    # on any finding not in build/unwired-baseline.txt. It also asserts the
-    # one-classifier invariant and a 30s time budget.
-    # C26-12: the production callers of some public members are in jawata-eclipse, so the gate scans it too. actions/checkout cannot place a path
-    # outside the workspace, so 'next to jawata-mcp' is the variable below (same owner and pattern as the jawata-studio checkout above).
-    - name: Checkout jawata-eclipse
-      uses: actions/checkout@v5
-      with:
-        repository: ${{ github.repository_owner }}/jawata-eclipse
-        path: _eclipse
-
-    # 4.6.32's release run: jawata-eclipse resolves the engine's bundles from its .work/engine folder, which only its fetch-engine.sh fills,
-    # so the engine could not add it ("Cannot resolve dependencies of project org.jawata.eclipse") and the gate stopped as not run. The
-    # bundles are taken from the dist this job has just built, as on a developer's machine between an engine release and its main.
-    - name: Give jawata-eclipse this build's engine bundles
-      run: JAWATA_ENGINE_DIST="$PWD/build/dist/target/dist" bash _eclipse/scripts/fetch-engine.sh
-
-    - name: Hollow-wiring gate (called_only_by_tests)
-      timeout-minutes: 20
-      env:
-        UNWIRED_EXTRA_REPOS: ${{ github.workspace }}/_eclipse
-      run: ./build/unwired-gate.sh
+    # The hollow-wiring gate (build/unwired-gate.sh) runs on the release machine, in build/release-gate.sh, before the tag exists; it is
+    # not run here: "Don't we run this locally anyhow? So why do we need to run this on gh at all." (2026-12-13). A runner's CPU time is
+    # not guaranteed, and v4.6.40's release run failed twice on the gate's time budget alone: 92.7s and 124.7s on the runner, 36s on the
+    # release machine for the same commit.
 
     # Sprint 28 D-E2E. This script has existed since Sprint 27a and ran only
     # when someone remembered to run it — which is the same failure mode it was
