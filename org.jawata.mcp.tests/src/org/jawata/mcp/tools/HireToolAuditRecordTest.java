@@ -277,7 +277,9 @@ class HireToolAuditRecordTest {
     @Test
     @DisplayName("T6e, the control: a valid audit for the spec-auditor is not refused for its shape, and its brain starts")
     void aValidAuditIsNotRefusedForItsShape() throws Exception {
-        Hired1 hired = hired("spec-auditor", SIGN_OFF, auditOf("28k", "RAW_SPEC", null), chat -> freshRecord());
+        Held held = sprintRecord();
+
+        Hired1 hired = hired("spec-auditor", SIGN_OFF, auditOf("28k", "RAW_SPEC", null), chat -> held.record());
 
         assertAll(saidBy(hired),
             () -> assertTrue(hired.answer().isSuccess(), saidBy(hired)),
@@ -344,19 +346,36 @@ class HireToolAuditRecordTest {
     @DisplayName("T3: gate CHECKPOINT with checkpoint C1 leaves round 1 of C1, a second such hire round 2, and a hire for C2 its own round 1")
     void eachCheckpointCountsItsOwnRounds() throws Exception {
         Held held = sprintRecord();
+        cutCheckpoints(held);
         Function<String, ProjectRecord> records = chat -> held.record();
 
         hired("spec-auditor", SIGN_OFF, auditOf("28k", "CHECKPOINT", "C1"), records);
-        assertEquals(1, held.sprint().audits().size());
+        assertEquals(1, checkpointAudits(held).size());
         assertAll(
-            () -> assertEquals(Gate.CHECKPOINT, held.sprint().audits().get(0).gate()),
-            () -> assertEquals("C1", held.sprint().audits().get(0).checkpoint()),
-            () -> assertEquals(1, held.sprint().audits().get(0).round()));
+            () -> assertEquals(Gate.CHECKPOINT, checkpointAudits(held).get(0).gate()),
+            () -> assertEquals("C1", checkpointAudits(held).get(0).checkpoint()),
+            () -> assertEquals(1, checkpointAudits(held).get(0).round()));
         hired("spec-auditor", SIGN_OFF, auditOf("28k", "CHECKPOINT", "C1"), records);
         hired("spec-auditor", SIGN_OFF, auditOf("28k", "CHECKPOINT", "C2"), records);
 
         assertEquals(List.of("C1:1", "C1:2", "C2:1"),
-            held.sprint().audits().stream().map(audit -> audit.checkpoint() + ":" + audit.round()).toList());
+            checkpointAudits(held).stream().map(audit -> audit.checkpoint() + ":" + audit.round()).toList());
+    }
+
+    /**
+     * Gives sprint 28k what the record needs to compose a CHECKPOINT order (28i R1.1 P107b): its spec signed through the lock, which leaves the hired
+     * RAW_SPEC audit the lock asks for, and the stages S1 and S2 with the checkpoints C1 and C2.
+     */
+    private static void cutCheckpoints(Held held) {
+        held.record().auditHireEnded("fixture", "spec-auditor", new AuditOrder("28k", Gate.RAW_SPEC, ""), SIGN_OFF);
+        assertTrue(held.record().signOff(org.jawata.mcp.agent.Channel.HOST, "28k", ProjectRecord.Phase.SPEC).applied(), "the fixture signs the spec");
+        assertTrue(held.sprint().addStage("S1", "", "first", "from the plan", "C1", false, "", List.of()), "the fixture cuts stage S1");
+        assertTrue(held.sprint().addStage("S2", "S1", "second", "from the plan", "C2", false, "", List.of()), "the fixture cuts stage S2");
+    }
+
+    /** The audits of the sprint's checkpoint gate, in the order they were written: the fixture's own RAW_SPEC audit is not among them. */
+    private static List<Audit> checkpointAudits(Held held) {
+        return held.sprint().audits().stream().filter(audit -> audit.gate() == Gate.CHECKPOINT).toList();
     }
 
     @Test

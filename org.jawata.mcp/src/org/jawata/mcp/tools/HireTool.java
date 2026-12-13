@@ -793,6 +793,7 @@ public class HireTool extends NeutralTool {
         private final JsonNode arguments;
         private final Optional<org.jawata.mcp.models.CallerIdentity> serving;
         private Optional<String> hireThrough = Optional.empty();
+        private Optional<org.jawata.mcp.learn.AuditOrder> heldOrder = Optional.empty();
 
         public HireCall(JsonNode arguments, Optional<org.jawata.mcp.models.CallerIdentity> serving) {
             this.arguments = arguments;
@@ -815,6 +816,19 @@ public class HireTool extends NeutralTool {
 
         public void setHireThrough(Optional<String> parent) {
             this.hireThrough = parent;
+        }
+
+        /**
+         * The order the record composed for a spec-auditor hire given an {@code audit} (28i R1.1 P107b): the baseline and the audited version taken
+         * when the hire started; empty for a hire with no audit, a hire of another seat and a chat with no record.
+         */
+        public Optional<org.jawata.mcp.learn.AuditOrder> getHeldOrder() {
+            return heldOrder;
+        }
+
+        /** Holds the composed order with the hire; the one place it is set, when the hire is admitted. */
+        public void setHeldOrder(Optional<org.jawata.mcp.learn.AuditOrder> composed) {
+            this.heldOrder = composed;
         }
     }
 
@@ -874,10 +888,22 @@ public class HireTool extends NeutralTool {
         // 28i R1.1 P7: an audit the hire stands for is read once, here, before any brain starts or plan opens; a malformed one is refused whatever seat is hired
         JsonNode auditGiven = call.getArguments().get("audit");
         if (auditGiven != null && !auditGiven.isNull()) {
+            org.jawata.mcp.learn.AuditOrder asked;
             try {
-                auditOrderOf(auditGiven);
+                asked = auditOrderOf(auditGiven);
             } catch (IllegalArgumentException malformed) {
                 return ToolResponse.invalidParameter("audit", malformed.getMessage());
+            }
+            // 28i R1.1 P107b: the spec-auditor's record composes the baseline and the audited version before any brain starts; its refusal refuses the
+            // hire with its own sentence, and a composed order is held with the call for the brief and for the audit written when the hire ends
+            org.jawata.mcp.learn.ProjectRecord record = "spec-auditor".equals(seatName) ? recordOfTheChat(call) : null;
+            if (record != null) {
+                org.jawata.mcp.learn.AuditOrder.Result composed = record.auditOrder(asked);
+                if (composed.refused()) {
+                    return ToolResponse.error("PRECONDITION_NOT_MET", composed.refusal(),
+                        "sign the spec of the sprint first, or give the document the audit is of; then hire the spec-auditor again");
+                }
+                call.setHeldOrder(Optional.of(composed.order()));
             }
         }
         for (String required : sealedSeats ? List.of("hirer", "seat", "brief", "workingDirectory") : List.of("hirer", "seat", "seatFile", "brief", "workingDirectory")) {
@@ -982,7 +1008,8 @@ public class HireTool extends NeutralTool {
             return ToolResponse.error("HIRE_NOT_ALLOWED", switchedOff.get(),
                 releaseManager
                     ? "the person gives the release order by typing the release word or in the release view; the release manager is hired only while that order is open"
-                    : "hire a reviewer (its role in the seat tree), or switch the mode to Team to hire the project manager");
+                    : "in Single, main hires only reviewers and, on his release word, the release manager: hire one of those (a reviewer's role is in the seat tree), "
+                        + "or switch the mode to Team to hire the project manager");
         }
         Optional<String> notHirable = deciding.refuseClaim(hirer, call.getServing()
             .flatMap(caller -> HireRegistry.shared().seatOfCaller(caller.id())), call.getServing().isPresent());
@@ -1228,7 +1255,10 @@ public class HireTool extends NeutralTool {
             .isPresent() ? Optional.empty()
             : principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().takeHandover(principal, hired));
         running.fromHandover(handover.isPresent());
-        String briefForTheBrain = handover.map(text -> "HANDOVER: the earlier agent of your seat reached its context size and was closed. Its report:\n"
+        // 28i R1.1 P107b: a spec-auditor hire whose order the record composed is told its baseline and its audited version first, by the engine, so
+        // whatever main wrote about them follows and cannot replace that line
+        String enginesLine = call.getHeldOrder().map(order -> order.briefLines() + "\n\n").orElse("");
+        String briefForTheBrain = enginesLine + handover.map(text -> "HANDOVER: the earlier agent of your seat reached its context size and was closed. Its report:\n"
             + text + "\n\nYOUR BRIEF:\n" + brief).orElse(brief);
         try {
             brainProgram = acp;
@@ -1330,23 +1360,22 @@ public class HireTool extends NeutralTool {
      * it has run, whether its gates passed or not, through {@link org.jawata.mcp.learn.ProjectRecord#auditHireEnded} and nothing else. A hire of
      * another seat, a hire with no {@code audit} and a chat the record supplier does not know write nothing; the hire's answer is the same either way.
      */
+    /** The project record of the chat the call serves, as the supplier knows it; null for a chat it does not know. */
+    private org.jawata.mcp.learn.ProjectRecord recordOfTheChat(HireCall call) {
+        return recordOfChat.apply(call.getServing().map(caller -> HireRegistry.shared().rootOf(caller.id())).orElse(null));
+    }
+
     private void writeAuditOfTheHire(RanHire ran) {
-        JsonNode audit = ran.call.getArguments().get("audit");
-        if (!"spec-auditor".equals(ran.hire.getHired()) || audit == null || audit.isNull()) {
+        Optional<org.jawata.mcp.learn.AuditOrder> held = ran.call.getHeldOrder();
+        if (!"spec-auditor".equals(ran.hire.getHired()) || held.isEmpty()) {
             return;
         }
-        org.jawata.mcp.learn.ProjectRecord record = recordOfChat.apply(
-            ran.call.getServing().map(caller -> HireRegistry.shared().rootOf(caller.id())).orElse(null));
+        org.jawata.mcp.learn.ProjectRecord record = recordOfTheChat(ran.call);
         if (record == null) {
             return;
         }
-        org.jawata.mcp.learn.AuditOrder order;
-        try {
-            order = auditOrderOf(audit);
-        } catch (IllegalArgumentException malformed) {
-            return;
-        }
-        record.auditHireEnded(ran.hire.getProposal().plan().value(), ran.hire.getHired(), order, ran.hire.getProposal().outcome().text());
+        // 28i R1.1 P107b: the order composed when the hire started, so the row carries the versions the auditor was handed and not those of the end
+        record.auditHireEnded(ran.hire.getProposal().plan().value(), ran.hire.getHired(), held.get(), ran.hire.getProposal().outcome().text());
     }
 
     private ToolResponse account(RanHire ran) {

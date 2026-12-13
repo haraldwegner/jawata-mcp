@@ -117,8 +117,8 @@ public final class PrincipalGrant {
      */
     public static Optional<String> refuseHire(Mode mode, Optional<Role> hired) {
         return Optional.of(mode).filter(m -> m == Mode.SINGLE).filter(m -> hired.filter(role -> role == Role.REVIEWER).isEmpty())
-            .map(m -> "the mode is Single: main changes code itself, with the shell, and hires only the seats whose role is reviewer, which "
-                + "change none; switch the mode to Team to work the plan through a project manager");
+            .map(m -> "the mode is Single: in Single, main works alone and hires only reviewers and, on his release word, the release manager; "
+                + "switch the mode to Team to work the plan through a project manager");
     }
 
     /** The tools left out of the list sent in this mode: the shell in Team; none in Single. */

@@ -1124,7 +1124,8 @@ public final class ProjectRecord {
      *
      * @param hireId the id of the hire that ended
      * @param seat   the seat of the hire
-     * @param order  what the hire was ordered to audit
+     * @param order  what the hire was ordered to audit; a composed order ({@link #auditOrder}) gives the row its baseline and audited shas, any other
+     *               order gets the shas of the documents now
      * @param answer the hire's final answer, from which the verdict is read
      * @return applied when an audit row was written, else the reason it was refused
      */
@@ -1146,7 +1147,9 @@ public final class ProjectRecord {
         String checkpoint = order.checkpoint() == null ? "" : order.checkpoint();
         int round = held.nextRound(gate, checkpoint);
         String id = auditId(gate, checkpoint, round);
-        held.recordAudit(new Audit(id, gate, checkpoint, round, Audit.Verdict.readFrom(answer), baselineShaOf(held, gate), auditedShaOf(held, gate),
+        String baselineSha = order.composed() ? order.baselineSha() : baselineShaOf(held, gate);
+        String auditedSha = order.composed() ? order.auditedSha() : auditedShaOf(held, gate);
+        held.recordAudit(new Audit(id, gate, checkpoint, round, Audit.Verdict.readFrom(answer), baselineSha, auditedSha,
             clock.instant(), new Audit.Hired(hireId)));
         changed();
         publish("audit " + id + " of sprint " + held.name() + " recorded");
@@ -1160,9 +1163,13 @@ public final class ProjectRecord {
     /** The SHA-256 of the document an audit of that gate is measured against: the raw document (else the brainstorm) or the spec; empty for a checkpoint. */
     private static String baselineShaOf(Sprint held, Audit.Gate gate) {
         if (gate == Audit.Gate.RAW_SPEC) {
-            return shaOfDocument(held.documents.raw().isEmpty() ? held.phase(Phase.BRAINSTORM).document() : held.documents.raw());
+            return shaOfDocument(rawSpecBaselineDocument(held));
         }
         return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.phase(Phase.SPEC).document()) : "";
+    }
+
+    private static String rawSpecBaselineDocument(Sprint held) {
+        return held.documents.raw().isEmpty() ? held.phase(Phase.BRAINSTORM).document() : held.documents.raw();
     }
 
     /** The SHA-256 of the document an audit of that gate audits: the spec or the plan; empty for a checkpoint. */
@@ -1983,14 +1990,80 @@ public final class ProjectRecord {
     }
 
     /**
-     * The version of the stage's work that its checkpoint audit must have seen. Today it is the empty string: the checkpoint audits recorded so
-     * far hold no sha. P107 gives the stage's commits and changes this one place; every caller that needs the version of a checkpoint asks here.
+     * The version of the stage's work that its checkpoint audit must have seen: the commits of the stage's repositories ({@link StageHeads}). A stage
+     * with no repository, or with one that cannot be read, has the empty version. Every caller that needs the version of a checkpoint asks here.
      *
      * @param stage the stage whose checkpoint is asked about
-     * @return the version the checkpoint audit must have seen, the empty string for now
+     * @return the version the checkpoint audit must have seen, the empty string when the stage has no readable repositories
      */
     private String checkpointVersion(Stage stage) {
-        return "";
+        return StageHeads.versionOf(stage.repositories());
+    }
+
+    /**
+     * Composes the order of a spec-auditor hire for the sprint, gate and checkpoint asked (28i R1.1 P107a): the baseline the audit is measured against
+     * and the version it audits, read from the record, not from anyone's words. Read-only.
+     *
+     * @param asked the sprint, gate and checkpoint asked
+     * @return the composed order, or the sentence that says why the record refuses to compose one
+     */
+    public synchronized AuditOrder.Result auditOrder(AuditOrder asked) {
+        Sprint held = sprints.get(asked.sprint());
+        if (held == null) {
+            return new AuditOrder.Result(null, "audit order refused: the project record holds no sprint " + asked.sprint());
+        }
+        String refusal = auditOrderRefusal(held, asked);
+        if (refusal != null) {
+            return new AuditOrder.Result(null, refusal);
+        }
+        return new AuditOrder.Result(composedOrder(held, asked), "");
+    }
+
+    /**
+     * The sentence that refuses to compose the order of a known sprint, in this order: the plan or the checkpoint is audited against a spec that is
+     * not signed; the spec of the raw to spec gate or the plan of the spec to plan gate has no readable document; the checkpoint is carried by no
+     * stage. Null when none refuses.
+     */
+    private String auditOrderRefusal(Sprint held, AuditOrder asked) {
+        String name = asked.sprint();
+        Audit.Gate gate = asked.gate();
+        if (gate != Audit.Gate.RAW_SPEC && held.phase(Phase.SPEC).signed() == null) {
+            return "the " + (gate == Audit.Gate.SPEC_PLAN ? "plan" : "checkpoint") + " is audited against the signed spec; " + name + "'s spec is not signed";
+        }
+        if (gate == Audit.Gate.RAW_SPEC && shaOfDocument(held.phase(Phase.SPEC).document()).isEmpty()) {
+            return "the spec of " + name + " has no document to audit";
+        }
+        if (gate == Audit.Gate.SPEC_PLAN && shaOfDocument(held.phase(Phase.PLAN).document()).isEmpty()) {
+            return "the plan of " + name + " has no document to audit";
+        }
+        if (gate == Audit.Gate.CHECKPOINT && checkpointStage(held, asked.checkpoint()) == null) {
+            return name + " has no stage with checkpoint " + (asked.checkpoint() == null ? "" : asked.checkpoint());
+        }
+        return null;
+    }
+
+    /** The first stage of the sprint that carries the checkpoint, or null. */
+    private static Stage checkpointStage(Sprint held, String checkpoint) {
+        return held.stages.stream().filter(stage -> checkpoint != null && !checkpoint.isEmpty() && checkpoint.equals(stage.checkpoint())).findFirst().orElse(null);
+    }
+
+    /** The order of a sprint, gate and checkpoint the record does not refuse: the baseline and the audited version read from the record's own readers. */
+    private AuditOrder composedOrder(Sprint held, AuditOrder asked) {
+        String name = asked.sprint();
+        Audit.Gate gate = asked.gate();
+        String spec = held.phase(Phase.SPEC).document();
+        if (gate == Audit.Gate.RAW_SPEC) {
+            String baseline = rawSpecBaselineDocument(held);
+            return new AuditOrder(name, gate, "", baseline, shaOfDocument(baseline), null, spec, shaOfDocument(spec), true);
+        }
+        PhaseEntry.Signed signed = held.phase(Phase.SPEC).signed();
+        if (gate == Audit.Gate.SPEC_PLAN) {
+            String plan = held.phase(Phase.PLAN).document();
+            return new AuditOrder(name, gate, "", spec, signed.sha256(), signed.at(), plan, shaOfDocument(plan), true);
+        }
+        Stage carrier = checkpointStage(held, asked.checkpoint());
+        return new AuditOrder(name, gate, asked.checkpoint(), spec, signed.sha256(), signed.at(), String.join(", ", carrier.repositories()),
+            checkpointVersion(carrier), true);
     }
 
     /**

@@ -33,6 +33,14 @@ final class AuditFixtures {
         record(sprint, Audit.Gate.CHECKPOINT, checkpoint, Audit.Verdict.SIGN_OFF, "", new Audit.Hired("fixture"));
     }
 
+    /**
+     * Records on {@code sprint} a hired SIGN_OFF audit of the checkpoint gate for the checkpoint of that name, with the given audited sha: the
+     * version of the stage's commits the audit saw (28i R1.1 P107a).
+     */
+    static void signOffCheckpoint(Sprint sprint, String checkpoint, String auditedSha) {
+        record(sprint, Audit.Gate.CHECKPOINT, checkpoint, Audit.Verdict.SIGN_OFF, auditedSha, new Audit.Hired("fixture"));
+    }
+
     /** Records one audit on {@code sprint} in the next round of its gate and checkpoint. */
     static void record(Sprint sprint, Audit.Gate gate, String checkpoint, Audit.Verdict verdict, String auditedSha, Audit.Source source) {
         record(sprint, gate, checkpoint, verdict, "", auditedSha, source);
@@ -44,6 +52,19 @@ final class AuditFixtures {
         int round = sprint.nextRound(gate, checkpoint);
         String id = gate + ":" + checkpoint + "#" + round;
         sprint.recordAudit(new Audit(id, gate, checkpoint, round, verdict, baselineSha, auditedSha, AUDITED_AT, source));
+    }
+
+    /** Runs git with the arguments in the folder (author and committer set, no signing) and answers its trimmed output; throws when git ends with a code other than 0. */
+    static String git(Path folder, String... arguments) throws java.io.IOException, InterruptedException {
+        java.util.List<String> command = new java.util.ArrayList<>(java.util.List.of("git", "-C", folder.toString(), "-c", "user.name=t", "-c",
+            "user.email=t@t", "-c", "commit.gpgsign=false"));
+        command.addAll(java.util.List.of(arguments));
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+        if (process.waitFor() != 0) {
+            throw new java.io.IOException("git " + String.join(" ", arguments) + ": " + output);
+        }
+        return output;
     }
 
     /** The SHA-256 (hex) of the file's bytes, or the empty string for no document or one that cannot be read. */

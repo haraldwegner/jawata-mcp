@@ -120,6 +120,50 @@ class PrincipalGrantTest {
         }
     }
 
+    /** P108: the refusal of Single, whole, as the spec D22, the chat's tooltip and main's seat text word the rule. */
+    private static final String SINGLE_HIRE_REFUSAL = "the mode is Single: in Single, main works alone and hires only reviewers and, on his release word, the release manager; "
+        + "switch the mode to Team to work the plan through a project manager";
+
+    @Test
+    @DisplayName("P108 (1): the refusal of Single for a lead, the project manager's role, is exactly the sentence that names the release manager")
+    void singleRefusesALeadWithTheWholeRuleSentence() {
+        assertEquals(Optional.of(SINGLE_HIRE_REFUSAL), PrincipalGrant.refuseHire(Mode.SINGLE, Optional.of(SeatTree.Role.LEAD)));
+    }
+
+    @Test
+    @DisplayName("P108 (2): the refusal of Single for a worker and for a seat of no known role is the same sentence")
+    void singleRefusesAWorkerAndASeatOfNoRoleWithTheSameSentence() {
+        assertAll(
+            () -> assertEquals(Optional.of(SINGLE_HIRE_REFUSAL), PrincipalGrant.refuseHire(Mode.SINGLE, Optional.of(SeatTree.Role.WORKER)), "a worker"),
+            () -> assertEquals(Optional.of(SINGLE_HIRE_REFUSAL), PrincipalGrant.refuseHire(Mode.SINGLE, Optional.empty()), "a seat of no known role"));
+    }
+
+    @Test
+    @DisplayName("P108 (3): controls, Single does not refuse a reviewer and Team refuses no role at all")
+    void singleLetsAReviewerThroughAndTeamRefusesNothing() {
+        assertAll(
+            () -> assertEquals(Optional.empty(), PrincipalGrant.refuseHire(Mode.SINGLE, Optional.of(SeatTree.Role.REVIEWER)), "Single refused a reviewer"),
+            () -> assertEquals(Optional.empty(), PrincipalGrant.refuseHire(Mode.TEAM, Optional.of(SeatTree.Role.REVIEWER)), "Team refused a reviewer"),
+            () -> assertEquals(Optional.empty(), PrincipalGrant.refuseHire(Mode.TEAM, Optional.of(SeatTree.Role.LEAD)), "Team refused a lead"),
+            () -> assertEquals(Optional.empty(), PrincipalGrant.refuseHire(Mode.TEAM, Optional.of(SeatTree.Role.WORKER)), "Team refused a worker"),
+            () -> assertEquals(Optional.empty(), PrincipalGrant.refuseHire(Mode.TEAM, Optional.empty()), "Team refused a seat of no known role"));
+    }
+
+    @Test
+    @DisplayName("P108 (5): through the key set to Single the refusal of a lead is the same sentence, so the dispatcher's two entry points agree")
+    void theKeyRefusesALeadWithTheSameSentenceAsTheMode() {
+        String key = "principal-p108-refuse-hire";
+        try {
+            PrincipalGrant.set(key, Mode.SINGLE);
+
+            assertAll(
+                () -> assertEquals(Optional.of(SINGLE_HIRE_REFUSAL), PrincipalGrant.refuseHire(key, Optional.of(SeatTree.Role.LEAD))),
+                () -> assertEquals(PrincipalGrant.refuseHire(Mode.SINGLE, Optional.of(SeatTree.Role.LEAD)), PrincipalGrant.refuseHire(key, Optional.of(SeatTree.Role.LEAD))));
+        } finally {
+            PrincipalGrant.remove(key);
+        }
+    }
+
     @Test
     @DisplayName("the tools hidden by mode: Team hides the shell, Single hides none, and the key's answer is the mode's")
     void hiddenByModeAnswersTheTeamAndSingleSets() {

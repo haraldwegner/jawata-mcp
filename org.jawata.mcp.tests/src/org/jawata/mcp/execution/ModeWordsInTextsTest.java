@@ -101,6 +101,71 @@ class ModeWordsInTextsTest {
     }
 
     @Test
+    @DisplayName("P108 (4): the hire refusal of the Single mode holds the whole rule phrase, main works alone and hires only reviewers and, on his release word, the release manager, and neither the old words nor autocontinue")
+    void theSingleHireRefusalHoldsTheWholeRulePhrase() {
+        String text = PrincipalGrant.refuseHire(Mode.SINGLE, Optional.of(SeatTree.Role.LEAD)).orElseThrow();
+
+        assertTrue(text.contains("in Single, main works alone and hires only reviewers and, on his release word, the release manager"), text);
+        assertTrue(text.contains("switch the mode to Team"), text);
+        assertFalse(text.contains("main changes code itself, with the shell"), "the text still holds the old words: " + text);
+        assertFalse(text.toLowerCase(Locale.ROOT).contains("autocontinue"), "the text still names autocontinue: " + text);
+    }
+
+    @Test
+    @DisplayName("P108 (8): the refused hire of a project-manager-like seat in Single answers HIRE_NOT_ALLOWED whose message holds the whole rule phrase")
+    void theRefusedHireMessageHoldsTheWholeRulePhrase(@TempDir Path dir) throws Exception {
+        ToolResponse refused = refusedDeveloperHireInSingle(dir);
+
+        assertFalse(refused.isSuccess(), "the developer was hired in Single");
+        assertEquals("HIRE_NOT_ALLOWED", refused.getError().getCode(), String.valueOf(refused.getError().getMessage()));
+        assertTrue(refused.getError().getMessage().contains("in Single, main works alone and hires only reviewers and, on his release word, the release manager"),
+            refused.getError().getMessage());
+    }
+
+    @Test
+    @DisplayName("P108 (9): the hint of that refusal is exactly the sentence that names the reviewers and the release manager, and holds no autocontinue")
+    void theRefusedHireHintIsTheWholeRuleSentence(@TempDir Path dir) throws Exception {
+        ToolResponse refused = refusedDeveloperHireInSingle(dir);
+
+        assertFalse(refused.isSuccess(), "the developer was hired in Single");
+        String hint = refused.getError().getHint();
+        assertEquals("in Single, main hires only reviewers and, on his release word, the release manager: hire one of those (a reviewer's role is in the seat tree), "
+            + "or switch the mode to Team to hire the project manager", hint);
+        assertTrue(hint.contains("the release manager"), hint);
+        assertFalse(hint.toLowerCase(Locale.ROOT).contains("autocontinue"), "the hint still names autocontinue: " + hint);
+    }
+
+    /** The hire of the developer seat by main in Single, as AR9 (3) drives it; the answer is the refusal. */
+    private static ToolResponse refusedDeveloperHireInSingle(Path dir) throws Exception {
+        String key = "mode-words-p108-" + System.nanoTime();
+        HireRegistry.shared().speaksFor(key, "mode-words-p108-chat-" + System.nanoTime());
+        PrincipalGrant.set(key, Mode.SINGLE);
+        H2ExperienceStore store = H2ExperienceStore.openMemory();
+        try {
+            ToolRegistry gates = new ToolRegistry();
+            gates.register(new FilesTool());
+            EngineSettings held = name -> SettingKeys.SEATS_BRAINS.name().equals(name) ? Optional.of("developer=claude-code/claude-sonnet-5")
+                : HireTool.BRAINS_SETTING.equals(name) ? Optional.of("{\"claude-code\":{\"vendor\":\"anthropic\",\"model\":\"claude-sonnet-5\"}}") : Optional.empty();
+            LearnerEventStore events = new LearnerEventStore(store);
+            HireTool tool = new HireTool(HostProcesses.system(), new RuntimeArtifactStore(dir.resolve("artifacts")), new PlanLedger(), () -> events,
+                () -> gates, () -> new SelfEndpoint("http://127.0.0.1:1/mcp", "test-token"), () -> null, () -> held, null, () -> null);
+            Path seat = dir.resolve("developer.md");
+            Files.writeString(seat, "---\nname: developer\nbrain: claude-code\nmodel: claude-sonnet-5\nkind: code\neffort: medium\ntools: [inspect]\ngates: []\n"
+                + "ttl_secs: 900\nmax_iterations: 1\ncost_budget_usd: 2.0\nmax_tool_steps: 80\n---\nYou are the developer seat.\n");
+            ObjectNode arguments = JSON.createObjectNode().put("hirer", "main").put("seat", "developer").put("seatFile", seat.toString())
+                .put("brief", "INSTRUCTION 1\nTOOL: organize_imports\nARGUMENTS: {\"filePath\":\"src/A.java\"}\n").put("task", "tidying")
+                .put("workingDirectory", dir.toString());
+            arguments.set("steps", JSON.createArrayNode().add(JSON.createObjectNode().put("tool", "files")
+                .set("arguments", JSON.createObjectNode().put("action", "search").put("folder", dir.toString()).put("glob", "developer.md").put("pattern", "developer"))));
+
+            return CallerIdentity.supplied(key).speaking(() -> tool.execute(arguments));
+        } finally {
+            PrincipalGrant.remove(key);
+            store.close();
+        }
+    }
+
+    @Test
     @DisplayName("AR9 (4): the report of a turn that ends with a step open and no run going on says the mode is Single and to switch the mode to Team, and holds no autocontinue")
     void theTurnReportNamesTheMode() {
         TurnBoundary boundary = new TurnBoundary(session -> List.of(new StepLedger.Pending("plan-mode-words", 0, "compile_workspace")), new AttemptLedger());
