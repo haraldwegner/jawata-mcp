@@ -1,6 +1,8 @@
 package org.jawata.mcp.learn;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -71,9 +73,22 @@ public final class ProjectSnapshot {
             ArrayNode releases = snapshot.putArray("releases");
             ArrayNode waiting = snapshot.putArray("waitingForYou");
             ArrayNode closed = snapshot.putArray("closed");
+            List<Sprint> foundSprints = new ArrayList<>();
             for (Sprint sprint : record.sprints()) {
+                if (sprint.standing() == Sprint.Standing.FOUND) {
+                    foundSprints.add(sprint);
+                    continue;
+                }
                 ObjectNode shown = sprints.addObject();
                 shown.put("name", sprint.name());
+                shown.put("standing", sprint.standing().name().toLowerCase(Locale.ROOT));
+                shown.put("cutFrom", sprint.cutFrom());
+                ArrayNode unread = shown.putArray("unread");
+                sprint.unread().forEach(unread::add);
+                if (sprint.standing() != Sprint.Standing.CLOSED) {
+                    ArrayNode audits = shown.putArray("audits");
+                    sprint.audits().forEach(audit -> auditRow(audits.addObject(), audit));
+                }
                 ArrayNode phases = shown.putArray("phases");
                 for (Phase phase : Phase.values()) {
                     PhaseEntry entry = sprint.phase(phase);
@@ -105,11 +120,12 @@ public final class ProjectSnapshot {
             } else {
                 snapshot.putNull("releaseWordBindsTo");
             }
-            List<PlanId> loose = record.notAttached();
+            // What is not in the record yet: the sprints found in the plans folder and not imported. The loose plans of the ledger are no longer drawn.
             ObjectNode notYet = snapshot.putObject("notInTheRecordYet");
-            notYet.put("count", loose.size());
-            ArrayNode looseRows = notYet.putArray("plans");
-            loose.forEach(id -> planRow(looseRows.addObject(), record, held, id));
+            notYet.put("count", foundSprints.size());
+            notYet.putArray("plans");
+            ArrayNode foundRows = notYet.putArray("sprints");
+            foundSprints.forEach(sprint -> foundRow(foundRows.addObject(), record, held, sprint));
             // The run: the chat that runs (null when none), paused or not, Team or Single.
             ObjectNode runNode = snapshot.putObject("run");
             if (run.chat() == null) {
@@ -154,6 +170,49 @@ public final class ProjectSnapshot {
         shown.set("plans", plans);
         shown.put("allPassed", progress.allPassed());
         return shown;
+    }
+
+    /** One audit: its identity, its verdict, the shas it saw, whether it counts, and where it comes from (a hire, or a file and when he signed it). */
+    private static void auditRow(ObjectNode row, Audit audit) {
+        row.put("id", audit.id()).put("gate", audit.gate().name()).put("checkpoint", audit.checkpoint()).put("round", audit.round());
+        row.put("verdict", audit.verdict().name());
+        switch (audit.source()) {
+            case Audit.Hired hired -> {
+                row.put("kind", "hire").put("hireId", hired.hireId());
+                row.putNull("file");
+                row.putNull("signedAt");
+            }
+            case Audit.Imported imported -> {
+                row.put("kind", "imported");
+                row.putNull("hireId");
+                row.put("file", imported.file());
+                if (imported.signedAt() == null) {
+                    row.putNull("signedAt");
+                } else {
+                    row.put("signedAt", imported.signedAt().toString());
+                }
+            }
+        }
+        row.put("baseline", audit.baselineSha()).put("audited", audit.auditedSha()).put("counts", audit.counts());
+    }
+
+    /** One sprint found in the plans folder and not yet imported: its name, its five documents, its stages counted, its progress and its unread names. */
+    private static void foundRow(ObjectNode row, ProjectRecord record, Map<PlanId, PlanLedger.PlanView> held, Sprint sprint) {
+        row.put("name", sprint.name());
+        ProjectRecord.Documents documents = sprint.documents();
+        row.putObject("documents").put("raw", documents.raw()).put("brainstorm", documents.brainstorm()).put("spec", documents.spec())
+            .put("plan", documents.plan()).put("design", documents.design());
+        int entered = 0;
+        int passed = 0;
+        for (Stage stage : sprint.stages()) {
+            StageProgress progress = StageProgress.of(record.plansUnder(sprint.name(), stage.id()), held);
+            entered += progress.entered();
+            passed += progress.passed();
+        }
+        row.put("stageCount", sprint.stages().size());
+        row.putObject("progress").put("entered", entered).put("passed", passed);
+        ArrayNode unread = row.putArray("unread");
+        sprint.unread().forEach(unread::add);
     }
 
     /** One plan: its id, its name, how many of its checks passed of those entered. */

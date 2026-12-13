@@ -204,16 +204,229 @@ class ProjectSnapshotTest {
     }
 
     @Test
-    @DisplayName("two plans that hang under no stage give notInTheRecordYet a count of 2 and their ids")
+    @DisplayName("P6: two plans that hang under no stage give notInTheRecordYet a count of 0 (no found sprint) and no plan rows")
     void twoPlansNotAttached() {
         ProjectRecord record = ProjectRecord.inMemory();
-        PlanId first = planOf(record, "one", 1, 0);
-        PlanId second = planOf(record, "two", 1, 0);
+        planOf(record, "one", 1, 0);
+        planOf(record, "two", 1, 0);
 
         JsonNode snapshot = ProjectSnapshot.of(record);
 
-        assertEquals(2, snapshot.path("notInTheRecordYet").path("count").asInt());
-        assertEquals(List.of(first.value(), second.value()), snapshot.path("notInTheRecordYet").path("plans").findValuesAsText("id"));
+        assertEquals(0, snapshot.path("notInTheRecordYet").path("count").asInt());
+        assertTrue(snapshot.path("notInTheRecordYet").path("plans").isArray() && snapshot.path("notInTheRecordYet").path("plans").isEmpty());
+    }
+
+    private static final java.time.Instant AT = java.time.Instant.parse("2026-12-10T09:00:00Z");
+
+    /** A record whose clock stands at {@link #AT}, so that the time of a sign-off is known. */
+    private static ProjectRecord clockedRecord() {
+        PlanLedger ledger = new PlanLedger();
+        return new ProjectRecord(ledger, ledger.getPlanRecordFile(), java.time.Clock.fixed(AT, java.time.ZoneOffset.UTC));
+    }
+
+    private String writtenFile(String name, String text) throws IOException {
+        Path path = scratch.resolve(name);
+        Files.writeString(path, text);
+        return path.toString();
+    }
+
+    private static ProjectRecord.FoundStage foundStage(String id, boolean releaseAdvice) {
+        return new ProjectRecord.FoundStage(id, "", "title " + id, "found", "", releaseAdvice, releaseAdvice ? "the person sees it" : "", List.of());
+    }
+
+    private static JsonNode sprintNamed(JsonNode snapshot, String name) {
+        for (JsonNode sprint : snapshot.path("sprints")) {
+            if (sprint.path("name").asText().equals(name)) {
+                return sprint;
+            }
+        }
+        throw new AssertionError("no sprint " + name + " in " + snapshot.path("sprints"));
+    }
+
+    @Test
+    @DisplayName("P6 D12: 58 plans of the ledger that hang under no stage give notInTheRecordYet.plans as an empty array and a count of 0")
+    void theLoosePlansOfTheLedgerAreNoLongerDrawn() {
+        ProjectRecord record = ProjectRecord.inMemory();
+        for (int plan = 0; plan < 58; plan++) {
+            planOf(record, "loose " + plan, 1, 0);
+        }
+        assertEquals(58, record.notAttached().size());
+
+        JsonNode notYet = ProjectSnapshot.of(record).path("notInTheRecordYet");
+
+        assertEquals(0, notYet.path("count").asInt());
+        assertTrue(notYet.path("plans").isArray() && notYet.path("plans").isEmpty(), notYet.toString());
+        assertTrue(notYet.path("sprints").isArray() && notYet.path("sprints").isEmpty(), notYet.toString());
+    }
+
+    @Test
+    @DisplayName("P6: an open sprint made with addSprint shows standing open, cutFrom empty and unread []; one cut from a start-up document shows its path")
+    void anOpenSprintShowsItsStandingItsCutFromAndItsUnread() throws IOException {
+        ProjectRecord record = ProjectRecord.inMemory();
+        Path plans = Files.createDirectory(scratch.resolve("plans"));
+        record.addSprint("28k");
+        record.addSprint("28m", plans, "/plans/startup-28m.md");
+
+        JsonNode snapshot = ProjectSnapshot.of(record);
+
+        JsonNode plain = sprintNamed(snapshot, "28k");
+        assertEquals("open", plain.path("standing").asText());
+        assertTrue(plain.has("cutFrom") && plain.path("cutFrom").isTextual() && plain.path("cutFrom").asText().isEmpty(), plain.toString());
+        assertTrue(plain.path("unread").isArray() && plain.path("unread").isEmpty(), plain.toString());
+        JsonNode cut = sprintNamed(snapshot, "28m");
+        assertEquals("open", cut.path("standing").asText());
+        assertEquals("/plans/startup-28m.md", cut.path("cutFrom").asText());
+    }
+
+    @Test
+    @DisplayName("P6: a found sprint is not in sprints[]; it is under notInTheRecordYet.sprints with its documents, stage count, progress and unread, and holds no release row")
+    void aFoundSprintIsOnlyUnderNotInTheRecordYet() throws IOException {
+        ProjectRecord record = clockedRecord();
+        String audit = writtenFile("a1.md", "VERDICT: REFUSE");
+        ProjectRecord.Documents documents = new ProjectRecord.Documents("raw.md", "brainstorm.md", "spec.md", "plan.md", "design.md");
+        assertTrue(record.found("28k", documents, List.of(foundStage("1.1", true), foundStage("1.2", true)),
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of("notes.txt", "x.bin")).applied());
+
+        JsonNode snapshot = ProjectSnapshot.of(record);
+
+        assertTrue(snapshot.path("sprints").isArray() && snapshot.path("sprints").isEmpty(), snapshot.path("sprints").toString());
+        JsonNode notYet = snapshot.path("notInTheRecordYet");
+        assertEquals(1, notYet.path("count").asInt());
+        assertTrue(notYet.path("plans").isArray() && notYet.path("plans").isEmpty());
+        assertEquals(1, notYet.path("sprints").size());
+        JsonNode found = notYet.path("sprints").get(0);
+        assertEquals("28k", found.path("name").asText());
+        assertEquals("raw.md", found.path("documents").path("raw").asText());
+        assertEquals("brainstorm.md", found.path("documents").path("brainstorm").asText());
+        assertEquals("spec.md", found.path("documents").path("spec").asText());
+        assertEquals("plan.md", found.path("documents").path("plan").asText());
+        assertEquals("design.md", found.path("documents").path("design").asText());
+        assertEquals(2, found.path("stageCount").asInt());
+        assertEquals(0, found.path("progress").path("entered").asInt());
+        assertEquals(0, found.path("progress").path("passed").asInt());
+        assertEquals(2, found.path("unread").size());
+        assertEquals("notes.txt", found.path("unread").get(0).asText());
+        assertEquals("x.bin", found.path("unread").get(1).asText());
+        assertTrue(snapshot.path("releases").isEmpty() && snapshot.path("waitingForYou").isEmpty() && snapshot.path("closed").isEmpty(), snapshot.toString());
+    }
+
+    @Test
+    @DisplayName("P6: the progress of a found sprint is the sum over its stages of the checks entered and passed of the plans under them")
+    void aFoundSprintCountsTheProgressOfItsPlans() {
+        ProjectRecord record = clockedRecord();
+        assertTrue(record.found("28k", ProjectRecord.Documents.none(), List.of(foundStage("1.1", false), foundStage("1.2", false)), List.of(), List.of(),
+            List.of()).applied());
+        assertTrue(record.attach(planOf(record, "first", 4, 2), "28k", "1.1"));
+        assertTrue(record.attach(planOf(record, "second", 3, 3), "28k", "1.2"));
+
+        JsonNode progress = ProjectSnapshot.of(record).path("notInTheRecordYet").path("sprints").get(0).path("progress");
+
+        assertEquals(7, progress.path("entered").asInt());
+        assertEquals(5, progress.path("passed").asInt());
+    }
+
+    @Test
+    @DisplayName("P6: import_sprint moves the sprint into sprints[] as imported with an unsigned imported audit row; sign_import opens it and signs the row")
+    void anImportedSprintShowsItsImportedAuditUntilItIsSigned() throws IOException {
+        ProjectRecord record = clockedRecord();
+        String audit = writtenFile("a1.md", "VERDICT: SIGN-OFF");
+        assertTrue(record.found("28k", ProjectRecord.Documents.none(), List.of(foundStage("1.1", false)),
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of()).applied());
+        assertTrue(record.importSprint(Channel.HOST, "28k").applied());
+
+        JsonNode imported = ProjectSnapshot.of(record);
+
+        assertEquals(0, imported.path("notInTheRecordYet").path("count").asInt());
+        assertTrue(imported.path("notInTheRecordYet").path("sprints").isEmpty());
+        JsonNode sprint = sprintNamed(imported, "28k");
+        assertEquals("imported", sprint.path("standing").asText());
+        JsonNode row = sprint.path("audits").get(0);
+        assertEquals("imported", row.path("kind").asText());
+        assertEquals(audit, row.path("file").asText());
+        assertTrue(row.has("hireId") && row.path("hireId").isNull(), row.toString());
+        assertTrue(row.has("counts") && !row.path("counts").asBoolean(true), row.toString());
+        assertTrue(row.has("signedAt") && row.path("signedAt").isNull(), row.toString());
+
+        assertTrue(record.signImport(Channel.HOST, "28k").applied());
+        JsonNode signed = sprintNamed(ProjectSnapshot.of(record), "28k");
+
+        assertEquals("open", signed.path("standing").asText());
+        JsonNode signedRow = signed.path("audits").get(0);
+        assertEquals("SIGN_OFF", signedRow.path("verdict").asText());
+        assertTrue(signedRow.path("counts").asBoolean(), signedRow.toString());
+        assertEquals(AT.toString(), signedRow.path("signedAt").asText());
+    }
+
+    @Test
+    @DisplayName("P6: a hired audit row shows kind hire, the hire id, file null, signedAt null, counts true and the fields the record holds")
+    void aHiredAuditShowsItsHire() throws IOException {
+        ProjectRecord record = ProjectRecord.inMemory();
+        Path plans = Files.createDirectory(scratch.resolve("plans"));
+        ProjectRecord.Sprint sprint = record.addSprint("28k", plans, null);
+        Files.writeString(Path.of(sprint.documents().brainstorm()), "the brainstorm of 28k");
+        Files.writeString(Path.of(sprint.documents().spec()), "the spec of 28k");
+        assertTrue(record.auditHireEnded("hire-7", "spec-auditor", new AuditOrder("28k", Audit.Gate.RAW_SPEC, ""), "The spec holds.\nVERDICT: REFUSE\n").applied());
+        Audit held = sprint.audits().get(0);
+
+        JsonNode row = sprintNamed(ProjectSnapshot.of(record), "28k").path("audits").get(0);
+
+        assertEquals("hire", row.path("kind").asText());
+        assertEquals("hire-7", row.path("hireId").asText());
+        assertTrue(row.has("file") && row.path("file").isNull(), row.toString());
+        assertTrue(row.has("signedAt") && row.path("signedAt").isNull(), row.toString());
+        assertTrue(row.path("counts").asBoolean(), row.toString());
+        assertEquals(held.id(), row.path("id").asText());
+        assertEquals("RAW_SPEC", row.path("gate").asText());
+        assertEquals(held.checkpoint(), row.path("checkpoint").asText());
+        assertEquals(held.round(), row.path("round").asInt());
+        assertEquals("REFUSE", row.path("verdict").asText());
+        assertEquals(held.baselineSha(), row.path("baseline").asText());
+        assertEquals(held.auditedSha(), row.path("audited").asText());
+    }
+
+    @Test
+    @DisplayName("P6: a closed sprint shows standing closed and its unread names but no audits key; another sprint's audits are unaffected")
+    void aClosedSprintHasNoAuditsKey() throws IOException {
+        ProjectRecord record = clockedRecord();
+        String audit = writtenFile("a1.md", "VERDICT: SIGN-OFF");
+        assertTrue(record.found("28m", ProjectRecord.Documents.none(), List.of(), List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)),
+            List.of(), List.of("notes.txt")).applied());
+        assertTrue(record.found("28n", ProjectRecord.Documents.none(), List.of(), List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)),
+            List.of(), List.of()).applied());
+        assertTrue(record.importSprint(Channel.HOST, "28m").applied());
+        assertTrue(record.importSprint(Channel.HOST, "28n").applied());
+        assertTrue(record.closeSprint(Channel.HOST, "28m").applied());
+        assertEquals(1, record.sprint("28m").orElseThrow().audits().size());
+
+        JsonNode snapshot = ProjectSnapshot.of(record);
+
+        JsonNode closed = sprintNamed(snapshot, "28m");
+        assertEquals("closed", closed.path("standing").asText());
+        assertFalse(closed.has("audits"), closed.toString());
+        assertEquals("notes.txt", closed.path("unread").get(0).asText());
+        JsonNode other = sprintNamed(snapshot, "28n");
+        assertEquals(1, other.path("audits").size());
+        assertEquals("imported", other.path("standing").asText());
+    }
+
+    @Test
+    @DisplayName("P6: the phases of a shown sprint still carry the worked-out state and document of sprint.phase(phase)")
+    void thePhasesCarryTheWorkedOutState() throws IOException {
+        ProjectRecord record = ProjectRecord.inMemory();
+        Path plans = Files.createDirectory(scratch.resolve("plans"));
+        ProjectRecord.Sprint sprint = record.addSprint("28k", plans, null);
+        Files.writeString(Path.of(sprint.documents().spec()), "the spec of 28k, written by now");
+
+        JsonNode phases = sprintNamed(ProjectSnapshot.of(record), "28k").path("phases");
+
+        assertEquals(ProjectRecord.Phase.values().length, phases.size());
+        for (int at = 0; at < phases.size(); at++) {
+            ProjectRecord.PhaseEntry entry = sprint.phase(ProjectRecord.Phase.values()[at]);
+            assertEquals(ProjectRecord.Phase.values()[at].name(), phases.get(at).path("phase").asText());
+            assertEquals(entry.state().name(), phases.get(at).path("state").asText());
+            assertEquals(entry.document(), phases.get(at).path("document").asText());
+        }
+        assertEquals("IN_PROGRESS", phases.get(ProjectRecord.Phase.SPEC.ordinal()).path("state").asText());
     }
 
     @Test
