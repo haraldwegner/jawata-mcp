@@ -94,11 +94,17 @@ public final class ProjectSnapshot {
                     PhaseEntry entry = sprint.phase(phase);
                     ObjectNode phaseRow = phases.addObject();
                     phaseRow.put("phase", phase.name()).put("state", entry.state().name()).put("document", entry.document());
+                    phaseRow.put("documentMissing", documentMissing(entry.document()));
                     Optional<AuditDisplay> audit = record.phaseAudit(sprint.name(), phase);
                     if (audit.isPresent()) {
                         writeAudit(phaseRow.putObject("audit"), audit.get());
                         phaseRow.put("lock", record.phaseLock(sprint.name(), phase).orElse(null));
                     }
+                }
+                if (sprint.standing() != Sprint.Standing.CLOSED && sprint.waitsForHim().isPresent()) {
+                    boolean spec = sprint.phase(Phase.SPEC).state() == ProjectRecord.PhaseState.IN_PROGRESS;
+                    waiting.addObject().put("kind", spec ? "signOff" : "approvePlan").put("sprint", sprint.name())
+                        .put("phase", spec ? Phase.SPEC.name() : Phase.PLAN.name());
                 }
                 ArrayNode stages = shown.putArray("stages");
                 for (Stage stage : sprint.stages()) {
@@ -109,6 +115,7 @@ public final class ProjectSnapshot {
                         ObjectNode row = releases.addObject().put("sprint", sprint.name()).put("stage", stage.id());
                         boolean ordered = record.released(sprint.name(), stage.id());
                         row.put("state", ordered ? "ordered" : stageClosed ? "ready" : "waiting");
+                        row.put("kind", "release");
                         if (!ordered && stageClosed) {
                             waiting.add(row.deepCopy());
                         }
@@ -148,6 +155,18 @@ public final class ProjectSnapshot {
                 shown.put("channel", entry.channel()).put("at", entry.at().toString()).put("hash", entry.hash());
             }
             return snapshot;
+        }
+    }
+
+    /** True when the phase names a document (not empty) and that file is not on disk. */
+    private static boolean documentMissing(String document) {
+        if (document.isEmpty()) {
+            return false;
+        }
+        try {
+            return !java.nio.file.Files.exists(java.nio.file.Path.of(document));
+        } catch (RuntimeException unparsable) {
+            return true;
         }
     }
 
