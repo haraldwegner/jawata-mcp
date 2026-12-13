@@ -226,6 +226,13 @@ public class PlanRecordFile {
             for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
                 importedSignOffs.addObject().put("phase", signOff.phase().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
             }
+            if (!sprint.overrides().isEmpty()) {
+                ArrayNode overrides = stored.putArray("overrides");
+                for (ProjectRecord.Override given : sprint.overrides()) {
+                    overrides.addObject().put("gate", given.step().gate().name()).put("checkpoint", given.step().checkpoint()).put("version", given.version())
+                        .put("at", given.at().toString()).put("how", given.how().name()).put("words", given.words());
+                }
+            }
         }
         List<ProjectRecord.CommandEntry> applied = shaped.history();
         if (!applied.isEmpty()) {
@@ -292,6 +299,24 @@ public class PlanRecordFile {
                 row.path("auditedSha").asText(""), Instant.parse(row.path("at").asText()), held));
         }
         return audits;
+    }
+
+    /**
+     * The overrides of a stored sprint (28i R1.1 P105), in order; none when the node is absent or no array (a file with no override, which never
+     * writes the key). A row with an unknown gate, an unknown how or a time that cannot be parsed fails the read strictly, as an unknown audit gate
+     * does: the caller's catch moves the file aside.
+     */
+    private static List<ProjectRecord.Override> overridesOf(JsonNode array) {
+        List<ProjectRecord.Override> overrides = new ArrayList<>();
+        if (!array.isArray()) {
+            return overrides;
+        }
+        for (JsonNode row : array) {
+            overrides.add(new ProjectRecord.Override(new ProjectRecord.AuditStep(Audit.Gate.valueOf(row.path("gate").asText()), row.path("checkpoint").asText("")),
+                row.path("version").asText(""), Instant.parse(row.path("at").asText()), ReleaseOrder.How.valueOf(row.path("how").asText()),
+                row.path("words").asText("")));
+        }
+        return overrides;
     }
 
     /**
@@ -382,6 +407,7 @@ public class PlanRecordFile {
                 sprint.restoreAudits(auditsOf(stored.path("audits")));
                 sprint.holdUnread(stored.path("unread").isArray() ? textsOf(stored.path("unread")) : List.of());
                 sprint.holdImportedSignOffs(importedSignOffsOf(stored.path("importedSignOffs")));
+                sprint.restoreOverrides(overridesOf(stored.path("overrides")));
             }
             for (String[] attachment : attachments) {
                 into.attach(new PlanId(attachment[2]), attachment[0], attachment[1]);

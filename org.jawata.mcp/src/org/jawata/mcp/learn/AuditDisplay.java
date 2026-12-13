@@ -29,7 +29,7 @@ public record AuditDisplay(State state, String text, String against, String file
         importedUnsigned,
         /** An imported audit that he has signed. */
         imported,
-        /** He overrode the step; nothing produces it before his override exists (P105). */
+        /** He overrode the step on the version now (P105): his override is read before any audit, and the step is open whatever the audits say. */
         overridden
     }
 }

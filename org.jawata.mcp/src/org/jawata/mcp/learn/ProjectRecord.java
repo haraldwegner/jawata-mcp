@@ -175,6 +175,19 @@ public final class ProjectRecord {
         }
     }
 
+    /**
+     * His override of one step's audit lock (28i R1.1 P105): he let the step go on without a counting audit of the version it was given on.
+     * It is held on the sprint, not in the command history, because a step with no audit has no audit row to carry it.
+     *
+     * @param step    the step whose lock he overrode
+     * @param version the SHA-256 of the document the step would sign or approve then, the empty string when it had none; the override holds for that version only
+     * @param at      when he overrode it
+     * @param how     how he gave it: the view's button or the typed word
+     * @param words   the question he confirmed, or the words he typed
+     */
+    public record Override(AuditStep step, String version, Instant at, ReleaseOrder.How how, String words) {
+    }
+
     private final PlanLedger ledger;
     private final PlanRecordFile file;
     private final Clock clock;
@@ -457,6 +470,7 @@ public final class ProjectRecord {
         private final List<Audit> audits = new ArrayList<>();
         private final List<ImportedSignOff> importedSignOffs = new ArrayList<>();
         private final List<String> unread = new ArrayList<>();
+        private final List<Override> overrides = new ArrayList<>();
 
         Sprint(String name) {
             this.name = name;
@@ -820,6 +834,21 @@ public final class ProjectRecord {
             }
         }
 
+        /** His overrides of this sprint's audit locks, in the order given. */
+        public List<Override> overrides() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(overrides);
+            }
+        }
+
+        /** Replaces the overrides with what the file held; it saves nothing. The file's reader is the only production caller. */
+        void restoreOverrides(List<Override> held) {
+            synchronized (ProjectRecord.this) {
+                overrides.clear();
+                overrides.addAll(held);
+            }
+        }
+
         /** Marks the phase DONE and keeps the version he signed: the SHA-256 of the document's bytes and the time of the sign-off. */
         void signOff(Phase phase, String document, String sha256) {
             phases.put(phase, new ProjectRecord.PhaseEntry(document, PhaseState.DONE, new ProjectRecord.PhaseEntry.Signed(sha256, clock.instant())));
@@ -884,34 +913,39 @@ public final class ProjectRecord {
         /**
          * What {@link #read} found: the state word of the step's latest audit and that audit, empty when the step has none.
          *
-         * @param state the state word
-         * @param audit the latest audit of the step's gate and checkpoint, or empty
+         * @param state    the state word
+         * @param audit    the latest audit of the step's gate and checkpoint, or empty
+         * @param override his override of the step on the version read, or empty
          */
-        private record Reading(AuditDisplay.State state, Optional<Audit> audit) {
+        private record Reading(AuditDisplay.State state, Optional<Audit> audit, Optional<Override> override) {
         }
 
         /**
-         * The one rule of what the latest audit of a step is, in this order: no audit is missing; an imported audit he has not signed is importedUnsigned;
+         * The one rule of what the latest audit of a step is, in this order: his override of the step on {@code version} is overridden, whatever the audits say; no audit is missing; an imported audit he has not signed is importedUnsigned;
          * a verdict NONE is missing; a REFUSE is refused; a SIGN_OFF on another version than {@code version} is otherVersion; a SIGN_OFF on it is imported
          * for an imported audit and signed for a hired one. The lock sentences and the display are both derived from this reading.
          */
         private Reading read(AuditStep step, String version) {
             Optional<Audit> latest = auditFor(step.gate(), step.checkpoint());
+            String now = version == null ? "" : version;
+            Optional<Override> given = overrides.stream().filter(held -> held.step().equals(step) && held.version().equals(now)).findFirst();
+            if (given.isPresent()) {
+                return new Reading(AuditDisplay.State.overridden, latest, given);
+            }
             if (latest.isEmpty()) {
-                return new Reading(AuditDisplay.State.missing, latest);
+                return new Reading(AuditDisplay.State.missing, latest, Optional.empty());
             }
             Audit audit = latest.get();
             if (audit.source() instanceof Audit.Imported imported && imported.signedAt() == null) {
-                return new Reading(AuditDisplay.State.importedUnsigned, latest);
+                return new Reading(AuditDisplay.State.importedUnsigned, latest, Optional.empty());
             }
-            String now = version == null ? "" : version;
             AuditDisplay.State state = switch (audit.verdict()) {
                 case NONE -> AuditDisplay.State.missing;
                 case REFUSE -> AuditDisplay.State.refused;
                 case SIGN_OFF -> !audit.auditedSha().equals(now) ? AuditDisplay.State.otherVersion
                     : audit.source() instanceof Audit.Imported ? AuditDisplay.State.imported : AuditDisplay.State.signed;
             };
-            return new Reading(state, latest);
+            return new Reading(state, latest, Optional.empty());
         }
 
         /** The words for an audit of another version than the document now, with both shas cut to 12 characters. */
@@ -944,7 +978,7 @@ public final class ProjectRecord {
                     case signed -> "audited, SIGN-OFF, round " + audit.round();
                     case imported -> "imported from " + importedFile(audit) + ", signed by you";
                     case otherVersion -> anotherVersion(audit, version);
-                    case overridden -> "overridden by you";
+                    case overridden -> "overridden by you, " + reading.override().orElseThrow().at();
                 };
                 String file = audit != null && audit.source() instanceof Audit.Imported imported ? imported.file() : null;
                 String hireId = audit != null && audit.source() instanceof Audit.Hired hired ? hired.hireId() : null;
@@ -1401,11 +1435,11 @@ public final class ProjectRecord {
 
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file");
+        "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override");
 
     /**
-     * Routes a command of the person by its name to its method, the thirteen of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
-     * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
+     * Routes a command of the person by its name to its method, the fourteen of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
+     * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
      */
     public ObjectNode command(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
         String refusal = hisCommandOnly(name, from);
@@ -1442,6 +1476,7 @@ public final class ProjectRecord {
                 yield gate == null ? "no gate " + gateName : reasonOf(addAuditFromFile(from, sprint, gate, arguments.path("checkpoint").asText(),
                     arguments.path("file").asText(), arguments.path("round").asInt(0)));
             }
+            case "override" -> overrideRoute(from, sprint, arguments);
             case "sign_off" -> {
                 try {
                     yield reasonOf(signOff(from, sprint, Phase.valueOf(arguments.path("phase").asText())));
@@ -1451,6 +1486,49 @@ public final class ProjectRecord {
             }
             default -> "no command named " + name + "; his commands are " + String.join(", ", HIS_COMMANDS);
         };
+    }
+
+    /**
+     * Applies his override command from its arguments {sprint, step: spec, plan or checkpoint, stage (for a checkpoint), words, how}; null when it was
+     * applied, else the reason. Absent or blank words become the question he confirmed; a how of TYPED_WORD is that, anything else is VIEW.
+     */
+    private String overrideRoute(Channel from, String sprint, com.fasterxml.jackson.databind.JsonNode arguments) {
+        Optional<Sprint> held = sprint(sprint);
+        if (held.isEmpty()) {
+            return "no sprint " + sprint;
+        }
+        String stepName = arguments.path("step").asText();
+        String stageId = arguments.path("stage").asText();
+        AuditStep step;
+        String question;
+        switch (stepName) {
+            case "spec" -> {
+                step = AuditStep.spec();
+                question = "Override the spec audit of " + sprint + "? It will let the spec sign-off through.";
+            }
+            case "plan" -> {
+                step = AuditStep.plan();
+                question = "Override the plan audit of " + sprint + "? It will let the plan approval through.";
+            }
+            case "checkpoint" -> {
+                Optional<Stage> found = held.get().stage(stageId);
+                if (found.isEmpty()) {
+                    return "no stage " + stageId + " in sprint " + sprint;
+                }
+                String checkpoint = found.get().checkpoint();
+                if (checkpoint == null || checkpoint.isEmpty()) {
+                    return "stage " + stageId + " of sprint " + sprint + " has no checkpoint audit";
+                }
+                step = AuditStep.checkpoint(checkpoint);
+                question = "Override the checkpoint audit of " + sprint + "? It will let checkpoint " + checkpoint + " through.";
+            }
+            default -> {
+                return "no step " + stepName + "; the steps are spec, plan, checkpoint";
+            }
+        }
+        String words = arguments.path("words").asText();
+        ReleaseOrder.How how = "TYPED_WORD".equals(arguments.path("how").asText()) ? ReleaseOrder.How.TYPED_WORD : ReleaseOrder.How.VIEW;
+        return reasonOf(override(from, sprint, step, words.isBlank() ? question : words, how));
     }
 
     /** The gate of that name, or null when there is none. */
@@ -1962,5 +2040,72 @@ public final class ProjectRecord {
         }
         return held.stage(stage).filter(found -> found.checkpoint() != null && !found.checkpoint().isEmpty())
             .map(found -> held.displayOf(AuditStep.checkpoint(found.checkpoint()), checkpointVersion(found)));
+    }
+
+    /**
+     * His command: overrides the lock of one step of an imported or open sprint, for the version the step would sign or approve now, with his words.
+     * Refused, and nothing changes, from any channel but HOST, for an unknown sprint, a found or closed sprint, blank words, a checkpoint no stage
+     * of the sprint carries, and a step whose lock is already open. The override is held on the sprint and kept in the file.
+     *
+     * @param from   the channel the command arrived on
+     * @param sprint the name of the sprint
+     * @param step   the step to override
+     * @param words  the question he confirmed or the words he typed
+     * @param how    how he gave it
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer override(Channel from, String sprint, AuditStep step, String words, ReleaseOrder.How how) {
+        String refusal = hisCommandOnly("override", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        if (held.standing == Sprint.Standing.FOUND || held.standing == Sprint.Standing.CLOSED) {
+            return new Answer(false, "override: sprint " + sprint + " is " + lower(held.standing) + "; an override is given on an imported or open sprint");
+        }
+        if (words == null || words.isBlank()) {
+            return new Answer(false, "override: the words are blank; give the question he confirmed or the words he typed");
+        }
+        boolean checkpoint = step.gate() == Audit.Gate.CHECKPOINT;
+        Stage carrier = !checkpoint ? null
+            : held.stages.stream().filter(stage -> !step.checkpoint().isEmpty() && step.checkpoint().equals(stage.checkpoint())).findFirst().orElse(null);
+        if (checkpoint && carrier == null) {
+            return new Answer(false, "override: no stage of sprint " + sprint + " carries the checkpoint " + step.checkpoint());
+        }
+        String word = switch (step.gate()) {
+            case RAW_SPEC -> "spec";
+            case SPEC_PLAN -> "plan";
+            case CHECKPOINT -> "checkpoint";
+        };
+        String version = versionNow(held, step, carrier);
+        if (held.lockOn(step, version).isEmpty()) {
+            return new Answer(false, "nothing to override: the " + (checkpoint ? word + " " + step.checkpoint() : word) + " audit of " + sprint + " does not lock its step");
+        }
+        ReleaseOrder.How given = how == null ? ReleaseOrder.How.VIEW : how;
+        held.overrides.add(new Override(step, version, clock.instant(), given, words));
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("step", word);
+        if (carrier != null) {
+            arguments.put("stage", carrier.id());
+        }
+        arguments.put("words", words).put("how", given.name());
+        save();
+        recorded("override", arguments, from);
+        publish("override of the " + word + " audit of sprint " + sprint);
+        return new Answer(true, "");
+    }
+
+    /**
+     * The version a step would sign or approve now, as {@link #phaseLock}, {@link #approvePlan} and {@link #stageAudit} read it: the SHA-256 of the
+     * SPEC or PLAN document, and {@link #checkpointVersion} of the stage that carries a checkpoint.
+     */
+    private String versionNow(Sprint held, AuditStep step, Stage carrier) {
+        return switch (step.gate()) {
+            case RAW_SPEC -> shaOfDocument(held.phase(Phase.SPEC).document());
+            case SPEC_PLAN -> shaOfDocument(held.phase(Phase.PLAN).document());
+            case CHECKPOINT -> checkpointVersion(carrier);
+        };
     }
 }

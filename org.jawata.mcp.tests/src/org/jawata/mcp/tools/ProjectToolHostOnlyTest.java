@@ -28,7 +28,7 @@ class ProjectToolHostOnlyTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file");
+        "close_plan", "remove_stage", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override");
 
     @TempDir
     Path scratch;
@@ -60,7 +60,7 @@ class ProjectToolHostOnlyTest {
     }
 
     @Test
-    @DisplayName("each of his twelve commands called through the project tool is refused naming it as his command, and the record is equal before and after")
+    @DisplayName("each of his thirteen commands called through the project tool is refused naming it as his command, and the record is equal before and after")
     void eachOfHisCommandsIsRefusedAndTheRecordIsUnchanged() throws IOException {
         ProjectRecord record = recordWithHisWork();
         String before = held(record);
