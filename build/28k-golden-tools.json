@@ -3060,6 +3060,24 @@
  {
   "inputSchema": {
    "properties": {
+    "audit": {
+     "description": "Only for a spec-auditor hire: the audit it stands for. When the hire ends the engine writes it into the project record with the hire's id.",
+     "properties": {
+      "checkpoint": {
+       "description": "The checkpoint, for gate CHECKPOINT only.",
+       "type": "string"
+      },
+      "gate": {
+       "description": "RAW_SPEC, SPEC_PLAN or CHECKPOINT.",
+       "type": "string"
+      },
+      "sprint": {
+       "description": "The sprint the audit is of.",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
     "boardFile": {
      "description": "Sprint ...-plan.md whose plan board is redrawn.",
      "type": "string"

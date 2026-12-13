@@ -317,6 +317,12 @@ public class HireTool extends NeutralTool {
             "description", "Paths of the files or folders this hire changes."));
         properties.put("workingDirectory", Map.of("type", "string",
             "description", "Where the brain runs, reads and may write. REQUIRED."));
+        properties.put("audit", Map.of("type", "object",
+            "description", "Only for a spec-auditor hire: the audit it stands for. When the hire ends the engine writes it into the project record with the hire's id.",
+            "properties", Map.of(
+                "checkpoint", Map.of("type", "string", "description", "The checkpoint, for gate CHECKPOINT only."),
+                "gate", Map.of("type", "string", "description", "RAW_SPEC, SPEC_PLAN or CHECKPOINT."),
+                "sprint", Map.of("type", "string", "description", "The sprint the audit is of."))));
         // seat, task, brief and workingDirectory are required of a hire too, and it refuses each one missing by name; only steps is listed here
         return Map.of(
             "type", "object",
@@ -333,6 +339,39 @@ public class HireTool extends NeutralTool {
     @SuppressWarnings("unchecked")
     private Set<String> schemaProperties() {
         return ((Map<String, Object>) getInputSchema().get("properties")).keySet();
+    }
+
+    /**
+     * The audit a spec-auditor hire stands for, read from the hire's {@code audit} argument (28i R1.1 P7): the one place the object is read, for
+     * the refusal of a malformed one before the hire starts and for the write into the project record when it ends.
+     *
+     * @param audit the value of the {@code audit} argument, which is not null
+     * @return the order, whose checkpoint is the empty string for the gates RAW_SPEC and SPEC_PLAN
+     * @throws IllegalArgumentException when the value is no object, its sprint is blank, its gate is not the exact name of a gate, or its gate is
+     *     CHECKPOINT and its checkpoint is blank; the message is the sentence that names what is wrong
+     */
+    private static org.jawata.mcp.learn.AuditOrder auditOrderOf(JsonNode audit) {
+        if (!audit.isObject()) {
+            throw new IllegalArgumentException("audit is not an object: give {sprint, gate, checkpoint}, for example {\"sprint\":\"28k\",\"gate\":\"RAW_SPEC\"}");
+        }
+        String sprint = audit.path("sprint").asText("");
+        if (sprint.isBlank()) {
+            throw new IllegalArgumentException("audit has no sprint: name the sprint the audit is of");
+        }
+        String gateName = audit.path("gate").asText("");
+        org.jawata.mcp.learn.Audit.Gate gate;
+        try {
+            gate = org.jawata.mcp.learn.Audit.Gate.valueOf(gateName);
+        } catch (IllegalArgumentException unknown) {
+            throw new IllegalArgumentException("audit gate '" + gateName + "' is not a gate: it is one of "
+                + java.util.Arrays.toString(org.jawata.mcp.learn.Audit.Gate.values()));
+        }
+        boolean atCheckpoint = gate == org.jawata.mcp.learn.Audit.Gate.CHECKPOINT;
+        String checkpoint = audit.path("checkpoint").asText("");
+        if (atCheckpoint && checkpoint.isBlank()) {
+            throw new IllegalArgumentException("audit gate CHECKPOINT needs its checkpoint: name it, for example {\"checkpoint\":\"C1\"}");
+        }
+        return new org.jawata.mcp.learn.AuditOrder(sprint, gate, atCheckpoint ? checkpoint : "");
     }
 
     /**
@@ -832,6 +871,15 @@ public class HireTool extends NeutralTool {
             return ToolResponse.error("INVALID_PARAMETER", "a hire names what it works on in a few words of yours (task), which its card shows",
                 "add task, for example task=\"implementing compaction size\"");
         }
+        // 28i R1.1 P7: an audit the hire stands for is read once, here, before any brain starts or plan opens; a malformed one is refused whatever seat is hired
+        JsonNode auditGiven = call.getArguments().get("audit");
+        if (auditGiven != null && !auditGiven.isNull()) {
+            try {
+                auditOrderOf(auditGiven);
+            } catch (IllegalArgumentException malformed) {
+                return ToolResponse.invalidParameter("audit", malformed.getMessage());
+            }
+        }
         for (String required : sealedSeats ? List.of("hirer", "seat", "brief", "workingDirectory") : List.of("hirer", "seat", "seatFile", "brief", "workingDirectory")) {
             ToolResponse missing = requireParam(call.getArguments(), required);
             if (missing != null) {
@@ -1277,6 +1325,30 @@ public class HireTool extends NeutralTool {
         }
     }
 
+    /**
+     * 28i R1.1 P7: a hire of the spec-auditor that carried an {@code audit} argument writes the audit into the project record of the hirer's chat when
+     * it has run, whether its gates passed or not, through {@link org.jawata.mcp.learn.ProjectRecord#auditHireEnded} and nothing else. A hire of
+     * another seat, a hire with no {@code audit} and a chat the record supplier does not know write nothing; the hire's answer is the same either way.
+     */
+    private void writeAuditOfTheHire(RanHire ran) {
+        JsonNode audit = ran.call.getArguments().get("audit");
+        if (!"spec-auditor".equals(ran.hire.getHired()) || audit == null || audit.isNull()) {
+            return;
+        }
+        org.jawata.mcp.learn.ProjectRecord record = recordOfChat.apply(
+            ran.call.getServing().map(caller -> HireRegistry.shared().rootOf(caller.id())).orElse(null));
+        if (record == null) {
+            return;
+        }
+        org.jawata.mcp.learn.AuditOrder order;
+        try {
+            order = auditOrderOf(audit);
+        } catch (IllegalArgumentException malformed) {
+            return;
+        }
+        record.auditHireEnded(ran.hire.getProposal().plan().value(), ran.hire.getHired(), order, ran.hire.getProposal().outcome().text());
+    }
+
     private ToolResponse account(RanHire ran) {
         Map<String, Object> data = new LinkedHashMap<>();
         // The two names C16 asks for, FIRST, because a record that cannot say who asked and who
@@ -1562,8 +1634,9 @@ public class HireTool extends NeutralTool {
         // S11 (D50b): a review routed to the spec-auditor seat comes back with its verdict read out, SIGN-OFF or REFUSE, so the issuer
         // acts on the verdict and not on a reading of prose. An answer with no verdict line says so and is not a sign-off.
         if ("spec-auditor".equals(ran.hire.getHired())) {
-            data.put("verdict", auditVerdict(ran.hire.getProposal().outcome().text()));
+            data.put("verdict", verdictWord(org.jawata.mcp.learn.Audit.Verdict.readFrom(ran.hire.getProposal().outcome().text())));
         }
+        writeAuditOfTheHire(ran);
         // C16's own clause: a brain that cannot be told which tools to attach is REPORTED here
         // rather than quietly left out of the count.
         data.put("toolAttachment", ran.dialect.toolAttachment().report());
@@ -1915,16 +1988,13 @@ public class HireTool extends NeutralTool {
         };
     }
 
-    /** The spec-auditor's verdict: SIGN-OFF or REFUSE from the last line that says so, or NO VERDICT when the answer holds neither. */
-    static String auditVerdict(String answer) {
-        String verdict = "NO VERDICT";
-        if (answer != null) {
-            java.util.regex.Matcher found = java.util.regex.Pattern.compile("(?m)^\\s*VERDICT:\\s*(SIGN-OFF|REFUSE)\\b").matcher(answer);
-            while (found.find()) {
-                verdict = found.group(1);
-            }
-        }
-        return verdict;
+    /** The words a hire's answer gives for a verdict the one reader {@link org.jawata.mcp.learn.Audit.Verdict#readFrom} read: SIGN-OFF, REFUSE, or NO VERDICT. */
+    private static String verdictWord(org.jawata.mcp.learn.Audit.Verdict verdict) {
+        return switch (verdict) {
+            case SIGN_OFF -> "SIGN-OFF";
+            case REFUSE -> "REFUSE";
+            case NONE -> "NO VERDICT";
+        };
     }
 
     /** A row's payload as an object, or as the text it was written as when it does not parse. */
