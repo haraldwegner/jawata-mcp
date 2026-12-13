@@ -4,19 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>jawata — compiler-accurate Java analysis &amp; refactoring for AI agents</title>
-  <meta name="description" content="jawata is a JDT-backed MCP server: IDE-grade Java code intelligence for AI coding agents — compiler-accurate analysis, 62 of Fowler's 66 refactorings compile-verified and reversible, runtime debugging and profiling without code changes, tests chosen by compiler reach, whole-workspace scope, a grounded memory store, and enforcement that keeps agents on the compiler instead of grep. No Eclipse required. Open source, AGPL.">
+  <title>jawata — a team of coding agents, every tool a Java developer has, enforced</title>
+  <meta name="description" content="jawata is a meta-harness for Java coding agents: it hires a top-down team of coding agents, gives them every tool a Java developer has — Eclipse JDT navigation, 62 of Fowler's 66 refactorings compile-verified and reversible, a smell search that names the cure, 187 design patterns, debugging and profiling, tests by compiler reach, one shared memory — and enforces their use. Open source, AGPL.">
   <link rel="canonical" href="https://jawata.org/">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <!-- Open Graph / Twitter -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://jawata.org/">
-  <meta property="og:title" content="jawata — compiler-accurate Java analysis &amp; refactoring for AI agents">
-  <meta property="og:description" content="IDE-grade Java code intelligence for AI coding agents: full parity-gated refactoring, whole-workspace scope, grounded memory, enforcement. No Eclipse required. Open source, AGPL.">
+  <meta property="og:title" content="jawata — a team of coding agents, every tool a Java developer has, enforced">
+  <meta property="og:description" content="Structure beats intelligence. A top-down team of coding agents on the full Eclipse JDT toolbox, with the tools enforced. Open source, AGPL.">
   <meta property="og:image" content="https://jawata.org/favicon.svg">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="jawata — compiler-accurate Java analysis &amp; refactoring for AI agents">
-  <meta name="twitter:description" content="IDE-grade Java code intelligence for AI coding agents: full parity-gated refactoring, whole-workspace scope, grounded memory, enforcement. No Eclipse required.">
+  <meta name="twitter:title" content="jawata — a team of coding agents, every tool a Java developer has, enforced">
+  <meta name="twitter:description" content="Structure beats intelligence. A top-down team of coding agents on the full Eclipse JDT toolbox, with the tools enforced.">
   <!-- JSON-LD -->
   <script type="application/ld+json">
   {
@@ -25,7 +25,7 @@
     "name": "jawata",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows",
-    "description": "Compiler-accurate Java analysis and refactoring for AI agents — a JDT-backed MCP server with 62 of Fowler's 66 refactorings, compile-verified and reversible, runtime debugging and profiling, tests chosen by compiler reach, whole-workspace scope, a grounded memory store, and agent enforcement. Managed by the jawata-studio desktop app.",
+    "description": "A meta-harness for Java coding agents: a top-down team of coding agents on the full Eclipse JDT toolbox — compiler navigation, 62 of Fowler's 66 refactorings compile-verified and reversible, a smell search, 187 design patterns, debugging and profiling, tests by compiler reach, one shared memory — with the tools enforced. Managed by the jawata-studio desktop app.",
     "url": "https://jawata.org/",
     "downloadUrl": "https://github.com/haraldwegner/jawata-studio/releases",
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -139,7 +139,7 @@
     .caption { font-size: .84rem; color: var(--text-dim); margin-top: .8rem; }
 
     /* ---- proof strip ---- */
-    .stats { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line);
+    .stats { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--line);
              border-radius: var(--radius); background: rgba(17, 24, 51, .55); margin: .5rem 0 3.4rem; }
     .stat { padding: 1.3rem 1.2rem; border-right: 1px solid var(--line); }
     .stat:last-child { border-right: 0; }
@@ -203,6 +203,24 @@
 
     footer { border-top: 1px solid var(--line); padding: 1.6rem 0 3rem; font-size: .9rem; color: var(--text-dim); }
     footer p { margin-bottom: .6rem; max-width: 52rem; }
+    /* ---- pillars band and team ---- */
+    .pillars { border: 1px solid var(--line-strong); border-radius: 16px; padding: 2rem 1.6rem 1.6rem;
+               background: radial-gradient(520px 200px at 50% 0, rgba(212, 169, 78, .12), transparent 70%), var(--bg-raised);
+               margin: 0 0 3.2rem; }
+    .pillars h2 { text-align: center; font-size: 1.8rem; margin-bottom: .3rem; }
+    .pillars .sub { text-align: center; color: var(--text-soft); margin-bottom: 1.6rem; }
+    .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.1rem; }
+    .pillar { border-top: 2px solid var(--gold-deep); padding-top: .9rem; color: var(--text-soft); font-size: .97rem; }
+    .pillar h3 { color: #f8fafc; font-size: 1.15rem; margin-bottom: .4rem; }
+    .pillar .not { display: block; margin-top: .5rem; color: var(--text-dim); font-size: .88rem; }
+    .team { display: grid; gap: .8rem; justify-items: center; margin: 1.2rem 0 1.4rem; }
+    .tier { display: flex; gap: .8rem; flex-wrap: wrap; justify-content: center; }
+    .seat { background: linear-gradient(180deg, rgba(17, 24, 51, .85), rgba(17, 24, 51, .5)); border: 1px solid var(--line-strong);
+            border-radius: 10px; padding: .55rem .85rem; min-width: 10.5rem; text-align: center; font-size: .88rem; color: var(--text-soft); }
+    .seat b { display: block; color: #f8fafc; font-size: .96rem; }
+    .seat.you { border-color: #93c5fd; } .seat.main { border-color: var(--gold); }
+    .seat.check { border-style: dashed; }
+    .arrow { color: var(--text-dim); font: .82rem var(--mono); }
 
     /* ---- small screens ---- */
     @media (max-width: 860px) {
@@ -210,7 +228,7 @@
       .stats { grid-template-columns: repeat(2, 1fr); }
       .stat:nth-child(2) { border-right: 0; }
       .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
-      .grid, .two { grid-template-columns: 1fr; }
+      .grid, .two, .pgrid { grid-template-columns: 1fr; }
       .nav a:not(.keep) { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -234,6 +252,8 @@
       <span>JAWATA</span>
     </a>
     <nav class="nav" aria-label="Page">
+      <a href="#team">The team</a>
+      <a href="#enforced">Enforced</a>
       <a href="#install">Install</a>
       <a href="#brings">What it does</a>
       <a href="https://github.com/haraldwegner/jawata-mcp">GitHub</a>
@@ -249,15 +269,18 @@
     <div class="hero">
       <div>
         <p class="eyebrow">The meta-harness for Java coding agents</p>
-        <h1>Agents write. <span class="jw">jawata</span> verifies. <em>Java wins.</em></h1>
-        <p class="subline">Compiler-accurate Java analysis &amp; refactoring for AI agents — JDT-backed, over MCP.
-          Runs on your machine, on your working tree.</p>
+        <h1>A team of coding agents. Every tool a Java developer has. <em>Enforced.</em></h1>
+        <p class="subline"><span class="jw">jawata</span> hires a top-down team — project manager, chief engineer, developers,
+          testers, auditors, architect — and keeps every one of them on Eclipse JDT's analysis and Fowler's refactorings.
+          A step is done only when its compile, tests and evidence have run. On your machine, on your working tree.</p>
         <p class="situation">Built for existing Java codebases, where checking a change costs more than writing it.</p>
         <div class="cta">
           <a class="btn primary" href="https://github.com/haraldwegner/jawata-studio/releases">Download jawata-studio</a>
           <a class="btn secondary" href="https://github.com/haraldwegner/jawata-mcp">The engine: jawata-mcp</a>
         </div>
-        <p class="cta-note">Free and open source (AGPL-3.0). No platform, no upload. Or <a href="#install">install in one line</a>.</p>
+        <p class="cta-note">Each seat runs on the coding agent you choose: Claude Code, Cursor (Grok), Codex, Copilot or the
+          Antigravity CLI, each through its ACP; the chat lives in VS Code, set up by jawata-studio.
+          Free and open source (AGPL-3.0). No platform, no upload. Or <a href="#install">install in one line</a>.</p>
       </div>
 
       <div>
@@ -273,10 +296,29 @@
       </div>
     </div>
 
+    <div class="pillars" id="pillars">
+      <h2>Structure beats intelligence.</h2>
+      <p class="sub">A better agent is not the answer. A better structure is.</p>
+      <div class="pgrid">
+        <div class="pillar"><h3>Orchestrates</h3>A top-down team of seats — each with its own brief, its own tools and its
+          own coding agent. Work goes down the chain; every step comes back up with a check that ran.
+          <span class="not">Not an orchestrator that governs agents without knowing the code.</span></div>
+        <div class="pillar"><h3>Equips</h3>Everything a human Java developer has, and more: navigation by the compiler
+          instead of text search, 62 of Fowler's 66 refactorings and a smell search that names the cure, 187 design patterns
+          from the java-design-patterns catalogue, debugging and profiling, tests by compiler reach, and one memory that
+          every agent shares.
+          <span class="not">Not an MCP the agents ignore and fall back from.</span></div>
+        <div class="pillar"><h3>Enforces</h3>A worker holds only its seat's tools. Grep and reading Java are blocked; a hand
+          edit that does a refactoring's job is refused by name; a step counts only when its gates ran.
+          <span class="not">Not rules in a prompt the agent may skip.</span></div>
+      </div>
+    </div>
+
     <div class="stats" role="list">
       <div class="stat" role="listitem"><b>62<small> / 66</small></b><span>of Martin Fowler's refactorings, compile-verified and reversible</span></div>
       <div class="stat" role="listitem"><b>22<small> / 24</small></b><span>of his code smells detected, each naming the refactoring that cures it</span></div>
-      <div class="stat" role="listitem"><b>6</b><span>agent clients: Claude Code, Cursor, Codex, Copilot CLI, VS Code, Grok</span></div>
+      <div class="stat" role="listitem"><b>187</b><span>design patterns from the java-design-patterns catalogue, each with its reference code</span></div>
+      <div class="stat" role="listitem"><b>5</b><span>coding agents through their ACPs: Claude Code, Cursor (Grok), Codex, Copilot, Antigravity CLI</span></div>
       <div class="stat" role="listitem"><b>3</b><span>operating systems verified: Linux, Windows and macOS</span></div>
     </div>
 
@@ -294,6 +336,8 @@
         <li>A grounded memory of your codebase's lessons. Enforcement that keeps the
         agent on the compiler. And your code never leaves your machine.</li>
       </ul>
+      <p class="lead-p">Orchestrators govern agents without knowing the code. MCP bridges give agents tools they can
+      ignore. <span class="jw">jawata</span> does both, and enforces.</p>
       <p class="lead-p">And it solves our pain in agentic development: Every prompt, every tool is
       optional falling back to grep and sed, a patch on a patch, rotten architecture, searching
       for immediate green and skipping the complex tasks and wiring.</p>
@@ -306,7 +350,7 @@
       <span class="jw">jawata</span> is that layer, with the compiler in it.</p>
       <ul class="lead-list">
         <li><strong>It directs.</strong> Each seat — architect, test writer, debugger, reviewer — hires
-        Claude Code, Codex, GitHub Copilot CLI or Cursor's agent as its brain, with its own brief and its
+        Claude Code, Cursor's agent (Grok), Codex, Copilot or the Antigravity CLI as its brain, each through its ACP, with its own brief and its
         own list of tools. Changing a seat's agent is one line in its seat file.</li>
         <li><strong>It controls.</strong> Work runs as declared steps, and a step is done only when its
         check has actually run. A hired agent's call to a tool its seat does not list is refused.</li>
@@ -315,6 +359,51 @@
       </ul>
       <p class="lead-p">Other meta-harnesses govern agents without knowing the code they change.
       <span class="jw">jawata</span> knows it.</p>
+    </section>
+
+    <section id="team">
+      <h2>A development team, not a chatbot</h2>
+      <p class="lede"><span class="jw">jawata</span> is the main agent in a chat inside VS Code. You talk to it. In Team mode it
+      hires the seats below; in Single mode it works alone and hires only reviewers. Each seat has its own brief, its own
+      tool list and its own coding agent — changing a seat's agent is one choice.</p>
+      <div class="team" aria-label="The jawata team">
+        <div class="tier"><div class="seat you"><b>You</b>decide, sign off, release</div></div>
+        <div class="arrow">▼</div>
+        <div class="tier"><div class="seat main"><b>jawata</b>the main agent in your chat</div></div>
+        <div class="arrow">▼ hires</div>
+        <div class="tier">
+          <div class="seat"><b>Project manager</b>plans the stage, owns its board</div>
+          <div class="seat check"><b>Spec auditors</b>fresh eyes at every checkpoint, may refuse</div>
+          <div class="seat check"><b>Architect</b>designs first, watches each checkpoint's diff</div>
+          <div class="seat"><b>Release manager</b>on your word "release"</div>
+        </div>
+        <div class="arrow">▼ hires</div>
+        <div class="tier">
+          <div class="seat"><b>Chief engineer</b>exact instructions, by symbol</div>
+          <div class="seat"><b>Test manager</b>which tests a change needs</div>
+        </div>
+        <div class="arrow">▼ hires</div>
+        <div class="tier">
+          <div class="seat"><b>Developers</b>write the code, test first</div>
+          <div class="seat"><b>Testers</b>run what was chosen</div>
+          <div class="seat check"><b>Observer</b>flags a step not run as written</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="enforced">
+      <h2>Enforced, not suggested</h2>
+      <p class="lede">Agents fall back to their trained habits — grep, reading whole files, editing by hand — and a tool named
+      in a prompt is only a suggestion. In a <span class="jw">jawata</span> team it is not:</p>
+      <ul class="lead-list">
+        <li><strong>Seat tool lists.</strong> A worker holds only the tools its seat lists; a call to anything else is refused.</li>
+        <li><strong>No grep on Java.</strong> Shell text search and raw reads of Java source are blocked, with the
+        compiler-accurate call named instead.</li>
+        <li><strong>No hand refactoring.</strong> A hand edit that performs a rename, a move, an extraction or a signature
+        change is refused by name, and the refactoring tool is named.</li>
+        <li><strong>Gates, not claims.</strong> A step counts only when its compile, its tests and its evidence line have run.</li>
+      </ul>
+      <p class="lead-p">The compiler-grade tools are not gone. They are the only route.</p>
     </section>
 
     <section id="install">
@@ -343,7 +432,7 @@
 
     <section id="brings">
       <h2>What only <span class="jw">jawata</span> brings</h2>
-      <p class="lede">Eight things an agent does not get from a bridge or a recipe library.</p>
+      <p class="lede">Ten things an agent does not get from a bridge or a recipe library.</p>
       <div class="grid">
         <article class="card wide">
           <span class="n">01</span>
@@ -382,13 +471,15 @@
           <span class="n">04</span>
           <h3>Enforcement: fluency over grounding doesn't stand a chance.</h3>
           <p>Deployed hooks steer and, where it matters, <em>block</em> the agent's grep-and-guess
-          reflex, injecting the compiler-accurate route instead. Other tools hope the agent
-          uses them; <span class="jw">jawata</span> makes sure.</p>
+          reflex, injecting the compiler-accurate route instead. Inside the team it goes further:
+          each worker holds only its seat's tools, a hand refactoring is refused by name, and a step
+          counts only when its gates ran. Other tools hope the agent uses them; <span class="jw">jawata</span> makes sure.</p>
         </article>
         <article class="card">
           <span class="n">05</span>
           <h3>Memory that doesn't live in a chat product.</h3>
-          <p>A grounded store
+          <p>Switch the agent behind a seat, or behind the chat itself, and the work goes on: the new agent picks up
+          the conversation's history and everything the store has learned. A grounded store
           anchored to <em>your</em> symbols, exported as portable markdown into <em>your</em>
           git, copied every day and read back before the copy counts — written from any client,
           recalled from any client. A lesson recorded in Cursor today answers by symbol in
@@ -410,18 +501,31 @@
           entirely on your machine — no platform, no upload, no per-user contract. The
           compiler model is built from <em>your</em> working tree, live, and stays there.</p>
         </article>
+        <article class="card">
+          <span class="n">09</span>
+          <h3>Navigation by the compiler, not by text search.</h3>
+          <p>Find a symbol, its callers, its implementations, the type's members and hierarchy, every write to a field —
+          each answered by Eclipse JDT, so a reference is never missed and a name is never confused with another. A smell
+          search runs over the whole workspace and names, for every finding, the refactoring that cures it and where to run it.</p>
+        </article>
+        <article class="card">
+          <span class="n">10</span>
+          <h3>187 design patterns, with their reference code.</h3>
+          <p>The java-design-patterns catalogue is built in: when a design question comes up, the architect is shown the
+          patterns that fit, each with its intent, its consequences and the address of its reference implementation —
+          and decides out loud which apply, or that none do.</p>
+        </article>
         <article class="card wide">
           <span class="n">08</span>
-          <h3>No IDE required — yours stays whatever it is.</h3>
+          <h3>Works in VS Code and Eclipse, or headless next to your own editor.</h3>
           <p>Headless residents
-          managed by <a href="https://github.com/haraldwegner/jawata-studio">jawata-studio</a>,
-          wired into six clients in two clicks — Claude Code, Cursor, Codex, Copilot CLI,
-          VS Code, Grok. <span class="jw">jawata</span> serves the <em>agent</em>, not the editor: keep IntelliJ,
+          managed by <a href="https://github.com/haraldwegner/jawata-studio">jawata-studio</a>, which also brings the
+          jawata chat into VS Code. Five coding agents work for it, each through its own ACP: Claude Code, Cursor (with
+          Grok), Codex, Copilot and the Antigravity CLI. <span class="jw">jawata</span> serves the <em>agent</em>, not the editor: keep IntelliJ,
           keep Eclipse, keep VS Code — the agent gets Eclipse-grade semantics either way.
           Tools and the memory store work on every supported client (verified on
-          Linux, Windows and macOS); the enforcement guard runs on Claude Code and Cursor,
-          the two with a hook surface; memory auto-push is full on Claude Code,
-          best-effort on Cursor.</p>
+          Linux, Windows and macOS); the guard hook runs on Claude Code, and inside a team every seat is held to its
+          tool list by the engine itself.</p>
         </article>
       </div>
     </section>
@@ -451,7 +555,7 @@
     </section>
 
     <div class="band">
-      <h2>Try it on your own code</h2>
+      <h2>Structure beats intelligence. Try it on your own code.</h2>
       <p>Free, open source, and it stays on your machine.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/haraldwegner/jawata-studio/releases">Download jawata-studio</a>
