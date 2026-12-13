@@ -23,8 +23,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * 1.3 part B2a: after each meaningful change the record has just saved (a sprint or a stage added, a mark set or taken off, a release chosen,
- * a stage removed) it hands the file to its publisher once, and what the publisher answers is the record's push state; a plan opened, attached
- * or advanced publishes nothing, and a publisher that fails never undoes the change.
+ * a stage removed) it hands the file to its publisher once, and what the publisher answers is the record's push state; a plan opened or attached
+ * publishes nothing; the advance that closes a stage publishes its closing once, and a publisher that fails never undoes the change.
  */
 class ProjectRecordPublishTest {
 
@@ -33,7 +33,7 @@ class ProjectRecordPublishTest {
 
     /** A stand-in publisher that records each call with what the file held at the moment of the call. */
     private static final class Recording implements RecordPublisher {
-        final List<String> messages = new ArrayList<>();
+        final List<String> messages = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<String> fileTexts = new ArrayList<>();
         PushState answer = new PushState(PUSHED, "", "c1");
         RuntimeException failure;
@@ -164,8 +164,8 @@ class ProjectRecordPublishTest {
     }
 
     @Test
-    @DisplayName("a plan opened, a plan attached and a plan advanced publish nothing")
-    void planWorkPublishesNothing() {
+    @DisplayName("a plan opened and a plan attached publish nothing; the advance that passes the stage's last check publishes the closing once")
+    void planWorkPublishesOnlyTheClosing() throws InterruptedException {
         ProjectRecord record = ProjectRecord.keptInFile(controlFile(), null);
         Sprint sprint = record.addSprint("28i");
         sprint.addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
@@ -179,7 +179,16 @@ class ProjectRecordPublishTest {
         assertTrue(publisher.messages.isEmpty(), "attached: " + publisher.messages);
 
         assertTrue(record.ledger().advanceIfGatePassed(opened, new GateOutcome("compile_workspace", new ObjectMapper().createObjectNode(), 0, true)).advanced());
-        assertTrue(publisher.messages.isEmpty(), "advanced: " + publisher.messages);
+        // the closing is published on a task chained behind the ledger's save: wait for it by its effect, up to 5 seconds
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (publisher.messages.isEmpty() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        List<String> closing = List.of("stage 1.4 closed in sprint 28i");
+        assertEquals(closing, publisher.messages, "the advance that passes the last check publishes the closing, and only it");
+
+        Thread.sleep(300);
+        assertEquals(closing, publisher.messages, "the closing is published once, not again");
     }
 
     @Test

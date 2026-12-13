@@ -211,6 +211,28 @@ class ProjectRecordStageClosedLandsTest {
     }
 
     @Test
+    @DisplayName("(3b) a record restarted from its control file with the same upstream reads the closed stage as announced: a snapshot and one unrelated change add one commit, and no second commit names the stage closed")
+    void aRestartedRecordDoesNotNameTheClosedStageAgain() throws Exception {
+        ProjectRecord record = recordOnTheRemote();
+        PlanId plan = sprintWithStageAndPlan(record, "");
+        int before = commitsOnTheRemote();
+        passTheCheck(record, plan);
+        assertEquals(before + 1, commitsOnTheRemoteWhenAtLeast(before + 1), "the closing lands once");
+        assertEquals(1, closedSubjects(), "one closing commit before the restart: " + subjectsOnTheRemote());
+        int afterTheClosing = commitsOnTheRemote();
+
+        ProjectRecord restarted = ProjectRecord.keptInFile(plans.resolve("project-control.json"), null);
+        restarted.publishTo(GitRecordPublisher.over(plans, restarted.ledger()).orElseThrow());
+        assertTrue(restarted.stageClosed("28p", "S1"), "the restarted record reads the stage closed");
+        ProjectSnapshot.of(restarted);
+        restarted.addSprint("28r");
+        Thread.sleep(300);
+
+        assertEquals(afterTheClosing + 1, commitsOnTheRemote(), "only the unrelated change added a commit");
+        assertEquals(1, closedSubjects(), "no second commit names the stage closed: " + subjectsOnTheRemote());
+    }
+
+    @Test
     @DisplayName("(4a) his mark has no landing test today: the bare upstream holds one more commit after the mark")
     void aMarkLandsOnTheRemote() throws Exception {
         ProjectRecord record = recordOnTheRemote();
