@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.learn.PlanLedger;
 import org.jawata.mcp.learn.PlanMarks;
 import org.jawata.mcp.learn.PlannedStep;
@@ -173,14 +174,6 @@ public final class PlanStepsTool implements Tool {
         return owner -> owner.equals(caller) || principal && !owner.isEmpty() && hires.rootOf(owner).equals(hires.rootOf(caller));
     }
 
-    /**
-     * Whether a plan's owner is a hire that has ended (28h-bugfixes H17): its id is a hire's plan id and no hire of that plan runs. A session's
-     * id and an empty owner are never taken for an ended hire.
-     */
-    private static boolean ownerHasEnded(String owner) {
-        return owner != null && owner.startsWith("plan-") && !org.jawata.mcp.execution.HireRegistry.shared().isRunningPlan(owner);
-    }
-
     /** Records a pm's sprint plan in the ledger: the checked steps become the chain its gates walk, the person's steps are kept beside it. */
     private ToolResponse enter(JsonNode arguments) {
         String name = arguments.path("name").asText("");
@@ -230,7 +223,7 @@ public final class PlanStepsTool implements Tool {
             // 28h-bugfixes H17: the plan of a pm that has ended is taken over by the pm entering its name, with its passed steps, so the work
             // already gated is not lost and the new pm's gate calls count for it; a plan whose owner still runs, or is not a hire, stays its own
             String owner = plans.ownerOf(exists.planId());
-            if (caller.isEmpty() || !ownerHasEnded(owner) || owner.equals(caller.get())) {
+            if (caller.isEmpty() || !HireRegistry.shared().ownerHasEnded(owner) || owner.equals(caller.get())) {
                 return ToolResponse.error("PLAN_EXISTS", "an open plan already holds the name '" + name.strip() + "': " + exists.planId().value(),
                     "close that plan, or choose another name for this one");
             }

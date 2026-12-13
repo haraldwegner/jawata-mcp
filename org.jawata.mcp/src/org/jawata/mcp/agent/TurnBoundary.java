@@ -170,12 +170,13 @@ public final class TurnBoundary {
         if (stops.isPresent()) {
             // 4.6.32, his words: "My agent I pay for ... tells me 'do it yourself then!'". The person is never told to do the agent's work: the
             // line says why the agent stopped and how it goes on.
-            if (session.run() != null) {
-                return new Verdict(Kind.REPORT, "The turn ended with " + named + " still open. The run does not go on by itself: "
-                    + stops.get() + ". Tell it to go on, or answer what waits for you.");
+            // Only a Single session with no run is told the mode is the reason: a Team session with no run gets the record's own reason (F8).
+            if (session.run() == null && session.mode() == org.jawata.mcp.execution.Mode.SINGLE) {
+                return new Verdict(Kind.REPORT, "The turn ended with " + named + " still open. The mode is Single, so the agent does not go on by"
+                    + " itself: tell it to go on, or switch the mode to Team.");
             }
-            return new Verdict(Kind.REPORT, "The turn ended with " + named + " still open. The mode is Single, so the agent does not go on by"
-                + " itself: tell it to go on, or switch the mode to Team.");
+            return new Verdict(Kind.REPORT, "The turn ended with " + named + " still open. The run does not go on by itself: "
+                + stops.get() + ". Tell it to go on, or answer what waits for you.");
         }
         java.util.Optional<StepLedger.OwnPlan> own = steps.ownPlan(session);
         java.util.Optional<String> yours = personStep(session);

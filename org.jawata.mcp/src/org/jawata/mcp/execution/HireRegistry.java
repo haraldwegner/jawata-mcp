@@ -3319,4 +3319,52 @@ public final class HireRegistry {
         }
         return java.util.Map.of();
     }
+
+    /**
+     * Whether the hire of this plan has ended and a later hire was issued with {@code fixes} naming it (28i R-A5b, TB1): no running hire has
+     * this plan id, and {@link #noteFixes} recorded a link naming it. It reads no judgement: accepted-with-fix is also written for a lead's
+     * commit by plan id and for the person's answer, neither of which names a later hire. Read-only: it records nothing.
+     *
+     * @param planId the engine plan id of the hire that owned a plan; none, or blank, is not superseded
+     */
+    public boolean isSupersededByFix(String planId) {
+        if (planId == null || planId.isEmpty() || isRunningPlan(planId)) {
+            return false;
+        }
+        return fixedByPlan.containsKey(planId);
+    }
+
+    /** The corrected plan id to the plan id of the hire whose {@code fixes} named it; in memory only, the first hire to name a plan keeps it. */
+    private final java.util.Map<String, String> fixedByPlan = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Records that a hire issued with {@code fixes} naming {@code correctedPlanId} has the plan {@code fixingPlanId} (28i R-A5b). Written once
+     * where the hire opens its plan; a plan already named keeps its first link, and a blank id on either side records nothing.
+     *
+     * @param correctedPlanId the plan id the hire's {@code fixes} names
+     * @param fixingPlanId the plan id of the hire that names it
+     */
+    public void noteFixes(String correctedPlanId, String fixingPlanId) {
+        if (correctedPlanId == null || correctedPlanId.isBlank() || fixingPlanId == null || fixingPlanId.isBlank()) {
+            return;
+        }
+        fixedByPlan.putIfAbsent(correctedPlanId.strip(), fixingPlanId.strip());
+    }
+
+    /**
+     * The plan id of the hire whose {@code fixes} named this plan, as {@link #noteFixes} recorded it; empty when no hire named it.
+     *
+     * @param correctedPlanId the plan id a hire may have corrected
+     */
+    public Optional<String> fixedBy(String correctedPlanId) {
+        return correctedPlanId == null ? Optional.empty() : Optional.ofNullable(fixedByPlan.get(correctedPlanId.strip()));
+    }
+
+    /**
+     * Whether a plan's owner is a hire that has ended (28h-bugfixes H17): its id is a hire's plan id and no hire of that plan runs. A session's
+     * id and an empty owner are never taken for an ended hire.
+     */
+    public boolean ownerHasEnded(String owner) {
+        return owner != null && owner.startsWith("plan-") && !isRunningPlan(owner);
+    }
 }

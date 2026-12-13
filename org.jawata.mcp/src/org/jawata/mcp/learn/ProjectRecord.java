@@ -199,6 +199,8 @@ public final class ProjectRecord {
     private final java.util.List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile ObjectNode shape;
     private volatile String fileState = "in memory: no file";
+    /** Whether the record's control file is in the plans folder the host handed over, whatever {@link #fileState} says about reading it. */
+    private volatile boolean keptInPlansFolder;
     private volatile Path controlFile;
     private volatile RecordPublisher publisher;
     private volatile RecordPublisher.PushState pushed = new RecordPublisher.PushState(RecordPublisher.NOT_PUBLISHED,
@@ -1041,9 +1043,14 @@ public final class ProjectRecord {
         }
     }
 
-    /** Where the record is kept, in words for the header: "plans folder", or why the record stayed in the engine's own folder. */
+    /** Where the record is kept, in words for the header: "plans folder", or why the record stayed in the engine's own folder, or that its file could not be read. */
     public String fileState() {
         return fileState;
+    }
+
+    /** Whether the record's file is in the plans folder the host handed over, also when that file could not be read and {@link #fileState()} says so. */
+    public boolean keptInPlansFolder() {
+        return keptInPlansFolder;
     }
 
     /**
@@ -1051,7 +1058,7 @@ public final class ProjectRecord {
      * makes a new sprint's folder in it.
      */
     public synchronized Optional<Path> plansFolder() {
-        if (!"plans folder".equals(fileState) || controlFile == null) {
+        if (!keptInPlansFolder || controlFile == null) {
             return Optional.empty();
         }
         return Optional.ofNullable(controlFile.getParent());
@@ -1087,7 +1094,11 @@ public final class ProjectRecord {
         if (held == null) {
             return new Answer(false, "no sprint " + sprint);
         }
-        String version = shaOfDocument(held.phase(Phase.PLAN).document());
+        String document = held.phase(Phase.PLAN).document();
+        if (bytesOf(document) == null) {
+            return new Answer(false, "the plan of " + sprint + " has no readable document to approve");
+        }
+        String version = shaOfDocument(document);
         Optional<String> locked = held.lockOn(AuditStep.plan(), version);
         if (locked.isPresent()) {
             return new Answer(false, locked.get());
@@ -1620,10 +1631,14 @@ public final class ProjectRecord {
     public static ProjectRecord placed(Path engineFolder, String plansFolder) {
         if (plansFolder != null && !plansFolder.isBlank() && Files.isDirectory(Path.of(plansFolder))) {
             ProjectRecord record = keptInFile(Path.of(plansFolder).resolve("project-control.json"), engineFolder.resolve("plan-ledger.json"));
-            record.fileState = "plans folder";
+            record.keptInPlansFolder = true;
+            if ("in memory: no file".equals(record.fileState)) {
+                record.fileState = "plans folder";
+            }
             return record;
         }
         ProjectRecord record = keptIn(engineFolder.resolve("plan-ledger.json"));
+        record.keptInPlansFolder = false;
         record.fileState = "engine folder: no plans folder handed over";
         return record;
     }
@@ -1965,6 +1980,24 @@ public final class ProjectRecord {
     synchronized void restoreGivenOrders(List<org.jawata.mcp.learn.ReleaseOrder> restored) {
         givenOrders.clear();
         givenOrders.addAll(restored);
+    }
+
+    /**
+     * Empties what a read of the record's file had put into the record before it failed half way: the sprints, the plans attached to stages, the
+     * command history, the given orders and the stages told as closed. The ledger's plans are cleared by the file, which owns them. The file is the
+     * only caller, and it saves nothing while it does.
+     */
+    synchronized void forgetWhatWasRestored() {
+        sprints.clear();
+        attachments.clear();
+        history.clear();
+        givenOrders.clear();
+        announcedClosed.clear();
+    }
+
+    /** Sets what {@link #fileState()} says; the file's read sets it when the file it found could not be read. */
+    void holdFileState(String state) {
+        this.fileState = state;
     }
 
     /**

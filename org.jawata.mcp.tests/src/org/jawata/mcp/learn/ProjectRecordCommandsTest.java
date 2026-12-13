@@ -62,6 +62,9 @@ class ProjectRecordCommandsTest {
         sprint.addStage("1.4", "", "advised", "from the plan", "", true, "the person sees it");
         sprint.addStage("1.5", "1.4", "not advised", "from the plan", "", false, "");
         sprint.setPhase(Phase.SPEC, spec.toString(), PhaseState.DONE);
+        Path planDocument = scratch.resolve("plan.md");
+        Files.writeString(planDocument, "# the plan\n");
+        sprint.setPhase(Phase.PLAN, planDocument.toString(), sprint.phase(Phase.PLAN).state());
         plan = record.ledger().openSprint("a plan", "", List.of(new PlannedStep("A", "compile_workspace", JSON.createObjectNode(), null, false, false)));
     }
 

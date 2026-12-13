@@ -203,13 +203,57 @@ class TurnBoundaryResumableTest {
 
     @Test
     @DisplayName("a session with no run keeps the Single sentence, whatever the record says")
-    void noRunKeepsTheSingleSentence() {
+    void noRunKeepsTheSingleSentenceForASingleSession() {
         ProjectRecord record = aReleaseBeforeMarkedWork();
 
         TurnBoundary.Verdict verdict = boundary(() -> record).atTurnEnd(plain("res-11"));
 
         assertEquals(NAMED + "The mode is Single, so the agent does not go on by itself: tell it to go on, or switch the mode to Team.",
             verdict.text());
+    }
+
+    @Test
+    @DisplayName("a Team session with no run is not told the mode is Single: it gets the record's reason in the with-run form")
+    void noRunInTeamModeGivesTheRecordsReason() {
+        ProjectRecord record = aReleaseBeforeMarkedWork();
+
+        TurnBoundary.Verdict verdict = boundary(() -> record).atTurnEnd(granted("res-13"));
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), verdict.text()),
+            () -> assertEquals(NAMED + "The run does not go on by itself: no run is started. Tell it to go on, or answer what waits for you.",
+                verdict.text()),
+            () -> assertFalse(verdict.text().contains("The mode is Single"), verdict.text()));
+    }
+
+    @Test
+    @DisplayName("a Team session with no run and no project record supplied: the reason is 'no project record', not the Single sentence")
+    void noRunInTeamModeAndNoRecordGivesNoProjectRecord() {
+        TurnBoundary.Verdict verdict = boundary(() -> null).atTurnEnd(granted("res-14"));
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), verdict.text()),
+            () -> assertEquals(NAMED + "The run does not go on by itself: no project record. Tell it to go on, or answer what waits for you.",
+                verdict.text()),
+            () -> assertFalse(verdict.text().contains("The mode is Single"), verdict.text()));
+    }
+
+    @Test
+    @DisplayName("a session with a run keeps the with-run form in the mode Team as in the mode Single")
+    void aRunKeepsTheWithRunFormInBothModes() {
+        ProjectRecord record = aReleaseBeforeMarkedWork();
+        PrincipalSession team = granted("res-15a");
+        team.startRun();
+        PrincipalSession single = plain("res-15b");
+        single.startRun();
+        String expected = NAMED + "The run does not go on by itself: 28j S waits for your release. Tell it to go on, or answer what waits for you.";
+
+        TurnBoundary.Verdict inTeam = boundary(() -> record).atTurnEnd(team);
+        TurnBoundary.Verdict inSingle = boundary(() -> record).atTurnEnd(single);
+
+        assertAll(
+            () -> assertEquals(expected, inTeam.text()),
+            () -> assertEquals(expected, inSingle.text()));
     }
 
     @Test

@@ -358,7 +358,8 @@ public class PlanRecordFile {
 
     /**
      * Puts what {@code file} holds into the record: the plans into its ledger, then the sprints with their phases, stages and decisions, then
-     * the attachments of the plans. A file that cannot be restored is moved aside as {@code .corrupt} and the record starts as far as it got.
+     * the attachments of the plans. A file that cannot be restored is moved aside under the first free name of {@code .corrupt}, {@code .corrupt.2}, ... (never over an earlier
+     * one), and the record starts empty: what was read before the failure is forgotten, and the record's file state says where the file was kept.
      */
     private void restoreRecord(ProjectRecord into, Path file) {
         if (!Files.isRegularFile(file)) {
@@ -436,13 +437,21 @@ public class PlanRecordFile {
             into.restoreGivenOrders(given);
         } catch (IOException | RuntimeException unrestorable) {
             into.ledger().plans.clear();
-            Path kept = file.resolveSibling(file.getFileName() + ".corrupt");
+            into.forgetWhatWasRestored();
+            String suffix = ".corrupt";
+            for (int copy = 2; Files.exists(file.resolveSibling(file.getFileName() + suffix)); copy++) {
+                suffix = ".corrupt." + copy;
+            }
+            Path kept = file.resolveSibling(file.getFileName() + suffix);
+            String moved = file.getFileName() + " could not be read, kept as " + suffix;
             try {
-                Files.move(file, kept, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(file, kept);
             } catch (IOException | RuntimeException notMoved) {
+                moved = file.getFileName() + " could not be read, not moved aside";
                 PlanLedger.LOG.warn("the unrestorable project record {} could not be moved to {}: {}", file, kept, notMoved.toString());
             }
-            PlanLedger.LOG.warn("the project record {} could not be restored, so the record starts as far as it got: {}", file, unrestorable.toString());
+            into.holdFileState(moved);
+            PlanLedger.LOG.warn("the project record {} could not be restored, so the record starts empty: {}", file, unrestorable.toString());
         }
     }
 

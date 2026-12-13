@@ -112,7 +112,7 @@ public class JawataEngine {
 	 */
 	private static org.jawata.mcp.learn.ProjectRecord placedRecord(Path engineFolder, String plansFolder) {
 		org.jawata.mcp.learn.ProjectRecord record = org.jawata.mcp.learn.ProjectRecord.placed(engineFolder, plansFolder);
-		if ("plans folder".equals(record.fileState())) {
+		if (record.keptInPlansFolder()) {
 			org.jawata.mcp.tools.GitRecordPublisher.over(Path.of(plansFolder), record.ledger()).ifPresent(record::publishTo);
 		}
 		return record;
