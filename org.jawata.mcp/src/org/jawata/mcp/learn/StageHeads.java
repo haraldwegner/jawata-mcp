@@ -3,7 +3,6 @@ package org.jawata.mcp.learn;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /**
  * The version of a stage's commits (28i R1.1 P107a): the head of the stage's repository, or one SHA-256 over the heads of several. The lock of a
@@ -52,19 +51,12 @@ public final class StageHeads {
         if (folder == null || folder.isBlank()) {
             return "";
         }
+        // the one launch boundary (HostBoundaryRulesTest): stdout kept apart from stderr, so the head is the only text read
         try {
-            Process process = new ProcessBuilder("git", "-C", folder, "rev-parse", "HEAD").redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            process.getOutputStream().close();
-            if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                return "";
-            }
-            if (process.exitValue() != 0) {
-                return "";
-            }
-            return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-        } catch (java.io.IOException unreadable) {
-            return "";
+            org.jawata.core.host.HostProcessOutcome ran = org.jawata.core.host.HostProcesses.system().run(
+                org.jawata.core.host.HostCommand.of("git", "-C", folder, "rev-parse", "HEAD").withSeparateStderr()
+                    .waitingAtMost(java.time.Duration.ofSeconds(TIMEOUT_SECONDS)));
+            return ran.succeeded() ? ran.output().trim() : "";
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return "";

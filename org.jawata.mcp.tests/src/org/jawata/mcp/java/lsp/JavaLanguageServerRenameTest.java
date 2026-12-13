@@ -596,12 +596,21 @@ class JavaLanguageServerRenameTest {
 
         JsonNode variable = actionOfKind(variableActions, "refactor.extract", "local variable");
         assertTrue(variable != null, "the expression can be extracted to a variable: " + variableActions);
-        String withVariable = applied(text, variable.path("edit").path("changes").get(calculator.toUri().toString()));
+        // Stage 2d moved the extractions into the refactoring catalogue: an action carries the command jawata.refactor and is staged when picked,
+        // so the edit is the answer of that command, not a field of the offered action
+        String withVariable = applied(text, picked(variable).path("changes").get(calculator.toUri().toString()));
         assertTrue(!withVariable.contains("lastResult = a + b;") && withVariable.lines().anyMatch(l -> l.contains("int ") && l.contains("= a + b;")), withVariable);
         JsonNode method = actionOfKind(methodActions, "refactor.extract", "method");
         assertTrue(method != null, "the statement can be extracted to a method: " + methodActions);
-        String withMethod = applied(text, method.path("edit").path("changes").get(calculator.toUri().toString()));
+        String withMethod = applied(text, picked(method).path("changes").get(calculator.toUri().toString()));
         assertTrue(withMethod.split("extracted\\(", -1).length >= 3, "the call and the new method: " + withMethod);
+    }
+
+    /** The edit an offered action makes when the person picks it: its command run through workspace/executeCommand, as an editor runs it. */
+    private JsonNode picked(JsonNode action) throws Exception {
+        assertEquals(LspRefactorings.COMMAND, action.path("command").path("command").asText(), "the action is staged by the refactor command: " + action);
+        return session.ask("workspace/executeCommand", Map.of("command", LspRefactorings.COMMAND,
+            "arguments", List.of(new com.fasterxml.jackson.databind.ObjectMapper().convertValue(action.path("command").path("arguments").path(0), Map.class))));
     }
 
     private static Map<String, Object> selection(Path file, int line, int from, int endLine, int to) {

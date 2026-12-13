@@ -57,6 +57,16 @@ class AResultConditionedAssertionIsDeclaredTest {
         Map.entry("org/jawata/mcp/learn/ProjectSnapshotCaptureTest.java#recordsTheProjectSnapshotFixtures",
             "the fixtures are written only when a person sets jawata.capture.regenerate, a deliberate switch; the comparison below it,"
                 + " which is the claim, runs every time"),
+        // v4.6.39, the tests of 2d and R1.1 that the release gate's census named; each condition is a loop parameter, never the result
+        Map.entry("org/jawata/mcp/agent/HireReplayOutcomeTest.java#aCardCutOffWithItsSessionReplaysAsCutOff",
+            "the missing card is asserted unconditionally on the line above; the if only keeps the grouped checks from a null"),
+        Map.entry("org/jawata/mcp/execution/HireReportTest.java#noTextLineOfAnEndedHiresReportSaysFailed",
+            "per-line: the claim excludes the 'Ended because' line by its own words, and every other line is checked"),
+        Map.entry("org/jawata/mcp/execution/ProgramRoleTableTest.java#aProgramThatCannotCarryARoleIsRefusedWithTheRealRefusalsWords",
+            "per-program: the refusal's words exist only for a program that is refused, and refused-or-not is asserted"
+                + " unconditionally above for all five programs"),
+        Map.entry("org/jawata/mcp/learn/ProjectRecordAuditTest.java#aSeatThatIsNotSpecAuditorIsRefusedWithNothingWrittenAndNoListenerTold",
+            "per-seat: an empty or null seat has no name to quote; the refusal itself is asserted for every seat above"),
         Map.entry("org/jawata/mcp/models/WorkspaceIdentityTest.java#uninstalled_isSilent",
             "a null hint IS the silent outcome under test; the check applies only when a hint exists"),
         Map.entry("org/jawata/mcp/tools/navigation/FindReferencesToolTest.java#everyReferenceRowIsUsableOrDeclaresItselfUnresolved",

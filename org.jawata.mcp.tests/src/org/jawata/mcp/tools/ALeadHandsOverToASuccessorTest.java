@@ -118,6 +118,9 @@ class ALeadHandsOverToASuccessorTest {
             for (Thread thread : threads) {
                 thread.join(5_000);
             }
+            // a background hire stays registered as running until its report is recorded, even after its thread ended: H2 never reports in the
+            // test above, so it is recorded here, or it stays in the shared registry and every later test that counts running hires fails
+            hires.record("developer", "a236b b236-h2", finishedAnswer("b236-h2"));
         }
     }
 
