@@ -901,7 +901,7 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage and run are his commands: refused for agents, they change nothing.",
+     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file are his commands: refused for agents, they change nothing.",
      "enum": [
       "list",
       "add",
@@ -909,6 +909,7 @@
       "sprint_add",
       "stage_add",
       "status",
+      "sprint_found",
       "mark",
       "unmark",
       "release_yes",
@@ -917,7 +918,11 @@
       "sign_off",
       "close_plan",
       "remove_stage",
-      "run"
+      "run",
+      "import_sprint",
+      "close_sprint",
+      "sign_import",
+      "add_audit_from_file"
      ],
      "type": "string"
     },
@@ -925,12 +930,72 @@
      "description": "stage_add: id of the stage it enters after; empty puts it last.",
      "type": "string"
     },
+    "audits": {
+     "description": "sprint_found: the audit files found; each is held unsigned and its outcome is read from the file.",
+     "items": {
+      "properties": {
+       "checkpoint": {
+        "description": "the checkpoint of a CHECKPOINT audit.",
+        "type": "string"
+       },
+       "file": {
+        "description": "path of the audit's file.",
+        "type": "string"
+       },
+       "gate": {
+        "description": "which gate the audit is of.",
+        "enum": [
+         "RAW_SPEC",
+         "SPEC_PLAN",
+         "CHECKPOINT"
+        ],
+        "type": "string"
+       },
+       "round": {
+        "description": "the round of the audit (default 0).",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "gate",
+       "file"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "documents": {
+     "description": "sprint_found: the sprint's documents, each the path of a file (optional).",
+     "properties": {
+      "brainstorm": {
+       "description": "path of the brainstorm.",
+       "type": "string"
+      },
+      "design": {
+       "description": "path of the design.",
+       "type": "string"
+      },
+      "plan": {
+       "description": "path of the plan.",
+       "type": "string"
+      },
+      "raw": {
+       "description": "path of the raw working document.",
+       "type": "string"
+      },
+      "spec": {
+       "description": "path of the spec.",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
     "id": {
      "description": "stage_add: the stage's id; an id is used once.",
      "type": "string"
     },
     "name": {
-     "description": "sprint_add: the sprint's name.",
+     "description": "sprint_add and sprint_found: the sprint's name.",
      "type": "string"
     },
     "origin": {
@@ -968,9 +1033,92 @@
      },
      "type": "array"
     },
+    "signOffs": {
+     "description": "sprint_found: the sign-off files found; held until his sign_import.",
+     "items": {
+      "properties": {
+       "file": {
+        "description": "path of the sign-off file.",
+        "type": "string"
+       },
+       "phase": {
+        "description": "the phase the file signs off.",
+        "enum": [
+         "BRAINSTORM",
+         "SPEC",
+         "AUDIT",
+         "SIGN_OFF",
+         "DESIGN",
+         "PLAN"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "phase",
+       "file"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
     "sprint": {
      "description": "stage_add: the sprint the stage enters.",
      "type": "string"
+    },
+    "stages": {
+     "description": "sprint_found: the stages the sprint holds, entered unmarked.",
+     "items": {
+      "properties": {
+       "after": {
+        "description": "id of the stage it enters after (optional).",
+        "type": "string"
+       },
+       "checkpoint": {
+        "description": "the checkpoint the stage belongs to (optional).",
+        "type": "string"
+       },
+       "id": {
+        "description": "the stage's id.",
+        "type": "string"
+       },
+       "origin": {
+        "description": "his quoted words, finding ids, or 'from the plan'.",
+        "type": "string"
+       },
+       "releaseAdvice": {
+        "description": "the plan's advice about a release.",
+        "enum": [
+         "yes",
+         "no"
+        ],
+        "type": "string"
+       },
+       "releaseReason": {
+        "description": "the reason for the advice (optional).",
+        "type": "string"
+       },
+       "repositories": {
+        "description": "folders of the repositories the stage ships (optional).",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "title": {
+        "description": "the stage's title.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "title",
+       "origin",
+       "releaseAdvice"
+      ],
+      "type": "object"
+     },
+     "type": "array"
     },
     "startupDocument": {
      "description": "sprint_add: path of the start-up document the sprint was cut from.",
@@ -979,6 +1127,13 @@
     "title": {
      "description": "stage_add: the stage's title.",
      "type": "string"
+    },
+    "unread": {
+     "description": "sprint_found: names of files in the sprint's folder that could not be read.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
     }
    },
    "required": [

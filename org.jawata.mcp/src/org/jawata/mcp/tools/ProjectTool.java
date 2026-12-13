@@ -28,7 +28,7 @@ public class ProjectTool implements Tool {
     private static final List<String> HIS_COMMANDS = ProjectRecord.HIS_COMMANDS;
 
     private static final List<String> ACTIONS = java.util.stream.Stream.concat(
-        List.of("list", "add", "remove", "sprint_add", "stage_add", "status").stream(), HIS_COMMANDS.stream()).toList();
+        List.of("list", "add", "remove", "sprint_add", "stage_add", "status", "sprint_found").stream(), HIS_COMMANDS.stream()).toList();
 
     private final ListProjectsTool list;
     private final AddProjectTool add;
@@ -79,13 +79,14 @@ public class ProjectTool implements Tool {
                            the project record. Needs: name. Optional: startupDocument (path of the start-up document the sprint was cut from).
             - stage_add  — enter a stage UNMARKED into a sprint. Needs: sprint, id, title, origin (his quoted words, finding ids, or
                            'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason.
-            - status     — read the sprints with their stages (mark, release advice and choice, plans under each), the plans not
-                           attached, the file state and the push state. (no params)
-            - mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run — his commands, given by
-                           the person on his channel in the view. Refused for agents: a call of one changes nothing.
+            - status     — read the sprints, their stages and plans, the plans not attached, the file and push state. (no params)
+            - sprint_found — enter a found sprint, unsigned. Needs: name. Optional: documents, stages, audits, signOffs, unread.
+                           An audit's outcome is read from its file.
+            - %s — his commands, given by the person on his channel
+                           in the view. Refused for agents: a call of one changes nothing.
 
             (Use load_project to (re)install the workspace.) Requires a loaded workspace.
-            """;
+            """.formatted(String.join(", ", HIS_COMMANDS));
     }
 
     @Override
@@ -96,11 +97,43 @@ public class ProjectTool implements Tool {
         Map<String, Object> action = new LinkedHashMap<>();
         action.put("type", "string");
         action.put("enum", ACTIONS);
-        action.put("description", "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage and run are his commands: refused for agents, they change nothing.");
+        action.put("description", "Which workspace-membership action to run. " + String.join(", ", HIS_COMMANDS)
+            + " are his commands: refused for agents, they change nothing.");
         properties.put("action", action);
         properties.put("projectPath", Map.of("type", "string", "description", "add: absolute path of the project to add."));
         properties.put("projectKey", Map.of("type", "string", "description", "remove: key of the project to drop."));
-        properties.put("name", Map.of("type", "string", "description", "sprint_add: the sprint's name."));
+        properties.put("name", Map.of("type", "string", "description", "sprint_add and sprint_found: the sprint's name."));
+        properties.put("documents", Map.of("type", "object", "description", "sprint_found: the sprint's documents, each the path of a file (optional).",
+            "properties", Map.of(
+                "raw", Map.of("type", "string", "description", "path of the raw working document."),
+                "brainstorm", Map.of("type", "string", "description", "path of the brainstorm."),
+                "spec", Map.of("type", "string", "description", "path of the spec."),
+                "plan", Map.of("type", "string", "description", "path of the plan."),
+                "design", Map.of("type", "string", "description", "path of the design."))));
+        properties.put("stages", Map.of("type", "array", "description", "sprint_found: the stages the sprint holds, entered unmarked.",
+            "items", Map.of("type", "object", "properties", Map.of(
+                "id", Map.of("type", "string", "description", "the stage's id."),
+                "title", Map.of("type", "string", "description", "the stage's title."),
+                "origin", Map.of("type", "string", "description", "his quoted words, finding ids, or 'from the plan'."),
+                "releaseAdvice", Map.of("type", "string", "enum", List.of("yes", "no"), "description", "the plan's advice about a release."),
+                "after", Map.of("type", "string", "description", "id of the stage it enters after (optional)."),
+                "checkpoint", Map.of("type", "string", "description", "the checkpoint the stage belongs to (optional)."),
+                "releaseReason", Map.of("type", "string", "description", "the reason for the advice (optional)."),
+                "repositories", Map.of("type", "array", "items", Map.of("type", "string"), "description", "folders of the repositories the stage ships (optional).")),
+                "required", List.of("id", "title", "origin", "releaseAdvice"))));
+        properties.put("audits", Map.of("type", "array", "description", "sprint_found: the audit files found; each is held unsigned and its outcome is read from the file.",
+            "items", Map.of("type", "object", "properties", Map.of(
+                "gate", Map.of("type", "string", "enum", List.of("RAW_SPEC", "SPEC_PLAN", "CHECKPOINT"), "description", "which gate the audit is of."),
+                "checkpoint", Map.of("type", "string", "description", "the checkpoint of a CHECKPOINT audit."),
+                "file", Map.of("type", "string", "description", "path of the audit's file."),
+                "round", Map.of("type", "integer", "description", "the round of the audit (default 0).")),
+                "required", List.of("gate", "file"))));
+        properties.put("signOffs", Map.of("type", "array", "description", "sprint_found: the sign-off files found; held until his sign_import.",
+            "items", Map.of("type", "object", "properties", Map.of(
+                "phase", Map.of("type", "string", "enum", java.util.stream.Stream.of(ProjectRecord.Phase.values()).map(Enum::name).toList(), "description", "the phase the file signs off."),
+                "file", Map.of("type", "string", "description", "path of the sign-off file.")),
+                "required", List.of("phase", "file"))));
+        properties.put("unread", Map.of("type", "array", "items", Map.of("type", "string"), "description", "sprint_found: names of files in the sprint's folder that could not be read."));
         properties.put("startupDocument", Map.of("type", "string", "description", "sprint_add: path of the start-up document the sprint was cut from."));
         properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters."));
         properties.put("id", Map.of("type", "string", "description", "stage_add: the stage's id; an id is used once."));
@@ -138,6 +171,7 @@ public class ProjectTool implements Tool {
             case "sprint_add" -> sprintAdd(arguments);
             case "stage_add"  -> stageAdd(arguments);
             case "status"     -> status();
+            case "sprint_found" -> sprintFound(arguments);
             default -> ToolResponse.invalidParameter("action",
                 "Unknown action '" + action + "'. Allowed: " + ACTIONS);
         };
@@ -214,6 +248,82 @@ public class ProjectTool implements Tool {
         data.put("marked", false);
         data.put("releaseAdvice", advice);
         data.put("releaseReason", text(arguments, "releaseReason"));
+        return ToolResponse.success(data);
+    }
+
+    /**
+     * sprint_found: enters a sprint that stands in the plans folder as FOUND, with its stages, unsigned audits and held sign-off files, once and whole.
+     * The outcome of an audit is read from its file by the record; this tool takes no outcome from the call.
+     */
+    private ToolResponse sprintFound(JsonNode arguments) {
+        String name = text(arguments, "name");
+        if (name.isEmpty()) {
+            return ToolResponse.invalidParameter("name", "name is required for sprint_found");
+        }
+        JsonNode docs = arguments.path("documents");
+        ProjectRecord.Documents documents = new ProjectRecord.Documents(text(docs, "raw"), text(docs, "brainstorm"), text(docs, "spec"),
+            text(docs, "plan"), text(docs, "design"));
+        List<ProjectRecord.FoundStage> stages = new ArrayList<>();
+        for (JsonNode node : arguments.path("stages")) {
+            for (String required : new String[] {"id", "title", "origin"}) {
+                if (text(node, required).isEmpty()) {
+                    return ToolResponse.invalidParameter("stages", required + " is required for each stage of sprint_found");
+                }
+            }
+            String advice = text(node, "releaseAdvice");
+            if (!"yes".equals(advice) && !"no".equals(advice)) {
+                return ToolResponse.invalidParameter("stages", "releaseAdvice is yes or no for each stage of sprint_found");
+            }
+            List<String> repositories = new ArrayList<>();
+            for (JsonNode folder : node.path("repositories")) {
+                repositories.add(Path.of(folder.asText()).toAbsolutePath().normalize().toString());
+            }
+            stages.add(new ProjectRecord.FoundStage(text(node, "id"), text(node, "after"), text(node, "title"), text(node, "origin"),
+                text(node, "checkpoint"), "yes".equals(advice), text(node, "releaseReason"), repositories));
+        }
+        List<ProjectRecord.FoundAudit> audits = new ArrayList<>();
+        for (JsonNode node : arguments.path("audits")) {
+            org.jawata.mcp.learn.Audit.Gate gate;
+            try {
+                gate = org.jawata.mcp.learn.Audit.Gate.valueOf(text(node, "gate"));
+            } catch (IllegalArgumentException unknown) {
+                return ToolResponse.invalidParameter("audits", "Unknown gate '" + text(node, "gate") + "'. One of RAW_SPEC, SPEC_PLAN, CHECKPOINT");
+            }
+            if (text(node, "file").isEmpty()) {
+                return ToolResponse.invalidParameter("audits", "file is required for each audit of sprint_found");
+            }
+            audits.add(new ProjectRecord.FoundAudit(gate, text(node, "checkpoint"), text(node, "file"), node.path("round").asInt(0)));
+        }
+        List<ProjectRecord.FoundSignOff> signOffs = new ArrayList<>();
+        for (JsonNode node : arguments.path("signOffs")) {
+            ProjectRecord.Phase phase;
+            try {
+                phase = ProjectRecord.Phase.valueOf(text(node, "phase"));
+            } catch (IllegalArgumentException unknown) {
+                return ToolResponse.invalidParameter("signOffs", "Unknown phase '" + text(node, "phase") + "'. One of "
+                    + java.util.Arrays.toString(ProjectRecord.Phase.values()));
+            }
+            if (text(node, "file").isEmpty()) {
+                return ToolResponse.invalidParameter("signOffs", "file is required for each sign-off of sprint_found");
+            }
+            signOffs.add(new ProjectRecord.FoundSignOff(phase, text(node, "file")));
+        }
+        List<String> unread = new ArrayList<>();
+        for (JsonNode node : arguments.path("unread")) {
+            unread.add(node.asText());
+        }
+        ProjectRecord.Answer answer = record.found(name, documents, stages, audits, signOffs, unread);
+        if (!answer.applied()) {
+            return ToolResponse.preconditionNotMet(answer.reason(), "FOUND_REFUSED");
+        }
+        ProjectRecord.Sprint held = record.sprint(name).orElseThrow();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sprint", name);
+        data.put("standing", held.standing().name().toLowerCase());
+        data.put("stageCount", held.stages().size());
+        data.put("auditCount", held.audits().size());
+        data.put("signOffCount", held.importedSignOffs().size());
+        data.put("unread", held.unread());
         return ToolResponse.success(data);
     }
 

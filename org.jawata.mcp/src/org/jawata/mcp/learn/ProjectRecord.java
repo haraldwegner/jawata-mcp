@@ -57,6 +57,52 @@ public final class ProjectRecord {
     }
 
     /**
+     * One stage of a sprint found in the plans folder, as the importer read it.
+     *
+     * @param id            the stage's id
+     * @param after         the id of the stage it comes after, or the empty string
+     * @param title         the stage's title
+     * @param origin        where the stage came from
+     * @param checkpoint    the checkpoint the stage belongs to, or the empty string
+     * @param releaseAdvice whether the plan advises a release for the stage
+     * @param releaseReason why the plan advises (or does not advise) a release
+     * @param repositories  the repositories a release of the stage touches
+     */
+    public record FoundStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice,
+        String releaseReason, List<String> repositories) {
+    }
+
+    /**
+     * One audit file of a sprint found in the plans folder.
+     *
+     * @param gate       the gate the audit belongs to
+     * @param checkpoint the checkpoint, for the CHECKPOINT gate only
+     * @param file       the path of the audit file
+     * @param round      the round the audit took, or 0 for the next round
+     */
+    public record FoundAudit(Audit.Gate gate, String checkpoint, String file, int round) {
+    }
+
+    /**
+     * One sign-off file of a phase of a sprint found in the plans folder.
+     *
+     * @param phase the phase the file signs off
+     * @param file  the path of the sign-off file
+     */
+    public record FoundSignOff(Phase phase, String file) {
+    }
+
+    /**
+     * A sign-off file of a phase that was imported and is held until he signs the import.
+     *
+     * @param phase   the phase the file signs off
+     * @param file    the path of the sign-off file
+     * @param fileSha the SHA-256 (hex) of the file's bytes as it was when imported
+     */
+    public record ImportedSignOff(Phase phase, String file, String fileSha) {
+    }
+
+    /**
      * The person's to-do mark of a stage: the range of work the engine goes on with is what he marked.
      *
      * @param marked whether the stage is marked to be done
@@ -367,6 +413,8 @@ public final class ProjectRecord {
         private final List<Stage> stages = new ArrayList<>();
         private final List<Removal> removals = new ArrayList<>();
         private final List<Audit> audits = new ArrayList<>();
+        private final List<ImportedSignOff> importedSignOffs = new ArrayList<>();
+        private final List<String> unread = new ArrayList<>();
 
         Sprint(String name) {
             this.name = name;
@@ -692,6 +740,36 @@ public final class ProjectRecord {
             }
         }
 
+        /** The sign-off files imported with the sprint and not yet signed, in the order held. */
+        public List<ImportedSignOff> importedSignOffs() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(importedSignOffs);
+            }
+        }
+
+        /** The names of the files the importer could not read, in the order held. */
+        public List<String> unread() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(unread);
+            }
+        }
+
+        /** Replaces the held imported sign-offs; it saves nothing. */
+        void holdImportedSignOffs(List<ImportedSignOff> held) {
+            synchronized (ProjectRecord.this) {
+                importedSignOffs.clear();
+                importedSignOffs.addAll(held);
+            }
+        }
+
+        /** Replaces the held unread names; it saves nothing. */
+        void holdUnread(List<String> held) {
+            synchronized (ProjectRecord.this) {
+                unread.clear();
+                unread.addAll(held);
+            }
+        }
+
         /** Replaces the audits with what the file held; it saves nothing. The file's reader is the only production caller. */
         void restoreAudits(List<Audit> held) {
             synchronized (ProjectRecord.this) {
@@ -825,22 +903,60 @@ public final class ProjectRecord {
         Audit.Gate gate = order.gate();
         String checkpoint = order.checkpoint() == null ? "" : order.checkpoint();
         int round = held.nextRound(gate, checkpoint);
-        String id = (gate == Audit.Gate.CHECKPOINT ? gate.name() + ":" + checkpoint : gate.name()) + "#" + round;
-        String baselineSha = "";
-        String auditedSha = "";
-        if (gate == Audit.Gate.RAW_SPEC) {
-            String baseline = held.documents.raw().isEmpty() ? held.phase(Phase.BRAINSTORM).document() : held.documents.raw();
-            baselineSha = shaOfDocument(baseline);
-            auditedSha = shaOfDocument(held.phase(Phase.SPEC).document());
-        } else if (gate == Audit.Gate.SPEC_PLAN) {
-            baselineSha = shaOfDocument(held.phase(Phase.SPEC).document());
-            auditedSha = shaOfDocument(held.phase(Phase.PLAN).document());
-        }
-        held.recordAudit(new Audit(id, gate, checkpoint, round, Audit.Verdict.readFrom(answer), baselineSha, auditedSha, clock.instant(),
-            new Audit.Hired(hireId)));
+        String id = auditId(gate, checkpoint, round);
+        held.recordAudit(new Audit(id, gate, checkpoint, round, Audit.Verdict.readFrom(answer), baselineShaOf(held, gate), auditedShaOf(held, gate),
+            clock.instant(), new Audit.Hired(hireId)));
         changed();
         publish("audit " + id + " of sprint " + held.name() + " recorded");
         return new Answer(true, "");
+    }
+
+    private String auditId(Audit.Gate gate, String checkpoint, int round) {
+        return (gate == Audit.Gate.CHECKPOINT ? gate.name() + ":" + checkpoint : gate.name()) + "#" + round;
+    }
+
+    /** The SHA-256 of the document an audit of that gate is measured against: the raw document (else the brainstorm) or the spec; empty for a checkpoint. */
+    private static String baselineShaOf(Sprint held, Audit.Gate gate) {
+        if (gate == Audit.Gate.RAW_SPEC) {
+            return shaOfDocument(held.documents.raw().isEmpty() ? held.phase(Phase.BRAINSTORM).document() : held.documents.raw());
+        }
+        return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.phase(Phase.SPEC).document()) : "";
+    }
+
+    /** The SHA-256 of the document an audit of that gate audits: the spec or the plan; empty for a checkpoint. */
+    private static String auditedShaOf(Sprint held, Audit.Gate gate) {
+        if (gate == Audit.Gate.RAW_SPEC) {
+            return shaOfDocument(held.phase(Phase.SPEC).document());
+        }
+        return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.phase(Phase.PLAN).document()) : "";
+    }
+
+    /**
+     * The audit an imported file makes: the verdict is read from the file's text, the source is the file with the SHA-256 of its bytes and no sign-off
+     * yet; a round of 0 or less takes the next round of the gate and checkpoint.
+     */
+    private Audit importedAudit(Sprint held, Audit.Gate gate, String checkpoint, String file, byte[] content, int round) {
+        String named = checkpoint == null ? "" : checkpoint;
+        int taken = round > 0 ? round : held.nextRound(gate, named);
+        return new Audit(auditId(gate, named, taken), gate, named, taken, Audit.Verdict.readFrom(new String(content, java.nio.charset.StandardCharsets.UTF_8)),
+            baselineShaOf(held, gate), auditedShaOf(held, gate), clock.instant(), new Audit.Imported(file, PlanRecordFile.sha256Hex(content), null));
+    }
+
+    /** The bytes of the file, or null when it does not exist or cannot be read. */
+    private static byte[] bytesOf(String file) {
+        try {
+            return Files.readAllBytes(Path.of(file));
+        } catch (java.io.IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    /** The reason an audit file cannot be taken for the gate and checkpoint, or null when it can. */
+    private static String auditFileRefusal(Audit.Gate gate, String checkpoint, String file) {
+        if (gate == Audit.Gate.CHECKPOINT && (checkpoint == null || checkpoint.isBlank())) {
+            return "a checkpoint audit names its checkpoint";
+        }
+        return bytesOf(file) == null ? "the audit file " + file + " does not exist or cannot be read" : null;
     }
 
     /** Closes the work plan in the ledger; a plan already closed answers as already closed. Only HOST. */
@@ -878,6 +994,179 @@ public final class ProjectRecord {
         return new Answer(true, "");
     }
 
+    /**
+     * Enters a sprint found in the plans folder, with its stages, its audits read from their files, the sign-off files it holds and the names of the
+     * files that could not be read. Any channel may do it and no history entry is made: it is the importer's, not his command. Everything is checked
+     * first and nothing is entered when a check fails, so the record and its file are as they were; nothing is written into the plans folder. A
+     * sign-off file does not make a phase done: that is {@link #signImport}. A null list reads as empty.
+     */
+    public synchronized Answer found(String name, Documents documents, List<FoundStage> stages, List<FoundAudit> audits,
+        List<FoundSignOff> signOffs, List<String> unread) {
+        if (name == null || name.isBlank()) {
+            return new Answer(false, "a sprint needs a name");
+        }
+        if (sprints.containsKey(name)) {
+            return new Answer(false, "a second import of a sprint is refused: the record already holds sprint " + name);
+        }
+        List<FoundAudit> foundAudits = audits == null ? List.of() : audits;
+        List<FoundSignOff> foundSignOffs = signOffs == null ? List.of() : signOffs;
+        for (FoundAudit audit : foundAudits) {
+            if (audit.gate() == Audit.Gate.CHECKPOINT && (audit.checkpoint() == null || audit.checkpoint().isBlank())) {
+                return new Answer(false, "a checkpoint audit names its checkpoint");
+            }
+        }
+        List<byte[]> auditContents = new ArrayList<>();
+        for (FoundAudit audit : foundAudits) {
+            byte[] content = bytesOf(audit.file());
+            if (content == null) {
+                return new Answer(false, "the audit file " + audit.file() + " does not exist or cannot be read");
+            }
+            auditContents.add(content);
+        }
+        for (FoundSignOff signOff : foundSignOffs) {
+            if (signOff.phase() == Phase.AUDIT) {
+                return new Answer(false, "the AUDIT phase is worked out from the audits and has no sign-off file");
+            }
+        }
+        List<ImportedSignOff> held = new ArrayList<>();
+        for (FoundSignOff signOff : foundSignOffs) {
+            byte[] content = bytesOf(signOff.file());
+            if (content == null) {
+                return new Answer(false, "the sign-off file " + signOff.file() + " does not exist or cannot be read");
+            }
+            held.add(new ImportedSignOff(signOff.phase(), signOff.file(), PlanRecordFile.sha256Hex(content)));
+        }
+        Sprint sprint = enter(name, documents == null ? Documents.none() : documents, Sprint.Standing.FOUND, "");
+        for (FoundStage stage : stages == null ? List.<FoundStage>of() : stages) {
+            sprint.addStage(stage.id(), stage.after(), stage.title(), stage.origin(), stage.checkpoint(), stage.releaseAdvice(), stage.releaseReason(),
+                stage.repositories());
+        }
+        for (int i = 0; i < foundAudits.size(); i++) {
+            FoundAudit audit = foundAudits.get(i);
+            sprint.recordAudit(importedAudit(sprint, audit.gate(), audit.checkpoint(), audit.file(), auditContents.get(i), audit.round()));
+        }
+        sprint.holdImportedSignOffs(held);
+        sprint.holdUnread(unread == null ? List.of() : unread);
+        changed();
+        return new Answer(true, "");
+    }
+
+    private static String lower(Sprint.Standing standing) {
+        return standing.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** His command: a FOUND sprint becomes IMPORTED. Only HOST. */
+    public synchronized Answer importSprint(Channel from, String sprint) {
+        String refusal = hisCommandOnly("import_sprint", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        if (held.standing != Sprint.Standing.FOUND) {
+            return new Answer(false, "import_sprint: sprint " + sprint + " is " + lower(held.standing) + "; only a FOUND sprint is imported");
+        }
+        held.standing = Sprint.Standing.IMPORTED;
+        save();
+        recorded("import_sprint", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
+        publish("sprint " + sprint + " imported");
+        return new Answer(true, "");
+    }
+
+    /** His command: a FOUND, IMPORTED or OPEN sprint becomes CLOSED. Only HOST. */
+    public synchronized Answer closeSprint(Channel from, String sprint) {
+        String refusal = hisCommandOnly("close_sprint", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        if (held.standing == Sprint.Standing.CLOSED) {
+            return new Answer(false, "close_sprint: sprint " + sprint + " is already closed");
+        }
+        held.standing = Sprint.Standing.CLOSED;
+        save();
+        recorded("close_sprint", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
+        publish("sprint " + sprint + " closed");
+        return new Answer(true, "");
+    }
+
+    /**
+     * His command: signs what an imported sprint holds. Every unsigned imported audit is signed now (so it counts), each sign-off file held makes
+     * its phase done with the document the phase has, and an IMPORTED sprint becomes OPEN. Only HOST.
+     */
+    public synchronized Answer signImport(Channel from, String sprint) {
+        String refusal = hisCommandOnly("sign_import", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        if (held.standing == Sprint.Standing.FOUND) {
+            return new Answer(false, "sign_import: sprint " + sprint + " is found, not imported; import it first");
+        }
+        if (held.standing == Sprint.Standing.CLOSED) {
+            return new Answer(false, "sign_import: sprint " + sprint + " is closed");
+        }
+        boolean unsigned = held.audits.stream().anyMatch(audit -> audit.source() instanceof Audit.Imported imported && imported.signedAt() == null);
+        boolean everySignOffDone = held.importedSignOffs.stream().allMatch(signOff -> held.phase(signOff.phase()).state() == PhaseState.DONE);
+        if (held.standing == Sprint.Standing.OPEN && !unsigned && everySignOffDone) {
+            return new Answer(false, "sign_import: sprint " + sprint + " has nothing imported to sign");
+        }
+        Instant now = clock.instant();
+        List<Audit> signed = new ArrayList<>();
+        for (Audit audit : held.audits) {
+            if (audit.source() instanceof Audit.Imported imported && imported.signedAt() == null) {
+                audit = new Audit(audit.id(), audit.gate(), audit.checkpoint(), audit.round(), audit.verdict(), audit.baselineSha(), audit.auditedSha(),
+                    audit.at(), new Audit.Imported(imported.file(), imported.fileSha(), now));
+            }
+            signed.add(audit);
+        }
+        held.restoreAudits(signed);
+        for (ImportedSignOff signOff : held.importedSignOffs) {
+            held.setPhase(signOff.phase(), held.phase(signOff.phase()).document(), PhaseState.DONE);
+        }
+        held.standing = Sprint.Standing.OPEN;
+        save();
+        recorded("sign_import", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
+        publish("import of sprint " + sprint + " signed");
+        return new Answer(true, "");
+    }
+
+    /** His command: adds one unsigned imported audit, read from a file, to an IMPORTED or OPEN sprint; a round of 0 takes the next round. Only HOST. */
+    public synchronized Answer addAuditFromFile(Channel from, String sprint, Audit.Gate gate, String checkpoint, String file, int round) {
+        String refusal = hisCommandOnly("add_audit_from_file", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        if (held.standing == Sprint.Standing.FOUND || held.standing == Sprint.Standing.CLOSED) {
+            return new Answer(false, "add_audit_from_file: sprint " + sprint + " is " + lower(held.standing)
+                + "; an audit is added to an imported or open sprint");
+        }
+        String fileRefusal = auditFileRefusal(gate, checkpoint, file);
+        if (fileRefusal != null) {
+            return new Answer(false, fileRefusal);
+        }
+        Audit added = importedAudit(held, gate, checkpoint, file, bytesOf(file), round);
+        held.recordAudit(added);
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("gate", gate.name())
+            .put("checkpoint", checkpoint == null ? "" : checkpoint).put("file", file).put("round", round);
+        save();
+        recorded("add_audit_from_file", arguments, from);
+        publish("audit " + added.id() + " of sprint " + sprint + " added from a file");
+        return new Answer(true, "");
+    }
+
     /** The commands of the person that were applied, oldest first, the last 200 at most. Caller arrives in 1.4c (the snapshot). */
     public synchronized List<CommandEntry> history() {
         return List.copyOf(history);
@@ -904,11 +1193,11 @@ public final class ProjectRecord {
 
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "run");
+        "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file");
 
     /**
-     * Routes a command of the person by its name to its method: mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan,
-     * remove_stage, run. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
+     * Routes a command of the person by its name to its method, the thirteen of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
+     * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
      */
     public ObjectNode command(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
         String refusal = hisCommandOnly(name, from);
@@ -936,6 +1225,15 @@ public final class ProjectRecord {
             case "approve_plan" -> reasonOf(approvePlan(from, sprint));
             case "close_plan" -> reasonOf(closePlan(from, new PlanId(arguments.path("plan").asText())));
             case "run" -> reasonOf(run(from));
+            case "import_sprint" -> reasonOf(importSprint(from, sprint));
+            case "close_sprint" -> reasonOf(closeSprint(from, sprint));
+            case "sign_import" -> reasonOf(signImport(from, sprint));
+            case "add_audit_from_file" -> {
+                String gateName = arguments.path("gate").asText();
+                Audit.Gate gate = gateNamed(gateName);
+                yield gate == null ? "no gate " + gateName : reasonOf(addAuditFromFile(from, sprint, gate, arguments.path("checkpoint").asText(),
+                    arguments.path("file").asText(), arguments.path("round").asInt(0)));
+            }
             case "sign_off" -> {
                 try {
                     yield reasonOf(signOff(from, sprint, Phase.valueOf(arguments.path("phase").asText())));
@@ -945,6 +1243,15 @@ public final class ProjectRecord {
             }
             default -> "no command named " + name + "; his commands are " + String.join(", ", HIS_COMMANDS);
         };
+    }
+
+    /** The gate of that name, or null when there is none. */
+    private static Audit.Gate gateNamed(String name) {
+        try {
+            return Audit.Gate.valueOf(name);
+        } catch (IllegalArgumentException noSuchGate) {
+            return null;
+        }
     }
 
     /** Runs a command on one stage of a sprint; null when it was applied, else why not. */
