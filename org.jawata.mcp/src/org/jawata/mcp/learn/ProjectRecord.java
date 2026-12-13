@@ -203,6 +203,11 @@ public final class ProjectRecord {
     private volatile RecordPublisher publisher;
     private volatile RecordPublisher.PushState pushed = new RecordPublisher.PushState(RecordPublisher.NOT_PUBLISHED,
         "no plans repository handed over", "");
+    /** The stages (sprint and stage id) the record has read closed and told the publisher about, so each is published once; guarded by the record's lock. */
+    private final java.util.Set<String> announcedClosed = new java.util.HashSet<>();
+    /** The latest of the checks that follow a change of a plan, each started after the one before it ended; guarded by {@link #closingTurn}. */
+    private java.util.concurrent.CompletableFuture<Void> closing = java.util.concurrent.CompletableFuture.completedFuture(null);
+    private final Object closingTurn = new Object();
 
     /** The record over {@code ledger} and the {@code file} it is kept in. */
     public ProjectRecord(PlanLedger ledger, PlanRecordFile file) {
@@ -239,6 +244,7 @@ public final class ProjectRecord {
         }
         record.file.keepRecord(record, controlFile);
         record.controlFile = controlFile;
+        record.newlyClosed();
         return record;
     }
 
@@ -256,18 +262,51 @@ public final class ProjectRecord {
     /**
      * Hands the saved file to the publisher after a meaningful change; what it answers is the push state. A publisher that throws never undoes
      * the change: the push state then says the push was refused, with the exception's message. A record with no publisher or no file publishes nothing.
+     * A stage that reads closed for the first time as this change is published goes into the same commit, named at the end of its message (28i R1.1 F8).
      */
     private void publish(String message) {
+        List<String> closed = newlyClosed();
+        String told = closed.isEmpty() ? message : message + "; " + String.join("; ", closed);
         RecordPublisher target = publisher;
         Path saved = controlFile;
         if (target == null || saved == null) {
             return;
         }
         try {
-            pushed = target.publish(saved, message);
+            pushed = target.publish(saved, told);
         } catch (RuntimeException failure) {
             pushed = new RecordPublisher.PushState(RecordPublisher.PUSH_REFUSED,
                 failure.getMessage() == null ? failure.toString() : failure.getMessage(), "");
+        }
+    }
+
+    /**
+     * The words that name each stage that reads closed ({@link #stageClosed}) and that the record has not announced yet, "stage S1 closed in sprint 28p";
+     * each such stage is noted as announced, so a stage is named once, when it first reads closed, and not again at the next change, audit or snapshot.
+     * Called with no publisher too, and when a record is restored from its file, so what already reads closed then is not published afterwards.
+     */
+    private synchronized List<String> newlyClosed() {
+        List<String> words = new ArrayList<>();
+        for (Sprint held : sprints.values()) {
+            for (Stage stage : held.stages) {
+                String key = held.name + "\u0000" + stage.id();
+                if (!announcedClosed.contains(key) && stageClosed(held.name, stage.id())) {
+                    announcedClosed.add(key);
+                    words.add("stage " + stage.id() + " closed in sprint " + held.name);
+                }
+            }
+        }
+        return words;
+    }
+
+    /**
+     * Publishes the stages that read closed for the first time now, in one commit of the saved file, for a change that has no publish of its own (a
+     * plan attached, a plan's check passed); nothing when no stage closed.
+     */
+    private synchronized void publishClosedStages() {
+        List<String> closed = newlyClosed();
+        if (!closed.isEmpty()) {
+            publish(String.join("; ", closed));
         }
     }
 
@@ -352,6 +391,7 @@ public final class ProjectRecord {
         }
         attachments.put(plan, new Attachment(sprint, stageId));
         changed();
+        publishClosedStages();
         return true;
     }
 
@@ -1655,6 +1695,22 @@ public final class ProjectRecord {
     void planChanged() {
         if (!Thread.holdsLock(this)) {
             announce();
+            if (publisher != null) {
+                // The ledger's lock is held here and the record's commands take the record's lock and then the ledger's, so the check that takes
+                // the record's lock runs on another thread, one after the other in the order the changes came (28i R1.1 F8).
+                synchronized (closingTurn) {
+                    closing = closing.thenRunAsync(this::publishClosedStagesQuietly);
+                }
+            }
+        }
+    }
+
+    /** {@link #publishClosedStages()} for a task of its own: a failure is logged and never stops the checks that follow it. */
+    private void publishClosedStagesQuietly() {
+        try {
+            publishClosedStages();
+        } catch (RuntimeException failed) {
+            PlanLedger.LOG.warn("the project record could not publish a closed stage: {}", failed.toString());
         }
     }
 
