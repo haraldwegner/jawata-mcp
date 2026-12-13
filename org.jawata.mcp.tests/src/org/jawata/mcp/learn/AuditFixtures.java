@@ -35,9 +35,15 @@ final class AuditFixtures {
 
     /** Records one audit on {@code sprint} in the next round of its gate and checkpoint. */
     static void record(Sprint sprint, Audit.Gate gate, String checkpoint, Audit.Verdict verdict, String auditedSha, Audit.Source source) {
+        record(sprint, gate, checkpoint, verdict, "", auditedSha, source);
+    }
+
+    /** Records one audit on {@code sprint} in the next round of its gate and checkpoint, with the sha of the baseline it was held against (28i R1.1 P106). */
+    static void record(Sprint sprint, Audit.Gate gate, String checkpoint, Audit.Verdict verdict, String baselineSha, String auditedSha,
+        Audit.Source source) {
         int round = sprint.nextRound(gate, checkpoint);
         String id = gate + ":" + checkpoint + "#" + round;
-        sprint.recordAudit(new Audit(id, gate, checkpoint, round, verdict, "", auditedSha, AUDITED_AT, source));
+        sprint.recordAudit(new Audit(id, gate, checkpoint, round, verdict, baselineSha, auditedSha, AUDITED_AT, source));
     }
 
     /** The SHA-256 (hex) of the file's bytes, or the empty string for no document or one that cannot be read. */

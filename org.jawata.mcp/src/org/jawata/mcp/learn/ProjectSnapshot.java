@@ -92,7 +92,13 @@ public final class ProjectSnapshot {
                 ArrayNode phases = shown.putArray("phases");
                 for (Phase phase : Phase.values()) {
                     PhaseEntry entry = sprint.phase(phase);
-                    phases.addObject().put("phase", phase.name()).put("state", entry.state().name()).put("document", entry.document());
+                    ObjectNode phaseRow = phases.addObject();
+                    phaseRow.put("phase", phase.name()).put("state", entry.state().name()).put("document", entry.document());
+                    Optional<AuditDisplay> audit = record.phaseAudit(sprint.name(), phase);
+                    if (audit.isPresent()) {
+                        writeAudit(phaseRow.putObject("audit"), audit.get());
+                        phaseRow.put("lock", record.phaseLock(sprint.name(), phase).orElse(null));
+                    }
                 }
                 ArrayNode stages = shown.putArray("stages");
                 for (Stage stage : sprint.stages()) {
@@ -167,7 +173,21 @@ public final class ProjectSnapshot {
         shown.putObject("bar").put("passed", progress.passed()).put("entered", progress.entered());
         shown.put("running", progress.running());
         shown.set("plans", plans);
+        record.stageAudit(sprint, stage.id()).ifPresent(audit -> writeAudit(shown.putObject("audit"), audit));
         return shown;
+    }
+
+    /** One audit as the page draws it: the seven keys of {@link AuditDisplay} in order, a JSON null where the display holds none. */
+    private static void writeAudit(ObjectNode node, AuditDisplay audit) {
+        node.put("state", audit.state().name()).put("text", audit.text()).put("against", audit.against());
+        node.put("file", audit.file());
+        node.put("hireId", audit.hireId());
+        if (audit.round() == null) {
+            node.putNull("round");
+        } else {
+            node.put("round", audit.round().intValue());
+        }
+        node.put("overridable", audit.overridable());
     }
 
     /** One audit: its identity, its verdict, the shas it saw, whether it counts, and where it comes from (a hire, or a file and when he signed it). */

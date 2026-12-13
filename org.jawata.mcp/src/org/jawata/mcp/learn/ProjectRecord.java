@@ -870,21 +870,100 @@ public final class ProjectRecord {
          * no audit; an imported audit he has not signed; a verdict NONE; a REFUSE; a SIGN_OFF on another version.
          */
         private Optional<String> auditState(AuditStep step, String version) {
+            Reading reading = read(step, version);
+            return switch (reading.state()) {
+                case signed, imported, overridden -> Optional.empty();
+                case missing -> Optional.of(reading.audit().isEmpty() ? "not audited"
+                    : "not audited (the auditor's round " + reading.audit().get().round() + " gave no verdict)");
+                case refused -> Optional.of("REFUSE in round " + reading.audit().get().round());
+                case importedUnsigned -> Optional.of("imported from " + importedFile(reading.audit().get()) + ", not yet signed by you");
+                case otherVersion -> Optional.of(anotherVersion(reading.audit().get(), version));
+            };
+        }
+
+        /**
+         * What {@link #read} found: the state word of the step's latest audit and that audit, empty when the step has none.
+         *
+         * @param state the state word
+         * @param audit the latest audit of the step's gate and checkpoint, or empty
+         */
+        private record Reading(AuditDisplay.State state, Optional<Audit> audit) {
+        }
+
+        /**
+         * The one rule of what the latest audit of a step is, in this order: no audit is missing; an imported audit he has not signed is importedUnsigned;
+         * a verdict NONE is missing; a REFUSE is refused; a SIGN_OFF on another version than {@code version} is otherVersion; a SIGN_OFF on it is imported
+         * for an imported audit and signed for a hired one. The lock sentences and the display are both derived from this reading.
+         */
+        private Reading read(AuditStep step, String version) {
             Optional<Audit> latest = auditFor(step.gate(), step.checkpoint());
             if (latest.isEmpty()) {
-                return Optional.of("not audited");
+                return new Reading(AuditDisplay.State.missing, latest);
             }
             Audit audit = latest.get();
             if (audit.source() instanceof Audit.Imported imported && imported.signedAt() == null) {
-                return Optional.of("imported from " + imported.file() + ", not yet signed by you");
+                return new Reading(AuditDisplay.State.importedUnsigned, latest);
             }
             String now = version == null ? "" : version;
-            return switch (audit.verdict()) {
-                case NONE -> Optional.of("not audited (the auditor's round " + audit.round() + " gave no verdict)");
-                case REFUSE -> Optional.of("REFUSE in round " + audit.round());
-                case SIGN_OFF -> audit.auditedSha().equals(now) ? Optional.empty()
-                    : Optional.of("audited on another version (" + shortSha(audit.auditedSha()) + "), the document is now " + shortSha(now));
+            AuditDisplay.State state = switch (audit.verdict()) {
+                case NONE -> AuditDisplay.State.missing;
+                case REFUSE -> AuditDisplay.State.refused;
+                case SIGN_OFF -> !audit.auditedSha().equals(now) ? AuditDisplay.State.otherVersion
+                    : audit.source() instanceof Audit.Imported ? AuditDisplay.State.imported : AuditDisplay.State.signed;
             };
+            return new Reading(state, latest);
+        }
+
+        /** The words for an audit of another version than the document now, with both shas cut to 12 characters. */
+        private String anotherVersion(Audit audit, String version) {
+            return "audited on another version (" + shortSha(audit.auditedSha()) + "), the document is now " + shortSha(version == null ? "" : version);
+        }
+
+        /** The file an imported audit was read from; the empty string for a hired audit. */
+        private String importedFile(Audit audit) {
+            return audit.source() instanceof Audit.Imported imported ? imported.file() : "";
+        }
+
+        /**
+         * How the page shows the latest audit of the step: its state word, its sentence, what it was held against, where it came from and whether he may
+         * override the step. The state is the one {@link #lockOn} reads; the page's {@code lock} is {@link #lockOn} itself.
+         *
+         * @param step    the step whose audit is shown
+         * @param version the SHA-256 of the document the step would sign or approve now, or the empty string when it has none
+         * @return the display of the step's audit; a step with no audit reads missing
+         */
+        public AuditDisplay displayOf(AuditStep step, String version) {
+            synchronized (ProjectRecord.this) {
+                Reading reading = read(step, version);
+                AuditDisplay.State state = reading.state();
+                Audit audit = reading.audit().orElse(null);
+                String text = switch (state) {
+                    case missing -> "not audited";
+                    case importedUnsigned -> "imported from " + importedFile(audit) + ", not yet signed";
+                    case refused -> "REFUSE, round " + audit.round();
+                    case signed -> "audited, SIGN-OFF, round " + audit.round();
+                    case imported -> "imported from " + importedFile(audit) + ", signed by you";
+                    case otherVersion -> anotherVersion(audit, version);
+                    case overridden -> "overridden by you";
+                };
+                String file = audit != null && audit.source() instanceof Audit.Imported imported ? imported.file() : null;
+                String hireId = audit != null && audit.source() instanceof Audit.Hired hired ? hired.hireId() : null;
+                boolean overridable = switch (state) {
+                    case missing, refused, otherVersion, importedUnsigned -> true;
+                    case signed, imported, overridden -> false;
+                };
+                return new AuditDisplay(state, text, audit == null ? "" : against(step, audit), file, hireId, audit == null ? null : audit.round(), overridable);
+            }
+        }
+
+        /** The baseline an audit was held against: the BRAINSTORM document for the raw to spec gate, the SPEC document for the others, then " at " and 12 characters of its sha. */
+        private String against(AuditStep step, Audit audit) {
+            String path = phase(step.gate() == Audit.Gate.RAW_SPEC ? Phase.BRAINSTORM : Phase.SPEC).document();
+            String sha = audit.baselineSha();
+            if (sha == null || sha.isEmpty()) {
+                return path;
+            }
+            return path.isEmpty() ? "at " + shortSha(sha) : path + " at " + shortSha(sha);
         }
     }
 
@@ -1834,5 +1913,54 @@ public final class ProjectRecord {
      */
     private String checkpointVersion(Stage stage) {
         return "";
+    }
+
+    /**
+     * How the page shows the audit of the SPEC or PLAN phase of a sprint (28i R1.1 P106): the audit of the step's gate, read against the sha of the
+     * phase's document now. Read-only.
+     *
+     * @param sprint the name of the sprint
+     * @param phase  the phase
+     * @return the display; empty for an unknown sprint, a CLOSED sprint, or a phase other than SPEC and PLAN
+     */
+    public synchronized Optional<AuditDisplay> phaseAudit(String sprint, Phase phase) {
+        Sprint held = sprints.get(sprint);
+        if (held == null || held.standing() == Standing.CLOSED || (phase != Phase.SPEC && phase != Phase.PLAN)) {
+            return Optional.empty();
+        }
+        return Optional.of(held.displayOf(phase == Phase.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.phase(phase).document())));
+    }
+
+    /**
+     * What locks the SPEC or PLAN phase of a sprint, the sentence {@link Sprint#lockOn} answers for the step and the sha of the phase's document now.
+     * Read-only.
+     *
+     * @param sprint the name of the sprint
+     * @param phase  the phase
+     * @return the lock sentence; empty when nothing locks the step, and wherever {@link #phaseAudit} is empty
+     */
+    public synchronized Optional<String> phaseLock(String sprint, Phase phase) {
+        if (phaseAudit(sprint, phase).isEmpty()) {
+            return Optional.empty();
+        }
+        Sprint held = sprints.get(sprint);
+        return held.lockOn(phase == Phase.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.phase(phase).document()));
+    }
+
+    /**
+     * How the page shows the audit of a stage's checkpoint (28i R1.1 P106): the audit of the checkpoint gate, read against {@link #checkpointVersion}.
+     * Read-only.
+     *
+     * @param sprint the name of the sprint
+     * @param stage  the id of the stage in it
+     * @return the display; empty for an unknown sprint or stage, a CLOSED sprint, or a stage with an empty checkpoint
+     */
+    public synchronized Optional<AuditDisplay> stageAudit(String sprint, String stage) {
+        Sprint held = sprints.get(sprint);
+        if (held == null || held.standing() == Standing.CLOSED) {
+            return Optional.empty();
+        }
+        return held.stage(stage).filter(found -> found.checkpoint() != null && !found.checkpoint().isEmpty())
+            .map(found -> held.displayOf(AuditStep.checkpoint(found.checkpoint()), checkpointVersion(found)));
     }
 }
