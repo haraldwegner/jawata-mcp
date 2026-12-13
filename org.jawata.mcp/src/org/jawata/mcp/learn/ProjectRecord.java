@@ -1188,7 +1188,16 @@ public final class ProjectRecord {
         String named = checkpoint == null ? "" : checkpoint;
         int taken = round > 0 ? round : held.nextRound(gate, named);
         return new Audit(auditId(gate, named, taken), gate, named, taken, Audit.Verdict.readFrom(new String(content, java.nio.charset.StandardCharsets.UTF_8)),
-            baselineShaOf(held, gate), auditedShaOf(held, gate), clock.instant(), new Audit.Imported(file, PlanRecordFile.sha256Hex(content), null));
+            baselineShaOf(held, gate), importedAuditedShaOf(held, gate, named), clock.instant(), new Audit.Imported(file, PlanRecordFile.sha256Hex(content), null));
+    }
+
+    /**
+     * The version an imported audit is stamped as having seen: as {@link #auditedShaOf}, and for a checkpoint the {@link #checkpointVersion} of the stage
+     * that carries it now (the stamp the hired path takes from the composed order), so that the audit counts for the commits it was imported on.
+     */
+    private String importedAuditedShaOf(Sprint held, Audit.Gate gate, String checkpoint) {
+        Stage carrier = gate == Audit.Gate.CHECKPOINT ? checkpointStage(held, checkpoint) : null;
+        return carrier == null ? auditedShaOf(held, gate) : checkpointVersion(carrier);
     }
 
     /** The bytes of the file, or null when it does not exist or cannot be read. */
