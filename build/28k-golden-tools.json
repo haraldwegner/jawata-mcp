@@ -4148,6 +4148,10 @@
  {
   "inputSchema": {
    "properties": {
+    "acceptedBecause": {
+     "description": "commit: a sentence saying why the lead takes the plan's work although its checks did not pass; with it the commit is made without the checks, and the sentence is recorded as the reason of the lead's judgement.",
+     "type": "string"
+    },
     "action": {
      "description": "What to do.",
      "enum": [

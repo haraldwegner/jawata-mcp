@@ -111,7 +111,8 @@ public final class GitTool implements Tool {
             as writing (its jawata calls and its brain's editor, or those of a hire under it), and those no call recorded, listed under
             fromCensus; one another hire wrote or another running hire claims stays uncommitted, listed under leftOut, and a change the hire
             did not report is never taken. One that another hire still running also wrote refuses the commit. The author is the repository's own configured person. A refusal names each check that
-            did not pass; recheck=true runs the open checks again on the files as they stand and commits when they pass.
+            did not pass; recheck=true runs the open checks again on the files as they stand and commits when they pass. With
+            acceptedBecause="<a sentence>" a lead commits a plan whose checks did not pass, without running them; the commit then records the lead's judgement (accepted, with the sentence and the commit).
             commit with files=[...] instead of planId: commits exactly the named files (absolute, or from the repository's top folder), whether or not a hire wrote them; refused for a path outside the repository or one git shows no change for.
             commit refuses a message naming an AI agent as co-author.
             bump: runs the repository's own build/bump-version.sh with the version and edits no file itself; answers the script's exit code,
@@ -135,6 +136,8 @@ public final class GitTool implements Tool {
             "commit: with files instead of planId, the files to commit, exactly those (absolute paths or paths from the repository's top folder); discard: the files to put back, as the hire's changes name them (paths from the repository's top folder)."));
         properties.put("recheck", Map.of("type", "boolean", "description",
             "commit: when checks of the plan did not pass, run those checks again on the files as they stand; commit if they all pass."));
+        properties.put("acceptedBecause", Map.of("type", "string", "description",
+            "commit: a sentence saying why the lead takes the plan's work although its checks did not pass; with it the commit is made without the checks, and the sentence is recorded as the reason of the lead's judgement."));
         properties.put("version", Map.of("type", "string", "description", "bump: the new version, three dot-separated numbers such as 4.6.37."));
         properties.put("sha", Map.of("type", "string", "description", "ci_runs: the commit whose runs are listed (default HEAD)."));
         properties.put("runId", Map.of("type", "integer", "description", "ci_log: the id of the CI run."));
@@ -299,6 +302,8 @@ public final class GitTool implements Tool {
         if (author.isPresent()) {
             return refused("AGENT_ATTRIBUTION", "the repository's configured author is an AI agent: " + author.get());
         }
+        // FX-E6 (design S7, DC2): a lead's sentence for taking the plan's work although its checks did not pass; blank counts as absent
+        String acceptedBecause = arguments.path("acceptedBecause").asText("").strip();
         Optional<PlanLedger.PlanView> plan = plans.view().stream().filter(view -> view.id().toString().equals(planId)).findFirst();
         Optional<JsonNode> answer = HireRegistry.shared().answerOfPlan(planId);
         if (plan.isEmpty()) {
@@ -306,14 +311,14 @@ public final class GitTool implements Tool {
                 return refused("NO_SUCH_PLAN", "no plan " + planId + " is held by this engine, so whether its checks passed cannot be read");
             }
             // 28h-H13 (a): the ledger drops ended plans past a limit, so the gates the hire recorded in its answer stand in for the plan's steps.
-            Optional<String> notShown = droppedPlanNotProven(planId, answer.get());
+            Optional<String> notShown = acceptedBecause.isEmpty() ? droppedPlanNotProven(planId, answer.get()) : Optional.empty();
             if (notShown.isPresent()) {
                 return refused("CHECKS_NOT_PASSED", notShown.get());
             }
         } else {
             // passedStep is the index of the last step whose gate passed, -1 for none, so every step has passed at the last index
             int passed = plan.get().passedStep() + 1;
-            if (passed < plan.get().steps().size()) {
+            if (passed < plan.get().steps().size() && acceptedBecause.isEmpty()) {
                 // 28h z103, z125: the refusal names what did not pass, and recheck runs the open checks on the files as they stand.
                 boolean recheck = arguments.path("recheck").asBoolean(false);
                 List<String> open = recheck ? stillFailing(plan.get(), passed) : List.of(lastFailure(plan.get(), passed, answer));
@@ -395,7 +400,8 @@ public final class GitTool implements Tool {
         commit.addAll(own);
         git(top, commit.toArray(String[]::new));
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("commit", git(top, "rev-parse", "HEAD"));
+        String sha = git(top, "rev-parse", "HEAD");
+        data.put("commit", sha);
         data.put("files", own);
         if (!leftOut.isEmpty()) {
             data.put("leftOut", leftOut);
@@ -403,6 +409,9 @@ public final class GitTool implements Tool {
         if (!fromCensus.isEmpty()) {
             data.put("fromCensus", fromCensus);
         }
+        // FX-E6: the commit is the lead taking the plan's work; the judgement carries the sha and, when given, the lead's sentence
+        HireRegistry.shared().judge(planId, new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.LEAD,
+            org.jawata.mcp.execution.Judgement.ACCEPTED, acceptedBecause.isEmpty() ? Optional.empty() : Optional.of(acceptedBecause), Optional.of(sha)));
         return ToolResponse.success(data);
     }
 
