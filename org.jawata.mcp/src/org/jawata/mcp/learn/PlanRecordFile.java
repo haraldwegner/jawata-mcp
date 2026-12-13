@@ -216,6 +216,12 @@ public class PlanRecordFile {
                     }
                 }
             }
+            ArrayNode unread = stored.putArray("unread");
+            sprint.unread().forEach(unread::add);
+            ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
+            for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
+                importedSignOffs.addObject().put("phase", signOff.phase().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
+            }
         }
         List<ProjectRecord.CommandEntry> applied = shaped.history();
         if (!applied.isEmpty()) {
@@ -284,6 +290,23 @@ public class PlanRecordFile {
         return audits;
     }
 
+    /**
+     * The imported sign-offs of a stored sprint, in order; none when the node is absent or no array (an old file that never held them). A row
+     * with an unknown phase name fails the read strictly, as an unknown audit gate does: the caller's catch moves the file aside. A row missing
+     * its file or its file sha reads that text as empty.
+     */
+    private static List<ProjectRecord.ImportedSignOff> importedSignOffsOf(JsonNode array) {
+        List<ProjectRecord.ImportedSignOff> signOffs = new ArrayList<>();
+        if (!array.isArray()) {
+            return signOffs;
+        }
+        for (JsonNode row : array) {
+            signOffs.add(new ProjectRecord.ImportedSignOff(ProjectRecord.Phase.valueOf(row.path("phase").asText()), row.path("file").asText(""),
+                row.path("fileSha").asText("")));
+        }
+        return signOffs;
+    }
+
     /** The texts of a stored array, in order; empty when the node is no array (an old file that never held the entry). */
     private static List<String> textsOf(JsonNode array) {
         List<String> texts = new ArrayList<>();
@@ -339,6 +362,8 @@ public class PlanRecordFile {
                     sprint.restoreRemoval(new Removal(removal.path("stageId").asText(), Instant.parse(removal.path("at").asText())));
                 }
                 sprint.restoreAudits(auditsOf(stored.path("audits")));
+                sprint.holdUnread(stored.path("unread").isArray() ? textsOf(stored.path("unread")) : List.of());
+                sprint.holdImportedSignOffs(importedSignOffsOf(stored.path("importedSignOffs")));
             }
             for (String[] attachment : attachments) {
                 into.attach(new PlanId(attachment[2]), attachment[0], attachment[1]);

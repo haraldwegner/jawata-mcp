@@ -455,4 +455,131 @@ class ProjectRecordFileTest {
 
         assertEquals(new ProjectRecord.PhaseEntry("audit.md", PhaseState.NOT_STARTED), back.phase(Phase.AUDIT));
     }
+
+    // ---- P5b: the unread names and the imported sign-offs of a found or imported sprint are kept in the file
+
+    private String written(String name, String text) throws IOException {
+        Path directory = Files.createDirectories(folder.resolve("found"));
+        Path path = directory.resolve(name);
+        Files.writeString(path, text);
+        return path.toString();
+    }
+
+    /** A record kept in {@code file} that found sprint 28k: two unread names, a SPEC sign-off file and one audit file. */
+    private ProjectRecord keptWithAFoundSprint(Path file) throws IOException {
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        String signoff = written("spec-signoff.md", "signed by him");
+        String audit = written("a1.md", "VERDICT: SIGN-OFF");
+        ProjectRecord.Answer answer = record.found("28k", ProjectRecord.Documents.none(),
+            List.of(new ProjectRecord.FoundStage("1.1", "", "title 1.1", "found", "", false, "", List.of())),
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)),
+            List.of(new ProjectRecord.FoundSignOff(Phase.SPEC, signoff)), List.of("notes.txt", "scratch.md"));
+        assertTrue(answer.applied(), answer.reason());
+        return record;
+    }
+
+    @Test
+    @DisplayName("P5b: a found sprint read back from its file is still FOUND and holds its two unread names in order, its imported sign-off and its unsigned imported audit")
+    void aFoundSprintKeepsItsUnreadAndItsImportedSignOffsInTheFile() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        Sprint held = keptWithAFoundSprint(file).sprint("28k").orElseThrow();
+        assertEquals(1, held.importedSignOffs().size(), "the sprint held a sign-off before the save");
+        assertEquals(Phase.SPEC, held.importedSignOffs().get(0).phase());
+
+        Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(Sprint.Standing.FOUND, back.standing()),
+            () -> assertEquals(List.of("notes.txt", "scratch.md"), back.unread()),
+            () -> assertEquals(held.importedSignOffs(), back.importedSignOffs(), "phase, file and file sha of the sign-off"),
+            () -> assertEquals(1, back.audits().size()),
+            () -> assertFalse(back.audits().get(0).counts(), "the imported audit is still unsigned"),
+            () -> assertEquals(null, ((Audit.Imported) back.audits().get(0).source()).signedAt()));
+    }
+
+    @Test
+    @DisplayName("P5b: after import_sprint and sign_import and a re-read the sprint is OPEN, its audit counts, SPEC is DONE, and the unread names and imported sign-offs are still held")
+    void anImportedAndSignedSprintKeepsItsUnreadAndItsImportedSignOffsInTheFile() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord first = keptWithAFoundSprint(file);
+        Sprint held = first.sprint("28k").orElseThrow();
+        assertTrue(first.importSprint(Channel.HOST, "28k").applied());
+        assertTrue(first.signImport(Channel.HOST, "28k").applied());
+        List<ProjectRecord.ImportedSignOff> signOffs = held.importedSignOffs();
+
+        Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(Sprint.Standing.OPEN, back.standing()),
+            () -> assertEquals(1, back.audits().size()),
+            () -> assertTrue(back.audits().get(0).counts(), "the imported audit is signed and counts"),
+            () -> assertEquals(PhaseState.DONE, back.phase(Phase.SPEC).state()),
+            () -> assertEquals(1, signOffs.size()),
+            () -> assertEquals(signOffs, back.importedSignOffs()),
+            () -> assertEquals(List.of("notes.txt", "scratch.md"), back.unread()));
+    }
+
+    @Test
+    @DisplayName("P5b: an older file whose sprints have neither key reads as OPEN with no unread names, no imported sign-offs and no audits")
+    void anOlderFileWithNeitherKeyReadsAsOpenWithNothingHeld() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        Files.writeString(file, """
+            {"sprints":[
+              {"name":"old-a","phases":{"SPEC":{"document":"spec.md","state":"NOT_STARTED"}},
+               "stages":[{"id":"1.1","title":"First","origin":"from the plan","checkpoint":"","order":1,"releaseAdvice":false,
+                          "toDo":{"marked":false},"plans":[]}]},
+              {"name":"old-b","standing":"OPEN","phases":{},"stages":[]}
+            ]}
+            """);
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
+
+        for (String name : List.of("old-a", "old-b")) {
+            Sprint sprint = restored.sprint(name).orElseThrow();
+            org.junit.jupiter.api.Assertions.assertAll(name,
+                () -> assertEquals(Sprint.Standing.OPEN, sprint.standing()),
+                () -> assertEquals(List.of(), sprint.unread()),
+                () -> assertEquals(List.of(), sprint.importedSignOffs()),
+                () -> assertEquals(List.of(), sprint.audits()));
+        }
+        assertFalse(Files.exists(folder.resolve("project-control.json.corrupt")), "the file was not moved aside");
+    }
+
+    @Test
+    @DisplayName("P5b: a stored sign-off row with an unknown phase name fails the read strictly: the file is moved aside and the new record is empty")
+    void aSignOffRowWithAnUnknownPhaseMovesTheFileAside() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        keptWithAFoundSprint(file);
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
+        com.fasterxml.jackson.databind.JsonNode rows = root.path("sprints").get(0).path("importedSignOffs");
+        assertEquals(1, rows.size(), "the writer wrote the sign-off row");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) rows.get(0)).put("phase", "NO_SUCH_PHASE");
+        Files.write(file, json.writeValueAsBytes(root));
+
+        ProjectRecord restored = ProjectRecord.keptInFile(file, null);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(Files.exists(folder.resolve("project-control.json.corrupt")), "the file was moved aside"),
+            () -> assertTrue(restored.sprint("28k").map(sprint -> sprint.importedSignOffs().isEmpty()).orElse(true),
+                "the record starts as far as it got: no sign-off of the bad stored list is held"));
+    }
+
+    @Test
+    @DisplayName("P5b: a file written twice with no change between is byte-equal, the new arrays do not make the writer unstable")
+    void aFileWrittenTwiceWithNoChangeBetweenIsByteEqual() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        keptWithAFoundSprint(file);
+        byte[] first = Files.readAllBytes(file);
+
+        ProjectRecord.keptInFile(file, null);
+        byte[] second = Files.readAllBytes(file);
+        ProjectRecord.keptInFile(file, null);
+        byte[] third = Files.readAllBytes(file);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(new String(first, java.nio.charset.StandardCharsets.UTF_8).contains("notes.txt"), "the file holds the unread names"),
+            () -> assertTrue(java.util.Arrays.equals(first, second), "the first re-read and save changed the bytes"),
+            () -> assertTrue(java.util.Arrays.equals(second, third), "the second re-read and save changed the bytes"));
+    }
 }
