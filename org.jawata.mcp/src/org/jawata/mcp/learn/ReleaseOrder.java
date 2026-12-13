@@ -123,4 +123,20 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
     public boolean letsTheRunPast(Instant runStartedAt) {
         return state == State.USED && (usedAt == null || usedAt.isBefore(runStartedAt));
     }
+
+    /**
+     * Why the hire of the release manager is refused: unless the chat holds an open release order. The order is the project record's
+     * {@code ReleaseOrder} of the learn package, not the nested one of {@code ProjectRecord}.
+     *
+     * @param held the release order the chat holds, if any
+     * @return empty when {@code held} is an open order; otherwise the reason, which names the order's state and how the person gives one
+     */
+    public static Optional<String> refusesHire(Optional<ReleaseOrder> held) {
+        if (held.filter(order -> order.state() == State.OPEN).isPresent()) {
+            return Optional.empty();
+        }
+        String state = held.map(order -> "the chat's order is " + order.state()).orElse("none is held");
+        return Optional.of("a release order is needed and " + state + ": the release manager is hired only while the chat holds an open release order; "
+            + "the person gives the order by typing the release word or in the release view");
+    }
 }

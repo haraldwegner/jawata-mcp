@@ -56,14 +56,14 @@ class ReleaseManagerSeatTest {
         SeatTree moved = SeatTree.in(folder, CODE_CHANGING).tree();
         assertAll(
             () -> assertEquals(Optional.of("pm"), moved.parentOf("release-manager"), "a seat file changes the parent"),
-            () -> assertTrue(ReleaseManagerSeat.refuseHire(Optional.empty()).isPresent(), "the order rule still decides by the seat's name"),
-            () -> assertTrue(ReleaseManagerSeat.refuseHire(Optional.of(order(ReleaseOrder.State.USED))).isPresent()));
+            () -> assertTrue(ReleaseOrder.refusesHire(Optional.empty()).isPresent(), "the order rule still decides by the seat's name"),
+            () -> assertTrue(ReleaseOrder.refusesHire(Optional.of(order(ReleaseOrder.State.USED))).isPresent()));
     }
 
     @Test
     @DisplayName("no order held: the hire is refused, the reason says a release order is needed, that none is held, and how the person gives one")
     void noOrderHeldRefusesAndSaysSo() {
-        String reason = ReleaseManagerSeat.refuseHire(Optional.empty()).orElse("");
+        String reason = ReleaseOrder.refusesHire(Optional.empty()).orElse("");
 
         assertAll(
             () -> assertTrue(reason.contains("a release order is needed"), reason),
@@ -75,8 +75,8 @@ class ReleaseManagerSeatTest {
     @Test
     @DisplayName("a USED order and an ENDED order each refuse the hire and the reason names the state")
     void aUsedOrAnEndedOrderRefusesAndNamesTheState() {
-        String used = ReleaseManagerSeat.refuseHire(Optional.of(order(ReleaseOrder.State.USED))).orElse("");
-        String ended = ReleaseManagerSeat.refuseHire(Optional.of(order(ReleaseOrder.State.ENDED))).orElse("");
+        String used = ReleaseOrder.refusesHire(Optional.of(order(ReleaseOrder.State.USED))).orElse("");
+        String ended = ReleaseOrder.refusesHire(Optional.of(order(ReleaseOrder.State.ENDED))).orElse("");
 
         assertAll(
             () -> assertTrue(used.contains("a release order is needed") && used.contains("USED"), used),
@@ -89,7 +89,7 @@ class ReleaseManagerSeatTest {
     @Test
     @DisplayName("an OPEN order allows the hire")
     void anOpenOrderAllowsTheHire() {
-        assertEquals(Optional.empty(), ReleaseManagerSeat.refuseHire(Optional.of(order(ReleaseOrder.State.OPEN))));
+        assertEquals(Optional.empty(), ReleaseOrder.refusesHire(Optional.of(order(ReleaseOrder.State.OPEN))));
     }
 
     @Test
@@ -113,7 +113,7 @@ class ReleaseManagerSeatTest {
             for (Mode mode : Mode.values()) {
                 PrincipalGrant.set(key, mode);
                 assertAll(mode.name(),
-                    () -> assertEquals(ReleaseManagerSeat.refuseHire(none), viaTheGrant(key, ReleaseManagerSeat.NAME, none)),
+                    () -> assertEquals(ReleaseOrder.refusesHire(none), viaTheGrant(key, ReleaseManagerSeat.NAME, none)),
                     () -> assertTrue(viaTheGrant(key, ReleaseManagerSeat.NAME, none).isPresent()),
                     () -> assertEquals(Optional.empty(), viaTheGrant(key, ReleaseManagerSeat.NAME, open)));
             }

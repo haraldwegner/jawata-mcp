@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.jawata.mcp.execution.SeatTree.Role;
+import org.jawata.mcp.learn.ReleaseOrder;
 
 /**
  * The one switch, autocontinue, as it decides who changes code (28h-bugfixes 1a, M2). Off, main works itself: it has the engine's {@code shell}
@@ -56,7 +57,7 @@ public final class PrincipalGrant {
 
     /**
      * Why the hire of this seat is refused to this caller (28i 1.9 (a), I6a). For the release manager the person's release order alone decides, whatever
-     * the mode ({@link ReleaseManagerSeat#refuseHire}); for every other seat it is {@link #refuseHire(String, Optional)}.
+     * the mode ({@link org.jawata.mcp.learn.ReleaseOrder#refusesHire}); for every other seat it is {@link #refuseHire(String, Optional)}.
      *
      * @param callerKey the key the principal brain presents
      * @param seat      the name of the seat to hire
@@ -64,7 +65,7 @@ public final class PrincipalGrant {
      * @param held      the release order the chat holds, if any
      */
     public static Optional<String> refuseHire(String callerKey, String seat, Optional<Role> hired, Optional<org.jawata.mcp.learn.ReleaseOrder> held) {
-        return ReleaseManagerSeat.NAME.equals(seat) ? ReleaseManagerSeat.refuseHire(held) : refuseHire(callerKey, hired);
+        return ReleaseManagerSeat.NAME.equals(seat) ? ReleaseOrder.refusesHire(held) : refuseHire(callerKey, hired);
     }
 
     /** The tools left out of the list this caller is sent: the shell while its switch is on; none while it is off, and none for another caller. */

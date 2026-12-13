@@ -1,7 +1,5 @@
 package org.jawata.mcp.execution;
 
-import java.util.Optional;
-
 import org.jawata.mcp.learn.ReleaseOrder;
 
 /**
@@ -15,21 +13,5 @@ public final class ReleaseManagerSeat {
     public static final String NAME = "release-manager";
 
     private ReleaseManagerSeat() {
-    }
-
-    /**
-     * Why the hire of the release manager is refused: unless the chat holds an open release order. The order is the project record's
-     * {@code ReleaseOrder} of the learn package, not the nested one of {@code ProjectRecord}.
-     *
-     * @param held the release order the chat holds, if any
-     * @return empty when {@code held} is an open order; otherwise the reason, which names the order's state and how the person gives one
-     */
-    public static Optional<String> refuseHire(Optional<ReleaseOrder> held) {
-        if (held.filter(order -> order.state() == ReleaseOrder.State.OPEN).isPresent()) {
-            return Optional.empty();
-        }
-        String state = held.map(order -> "the chat's order is " + order.state()).orElse("none is held");
-        return Optional.of("a release order is needed and " + state + ": the release manager is hired only while the chat holds an open release order; "
-            + "the person gives the order by typing the release word or in the release view");
     }
 }
