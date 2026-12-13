@@ -113,6 +113,7 @@ class SignedVersionHeldTest {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         Sprint sprint = sprintWithSpec(record, spec("as signed"));
 
+        AuditFixtures.signOffRawSpec(sprint);
         assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
         Files.writeString(folder.resolve("spec.md"), "edited after the signing");
 
@@ -130,6 +131,7 @@ class SignedVersionHeldTest {
     void theSignedVersionOutlivesTheHistory() throws IOException {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         Sprint sprint = sprintWithSpec(record, spec("as signed"));
+        AuditFixtures.signOffRawSpec(sprint);
         assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
         assertTrue(record.history().stream().anyMatch(entry -> entry.name().equals("sign_off")), "the sign_off is in the history first");
 
@@ -151,6 +153,7 @@ class SignedVersionHeldTest {
     void theSignedVersionSurvivesTheFile() throws IOException {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         Sprint sprint = sprintWithSpec(record, spec("as signed"));
+        AuditFixtures.signOffRawSpec(sprint);
         assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
         PhaseEntry before = sprint.phase(Phase.SPEC);
 
@@ -173,10 +176,12 @@ class SignedVersionHeldTest {
         MovingClock clock = new MovingClock(SIGNED_AT);
         ProjectRecord record = kept(controlFile(), clock);
         Sprint sprint = sprintWithSpec(record, spec("first version"));
+        AuditFixtures.signOffRawSpec(sprint);
         assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
         Instant later = SIGNED_AT.plusSeconds(3600);
         clock.moveTo(later);
         Files.writeString(folder.resolve("spec.md"), "second version");
+        AuditFixtures.signOffRawSpec(sprint);
 
         assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
 
@@ -187,10 +192,13 @@ class SignedVersionHeldTest {
     }
 
     @Test
-    @DisplayName("P102: a phase never signed off has no signed version, and neither has a plan approved with approve_plan")
-    void aPhaseNotSignedOffHasNoSignedVersion() throws IOException {
+    @DisplayName("P102: a phase never signed off has no signed version; P103: a plan approved with approve_plan holds the plan document's SHA-256 and the clock's instant as its signed version")
+    void aPhaseNotSignedOffHasNoSignedVersionAndAnApprovedPlanHoldsItsOwn() throws IOException {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         Sprint sprint = sprintWithSpec(record, spec("as signed"));
+        Files.writeString(folder.resolve("plan.md"), "the plan as approved");
+        sprint.setPhase(Phase.PLAN, folder.resolve("plan.md").toString(), PhaseState.NOT_STARTED);
+        AuditFixtures.signOffSpecPlan(sprint);
 
         assertTrue(record.approvePlan(Channel.HOST, "s").applied());
 
@@ -198,7 +206,9 @@ class SignedVersionHeldTest {
             () -> assertNull(sprint.phase(Phase.SPEC).signed(), "never signed"),
             () -> assertNull(sprint.phase(Phase.BRAINSTORM).signed(), "never set"),
             () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.PLAN).state()),
-            () -> assertNull(sprint.phase(Phase.PLAN).signed(), "the plan's own version is not held by approve_plan"));
+            () -> assertNotNull(sprint.phase(Phase.PLAN).signed(), "approve_plan holds the plan's own version"),
+            () -> assertEquals(shaOf("the plan as approved"), sprint.phase(Phase.PLAN).signed().sha256(), "the plan document's SHA-256"),
+            () -> assertEquals(SIGNED_AT, sprint.phase(Phase.PLAN).signed().at(), "the clock's instant"));
     }
 
     @Test
@@ -223,7 +233,7 @@ class SignedVersionHeldTest {
     @DisplayName("P102: a signed object with an unreadable at fails the read strictly: the file is moved aside and the new record starts empty")
     void anUnreadableSignedInstantMovesTheFileAside() throws IOException {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
-        sprintWithSpec(record, spec("as signed"));
+        AuditFixtures.signOffRawSpec(sprintWithSpec(record, spec("as signed")));
         assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
         editStoredSpec(spec -> ((ObjectNode) spec.path("signed")).put("at", "not an instant"));
 
@@ -239,7 +249,7 @@ class SignedVersionHeldTest {
     @DisplayName("P102: a phase whose stored state is not DONE ignores a signed object in the file")
     void aPhaseNotDoneIgnoresASignedObject() throws IOException {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
-        sprintWithSpec(record, spec("as signed"));
+        AuditFixtures.signOffRawSpec(sprintWithSpec(record, spec("as signed")));
         assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
         editStoredSpec(spec -> spec.put("state", PhaseState.IN_PROGRESS.name()));
 

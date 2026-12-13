@@ -187,6 +187,7 @@ class ProjectRecordWhyTheRunStopsTest {
         sprint.mark(Channel.HOST, "T");
         sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
         sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+        AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28j", Phase.SPEC);
 
         assertEquals(Optional.of("the plan of 28j waits for your approval"), record.whyTheRunStops(new Run(clock)));
@@ -202,7 +203,9 @@ class ProjectRecordWhyTheRunStopsTest {
         sprint.mark(Channel.HOST, "T");
         sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
         sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+        AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28j", Phase.SPEC);
+        AuditFixtures.signOffSpecPlan(sprint);
         record.approvePlan(Channel.HOST, "28j");
 
         assertEquals(Optional.empty(), record.whyTheRunStops(new Run(clock)));
@@ -231,6 +234,7 @@ class ProjectRecordWhyTheRunStopsTest {
         Files.writeString(Path.of(sprint.documents().spec()), "# Sprint 28j - spec\nwhat the sprint builds\n");
         Optional<String> before = record.whyTheRunStops(new Run(clock));
 
+        AuditFixtures.signOffRawSpec(sprint);
         boolean applied = record.signOff(Channel.HOST, "28j", Phase.SPEC).applied();
 
         assertEquals(List.of(Optional.of("the spec of 28j waits for your sign-off"), true, PhaseState.DONE, Optional.empty()),

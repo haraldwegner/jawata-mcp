@@ -149,6 +149,7 @@ class ProjectRecordCommandsTest {
     @DisplayName("approve plan: refused from BRAIN with nothing changed; from HOST applied and recorded")
     void approvePlanIsHostOnlyAndRecorded() throws IOException {
         refusedFromBrain(() -> record.approvePlan(Channel.BRAIN, "28i").applied());
+        AuditFixtures.signOffSpecPlan(sprint);
         appliedFromHost("approve_plan", () -> record.approvePlan(Channel.HOST, "28i").applied());
     }
 
@@ -156,6 +157,7 @@ class ProjectRecordCommandsTest {
     @DisplayName("sign off: refused from BRAIN with nothing changed; from HOST applied and recorded")
     void signOffIsHostOnlyAndRecorded() throws IOException {
         refusedFromBrain(() -> record.signOff(Channel.BRAIN, "28i", Phase.SPEC).applied());
+        AuditFixtures.signOffRawSpec(sprint);
         appliedFromHost("sign_off", () -> record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
     }
 
@@ -184,6 +186,7 @@ class ProjectRecordCommandsTest {
     @DisplayName("approve plan sets the choice to the plan's advice only where he had not chosen; his own choice stays")
     void approvePlanSetsTheChoiceOnlyWhereHeHadNotChosen() {
         sprint.chooseRelease(Channel.HOST, "1.5", true);
+        AuditFixtures.signOffSpecPlan(sprint);
 
         Answer answer = record.approvePlan(Channel.HOST, "28i");
 
@@ -195,8 +198,10 @@ class ProjectRecordCommandsTest {
     @Test
     @DisplayName("sign off records the SHA-256 of the document's content, and a changed document gives another hash at the next sign-off")
     void signOffRecordsTheContentHashAndAChangedDocumentGivesAnotherOne() throws IOException {
+        AuditFixtures.signOffRawSpec(sprint);
         assertTrue(record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
         Files.writeString(spec, "# the spec, changed\n");
+        AuditFixtures.signOffRawSpec(sprint);
         assertTrue(record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
 
         List<CommandEntry> history = record.history();
@@ -284,7 +289,9 @@ class ProjectRecordCommandsTest {
     @DisplayName("the history survives a save and a restore")
     void theHistorySurvivesASaveAndARestore() {
         sprint.mark(Channel.HOST, "1.4");
+        AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28i", Phase.SPEC);
+        AuditFixtures.signOffSpecPlan(sprint);
         record.approvePlan(Channel.HOST, "28i");
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
@@ -297,6 +304,7 @@ class ProjectRecordCommandsTest {
     @DisplayName("two saves of one state, with a history in it, are byte-equal")
     void twoSavesOfOneStateWithAHistoryAreByteEqual() throws IOException {
         sprint.mark(Channel.HOST, "1.4");
+        AuditFixtures.signOffSpecPlan(sprint);
         record.approvePlan(Channel.HOST, "28i");
         byte[] first = Files.readAllBytes(file);
 
@@ -347,6 +355,8 @@ class ProjectRecordCommandsTest {
             {"close_plan", "{\"plan\":\"" + plan + "\"}"},
             {"remove_stage", "{\"sprint\":\"28i\",\"stage\":\"1.5\"}"},
         };
+        AuditFixtures.signOffRawSpec(sprint);
+        AuditFixtures.signOffSpecPlan(sprint);
         for (String[] call : calls) {
             ObjectNode answer = record.command(Channel.HOST, call[0], JSON.readTree(call[1]));
             assertTrue(answer.path("ok").asBoolean(), call[0] + " answered " + answer);

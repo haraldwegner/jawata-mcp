@@ -62,6 +62,7 @@ class ProjectRecordPhasesMoveTest {
         ProjectRecord record = record();
         Sprint sprint = sprintWithSpec(record, true);
 
+        AuditFixtures.signOffRawSpec(sprint);
         boolean applied = record.signOff(Channel.HOST, "28j", Phase.SPEC).applied();
 
         assertAll(
@@ -76,6 +77,7 @@ class ProjectRecordPhasesMoveTest {
         ProjectRecord record = record();
         Sprint sprint = sprintWithSpec(record, false);
 
+        AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28j", Phase.SPEC);
 
         assertEquals(Optional.empty(), sprint.waitsForHim());
@@ -100,6 +102,7 @@ class ProjectRecordPhasesMoveTest {
         sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.DONE);
         sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
 
+        AuditFixtures.signOffSpecPlan(sprint);
         boolean applied = record.approvePlan(Channel.HOST, "28j").applied();
 
         assertAll(
@@ -140,9 +143,13 @@ class ProjectRecordPhasesMoveTest {
         Sprint sprint = sprintWithSpec(record, true);
         ProjectRecord.PhaseEntry before = sprint.phase(Phase.PLAN);
 
-        record.signOff(Channel.HOST, "28j", Phase.SPEC);
+        AuditFixtures.signOffRawSpec(sprint);
+        boolean applied = record.signOff(Channel.HOST, "28j", Phase.SPEC).applied();
 
-        assertEquals(before, sprint.phase(Phase.PLAN));
+        assertAll(
+            () -> assertTrue(applied, "the sign-off was refused"),
+            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.SPEC).state()),
+            () -> assertEquals(before, sprint.phase(Phase.PLAN)));
     }
 
     @Test
@@ -187,8 +194,10 @@ class ProjectRecordPhasesMoveTest {
     @DisplayName("the done phase survives a save and a restore of the record file")
     void theDonePhaseSurvivesASaveAndARestore() throws IOException {
         ProjectRecord record = record();
-        sprintWithSpec(record, true);
+        Sprint sprint = sprintWithSpec(record, true);
+        AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28j", Phase.SPEC);
+        AuditFixtures.signOffSpecPlan(sprint);
         record.approvePlan(Channel.HOST, "28j");
 
         ProjectRecord restored = record();

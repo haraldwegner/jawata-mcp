@@ -151,6 +151,30 @@ public final class ProjectRecord {
     public record Attachment(String sprint, String stage) {
     }
 
+    /**
+     * One step of a sprint that waits for an audit before it goes on, as the key of the audit that opens it: the gate and, for a checkpoint, its name.
+     *
+     * @param gate       the gate whose latest audit the step reads
+     * @param checkpoint the checkpoint's name for the CHECKPOINT gate, the empty string for the others
+     */
+    public record AuditStep(Audit.Gate gate, String checkpoint) {
+
+        /** The spec's sign-off: its raw to spec audit. */
+        public static AuditStep spec() {
+            return new AuditStep(Audit.Gate.RAW_SPEC, "");
+        }
+
+        /** The plan's approval: its spec to plan audit. */
+        public static AuditStep plan() {
+            return new AuditStep(Audit.Gate.SPEC_PLAN, "");
+        }
+
+        /** The checkpoint of that name; a null name reads as the empty string. */
+        public static AuditStep checkpoint(String checkpoint) {
+            return new AuditStep(Audit.Gate.CHECKPOINT, checkpoint == null ? "" : checkpoint);
+        }
+    }
+
     private final PlanLedger ledger;
     private final PlanRecordFile file;
     private final Clock clock;
@@ -814,8 +838,53 @@ public final class ProjectRecord {
             }
         }
 
-        void approvePlan() {
-            phases.put(Phase.PLAN, new ProjectRecord.PhaseEntry(phase(Phase.PLAN).document(), PhaseState.DONE));
+        /** Marks the plan DONE and keeps the version approved: the plan document's SHA-256 and the time; a version that is empty (no readable plan document) keeps none. */
+        void approvePlan(String sha256) {
+            ProjectRecord.PhaseEntry.Signed signed = sha256.isEmpty() ? null : new ProjectRecord.PhaseEntry.Signed(sha256, clock.instant());
+            phases.put(Phase.PLAN, new ProjectRecord.PhaseEntry(phase(Phase.PLAN).document(), PhaseState.DONE, signed));
+        }
+
+        /**
+         * What holds the step back: empty, and the step goes, when the latest audit of the step's gate and checkpoint counts and signs off {@code version};
+         * otherwise the refusal in his words, with the state of that audit and the ways on (hire the auditor, or override).
+         *
+         * @param step    the step that waits for an audit
+         * @param version the SHA-256 of the document the step would sign or approve now, or the empty string when it has none
+         * @return empty when the step may go on, else the refusal sentence
+         */
+        public Optional<String> lockOn(AuditStep step, String version) {
+            synchronized (ProjectRecord.this) {
+                return auditState(step, version).map(state -> switch (step.gate()) {
+                    case RAW_SPEC -> "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; hire the spec-auditor with audit="
+                        + name + "/spec, or Override… in the view, or /override " + name + " spec";
+                    case SPEC_PLAN -> "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit="
+                        + name + "/plan, or Override… in the view, or /override " + name + " plan";
+                    case CHECKPOINT -> "checkpoint " + step.checkpoint() + " of " + name + " waits for its audit: " + state + "; hire the spec-auditor with audit="
+                        + name + "/checkpoint/" + step.checkpoint() + ", or Override… in the view, or /override " + name + " checkpoint " + step.checkpoint();
+                });
+            }
+        }
+
+        /**
+         * The state of the latest audit of the step's gate and checkpoint in his words, or empty when the audit counts, signs off and saw {@code version}:
+         * no audit; an imported audit he has not signed; a verdict NONE; a REFUSE; a SIGN_OFF on another version.
+         */
+        private Optional<String> auditState(AuditStep step, String version) {
+            Optional<Audit> latest = auditFor(step.gate(), step.checkpoint());
+            if (latest.isEmpty()) {
+                return Optional.of("not audited");
+            }
+            Audit audit = latest.get();
+            if (audit.source() instanceof Audit.Imported imported && imported.signedAt() == null) {
+                return Optional.of("imported from " + imported.file() + ", not yet signed by you");
+            }
+            String now = version == null ? "" : version;
+            return switch (audit.verdict()) {
+                case NONE -> Optional.of("not audited (the auditor's round " + audit.round() + " gave no verdict)");
+                case REFUSE -> Optional.of("REFUSE in round " + audit.round());
+                case SIGN_OFF -> audit.auditedSha().equals(now) ? Optional.empty()
+                    : Optional.of("audited on another version (" + shortSha(audit.auditedSha()) + "), the document is now " + shortSha(now));
+            };
         }
     }
 
@@ -865,12 +934,17 @@ public final class ProjectRecord {
         if (held == null) {
             return new Answer(false, "no sprint " + sprint);
         }
+        String version = shaOfDocument(held.phase(Phase.PLAN).document());
+        Optional<String> locked = held.lockOn(AuditStep.plan(), version);
+        if (locked.isPresent()) {
+            return new Answer(false, locked.get());
+        }
         for (Stage stage : held.stages) {
             if (stage.releaseChoice == null) {
                 stage.releaseChoice = new ReleaseChoice(stage.releaseAdvice, clock.instant());
             }
         }
-        held.approvePlan();
+        held.approvePlan(version);
         save();
         recorded("approve_plan", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
         publish("plan of sprint " + sprint + " approved");
@@ -897,6 +971,12 @@ public final class ProjectRecord {
             return new Answer(false, "the document " + document + " of phase " + phase + " of sprint " + sprint + " does not exist or cannot be read");
         }
         String sha256 = PlanRecordFile.sha256Hex(content);
+        if (phase == Phase.SPEC || phase == Phase.PLAN) {
+            Optional<String> locked = held.lockOn(phase == Phase.SPEC ? AuditStep.spec() : AuditStep.plan(), sha256);
+            if (locked.isPresent()) {
+                return new Answer(false, locked.get());
+            }
+        }
         ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("phase", phase.name())
             .put("document", document).put("contentSha256", sha256);
         held.signOff(phase, document, sha256);
@@ -904,6 +984,14 @@ public final class ProjectRecord {
         recorded("sign_off", arguments, from);
         publish("phase " + phase + " of sprint " + sprint + " signed off");
         return new Answer(true, "");
+    }
+
+    /** The first 12 characters of a SHA-256 for a refusal sentence, or the word none when there is none. */
+    private static String shortSha(String sha) {
+        if (sha == null || sha.isEmpty()) {
+            return "none";
+        }
+        return sha.length() <= 12 ? sha : sha.substring(0, 12);
     }
 
     /** The SHA-256 (hex) of the file's bytes, or the empty string for an empty path, a missing file or one that cannot be read. */
