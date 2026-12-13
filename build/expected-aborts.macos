@@ -73,3 +73,7 @@ the marks are read on Linux
 
 # 28hb-217: EngineCardSequenceCaptureTest skips when the jawata-chat fixture is not beside this checkout (CI has none); the skip is stated, not hidden.
 fixture not found at
+
+# 28i R1.1, the live cells of the program x role table: ProgramRoleTableLiveTest hires claude and cursor-agent for real; a GitHub runner has neither program
+# installed, so each cell aborts with its stated reason instead of passing. Proven on a machine with both programs (the local release gate).
+is not installed here: Cannot run program

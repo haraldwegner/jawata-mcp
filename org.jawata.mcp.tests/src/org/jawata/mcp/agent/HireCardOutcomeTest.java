@@ -31,8 +31,13 @@ class HireCardOutcomeTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** Where the golden file is written, and read by whoever compares the published shape of the card. */
-    private static final Path GOLDEN = Path.of("/home/harald/CursorProjects/jawata-mcp/org.jawata.mcp.tests/src/org/jawata/mcp/agent/hire-card-outcome.json");
+    /**
+     * Where the golden file is written, and read by whoever compares the published shape of the card: beside this test's source in the
+     * checkout the test runs from, found from the test bundle's own location (a fixed path held one machine's folder, and the release
+     * build on GitHub failed writing to it).
+     */
+    private static final Path GOLDEN = org.jawata.mcp.TestRepository.root()
+        .resolve("org.jawata.mcp.tests/src/org/jawata/mcp/agent/hire-card-outcome.json");
 
     private final AtomicLong now = new AtomicLong(1_000);
     private final HireWatch watch = new HireWatch(now::get);
