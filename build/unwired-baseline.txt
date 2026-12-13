@@ -181,16 +181,16 @@ org.jawata.resident.workspace.WorkspaceManager#projectExists(String)
 org.jawata.resident.workspace.WorkspaceManager#refresh()
 # 28h-bugfixes C2b fix round K8 (row 28hb-180, the architect's Q6), 2026-12-09: SealedSource#folder is a test seam by design. A plain JVM such as the forked runner of run_tests has no OSGi bundle to read the sealed seats from, so the four sealed-seat tests of HireToolTest, SealedSourceTest and SeatSettingsServiceTest hand in a folder of seat files; production reads them only from the bundle (SealedSource#bundleOf). A production caller would be a second, unsealed source of seat files nobody asked for.
 org.jawata.mcp.execution.SealedSource#folder(Path)
-# v4.6.39 interim release, 2026-12-13, his decision: nothing that was built is removed. Kept as built, recorded here: 28k Stage 25p S4's chat core accessors, read by its lifetime and page tests (wired in Eclipse at S6/S7 follow-ups).
+# v4.6.39 interim release, 2026-12-13, kept as built, main's reading of his instruction of 2026-12-13 not to remove anything that was built. Kept as built, recorded here: 28k Stage 25p S4's chat core accessors, read by its lifetime and page tests (wired in Eclipse at S6/S7 follow-ups).
 org.jawata.eclipse.chat.ChatCore#isRunning()
 org.jawata.eclipse.chat.ChatCore#page()
-# v4.6.39, same decision: R1.1 R-A5b's fixes link in the registry, kept; its notice reader moved to R-A5c's rule. Queued: 28i-R11-TB1 follow-up.
+# v4.6.39, same reading: R1.1 R-A5b's fixes link in the registry, kept; its notice reader moved to R-A5c's rule. Queued: 28i-R11-TB1 follow-up.
 org.jawata.mcp.execution.HireRegistry#fixedBy(String)
 org.jawata.mcp.execution.HireRegistry#plansHeldBy(String)
-# v4.6.39, same decision: 2d's program x role table is the reference the table tests compare the engine's refusals against (2d exit: "the table test green").
+# v4.6.39, same reading: 2d's program x role table is the reference the table tests compare the engine's refusals against (2d exit: "the table test green").
 org.jawata.mcp.execution.ProgramRoleTable#build()
 org.jawata.mcp.execution.ProgramRoleTable#render()
-# v4.6.39, same decision: 2d's prompt overload, kept as built.
+# v4.6.39, same reading: 2d's prompt overload, kept as built.
 org.jawata.mcp.execution.SeatHire#prompt(String,List<String>,String)
-# v4.6.39, same decision: kept for AcpServerRunPauseTest until its call moves to whyTheRunStops (C1.1-1 F6, R-A4).
+# v4.6.39, same reading: kept for AcpServerRunPauseTest until its call moves to whyTheRunStops (C1.1-1 F6, R-A4).
 org.jawata.mcp.learn.ProjectRecord#resumable(Run)

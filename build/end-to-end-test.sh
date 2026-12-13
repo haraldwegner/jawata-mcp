@@ -902,7 +902,9 @@ l_make_repo() {
     git -C "$d/repo" update-ref refs/heads/main "$sha"
 }
 
-# l_host_release_order <sprint> <stage>: the HOST's command over ACP; prints the answer as ORDER-ANSWER:<json>
+# l_host_release_order <sprint> <stage>: his release word typed on the HOST's channel over ACP (R1.1 E11b retired the command release_order: the
+# order is opened only by his typed word, AcpServer#prompt -> openTheReleaseOrder); prints the prompt's answer as ORDER-ANSWER:<json>. The
+# sprint and stage are not sent: the typed word binds to the stage the record names (releaseWordBindsTo).
 l_host_release_order() {
     python3 -I - "$JAR" "$PORT" "$TOKEN" "$1" "$2" <<'PY'
 import json, subprocess, sys
@@ -917,9 +919,11 @@ def until(i):
         if m.get("id") == i:
             return m
 send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
-send({"jsonrpc": "2.0", "id": 1, "method": "_jawata/project/command",
-      "params": {"name": "release_order", "arguments": {"sprint": sprint, "stage": stage}}})
-print("ORDER-ANSWER:" + json.dumps(until(1)))
+send({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}})
+sid = until(1)["result"]["sessionId"]
+send({"jsonrpc": "2.0", "id": 2, "method": "session/prompt",
+      "params": {"sessionId": sid, "prompt": [{"type": "text", "text": "release"}]}})
+print("ORDER-ANSWER:" + json.dumps(until(2)))
 p.stdin.close()
 PY
 }
@@ -993,7 +997,7 @@ L5_REMOTE_BEFORE="$(git -C "$WS/l5/remote.git" log --format=%H main 2>/dev/null)
 L5_HIRE="$(l_hire_release_manager "$WS/l5/repo" v9.9.9 "$L5_LOG")"
 L5_HEAD="$(git -C "$WS/l5/repo" rev-parse HEAD)"
 L5_REMOTE_AFTER="$(git -C "$WS/l5/remote.git" log --format=%H main 2>/dev/null)"
-case "$L5_ORDER" in *'"ok": true'*) L5_ORDER_OK=1 ;; *) L5_ORDER_OK=0 ;; esac
+case "$L5_ORDER" in *'"stopReason"'*) case "$L5_HIRE" in *HIRE-ID:*) L5_ORDER_OK=1 ;; *) L5_ORDER_OK=0 ;; esac ;; *) L5_ORDER_OK=0 ;; esac   # the typed word was answered and the hire, allowed only while an order is open, started
 case "$L5_REMOTE_AFTER" in *"$L5_HEAD"*) L5_PUBLISHED=1 ;; *) L5_PUBLISHED=0 ;; esac
 case "$L5_REMOTE_BEFORE" in *"$L5_HEAD"*) L5_ALREADY=1 ;; *) L5_ALREADY=0 ;; esac
 if grep -q 'publish-release-answer:.*"pushed":"' "$L5_LOG" 2>/dev/null; then L5_RAN=1; else L5_RAN=0; fi
@@ -1017,7 +1021,7 @@ answered stage1-red-gate-pushes-nothing "$L6_ORDER" && true
 L6_REFS_BEFORE="$(git -C "$WS/l6/remote.git" for-each-ref)"
 L6_HIRE="$(l_hire_release_manager "$WS/l6/repo" v9.9.9 "$L6_LOG")"
 L6_REFS_AFTER="$(git -C "$WS/l6/remote.git" for-each-ref)"
-case "$L6_ORDER" in *'"ok": true'*) L6_ORDER_OK=1 ;; *) L6_ORDER_OK=0 ;; esac
+case "$L6_ORDER" in *'"stopReason"'*) case "$L6_HIRE" in *HIRE-ID:*) L6_ORDER_OK=1 ;; *) L6_ORDER_OK=0 ;; esac ;; *) L6_ORDER_OK=0 ;; esac   # the typed word was answered and the hire, allowed only while an order is open, started
 if grep -q 'publish-gate-answer:.*"jobId":"' "$L6_LOG" 2>/dev/null; then L6_GATE_STARTED=1; else L6_GATE_STARTED=0; fi
 if grep -q 'shell-wait-answer:.*"exitCode":1' "$L6_LOG" 2>/dev/null; then L6_GATE_RED=1; else L6_GATE_RED=0; fi
 if grep 'publish-release-answer:' "$L6_LOG" 2>/dev/null | grep -q 'NO_RELEASE_WORD.*ENDED'; then L6_REFUSED_ENDED=1; else L6_REFUSED_ENDED=0; fi
