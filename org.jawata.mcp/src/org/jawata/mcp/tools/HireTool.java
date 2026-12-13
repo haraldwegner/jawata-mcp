@@ -1581,8 +1581,7 @@ public class HireTool extends NeutralTool {
         List<String> writeWarnings = HiredRun.writeWarnings(ran.dialect.name(), ran.containment);
         // 28h-bugfixes 2d (C27-51, decision 16): a seat that must not write, on a brain whose writes only an instruction holds back, is told so in
         // words after the brain's own warning, and as data. A warning only: the hire above has run.
-        java.util.Optional<org.jawata.mcp.execution.SeatWriteWarning.Warning> seatWarning = org.jawata.mcp.execution.SeatWriteWarning.about(
-            ran.seat.seat(), ran.seat.editsFiles(), ran.seat.brain().label(), ran.containment);
+        java.util.Optional<org.jawata.mcp.execution.SeatWriteWarning.Warning> seatWarning = org.jawata.mcp.execution.SeatWriteWarning.about(ran.seat);
         if (seatWarning.isPresent()) {
             writeWarnings = seatWarning.get().appendedTo(writeWarnings);
             data.put("seatWriteWarning", seatWarning.get().asMap());

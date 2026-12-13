@@ -8,6 +8,12 @@ final class CodexAcpAdapter implements AcpAdapter {
         return "codex";
     }
 
+    /** Whatever the seat, Codex's hire runs in the CLI's read-only sandbox, and the dialect passes no read-only flag of its own. */
+    @Override
+    public Writes writesOf(boolean editsFiles, boolean planMode, java.util.List<String> readers) {
+        return new Writes(false, false, java.util.List.of(), "read-only");
+    }
+
     /** The CLI's own sandbox, observed rejecting an attempted apply_patch — a mechanism while read-only. */
     @Override
     public WriteContainment writeContainment(AcpAdapter.Writes writes) {

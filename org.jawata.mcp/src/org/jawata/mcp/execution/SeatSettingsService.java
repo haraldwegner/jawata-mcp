@@ -384,32 +384,51 @@ public final class SeatSettingsService implements SeatSettings {
             : declaredBrain == null ? "" : SeatHire.Brain.named(declaredBrain).map(SeatHire.Brain::label).orElse(declaredBrain);
         Optional<String> model = picked != null ? Optional.ofNullable(picked[1]) : textOf(front, "model");
         List<String> tools = Frontmatter.list(front.get("tools"));
+        Optional<ProgramRoleTable.Cell> cell = cellOnItsBrain(name, brain, tools);
         return new Seat(name, textOf(front, "command"), textOf(front, "purpose").orElse(""), on, brain, model, tree.parentOf(name),
             tree.roleOf(name).map(SeatTree.Role::spelling).orElse(""), tree.escalatesTo(name), textOf(front, "fires").orElse(""),
             overrides.off().contains(name) || overrides.brains().containsKey(name), overrides.workflow().containsKey(name),
             acceptsUncontained(name, front, errors), editsFiles(name, tools, errors), textOf(front, "about").orElse(""), tools,
-            writeWarning(name, brain, tools));
+            writeWarning(cell), refusal(cell));
+    }
+
+    /**
+     * The cell the engine gives the seat on its brain, asked once per row (28h-bugfixes 2d, FX-E2c): the seat's tool list with its categories
+     * expanded, on the brain a hire can start by name. Empty when the brain is not set, is no brain a hire can start by name (the script seat's
+     * own executable included), the list names an unknown category, or the hire could not be built; a row then warns and refuses of nothing.
+     */
+    private static Optional<ProgramRoleTable.Cell> cellOnItsBrain(String name, String brainWord, List<String> tools) {
+        if (brainWord.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<SeatHire.Brain> brain = SeatHire.Brain.named(brainWord).filter(each -> each != SeatHire.Brain.SCRIPT);
+        if (brain.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            List<String> expanded = SeatCategories.standard().expand(tools);
+            return Optional.of(new SeatHire(name, brain.get(), null, expanded, HiredBrain.Ceilings.none(), "").onItsProgram());
+        } catch (IllegalArgumentException cannotBeStartedOrUnknownCategory) {
+            return Optional.empty();
+        }
+    }
+
+    /** What the seat's brain refuses of it, in the table's state and the hire's own sentence; empty when the cell is anything but a refusal. */
+    private static Optional<SeatSettings.Refusal> refusal(Optional<ProgramRoleTable.Cell> cell) {
+        return cell.filter(each -> each.state() == ProgramRoleTable.State.REFUSED).map(each -> new SeatSettings.Refusal(each.state().name(), each.sentence()));
     }
 
     /**
      * The warning the row carries (28h-bugfixes 2d, C27-51): the seat must not write and the brain it is given, the stored one when the person gave
      * it one, is held back by nothing but an instruction. Null when there is nothing to warn of, and also when the brain is not set or is no brain a
-     * hire can start by name. It only reads: storing a brain never fails or changes because of it.
+     * hire can start by name. It only reads: storing a brain never fails or changes because of it. The answer is the sentence of the cell
+     * {@link SeatHire#onItsProgram()} gives the seat when that cell is a warning, the one answer a hire's own report shares, so the row says what
+     * the hire will say; any other state, an unknown tool category and a seat the program cannot carry give null.
+     *
+     * @param cell the seat's cell on its brain, from {@link #cellOnItsBrain}, which the refusal of the same row reads too
      */
-    private static String writeWarning(String name, String brainWord, List<String> tools) {
-        if (brainWord.isBlank() || editsFiles(name, tools, new ArrayList<>())) {
-            return null;
-        }
-        Optional<SeatHire.Brain> brain = SeatHire.Brain.named(brainWord).filter(each -> each != SeatHire.Brain.SCRIPT);
-        if (brain.isEmpty()) {
-            return null;
-        }
-        try {
-            WriteContainment containment = new SeatHire(name, brain.get(), null, tools, HiredBrain.Ceilings.none(), "").dialect(null, List.of()).writeContainment();
-            return SeatWriteWarning.of(name, false, brain.get().label(), containment).orElse(null);
-        } catch (IllegalArgumentException cannotBeStarted) {
-            return null;
-        }
+    private static String writeWarning(Optional<ProgramRoleTable.Cell> cell) {
+        return cell.filter(each -> each.state() == ProgramRoleTable.State.WARNED).map(ProgramRoleTable.Cell::sentence).orElse(null);
     }
 
     /** Whether the seat's effective tool list holds one of the program's own file editors; a category the table does not know is named in the errors and counts for none. */

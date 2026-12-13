@@ -21,6 +21,16 @@ final class ClaudeCodeAcpAdapter implements AcpAdapter {
     }
 
     /**
+     * A Claude Code seat is always given the resident's tools, and with them the CLI's own editors are not offered, so for the seat the
+     * writes are read-only exactly when the seat may not write, whatever its plan mode says (measured: the CLI is started with {@code --tools ""}
+     * when the resident is attached, so a seat that lists the experience tool, which takes it out of plan mode, still cannot write with an editor).
+     */
+    @Override
+    public Writes writesOf(boolean editsFiles, boolean planMode, java.util.List<String> readers) {
+        return new Writes(!editsFiles, true, readers, "");
+    }
+
+    /**
      * Given the resident's endpoint the brain starts with {@code --tools ""}: the CLI's own editors (Edit, Write, NotebookEdit) are not offered,
      * and a tool that is absent from the process is a mechanism — re-measured 2026-10-15, the init event listed no tools and the "create a file"
      * brief wrote nothing, in the work tree or off it. Without an endpoint (which the hire tool now refuses) only {@code --permission-mode plan}

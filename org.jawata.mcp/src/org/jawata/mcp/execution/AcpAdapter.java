@@ -110,6 +110,19 @@ public interface AcpAdapter {
     record Writes(boolean readOnly, boolean residentAttached, java.util.List<String> builtIns, String sandbox) {
     }
 
+    /**
+     * What this program's settings are for a seat, as far as they decide how its writes are bounded: the one place a program's facts about a
+     * seat's writes are kept. The neutral answer is the one of a program whose read-only mode is its plan mode, with no resident attached.
+     *
+     * @param editsFiles whether the seat may use its program's own file editors
+     * @param planMode   whether the hire runs in its program's plan mode
+     * @param readers    the program's own read-only tools the seat lists, in the order the program offers them
+     * @return the settings of the seat on this program
+     */
+    default Writes writesOf(boolean editsFiles, boolean planMode, java.util.List<String> readers) {
+        return new Writes(planMode, false, java.util.List.of(), "");
+    }
+
     /** How this program's writes are bounded for a hire with these settings; the one place its sentence is kept. */
     default WriteContainment writeContainment(Writes writes) {
         return WriteContainment.none("this program's write bound is not known to the engine");

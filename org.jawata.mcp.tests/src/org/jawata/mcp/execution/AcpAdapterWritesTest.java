@@ -70,6 +70,38 @@ class AcpAdapterWritesTest {
     }
 
     @Test
+    @DisplayName("Claude Code: the writes of a seat that may not write are read-only with the resident attached and carry the readers the seat lists; a seat that may write is not read-only")
+    void claudeCodeTakesReadOnlyFromWhetherTheSeatMayWrite() {
+        AcpAdapter claude = SeatHire.Brain.CLAUDE_CODE.adapter();
+        assertEquals(new AcpAdapter.Writes(true, true, List.of("Read"), ""), claude.writesOf(false, true, List.of("Read")));
+        assertEquals(new AcpAdapter.Writes(true, true, List.of(), ""), claude.writesOf(false, false, List.of()), "plan mode is not what makes it read-only");
+        assertEquals(new AcpAdapter.Writes(false, true, List.of(), ""), claude.writesOf(true, false, List.of()));
+    }
+
+    @Test
+    @DisplayName("Codex: the writes of any seat are not read-only and run in the sandbox read-only")
+    void codexRunsInItsReadOnlySandbox() {
+        assertEquals(new AcpAdapter.Writes(false, false, List.of(), "read-only"), SeatHire.Brain.CODEX.adapter().writesOf(false, true, List.of()));
+        assertEquals(new AcpAdapter.Writes(false, false, List.of(), "read-only"), SeatHire.Brain.CODEX.adapter().writesOf(true, false, List.of("Read")));
+    }
+
+    @Test
+    @DisplayName("Copilot: the writes of any seat are read-only")
+    void copilotIsReadOnly() {
+        assertEquals(new AcpAdapter.Writes(true, false, List.of(), ""), SeatHire.Brain.COPILOT.adapter().writesOf(false, true, List.of()));
+        assertEquals(new AcpAdapter.Writes(true, false, List.of(), ""), SeatHire.Brain.COPILOT.adapter().writesOf(true, false, List.of("Read")));
+    }
+
+    @Test
+    @DisplayName("Cursor and Antigravity: the writes are the neutral default, read-only when the hire is in plan mode, no resident, no built-ins, no sandbox")
+    void cursorAndAntigravityTakeTheNeutralDefault() {
+        for (SeatHire.Brain brain : List.of(SeatHire.Brain.CURSOR, SeatHire.Brain.ANTIGRAVITY)) {
+            assertEquals(new AcpAdapter.Writes(true, false, List.of(), ""), brain.adapter().writesOf(false, true, List.of("Read")), brain + " plan mode");
+            assertEquals(new AcpAdapter.Writes(false, false, List.of(), ""), brain.adapter().writesOf(false, false, List.of()), brain + " no plan mode");
+        }
+    }
+
+    @Test
     @DisplayName("the five adapters answer who can have their own editors withheld by a session option: claude-code yes, the others no")
     void whoCanWithholdOwnEditors() {
         assertTrue(SeatHire.Brain.CLAUDE_CODE.adapter().canWithholdOwnEditors());

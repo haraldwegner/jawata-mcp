@@ -94,16 +94,25 @@ class BrainRosterTest {
     }
 
     @Test
-    void whoseWritesAreHeldOnlyByAnInstructionIsWhatEachDialectAnswers() {
-        SelfEndpoint self = new SelfEndpoint("http://127.0.0.1:1/mcp", "t");
+    void whoseWritesAreHeldOnlyByAnInstructionIsTheEnginesOwnCellOfASeatThatListsNoTool() {
         List<BrainRoster.Status> hirable = roster().statuses().stream().filter(BrainRoster.Status::hirable).toList();
-        List<String> roster = hirable.stream().filter(BrainRoster.Status::writesHeldByInstruction).map(BrainRoster.Status::id).toList();
-        List<String> dialects = hirable.stream()
-            .filter(brain -> !SeatHire.read("---\nname: probe\nbrain: " + brain.id() + "\n---\n").dialect(self, List.of()).writeContainment().isContained())
-            .map(BrainRoster.Status::id).toList();
+        ProgramRoleTable table = ProgramRoleTable.build();
 
         assertEquals(List.of("claude-code", "codex", "cursor", "copilot", "antigravity"), hirable.stream().map(BrainRoster.Status::id).toList(), "the brains asked about");
-        assertEquals(dialects, roster, "the roster's brains held only by an instruction are the dialects' own answer");
+        for (BrainRoster.Status row : hirable) {
+            SeatHire.Brain brain = SeatHire.Brain.named(row.id()).orElseThrow();
+            boolean cellOfASeatListingNothing = new SeatHire("probe", brain, null, List.of(), HiredBrain.Ceilings.none(), "").onItsProgram().state() == ProgramRoleTable.State.WARNED;
+            boolean cellOfTheTable = table.cell(brain, ProgramRoleTable.Role.MUST_NOT_WRITE).state() == ProgramRoleTable.State.WARNED;
+            assertEquals(cellOfASeatListingNothing, row.writesHeldByInstruction(), row.id() + ": the roster's flag is the cell of a seat that lists no tool");
+            assertEquals(cellOfTheTable, row.writesHeldByInstruction(), row.id() + ": the roster's flag is the table's must-not-write cell");
+        }
+        assertEquals(List.of("cursor", "antigravity"), hirable.stream().filter(BrainRoster.Status::writesHeldByInstruction).map(BrainRoster.Status::id).toList(), "the brains held only by an instruction");
+    }
+
+    @Test
+    void noBrainFactIsKeptByHandForWhatTheEnginesCellAnswers() {
+        assertFalse(java.util.Arrays.stream(SeatHire.Brain.Can.values()).map(Enum::name).toList().contains("WRITE_UNHELD"),
+            "a hand-kept flag for writes held only by an instruction is a second answer beside SeatHire#onItsProgram");
     }
 
     @Test

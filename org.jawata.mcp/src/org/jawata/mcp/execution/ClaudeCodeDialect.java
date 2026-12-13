@@ -57,6 +57,9 @@ public final class ClaudeCodeDialect implements BrainDialect {
     /** The reasoning effort the command passes, or null for the CLI's own default; set once, by {@link #withEffort}, before the command. */
     private String effort;
 
+    /** What the seat's writes are, when the seat says it ({@link #withWrites}); null to work them out from this dialect's own settings. */
+    private AcpAdapter.Writes seatWrites;
+
     /** The resident's tools taken away from the brain; see the constructor. */
     private final List<String> hiddenTools;
 
@@ -279,7 +282,8 @@ public final class ClaudeCodeDialect implements BrainDialect {
      */
     @Override
     public WriteContainment writeContainment() {
-        return SeatHire.Brain.CLAUDE_CODE.adapter().writeContainment(new AcpAdapter.Writes(readOnly, self != null, builtIns, ""));
+        return SeatHire.Brain.CLAUDE_CODE.adapter().writeContainment(
+            seatWrites != null ? seatWrites : new AcpAdapter.Writes(readOnly, self != null, builtIns, ""));
     }
 
     @Override
@@ -400,6 +404,15 @@ public final class ClaudeCodeDialect implements BrainDialect {
     private static OptionalDouble costOf(JsonNode resultEvent) {
         JsonNode cost = resultEvent.path("total_cost_usd");
         return cost.isNumber() ? OptionalDouble.of(cost.asDouble()) : OptionalDouble.empty();
+    }
+
+    /**
+     * The same brain reporting these writes as what holds its writes back, the command line left as it is: the seat knows whether it may write,
+     * and the command line only knows whether plan mode was passed. This one is returned unchanged.
+     */
+    ClaudeCodeDialect withWrites(AcpAdapter.Writes writes) {
+        seatWrites = writes;
+        return this;
     }
 
     /** The same brain started with this reasoning effort (the CLI's {@code --effort}), or this one unchanged when none is given (28h z96). */

@@ -57,12 +57,18 @@ public final class SeatWriteWarning {
     }
 
     /**
-     * The warning of {@link #of} as the data a hire's answer and manifest carry.
+     * The warning of a seat on its brain as the data a hire's answer and manifest carry, made from the one cell the seat has on its program
+     * ({@link SeatHire#onItsProgram()}): the Seats row and the table say the same sentence.
      *
-     * @return the warning when the seat must not write and nothing but an instruction holds the brain back; none otherwise
+     * @param seat the seat as it is hired, with its brain
+     * @return the warning when the seat's cell is a warning; none for any other state
      */
-    public static java.util.Optional<Warning> about(String seat, boolean seatMayWrite, String brainLabel, WriteContainment containment) {
-        return of(seat, seatMayWrite, brainLabel, containment)
-            .map(text -> new Warning(seat, brainLabel, containment.basis().name(), text));
+    public static java.util.Optional<Warning> about(SeatHire seat) {
+        ProgramRoleTable.Cell cell = seat.onItsProgram();
+        if (cell.state() != ProgramRoleTable.State.WARNED) {
+            return java.util.Optional.empty();
+        }
+        String basis = seat.brain().adapter().writeContainment(seat.writes()).basis().name();
+        return java.util.Optional.of(new Warning(seat.seat(), seat.brain().label(), basis, cell.sentence()));
     }
 }

@@ -1570,22 +1570,27 @@ class HireToolTest {
     }
 
     @Test
-    @DisplayName("28h Stage 28 (f): a hire on Antigravity answers with exactly one warning, and a hire on Claude Code answers with none")
+    @DisplayName("28h Stage 28 (f): a hire on Antigravity answers with exactly one warning; a hire of the unmodified cataloguer seat on Claude Code answers with none, on a MECHANISM, and is the program x role table's RUN cell for a seat that must not write")
     void aHireOnAntigravityAnswersWithOneWarningAndAHireOnClaudeCodeAnswersWithNone() throws Exception {
         String agy = CATALOGUER_SEAT.replace("brain: claude-code", "brain: antigravity");
         ToolResponse refusedOrRan = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate())
             .execute(hireArgs(seatFile(agy)));
         Map<String, Object> antigravity = refusedOrRan.isSuccess() ? dataOf(refusedOrRan) : Map.of();
-        // experience takes a seat out of plan mode (SeatHire#planMode), and plan mode is what contains claude here
-        String claudeSeat = CATALOGUER_SEAT.replace("tools: [inspect, search_symbols, analyze, experience]",
-            "tools: [inspect, search_symbols, analyze]");
+        // the hire answers the program x role table's cell for Claude Code and a seat that must not write: the cataloguer seat, unmodified
         Map<String, Object> claude = dataOf(toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate())
-            .execute(hireArgs(seatFile(claudeSeat))));
+            .execute(hireArgs(seatFile(CATALOGUER_SEAT))));
+        org.jawata.mcp.execution.ProgramRoleTable.Cell cell = org.jawata.mcp.execution.ProgramRoleTable.build()
+            .cell(org.jawata.mcp.execution.SeatHire.Brain.CLAUDE_CODE, org.jawata.mcp.execution.ProgramRoleTable.Role.MUST_NOT_WRITE);
 
         assertAll(
             () -> assertTrue(refusedOrRan.isSuccess(), "the hire on antigravity was refused: " + refusedOrRan.getError()),
             () -> assertEquals(List.of(theWarningFor(agy), theSeatWarningFor(agy)), antigravity.get("warnings"), "the answer: " + antigravity),
-            () -> assertFalse(claude.containsKey("warnings"), "a contained brain was warned about: " + claude));
+            () -> assertFalse(claude.containsKey("warnings"), "a contained brain was warned about: " + claude),
+            () -> assertEquals("MECHANISM", claude.get("writeContainmentBasis"), "the answer: " + claude),
+            () -> assertFalse(claude.containsKey("seatWriteWarning"), "a contained brain has a seat write warning: " + claude),
+            () -> assertEquals(org.jawata.mcp.execution.ProgramRoleTable.State.RUN, cell.state(), "the table's cell: " + cell),
+            () -> assertTrue(cell.sentence().contains(String.valueOf(claude.get("writeContainment"))),
+                "the table's sentence '" + cell.sentence() + "' does not contain the answer's writeContainment: " + claude.get("writeContainment")));
     }
 
     @Test

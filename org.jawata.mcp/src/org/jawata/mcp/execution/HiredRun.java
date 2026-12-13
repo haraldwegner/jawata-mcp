@@ -217,8 +217,7 @@ public final class HiredRun {
         // that is no lead kept its program's editors; the seat's own word on editing now decides
         editsCode = seat.editsFiles();
         // 28h-bugfixes 2d (C27-51): who this hire is, for the warning its manifest carries when the seat must not write on a brain nothing contains
-        warnedSeat = seat.seat();
-        warnedBrain = seat.brain().label();
+        warnedSeat = seat;
         // Sprint 28h-bugfixes D1: where the role text came from, so a refused tool names it.
         if (roleText != null) {
             plans.readFrom(plan, roleText);
@@ -411,10 +410,8 @@ public final class HiredRun {
     /** Whether the seat of this run may change code; a run whose seat may not has its program's own editors withheld (28hb-121). */
     private boolean editsCode = true;
 
-    /** The seat and the brain of the hire made from a {@link SeatHire}, for its manifest's seat write warning; null when the hire was made from a bare dialect. */
-    private String warnedSeat;
-
-    private String warnedBrain;
+    /** The {@link SeatHire} the hire was made from, for its manifest's seat write warning; null when the hire was made from a bare dialect. */
+    private SeatHire warnedSeat;
 
     /**
      * Says whether the seat of this run may hire others (Stage 24, M12). A seat that may is run as a lead: its brain stays alive while the hires
@@ -809,7 +806,7 @@ public final class HiredRun {
         Map<String, Object> manifest = provenance(plan, dialect, outcome, planned, passed, changed);
         // 28h-bugfixes 2d (C27-51): the seat's own sentence after the brain's, and as data; the scheduler-started hire says the same words as the hire tool
         if (warnedSeat != null) {
-            SeatWriteWarning.about(warnedSeat, editsCode, warnedBrain, dialect.writeContainment()).ifPresent(warning -> {
+            SeatWriteWarning.about(warnedSeat).ifPresent(warning -> {
                 @SuppressWarnings("unchecked")
                 List<String> brainsOwn = (List<String>) manifest.getOrDefault("warnings", List.of());
                 manifest.put("warnings", warning.appendedTo(brainsOwn));

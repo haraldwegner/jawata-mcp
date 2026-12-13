@@ -8,6 +8,12 @@ final class CopilotAcpAdapter implements AcpAdapter {
         return "copilot";
     }
 
+    /** Whatever the seat, Copilot's hire is started read-only: its dialect is built with the read-only default. */
+    @Override
+    public Writes writesOf(boolean editsFiles, boolean planMode, java.util.List<String> readers) {
+        return new Writes(true, false, java.util.List.of(), "");
+    }
+
     /**
      * The CLI's own headless default denial is what refuses a write: measured 6 of 6 with this hire's {@code --deny-tool} flags and 3 of 3
      * without them. The flags state the intent and do not create the bound, and the answer says so.

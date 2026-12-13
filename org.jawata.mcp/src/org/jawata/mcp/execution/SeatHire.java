@@ -85,12 +85,12 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
             List.of(), "CLAUDE_CODE_AUTO_COMPACT_WINDOW"), new ClaudeCodeAcpAdapter(), "claude-code", "claude"),
         CODEX(new ProgramFacts("Codex", "codex", "codex login", Set.of(Can.START_UNHELD_AGENTS),
             List.of(new Start("codex-acp", List.of(), "npm install -g @zed-industries/codex-acp")), List.of(), ""), new CodexAcpAdapter(), "codex"),
-        CURSOR(new ProgramFacts("Cursor-Grok", "cursor-agent", "cursor-agent login", Set.of(Can.TAKE_A_MODEL, Can.CHANGE_CODE, Can.WRITE_UNHELD, Can.START_UNHELD_AGENTS),
+        CURSOR(new ProgramFacts("Cursor-Grok", "cursor-agent", "cursor-agent login", Set.of(Can.TAKE_A_MODEL, Can.CHANGE_CODE, Can.START_UNHELD_AGENTS),
             List.of(), List.of("agent"), ""), new CursorAcpAdapter(), "cursor", "cursor-agent"),
         COPILOT(new ProgramFacts("Copilot", "copilot", "copilot login", Set.of(Can.START_UNHELD_AGENTS),
             List.of(new Start("copilot", List.of("--acp"), "npm install -g @github/copilot")), List.of(), ""), new CopilotAcpAdapter(), "copilot"),
         /** Google's Antigravity command-line agent, started over ACP as {@code agy acp}, or in print mode through {@link AntigravityDialect} (28h z54). */
-        ANTIGRAVITY(new ProgramFacts("Antigravity", "agy", "agy acp --login", Set.of(Can.TAKE_A_MODEL, Can.WRITE_UNHELD, Can.START_UNHELD_AGENTS),
+        ANTIGRAVITY(new ProgramFacts("Antigravity", "agy", "agy acp --login", Set.of(Can.TAKE_A_MODEL, Can.START_UNHELD_AGENTS),
             List.of(new Start("agy", List.of("acp"), "curl -fsSL https://antigravity.google/cli/install.sh | bash")), List.of(), ""), new AntigravityAcpAdapter(), "antigravity", "agy"),
         /**
          * Any executable, named by the seat's {@code script:} line — {@link ScriptDialect}, the
@@ -106,8 +106,6 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
             CHANGE_CODE,
             /** It has a built-in file reader that can be offered alone, so a seat's list may name the program's own readers. */
             READ_FILES,
-            /** No mechanism refuses its writes: Cursor's are held by an instruction to the model, Antigravity's by nothing usable (measured 2026-11-23). */
-            WRITE_UNHELD,
             /**
              * It can start agents of its own and jawata cannot switch that off when its session opens (28h-bugfixes H34, measured 2026-12-05,
              * evidence 1b-h34-own-agents.md): Cursor's {@code Task}, Antigravity's sub-agent and swarm tools, Copilot's {@code /fleet}, Codex's
@@ -474,8 +472,11 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         }
         String flag = launchModel != null && !launchModel.isBlank() ? launchModel : model;
         return switch (brain) {
-            case CLAUDE_CODE -> new ClaudeCodeDialect("claude", 0, flag, planMode(), self,
-                hiddenTools, ProgramOwnTools.READERS.stream().filter(tools::contains).toList()).withEffort(effort);
+            case CLAUDE_CODE -> {
+                ClaudeCodeDialect claude = new ClaudeCodeDialect("claude", 0, flag, planMode(), self, hiddenTools, readers()).withEffort(effort);
+                // with the resident attached, the seat's own writes say what holds the brain back; the command line stays as plan mode makes it
+                yield self != null ? claude.withWrites(writes()) : claude;
+            }
             case CURSOR -> new CursorDialect("cursor-agent", planMode(), flag);
             // Neither of these takes a model from this product: copilot ROUTES its own (its
             // auto_mode_resolved event reports which it chose and why), and codex's is set in its
@@ -523,11 +524,32 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         this(seat, brain, model, tools, ceilings, stance, answerGates, enabled, script, acceptsUncontainedWrites, activities, command, launchModel, effort, 0L);
     }
 
+    /**
+     * The facts that decide what holds this seat's writes back on its program, as plain data: its program's adapter says them from whether the
+     * seat may write, whether it runs in plan mode and the program's own readers it lists. A caller needs neither a dialect nor the address of a
+     * running resident.
+     */
     public AcpAdapter.Writes writes() {
-        throw new UnsupportedOperationException("not implemented");
+        return brain.adapter().writesOf(editsFiles(), planMode(), readers());
     }
 
+    /**
+     * What happens to a hire of this seat on its program, as one cell of the program by role table: refused with the sentence of the refusal,
+     * warned with the write warning, or run with the sentence of what holds its writes back.
+     */
     public ProgramRoleTable.Cell onItsProgram() {
-        throw new UnsupportedOperationException("not implemented");
+        Optional<String> refusal = ProgramRoleTable.refusalOf(tools, brain);
+        if (refusal.isPresent()) {
+            return new ProgramRoleTable.Cell(ProgramRoleTable.State.REFUSED, refusal.get());
+        }
+        WriteContainment containment = brain.adapter().writeContainment(writes());
+        return SeatWriteWarning.of(seat, editsFiles(), brain.label(), containment)
+            .map(warning -> new ProgramRoleTable.Cell(ProgramRoleTable.State.WARNED, warning))
+            .orElseGet(() -> new ProgramRoleTable.Cell(ProgramRoleTable.State.RUN, ProgramRoleTable.runSentence(containment)));
+    }
+
+    /** The program's own read-only tools this seat lists, in the order the program offers them. */
+    private List<String> readers() {
+        return ProgramOwnTools.READERS.stream().filter(tools::contains).toList();
     }
 }

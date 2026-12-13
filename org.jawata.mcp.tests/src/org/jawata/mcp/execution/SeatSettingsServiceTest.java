@@ -327,10 +327,46 @@ class SeatSettingsServiceTest {
         Files.writeString(folder.resolve("developer.md"), "---\nname: developer\ntools: " + tools + "\n---\nbody\n");
     }
 
-    /** The sentence the seat's row owes for {@code brain}, made from the brain's real dialect the way a hire makes it. */
+    /**
+     * The sentence the seat's row owes for {@code brain}, made independently of the row's own path: the warning's one place of words, over what
+     * the brain's adapter says holds the writes of a seat that may not write.
+     */
     private static String theSentenceFor(SeatHire.Brain brain) {
-        SeatHire hire = new SeatHire("developer", brain, null, List.of("inspect"), HiredBrain.Ceilings.none(), "");
-        return SeatWriteWarning.of("developer", false, brain.label(), hire.dialect(null, List.of()).writeContainment()).orElseThrow();
+        return ProgramRoleTable.warningSentence("developer", brain.label(), brain.adapter().writeContainment(new AcpAdapter.Writes(true, false, List.of(), "")));
+    }
+
+    @Test
+    void aSeatListingOnlyInspectOnAStoredClaudeCodeBrainCarriesNoWarningBecauseTheResidentWithholdsTheEditors() throws IOException {
+        aSeatThatMustNotWrite("[inspect]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=claude-code");
+
+        assertEquals(null, seat("developer").writeWarning(), "the row: " + seat("developer"));
+    }
+
+    @Test
+    void aSeatListingInspectAndExperienceOnAStoredClaudeCodeBrainCarriesNoWarningEither() throws IOException {
+        aSeatThatMustNotWrite("[inspect, experience]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=claude-code");
+
+        assertEquals(null, seat("developer").writeWarning(), "the row: " + seat("developer"));
+    }
+
+    @Test
+    void aSeatListingOnlyInspectOnAStoredAntigravityBrainCarriesTheWarning() throws IOException {
+        aSeatThatMustNotWrite("[inspect]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=antigravity");
+
+        assertEquals(theSentenceFor(SeatHire.Brain.ANTIGRAVITY), seat("developer").writeWarning(), "the row: " + seat("developer"));
+        assertEquals(ProgramRoleTable.warningSentence("developer", "antigravity",
+            SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(true, false, List.of(), ""))), seat("developer").writeWarning());
+    }
+
+    @Test
+    void aSeatListingAnEditorsCategoryOnAStoredCursorBrainCountsAsAWriterAndCarriesNoWarning() throws IOException {
+        aSeatThatMustNotWrite("[inspect, @editors]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=cursor");
+
+        assertEquals(null, seat("developer").writeWarning(), "the row: " + seat("developer"));
     }
 
     @Test
@@ -372,6 +408,58 @@ class SeatSettingsServiceTest {
         aSeatThatMustNotWrite("[inspect]");
 
         assertEquals(null, seat("developer").writeWarning(), "the row is not set: " + seat("developer"));
+    }
+
+    @Test
+    void aSeatListingInspectAndEditOnAStoredCodexBrainCarriesTheHiresOwnRefusalAndNoWarning() throws IOException {
+        aSeatThatMustNotWrite("[inspect, Edit]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=codex");
+        IllegalArgumentException hire = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> SeatHire.read("---\nname: developer\nbrain: codex\ntools: [inspect, Edit]\n---\nbody\n"));
+
+        SeatSettings.Seat developer = seat("developer");
+
+        assertTrue(developer.refusal().isPresent(), "the row: " + developer);
+        assertEquals("REFUSED", developer.refusal().get().state());
+        assertEquals(hire.getMessage(), developer.refusal().get().sentence(), "the hire's own sentence");
+        assertEquals(null, developer.writeWarning());
+    }
+
+    @Test
+    void aSeatListingInspectAndReadOnAStoredAntigravityBrainCarriesItsOwnRefusal() throws IOException {
+        aSeatThatMustNotWrite("[inspect, Read]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=antigravity");
+        IllegalArgumentException hire = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> SeatHire.read("---\nname: developer\nbrain: antigravity\ntools: [inspect, Read]\n---\nbody\n"));
+
+        SeatSettings.Seat developer = seat("developer");
+
+        assertTrue(developer.refusal().isPresent(), "the row: " + developer);
+        assertEquals("REFUSED", developer.refusal().get().state());
+        assertEquals(hire.getMessage(), developer.refusal().get().sentence(), "the hire's own sentence");
+    }
+
+    @Test
+    void aSeatListingInspectAndEditOnAStoredCursorBrainHasNoRefusal() throws IOException {
+        aSeatThatMustNotWrite("[inspect, Edit]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=cursor");
+
+        assertEquals(Optional.empty(), seat("developer").refusal());
+    }
+
+    @Test
+    void aSeatListingInspectOnAStoredClaudeCodeBrainHasNoRefusal() throws IOException {
+        aSeatThatMustNotWrite("[inspect]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=claude-code");
+
+        assertEquals(Optional.empty(), seat("developer").refusal());
+    }
+
+    @Test
+    void aSeatWithNoBrainHasNoRefusal() throws IOException {
+        aSeatThatMustNotWrite("[inspect, Edit]");
+
+        assertEquals(Optional.empty(), seat("developer").refusal(), "the row is not set: " + seat("developer"));
     }
 
     @Test

@@ -36,9 +36,11 @@ public interface SeatSettings {
      * @param writeWarning the sentence a screen shows when the seat must not write ({@code editsFiles} is false) and the brain it is given, the stored
      *                    one when the person gave it one, holds its writes back by nothing but an instruction; null when there is nothing to warn of.
      *                    A warning only: it never stops a brain from being stored or a seat from being hired (28h-bugfixes 2d, C27-51)
+     * @param refusal     what a hire of the seat on its brain would refuse (the table's state REFUSED and the hire's own sentence), so a screen can show it;
+     *                    empty when the seat has no brain a hire can start, or the hire would not refuse it
      */
     record Seat(String name, Optional<String> command, String purpose, boolean on, String brain, Optional<String> model, Optional<String> parent,
-        String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean editsFiles, String about, List<String> tools, String writeWarning) {
+        String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean editsFiles, String about, List<String> tools, String writeWarning, Optional<Refusal> refusal) {
 
         /** The list is copied, so a seat is not changed by whoever built it. */
         public Seat {
@@ -48,6 +50,20 @@ public interface SeatSettings {
         public Seat(String name, Optional<String> command, String purpose, boolean on, String brain, Optional<String> model, Optional<String> parent, String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean editsFiles, String about, List<String> tools) {
             this(name, command, purpose, on, brain, model, parent, role, escalatesTo, when, customised, placed, acceptsUncontainedWrites, editsFiles, about, tools, null);
         }
+
+        public Seat(String name, Optional<String> command, String purpose, boolean on, String brain, Optional<String> model, Optional<String> parent, String role, Optional<String> escalatesTo, String when, boolean customised, boolean placed, boolean acceptsUncontainedWrites, boolean editsFiles, String about, List<String> tools, String writeWarning) {
+            this(name, command, purpose, on, brain, model, parent, role, escalatesTo, when, customised, placed, acceptsUncontainedWrites, editsFiles, about, tools, writeWarning, Optional.empty());
+        }
+    }
+
+    /**
+     * What a hire of a seat on its brain refuses, as the engine's one table of programs by roles answers it. Plain strings, so this interface
+     * names nothing of the engine's execution.
+     *
+     * @param state    the name of the table's state, {@code REFUSED}
+     * @param sentence the sentence the hire's own refusal throws
+     */
+    record Refusal(String state, String sentence) {
     }
 
     /**

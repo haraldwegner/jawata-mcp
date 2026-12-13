@@ -118,11 +118,13 @@ public final class BrainRoster {
     private static final List<String> HIRABLE = SeatHire.Brain.programs().stream().map(SeatHire.Brain::label).toList();
     private static final List<String> TAKES_MODEL = SeatHire.Brain.programs().stream().filter(SeatHire.Brain::takesAModel).map(SeatHire.Brain::label).toList();
     /**
-     * The brains whose writes no mechanism refuses. Each dialect holds the same answer, which needs a running resident's address to ask;
-     * BrainRosterTest pins the description to the dialects.
+     * The brains whose writes are held only by an instruction to the model: those whose cell, for a seat that lists no tool and so must not
+     * write, is the engine's own warning ({@link SeatHire#onItsProgram()} answers {@link ProgramRoleTable.State#WARNED}). Derived from that
+     * one answer, not kept as a flag of its own.
      */
     private static final List<String> HELD_BY_AN_INSTRUCTION = SeatHire.Brain.programs().stream()
-        .filter(brain -> brain.can(SeatHire.Brain.Can.WRITE_UNHELD)).map(SeatHire.Brain::label).toList();
+        .filter(brain -> new SeatHire("probe", brain, null, List.of(), HiredBrain.Ceilings.none(), "").onItsProgram().state() == ProgramRoleTable.State.WARNED)
+        .map(SeatHire.Brain::label).toList();
     private static final ExecutorService WORK = Executors.newVirtualThreadPerTaskExecutor();
     /** The one place a process is launched and an executable is spelled for this operating system. */
     private static final HostProcesses HOST = HostProcesses.system();

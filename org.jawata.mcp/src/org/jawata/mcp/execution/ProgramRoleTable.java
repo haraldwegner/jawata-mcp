@@ -97,16 +97,13 @@ public final class ProgramRoleTable {
             + "; the hire runs all the same, and the files it changed are listed in changedFiles";
     }
 
+    /** The sentence of a cell that runs with nothing to warn of: what holds the writes back, after the words "the hire runs"; the one place of those words. */
+    static String runSentence(WriteContainment containment) {
+        return "the hire runs: " + containment.report();
+    }
+
     private static Cell cellOf(SeatHire.Brain program, Role role) {
-        Optional<String> refusal = refusalOf(role.tools(), program);
-        if (refusal.isPresent()) {
-            return new Cell(State.REFUSED, refusal.get());
-        }
-        SeatHire seat = new SeatHire(role.word(), program, null, role.tools(), HiredBrain.Ceilings.none(), "");
-        WriteContainment containment = seat.dialect(new SelfEndpoint("http://localhost/mcp", "table", null), List.of()).writeContainment();
-        return SeatWriteWarning.of(role.word(), seat.editsFiles(), program.label(), containment)
-            .map(warning -> new Cell(State.WARNED, warning))
-            .orElseGet(() -> new Cell(State.RUN, "the hire runs: " + containment.report()));
+        return new SeatHire(role.word(), program, null, role.tools(), HiredBrain.Ceilings.none(), "").onItsProgram();
     }
 
     /** The programs, in the order the engine lists them. */
