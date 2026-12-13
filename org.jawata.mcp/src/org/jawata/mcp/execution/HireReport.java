@@ -36,7 +36,7 @@ public final class HireReport {
 
     /** The keys of a hire's answer a lead is told as they are (28h z52); every other key stays with the record. */
     private static final List<String> SENT_UP = List.of("hirer", "hired", "name", "fixes", "plan", "brain", "complete", "cleanExit",
-        "stoppedBy", "timedOut", "exitCode", "stepsPassed", "stepsDeclared", "gates", "changedFileCount", "changedFiles", "changedOutside", "verdict", "fullRunReasons",
+        "stoppedBy", "timedOut", "exitCode", "stepsPassed", "stepsDeclared", "gates", "changedFileCount", "changedFiles", "changedOutside", "verdict", "judgement", "fullRunReasons",
         "instructionScore", "ownWrites", "ownCodePutBack", "attempt", "escalatesTo", "record", "error", "below", "orphanOf", "progressLines",
         "replacement", "warnings", "planStanding");
 
@@ -63,7 +63,7 @@ public final class HireReport {
             ObjectNode told = shortOf(event.answer());
             List<String> reasons = HireOutcome.reasons(event.answer());
             text.append("Hire: ").append(event.name()).append(" · ").append(event.seat()).append(" (").append(event.planId()).append(")\n")
-                .append("State: ").append(told.path("state").asText()).append("\n");
+                .append("State: ").append(told.path("outcome").path("words").asText(told.path("state").asText())).append("\n");
             JsonNode standing = told.path("planStanding");
             if (standing.isObject()) {
                 text.append(standingLine(standing)).append("\n");
@@ -91,6 +91,9 @@ public final class HireReport {
             told.path("warnings").forEach(warning -> text.append("Warning: ").append(warning.asText()).append("\n"));
             if (told.hasNonNull("verdict")) {
                 text.append("Verdict: ").append(told.path("verdict").asText(told.path("verdict").toString())).append("\n");
+            }
+            if (told.path("judgement").isObject()) {
+                text.append(judgementLine(told.path("judgement"))).append("\n");
             }
             if (told.path("fullRunReasons").size() > 0) {
                 text.append("Full test runs, because:");
@@ -131,6 +134,28 @@ public final class HireReport {
         }
         text.append("Still out for you: ").append(stillOut.isEmpty() ? "nothing" : String.join(", ", stillOut));
         return text.toString();
+    }
+
+    /**
+     * The line that tells what the person or the lead decided about a hire's result (FX-E1d): {@code Judgement: <word> by the <person|lead>},
+     * then {@code  (commit <sha>)} when the judgement names a commit and {@code : <why>} when it gives a reason. It is not the audit's
+     * {@code Verdict:} line.
+     *
+     * @param judgement the judgement object of a hire's answer
+     * @return the line, without a line break
+     */
+    private static String judgementLine(JsonNode judgement) {
+        StringBuilder line = new StringBuilder("Judgement: ").append(judgement.path("word").asText()).append(" by the ")
+            .append(judgement.path("by").asText().toLowerCase(java.util.Locale.ROOT));
+        String commit = textOf(judgement.path("commit"));
+        if (!commit.isBlank()) {
+            line.append(" (commit ").append(commit).append(")");
+        }
+        String why = textOf(judgement.path("why"));
+        if (!why.isBlank()) {
+            line.append(": ").append(why);
+        }
+        return line.toString();
     }
 
     /** The events of the hires that held their step at its end: those no other event of the list corrects through the {@code fixes} of its answer. */
@@ -187,6 +212,8 @@ public final class HireReport {
         ObjectNode told = JsonNodeFactory.instance.objectNode();
         List<String> reasons = HireOutcome.reasons(answer);
         told.put("state", HireOutcome.stateOf(reasons));
+        // FX-E5 part b: the state word stays as it was; how the hire ended is told beside it, in the outcome's words
+        told.set("outcome", outcomeOf(HireOutcome.kindOf(answer)));
         if (!reasons.isEmpty()) {
             ArrayNode why = told.putArray("endedBecause");
             reasons.forEach(why::add);
@@ -201,6 +228,21 @@ public final class HireReport {
         figure(told, "tokensSpent", answer.path("tokens").path("spent"));
         told.put("report", summaryOf(answer));
         return told;
+    }
+
+    /**
+     * The {@code outcome} object a lead is told beside a hire's state word (FX-E5 part b): {kind, words, counted}, in that order, made from the
+     * kind alone. It is the same object the card of an ended hire publishes, built here because this package must not depend on the agent package.
+     *
+     * @param kind how the hire ended
+     * @return the object, with the keys kind, words and counted
+     */
+    private static ObjectNode outcomeOf(HireOutcome.Kind kind) {
+        ObjectNode how = JsonNodeFactory.instance.objectNode();
+        how.put("kind", kind.name());
+        how.put("words", kind.words());
+        how.put("counted", kind.counted());
+        return how;
     }
 
     /**

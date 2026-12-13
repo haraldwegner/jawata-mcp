@@ -463,7 +463,7 @@ class AgentHistoryTest {
     }
 
     @Test
-    @DisplayName("a hire still running when the session was saved is replayed as failed, with the time it had, never as running forever")
+    @DisplayName("a hire still running when the session was saved is replayed as failed (FX-E5 b: its state failed, its wire status completed, its outcome cut off), with the time it had, never as running forever")
     void aHireSavedWhileRunningReplaysAsFailed() {
         Connection first = new Connection(hiringBrain(false), AgentRecorder.Depth.ALL);
         first.open();
@@ -475,7 +475,8 @@ class AgentHistoryTest {
 
         assertEquals(1, cards.size(), later.said.toString());
         assertEquals("failed", cards.get(0).path("_meta").path("jawata/hire").path("state").asText());
-        assertEquals("failed", cards.get(0).path("status").asText());
+        // FX-E5 b: the card is cut off with its session (outcome CUT_OFF), whose wire status is completed; its state word stays failed
+        assertEquals("completed", cards.get(0).path("status").asText());
         assertTrue(cards.get(0).path("_meta").path("jawata/hire").has("elapsedMs"), "the time it ran is kept");
     }
 
@@ -523,8 +524,11 @@ class AgentHistoryTest {
             "the reloaded session shows the engine's record line as something said: " + later.said);
     }
 
-    /** A brain that hires once in its first turn and, in its second, hires again naming the first hire's plan in {@code fixes}. */
-    private static AgentBrain fixingBrain() {
+    /** A brain that hires once in its first turn and, in its second, hires again naming the first hire's plan in {@code fixes}.
+     *
+     * @param plan the engine plan id the first hire's answer names
+     */
+    private static AgentBrain fixingBrain(String plan) {
         java.util.concurrent.atomic.AtomicInteger turns = new java.util.concurrent.atomic.AtomicInteger();
         return new AgentBrain() {
             @Override
@@ -539,12 +543,12 @@ class AgentHistoryTest {
                     .put("title", "mcp__jawata-javata-dev__hire").put("status", "pending");
                 ObjectNode input = start.putObject("rawInput").put("hirer", "chief-engineer").put("seat", "worker").put("brief", "turn " + turn);
                 if (turn == 2) {
-                    input.put("fixes", "plan-aaa");
+                    input.put("fixes", plan);
                 }
                 toolCalls.accept(start);
                 if (turn == 1) {
                     toolCalls.accept(JSON.createObjectNode().put("sessionUpdate", "tool_call_update").put("toolCallId", "h1").put("status", "completed")
-                        .put("rawOutput", "{\"cleanExit\":true,\"plan\":\"plan-aaa\"}"));
+                        .put("rawOutput", "{\"cleanExit\":true,\"plan\":\"" + plan + "\"}"));
                 }
                 chunks.accept("done");
             }
@@ -552,12 +556,16 @@ class AgentHistoryTest {
     }
 
     @Test
-    @DisplayName("a hire that names fixes marks the earlier hire accepted-with-fix on the host's card at once and on the saved chat, in a later turn")
+    @DisplayName("FX-E1d: once the lead's accepted-with-fix is judged on the earlier hire's plan, the host's card shows it at once and the saved chat keeps it, in a later turn")
     void aFixShowsTheEarlierHireAcceptedWithFixLiveAndAfterALoad() {
-        Connection first = new Connection(fixingBrain(), AgentRecorder.Depth.ALL);
+        String plan = "plan-fxe5b-history-" + System.nanoTime();
+        Connection first = new Connection(fixingBrain(plan), AgentRecorder.Depth.ALL);
         first.open();
         first.prompt("hire a worker");
         first.prompt("hire a worker to fix it");
+        // the hire tool's act, stood in for: the lead judges the earlier plan and the registry tells the chat that started it
+        org.jawata.mcp.execution.HireRegistry.shared().judge(plan, new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.LEAD,
+            org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX, Optional.empty(), Optional.empty()));
 
         List<String> liveVerdicts = first.said.stream().map(m -> m.path("params").path("update"))
             .filter(u -> "h1".equals(u.path("toolCallId").asText()) && u.path("_meta").path("jawata/hire").has("verdict"))

@@ -388,7 +388,7 @@ class HireReportTest {
         String report = reportOf("{\"cleanExit\":true,\"answer\":\"\",\"stepsPassed\":3,\"stepsDeclared\":3}");
 
         assertAll(
-            () -> assertTrue(report.contains("State: failed"), report),
+            () -> assertTrue(report.contains("State: not proven, work kept"), report),
             () -> assertTrue(report.contains("Ended because: the answer was empty"), report),
             () -> assertTrue(report.contains("Report: (empty answer)"), report));
     }
@@ -404,7 +404,7 @@ class HireReportTest {
             """);
 
         assertAll(
-            () -> assertTrue(report.contains("State: failed"), report),
+            () -> assertTrue(report.contains("State: not proven, work kept"), report),
             () -> assertTrue(report.contains("Ended because: checks: 2 of 3 passed"), report),
             () -> assertTrue(report.contains("Checks: 2 of 3 passed"), report),
             () -> assertTrue(report.contains("Gate 1: compile_workspace: passed"), report),
@@ -420,7 +420,7 @@ class HireReportTest {
             """);
 
         assertAll(
-            () -> assertTrue(report.contains("State: failed"), report),
+            () -> assertTrue(report.contains("State: not proven, work kept"), report),
             () -> assertTrue(report.contains(
                 "Ended because: stopped: tool steps: 61 over the ceiling of 60; the answer was empty"), report));
     }
@@ -431,7 +431,7 @@ class HireReportTest {
         String report = reportOf("{\"cleanExit\":false,\"exitCode\":1,\"answer\":\"partial\",\"stepsPassed\":3,\"stepsDeclared\":3}");
 
         assertAll(
-            () -> assertTrue(report.contains("State: failed"), report),
+            () -> assertTrue(report.contains("State: not proven, work kept"), report),
             () -> assertTrue(report.contains("Ended because: brain exited with code 1"), report));
     }
 
@@ -452,7 +452,7 @@ class HireReportTest {
         String report = reportOf("{\"cleanExit\":true,\"timedOut\":true,\"answer\":\"late\",\"stepsPassed\":3,\"stepsDeclared\":3}");
 
         assertAll(
-            () -> assertTrue(report.contains("State: failed"), report),
+            () -> assertTrue(report.contains("State: not proven, work kept"), report),
             () -> assertTrue(report.contains("Ended because: timed out"), report));
     }
 
@@ -571,5 +571,82 @@ class HireReportTest {
             "Plan standing: 3 of 3 steps passed. Next: none. Next checkpoint: none. For the person: none.", lines.get(state + 1));
         assertFalse(report.contains("Not finished:"), "a finished plan was reported as not finished");
         org.junit.jupiter.api.Assertions.assertEquals("Checks: not recorded in the answer", lines.get(state + 2));
+    }
+
+    /** The report's text line that starts with this label, or the empty string when it has none. */
+    private static String lineOf(String report, String label) {
+        return report.lines().filter(line -> line.startsWith(label)).findFirst().orElse("");
+    }
+
+    private static final String NOT_PROVEN_ANSWER = "{\"cleanExit\":true,\"answer\":\"REPORT: text\",\"stepsPassed\":1,\"stepsDeclared\":2,\"changedFileCount\":2}";
+    private static final String NOTHING_DONE_ANSWER = "{\"cleanExit\":true,\"answer\":\"REPORT: text\",\"stepsPassed\":0,\"stepsDeclared\":1,\"changedFileCount\":0}";
+    private static final String LIMIT_KEPT_ANSWER = "{\"cleanExit\":false,\"answer\":\"REPORT: text\",\"stoppedBy\":\"cost limit\",\"cutAt\":4,\"changedFileCount\":3}";
+    private static final String LIMIT_NOTHING_ANSWER = "{\"cleanExit\":false,\"answer\":\"REPORT: text\",\"stoppedBy\":\"cost limit\",\"cutAt\":4,\"changedFileCount\":0}";
+
+    @Test
+    @DisplayName("FX-E5 (b9): a hire with failed checks that changed 2 files says 'State: not proven, work kept', carries outcome NOT_PROVEN, and keeps its state word failed in the data")
+    void aHireWithFailedChecksAndWorkKeptSaysItsOutcomeAndKeepsItsStateWord() throws Exception {
+        String report = reportOf(NOT_PROVEN_ANSWER);
+        JsonNode told = HireReport.shortOf(JSON.readTree(NOT_PROVEN_ANSWER));
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals("State: not proven, work kept", lineOf(report, "State: "), report),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("NOT_PROVEN", told.path("outcome").path("kind").asText(), told.toString()),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("not proven, work kept", told.path("outcome").path("words").asText(), told.toString()),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("not proven", told.path("outcome").path("counted").asText(), told.toString()),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("failed", told.path("state").asText(), "the state word of the data stays as it was"));
+    }
+
+    @Test
+    @DisplayName("FX-E5 (b10): a hire that failed and changed no file says 'State: nothing done'; one cut at its limit with no file changed says 'ended at its limit, nothing changed'")
+    void aHireThatLeftNothingSaysSo() throws Exception {
+        String nothing = reportOf(NOTHING_DONE_ANSWER);
+        String cutWithNothing = reportOf(LIMIT_NOTHING_ANSWER);
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals("State: nothing done", lineOf(nothing, "State: "), nothing),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("NOTHING_DONE", HireReport.shortOf(JSON.readTree(NOTHING_DONE_ANSWER)).path("outcome").path("kind").asText()),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("State: ended at its limit, nothing changed", lineOf(cutWithNothing, "State: "), cutWithNothing),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("LIMIT_NOTHING", HireReport.shortOf(JSON.readTree(LIMIT_NOTHING_ANSWER)).path("outcome").path("kind").asText()));
+    }
+
+    @Test
+    @DisplayName("FX-E5 (b11): a hire cut at its limit with files changed says 'State: ended at its limit, work kept'")
+    void aHireCutAtItsLimitWithWorkKeptSaysSo() throws Exception {
+        String report = reportOf(LIMIT_KEPT_ANSWER);
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals("State: ended at its limit, work kept", lineOf(report, "State: "), report),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("LIMIT_KEPT", HireReport.shortOf(JSON.readTree(LIMIT_KEPT_ANSWER)).path("outcome").path("kind").asText()));
+    }
+
+    @Test
+    @DisplayName("FX-E5 (b12): a clean hire says 'State: done' and carries outcome DONE")
+    void aCleanHireSaysDoneAndCarriesTheOutcomeDone() throws Exception {
+        String answer = "{\"cleanExit\":true,\"answer\":\"REPORT: text\",\"stepsPassed\":2,\"stepsDeclared\":2,\"changedFileCount\":1}";
+        String report = reportOf(answer);
+        JsonNode told = HireReport.shortOf(JSON.readTree(answer));
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals("State: done", lineOf(report, "State: "), report),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("DONE", told.path("outcome").path("kind").asText(), told.toString()),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("done", told.path("state").asText()));
+    }
+
+    @Test
+    @DisplayName("FX-E5 (b13): no text line of the report of a hire that left something, or nothing, or was done says 'failed', except an 'Ended because' line that quotes a reason")
+    void noTextLineOfAnEndedHiresReportSaysFailed() throws Exception {
+        List<String> answers = List.of(NOT_PROVEN_ANSWER, NOTHING_DONE_ANSWER, LIMIT_KEPT_ANSWER, LIMIT_NOTHING_ANSWER,
+            "{\"cleanExit\":true,\"answer\":\"REPORT: text\",\"stepsPassed\":2,\"stepsDeclared\":2,\"changedFileCount\":1}");
+        List<org.junit.jupiter.api.function.Executable> checks = new java.util.ArrayList<>();
+        for (String answer : answers) {
+            String report = reportOf(answer);
+            for (String line : report.lines().toList()) {
+                if (!line.startsWith("Ended because")) {
+                    checks.add(() -> assertFalse(line.contains("failed"), "a report line says failed: " + line + " in " + report));
+                }
+            }
+        }
+        assertAll(checks);
     }
 }

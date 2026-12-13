@@ -1,7 +1,6 @@
 package org.jawata.mcp.agent;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,6 +11,7 @@ import java.util.OptionalLong;
 import java.util.function.LongSupplier;
 
 import org.jawata.mcp.execution.HireRegistry;
+import org.jawata.mcp.execution.Judgement;
 import org.jawata.mcp.execution.RunEffects;
 import org.jawata.mcp.execution.SeatHire;
 import org.jawata.mcp.execution.TreeAttribution;
@@ -52,6 +52,8 @@ final class HireWatch {
         Optional<String> model = Optional.empty();
         Optional<String> parent = Optional.empty();
         Optional<String> brainSessionId = Optional.empty();
+        /** How the hire ended, one of the six kinds (FX-E5); set when an answer ends the card as done or failed, and absent while it runs and when it was refused. */
+        Optional<org.jawata.mcp.execution.HireOutcome.Kind> outcome = Optional.empty();
         /** The first name the hire carries: read from the registry while it runs and from its answer once it has answered (Stage 24, D55). */
         Optional<String> name = Optional.empty();
         /** The slash command the seat file gives the seat, when it gives one. */
@@ -62,7 +64,6 @@ final class HireWatch {
         /** The changed files whose texts were too large to carry. */
         List<String> changesOmitted = List.of();
         boolean asked;
-        Optional<String> verdict = Optional.empty();
         String state = HireEntry.RUNNING;
         long endedMs = -1;
         long tokens;
@@ -234,14 +235,42 @@ final class HireWatch {
         return id == null ? Optional.empty() : entry(id);
     }
 
-    /** Records the person's answer to a hire's proposal and gives the entry as it now stands; none when the agent never saw the hire. */
-    synchronized Optional<HireEntry> answered(String planId, String verdict) {
-        Live hire = hires.get(planId);
-        if (hire == null) {
-            return Optional.empty();
+    /**
+     * Gives a hire's entry as it now stands, after the person's answer to its proposal was judged in the engine's registry; none when the agent
+     * never saw the hire. It writes nothing: the person's word is the registry's ({@link HireRegistry#judge}), and the entry reads it from there.
+     */
+    synchronized Optional<HireEntry> answered(String planId) {
+        return entry(planId);
+    }
+
+    /**
+     * The key the engine's registry judges this hire's result under: the engine's own plan id when its answer gave one, else the id this watch
+     * knows the hire by (a card whose engine plan is not known yet has no other name); the id itself when the agent never saw the hire.
+     */
+    synchronized String judgementKeyOf(String id) {
+        Live hire = hires.get(id);
+        return hire == null ? id : judgementKeyOf(hire);
+    }
+
+    private static String judgementKeyOf(Live hire) {
+        return hire.enginePlan.isBlank() ? hire.id : hire.enginePlan;
+    }
+
+    /**
+     * The registry judged a plan (the person answered its proposal, or a lead sent a fix): the card of that hire changes, and when the lead
+     * accepted it with a fix the card is held to be handed on by {@link #takeFixed()}. A plan this watch never saw has no card to change.
+     */
+    private Optional<Seen> judged(HireRegistry.Event event) {
+        for (Live hire : hires.values()) {
+            if (event.planId().equals(judgementKeyOf(hire))) {
+                Optional<Judgement> judgement = HireRegistry.shared().judgementOf(event.planId());
+                if (judgement.filter(kept -> kept.by() == Judgement.By.LEAD && Judgement.ACCEPTED_WITH_FIX.equals(kept.word())).isPresent()) {
+                    justFixed = hire.id;
+                }
+                return Optional.of(new Seen(entryOf(hire), false));
+            }
         }
-        hire.verdict = Optional.of(verdict);
-        return Optional.of(entryOf(hire));
+        return Optional.empty();
     }
 
     /** One thing said in a hire: who said it, and the words. */
@@ -332,16 +361,6 @@ final class HireWatch {
         }
         if (input.hasNonNull("workingDirectory")) {
             hire.workingDirectory = input.get("workingDirectory").asText();
-        }
-        if (input.hasNonNull("fixes") && !input.get("fixes").asText().isEmpty()) {
-            // This hire corrects an earlier one, named by the plan id that hire's answer gave: the earlier one was accepted, with a fix to come.
-            String corrected = input.get("fixes").asText();
-            for (Live other : hires.values()) {
-                if (other != hire && corrected.equals(other.enginePlan) && !other.verdict.equals(Optional.of(HireEntry.ACCEPTED_WITH_FIX))) {
-                    other.verdict = Optional.of(HireEntry.ACCEPTED_WITH_FIX);
-                    justFixed = other.id;
-                }
-            }
         }
         if (input.hasNonNull("seatFile") && !input.get("seatFile").asText().equals(hire.seatFile)) {
             hire.seatFile = input.get("seatFile").asText();
@@ -441,6 +460,9 @@ final class HireWatch {
             || answer.path("timedOut").asBoolean(false))
             && (echoOnly || org.jawata.mcp.execution.HireOutcome.DONE.equals(org.jawata.mcp.execution.HireOutcome.stateOf(reasons)));
         finish(hire, clean ? HireEntry.DONE : HireEntry.FAILED);
+        // FX-E5: a card that is clean by its own rule is done; one that is not takes the outcome the answer works out. Every way not to be clean
+        // leaves a reason (an unclean exit and a timeout each give one in HireOutcome#reasons), so the table of kinds always applies.
+        hire.outcome = Optional.of(clean ? org.jawata.mcp.execution.HireOutcome.Kind.DONE : org.jawata.mcp.execution.HireOutcome.kindOf(answer));
         // 28h-bugfixes H20 (e): which engine ran it, so a card from before a restart says so
         String version = answer.path("engineVersion").asText("");
         hire.engineVersion = version.isBlank() ? Optional.empty() : Optional.of(version);
@@ -523,6 +545,9 @@ final class HireWatch {
      * hire a lead issued has none, and the event creates it, with the plan id as its id. Nothing here reads a brain's echo.
      */
     synchronized Optional<Seen> engineEvent(HireRegistry.Event event) {
+        if ("judged".equals(event.kind())) {
+            return judged(event);
+        }
         Live hire = null;
         for (Live other : hires.values()) {
             boolean byPlan = !event.planId().isEmpty() && event.planId().equals(other.enginePlan);
@@ -613,9 +638,9 @@ final class HireWatch {
             ? HireRegistry.shared().planOf(hire.seat, hire.task).flatMap(HireRegistry.shared()::latestStepOfPlan)
             : Optional.empty();
         return new HireEntry(hire.id, hire.seat, hire.brain, hire.model, state, end - hire.startedMs, hire.tokens, cost,
-            hire.task, hire.parent, hire.brainSessionId, hire.verdict, levelOf(hire), steps, context, hire.seatCommand,
+            hire.task, hire.parent, hire.brainSessionId, HireRegistry.shared().judgementOf(judgementKeyOf(hire)).map(Judgement::word), levelOf(hire), steps, context, hire.seatCommand,
             hire.enginePlan.isBlank() ? Optional.empty() : Optional.of(hire.enginePlan), hire.name, hire.changedCount, hire.toolUse, hire.refusal, step,
-            hire.workingOn, hire.ended, hire.engineVersion);
+            hire.workingOn, hire.ended, hire.engineVersion, hire.outcome);
     }
 
     /** How many hires the agent saw above this one, so a root is level 0, the chief engineer it hires 1, and the developer under that 2. */

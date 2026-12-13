@@ -806,6 +806,32 @@ public final class HireRegistry {
     }
 
     /**
+     * Keeps what the person or the lead decided about the result of this plan's hire, and tells the listeners with an event of kind
+     * {@code judged}. Called by the chat when the person answers the proposal of a result, and by the hire tool when a lead issues a hire
+     * that fixes one. The latest act wins: a second judgement of the same plan replaces the first.
+     *
+     * @param planId    the engine plan id of the hire that was judged
+     * @param judgement what was decided
+     */
+    public void judge(String planId, Judgement judgement) {
+        judgements.put(planId, judgement);
+        tell(new Event("judged", planId, "", "", "", issuedBy.getOrDefault(planId, ""), null));
+    }
+
+    /** What was last decided about each plan's hire result, by engine plan id. */
+    private final java.util.Map<String, Judgement> judgements = new ConcurrentHashMap<>();
+
+    /**
+     * What was last decided about the result of this plan's hire; none when nobody judged it. Read by the card of the hire, by the hire
+     * tool when it builds an answer, and by the hire tool again to see whether a fix was already noted.
+     *
+     * @param planId the engine plan id of the hire
+     */
+    public Optional<Judgement> judgementOf(String planId) {
+        return planId == null ? Optional.empty() : Optional.ofNullable(judgements.get(planId));
+    }
+
+    /**
      * Whether {@code caller} answers for the plan a hire entered, now that the hire has ended (28hb-122): the caller is a chat, the plan's owner
      * is a hire's plan id that no running hire has, and that hire's chain of hirers ends at this chat. The plan a stopped pm entered was listed
      * to its chat as that chat's next step, and no call could move it. A plan whose owner still runs is never answered for by anyone else.

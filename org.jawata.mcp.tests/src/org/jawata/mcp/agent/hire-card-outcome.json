@@ -1,0 +1,99 @@
+[ {
+  "planId" : "g-done",
+  "seat" : "developer",
+  "state" : "done",
+  "outcome" : {
+    "kind" : "DONE",
+    "words" : "done",
+    "counted" : "done"
+  },
+  "elapsedMs" : 0,
+  "tokens" : 0,
+  "task" : "outcome card g-done",
+  "level" : 0,
+  "toolSteps" : 0,
+  "enginePlan" : "plan-done",
+  "changedFileCount" : 3
+}, {
+  "planId" : "g-not-proven",
+  "seat" : "developer",
+  "state" : "failed",
+  "outcome" : {
+    "kind" : "NOT_PROVEN",
+    "words" : "not proven, work kept",
+    "counted" : "not proven"
+  },
+  "elapsedMs" : 0,
+  "tokens" : 0,
+  "task" : "outcome card g-not-proven",
+  "level" : 0,
+  "toolSteps" : 0,
+  "enginePlan" : "plan-not-proven",
+  "changedFileCount" : 3,
+  "endedBecause" : "checks: 1 of 2 passed"
+}, {
+  "planId" : "g-limit-kept",
+  "seat" : "developer",
+  "state" : "failed",
+  "outcome" : {
+    "kind" : "LIMIT_KEPT",
+    "words" : "ended at its limit, work kept",
+    "counted" : "ended at its limit"
+  },
+  "elapsedMs" : 0,
+  "tokens" : 0,
+  "task" : "outcome card g-limit-kept",
+  "level" : 0,
+  "toolSteps" : 0,
+  "enginePlan" : "plan-limit-kept",
+  "changedFileCount" : 3,
+  "endedBecause" : "stopped: context limit"
+}, {
+  "planId" : "g-limit-nothing",
+  "seat" : "developer",
+  "state" : "failed",
+  "outcome" : {
+    "kind" : "LIMIT_NOTHING",
+    "words" : "ended at its limit, nothing changed",
+    "counted" : "ended at its limit"
+  },
+  "elapsedMs" : 0,
+  "tokens" : 0,
+  "task" : "outcome card g-limit-nothing",
+  "level" : 0,
+  "toolSteps" : 0,
+  "enginePlan" : "plan-limit-nothing",
+  "changedFileCount" : 0,
+  "endedBecause" : "stopped: cost limit"
+}, {
+  "planId" : "g-nothing-done",
+  "seat" : "developer",
+  "state" : "failed",
+  "outcome" : {
+    "kind" : "NOTHING_DONE",
+    "words" : "nothing done",
+    "counted" : "nothing done"
+  },
+  "elapsedMs" : 0,
+  "tokens" : 0,
+  "task" : "outcome card g-nothing-done",
+  "level" : 0,
+  "toolSteps" : 0,
+  "enginePlan" : "plan-nothing-done",
+  "changedFileCount" : 0,
+  "endedBecause" : "checks: 0 of 1 passed"
+}, {
+  "planId" : "plan-cut-off",
+  "seat" : "developer",
+  "state" : "running",
+  "outcome" : {
+    "kind" : "CUT_OFF",
+    "words" : "ended with its session, not known",
+    "counted" : "not known"
+  },
+  "elapsedMs" : 0,
+  "tokens" : 0,
+  "task" : "outcome card cut off",
+  "level" : 0,
+  "toolSteps" : 0
+} ]

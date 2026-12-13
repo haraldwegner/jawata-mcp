@@ -460,18 +460,56 @@ public final class HiredRun {
         return this;
     }
 
+    private java.util.function.Function<String, java.util.Set<String>> claimsOfPlan = planId -> java.util.Set.of();
+
     /**
-     * Whether a brief asks its worker to change code (28h-bugfixes H8 (a)): a build instruction, or an instruction whose tool changes code or
-     * is not known not to. A worker whose instructions only run tests or read leaves its tree unchanged by design: Elena, 2026-12-04, ran 16 of
-     * 16 tests and was failed "checks: 0 of 2 passed" because her unchanged tree was read as work not done.
+     * Says how this run asks which files the hirer claimed for a hire (28h-bugfixes FX-E1c): the hire tool hands the registry's own answer for
+     * the running hire with that plan id. By default no plan has a claim.
      */
-    private boolean briefAsksForAChange(String brief) {
-        if (!Instructions.builds(brief).isEmpty()) {
-            return true;
-        }
-        return Instructions.parse(brief).stream().map(Instructions.Instruction::tool)
-            .map(tool -> tool.contains("__") ? tool.substring(tool.lastIndexOf("__") + 2) : tool)
-            .anyMatch(tool -> !changesCodeOf.apply(tool).equals(Optional.of(false)));
+    public HiredRun readingClaimsFrom(java.util.function.Function<String, java.util.Set<String>> claimsOfPlan) {
+        this.claimsOfPlan = claimsOfPlan;
+        return this;
+    }
+
+    private java.util.function.Function<String, java.util.Set<String>> writtenByPlan = planId -> java.util.Set.of();
+
+    /**
+     * Says how this run asks which files a hire recorded writing (28h-bugfixes FX-E1c): the hire tool hands the written-files record's own
+     * answer for the hire with that plan id. By default no plan has a recorded write.
+     */
+    public HiredRun readingWritesFrom(java.util.function.Function<String, java.util.Set<String>> writtenByPlan) {
+        this.writtenByPlan = writtenByPlan;
+        return this;
+    }
+
+    /**
+     * Whether a brief asks its worker to change code: it carries a BUILD instruction, or the hirer claimed files for the hire. The earlier
+     * inference from the kind of tool each instruction names (28h-bugfixes H8 (a)) is gone on purpose (design 2d-235 S8, DC5): a worker
+     * whose instructions only run tests or read leaves its tree unchanged by design, and a tool kind no registry knows is no sign of a change.
+     *
+     * @param plan the hire's plan, whose claims the claims seam answers
+     * @param brief what the worker was asked to do
+     */
+    private boolean asksForAChange(PlanId plan, String brief) {
+        return buildOrClaimed(brief, claimsOfPlan.apply(plan.value()));
+    }
+
+    private static boolean buildOrClaimed(String brief, java.util.Set<String> claims) {
+        return !Instructions.builds(brief).isEmpty() || !claims.isEmpty();
+    }
+
+    /**
+     * Whether a worker finished with nothing done although its hirer asked for a change (28h-bugfixes FX-E1c, design 2d-235 S8, DC5): true only
+     * when the census saw the tree unchanged, the hire recorded no write, and the brief carries a BUILD instruction or the hire claimed files.
+     * A census that could not see the tree (no repository) is never this case.
+     *
+     * @param changed what the census saw of the tree when the worker ended
+     * @param written the files the hire recorded writing
+     * @param claims the files the hirer claimed for this hire
+     * @param brief the brief the worker was given
+     */
+    static boolean nothingDoneAlthoughAsked(TreeAttribution.Attribution changed, java.util.Set<String> written, java.util.Set<String> claims, String brief) {
+        return changed.changed().map(List::isEmpty).orElse(false) && written.isEmpty() && buildOrClaimed(brief, claims);
     }
 
     private java.util.function.Function<String, Optional<Boolean>> testByModel = path -> Optional.empty();
@@ -700,7 +738,8 @@ public final class HiredRun {
                     + outcome.stoppedBy().orElse("its wall-clock ceiling") + "), so no check run afterwards proves this step";
                 answerRefusals.add(stopped);
                 gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, stopped);
-            } else if (worker && changed.changed().map(List::isEmpty).orElse(false) && briefAsksForAChange(brief)) {
+            } else if (worker && asksForAChange(plan, brief)
+                    && nothingDoneAlthoughAsked(changed, writtenByPlan.apply(plan.value()), claimsOfPlan.apply(plan.value()), brief)) {
                 // 28h Stage 27 (l): a worker whose brief carries instructions and whose tree is unchanged when it ends has not done its work, so
                 // no check run over that tree proves the step: the first step still open fails here, and the plan stops. A tree the census could
                 // not see (no repository) is not this case.

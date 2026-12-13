@@ -8,9 +8,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
-import org.jawata.mcp.execution.HireOutcome;
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.execution.HireReport;
+import org.jawata.mcp.execution.Judgement;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -114,6 +114,51 @@ class HireCardEndStateTest {
         assertAll(
             () -> assertEquals(HireEntry.DONE, card.state()),
             () -> assertEquals("done", HireReport.shortOf(JSON.readTree(TEXT_ALL_PASSED)).path("state").asText()));
+    }
+
+    /** An answer that ended well and names its engine plan, so the registry's judgement of that plan is the card's. */
+    private static String doneAnswerOfPlan(String plan) {
+        return "{\"cleanExit\":true,\"answer\":\"done\",\"stepsPassed\":2,\"stepsDeclared\":2,\"plan\":\"" + plan + "\"}";
+    }
+
+    private static HireRegistry.Event judgedEvent(String plan) {
+        return new HireRegistry.Event("judged", plan, "", "", "", "", null);
+    }
+
+    @Test
+    @DisplayName("FX-E1d: a card whose engine plan the person accepted shows accepted though nothing wrote a verdict on the card")
+    void aPlanThePersonAcceptedShowsAcceptedOnItsCard() {
+        cardEndedWith("fxe1d-card-1", doneAnswerOfPlan("fxe1d-plan-1"));
+        HireRegistry.shared().judge("fxe1d-plan-1", new Judgement(Judgement.By.PERSON, Judgement.ACCEPTED, Optional.empty(), Optional.empty()));
+
+        assertEquals(Optional.of("accepted"), watch.entry("fxe1d-card-1").orElseThrow().verdict());
+    }
+
+    @Test
+    @DisplayName("FX-E1d: a plan the lead accepted with a fix shows accepted-with-fix, and the card is handed on once for the transcript line")
+    void aPlanTheLeadAcceptedWithAFixShowsItAndIsHandedOnOnce() {
+        cardEndedWith("fxe1d-card-2", doneAnswerOfPlan("fxe1d-plan-2"));
+        HireRegistry.shared().judge("fxe1d-plan-2", new Judgement(Judgement.By.LEAD, Judgement.ACCEPTED_WITH_FIX, Optional.empty(), Optional.empty()));
+        watch.engineEvent(judgedEvent("fxe1d-plan-2"));
+
+        Optional<HireEntry> first = watch.takeFixed();
+        Optional<HireEntry> second = watch.takeFixed();
+        assertAll(
+            () -> assertEquals(Optional.of("accepted-with-fix"), watch.entry("fxe1d-card-2").orElseThrow().verdict()),
+            () -> assertEquals("fxe1d-card-2", first.orElseThrow().planId(), "the corrected card was not handed on"),
+            () -> assertEquals(Optional.empty(), second, "the corrected card was handed on twice"));
+    }
+
+    @Test
+    @DisplayName("FX-E1d: a plan the person rejected shows rejected and is not handed on as fixed")
+    void aPlanThePersonRejectedShowsRejectedAndIsNotFixed() {
+        cardEndedWith("fxe1d-card-3", doneAnswerOfPlan("fxe1d-plan-3"));
+        HireRegistry.shared().judge("fxe1d-plan-3", new Judgement(Judgement.By.PERSON, Judgement.REJECTED, Optional.empty(), Optional.empty()));
+        watch.engineEvent(judgedEvent("fxe1d-plan-3"));
+
+        assertAll(
+            () -> assertEquals(Optional.of("rejected"), watch.entry("fxe1d-card-3").orElseThrow().verdict()),
+            () -> assertEquals(Optional.empty(), watch.takeFixed(), "the person's reject was taken for a fix"));
     }
 
     @Test

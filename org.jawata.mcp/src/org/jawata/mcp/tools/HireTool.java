@@ -1091,6 +1091,13 @@ public class HireTool extends NeutralTool {
             return ToolResponse.error("PRECONDITION_NOT_MET", "a pm hire names the sprint plan it runs: pass boardFile, the sprint's ...-plan.md",
                 "a few fixes outside a sprint plan go to the chief engineer, not to a pm");
         }
+        // FX-E1d: a hire issued with fixes is the lead's own word that the result it corrects is accepted, with a fix to come; it is kept before the hire starts
+        // and only once for a hire that is not already so judged
+        if (corrects != null && !corrects.isBlank()
+            && HireRegistry.shared().judgementOf(corrects.strip()).filter(kept -> org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX.equals(kept.word())).isEmpty()) {
+            HireRegistry.shared().judge(corrects.strip(), new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.LEAD,
+                org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX, Optional.empty(), Optional.empty()));
+        }
         // While the brain runs this hire can be stopped from the Agent Control panel (S9): the panel's stop interrupts this thread, which ends the
         // run the way any interruption does, and the answer says the person stopped it. The hire is registered before the run is built because
         // registering gives it its first name (Stage 24, D55), which the run writes into its journal row.
@@ -1151,6 +1158,10 @@ public class HireTool extends NeutralTool {
             .judgingTestFilesBy(modelSaysTest(base))
             // Which shell commands run a test is the access package's reading (28h z209b).
             .recognisingTestCommandsBy(org.jawata.mcp.access.TestCommands::runsTests)
+            // Which files the hirer claimed for the hire and which files the hire recorded writing are the registry's and the written-files record's
+            // own answers (28h-bugfixes FX-E1c, design 2d-235 S8, DC5).
+            .readingClaimsFrom(org.jawata.mcp.execution.HireRegistry.shared()::claimsOf)
+            .readingWritesFrom(org.jawata.mcp.execution.WrittenFiles.shared()::writtenBy)
             .fixing(getStringParam(call.getArguments(), "fixes"))
             .issuedFrom(getStringParam(call.getArguments(), "instructionsFrom"));
         HiredRun.Proposal proposal;
@@ -1280,6 +1291,8 @@ public class HireTool extends NeutralTool {
         String corrects = getStringParam(ran.call.getArguments(), "fixes");
         if (corrects != null && !corrects.isBlank()) {
             data.put("fixes", corrects.strip());
+            // FX-E1d: what the lead decided about the result it corrects, as the registry keeps it; under judgement, never verdict (the audit's key)
+            HireRegistry.shared().judgementOf(corrects.strip()).ifPresent(judged -> data.put("judgement", judged.asAnswer()));
             // 28h z137: which attempt at the same task this is, so the lead sees the second useless return.
             data.put("attempt", HireRegistry.shared().attemptOf(corrects.strip()) + 1);
         }

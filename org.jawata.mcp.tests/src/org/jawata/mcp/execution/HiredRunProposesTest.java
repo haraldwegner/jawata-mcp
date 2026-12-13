@@ -445,19 +445,23 @@ class HiredRunProposesTest {
     }
 
     @Test
-    @DisplayName("28h Stage 27 (l): a worker that finishes with its tree unchanged although its brief carries an instruction does not move its plan, and the same brief with a brain that edits does")
+    @DisplayName("28h Stage 27 (l), FX-E1c: a worker whose hirer claimed files and that finishes with its tree unchanged and no write recorded does not move its plan, and the same brief with a brain that edits does")
     void aWorkerThatChangedNothingDespiteItsInstructionsDoesNotMoveItsPlan() throws Exception {
         String brief = "Change the colour.\n\nINSTRUCTION 1\nTOOL: Edit\nARGUMENTS: {\"file_path\": \"/x\", \"old_string\": \"a\", \"new_string\": \"b\"}\n";
 
         Path idleRepo = aTreeHolding("org/x/Foo.java");
         HostCommand idle = brain("echo '{\"type\":\"result\",\"result\":\"done\"}'").in(idleRepo);
         HiredRun.Proposal nothing = new HiredRun(new RecordsTheArgv(host, idle), artifacts, plans, events, null, () -> store).changing(true)
+            .readingClaimsFrom(planId -> java.util.Set.of("org/x/Foo.java"))
+            .readingWritesFrom(planId -> java.util.Set.of())
             .issue(SeatHire.read(CODE_SEAT), site(idle), brief, twoSteps(), HiredRunProposesTest::passed, List.of());
 
         Path editedRepo = aTreeHolding("org/x/Foo.java");
         HostCommand edits = brain("echo 'edited' >> '" + editedRepo.resolve("org/x/Foo.java") + "'\n"
             + "echo '{\"type\":\"result\",\"result\":\"done\"}'").in(editedRepo);
         HiredRun.Proposal changed = new HiredRun(new RecordsTheArgv(host, edits), artifacts, plans, events, null, () -> store).changing(true)
+            .readingClaimsFrom(planId -> java.util.Set.of("org/x/Foo.java"))
+            .readingWritesFrom(planId -> java.util.Set.of())
             .issue(SeatHire.read(CODE_SEAT), site(edits), brief, twoSteps(), HiredRunProposesTest::passed, List.of());
 
         assertAll(
@@ -470,7 +474,7 @@ class HiredRunProposesTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes H8 (a): a worker whose instructions only run tests changes nothing and its checks still count; one whose instruction changes code and changes nothing still does not move its plan")
+    @DisplayName("28h-bugfixes H8 (a), FX-E1c: a worker whose instructions only run tests changes nothing and its checks still count; so does one with no claims and no BUILD instruction whose tool kind is unknown: its gates decide")
     void aWorkerWhoseInstructionsChangeNoCodeIsNotFailedForAnUnchangedTree() throws Exception {
         String runsTests = "Run the tests.\n\nINSTRUCTION 1\nTOOL: run_tests\nARGUMENTS: {\"scope\": {\"kind\": \"class\", \"typeName\": \"org.x.FooTest\"}}\n";
         String edits = "Change the colour.\n\nINSTRUCTION 1\nTOOL: rename_symbol\nARGUMENTS: {\"symbol\": \"org.x.Foo#a\", \"newName\": \"b\"}\n";
@@ -485,14 +489,14 @@ class HiredRunProposesTest {
         Path idleRepo = aTreeHolding("org/x/Foo.java");
         HostCommand idle = brain("echo '{\"type\":\"result\",\"result\":\"done\"}'").in(idleRepo);
         HiredRun.Proposal nothing = new HiredRun(new RecordsTheArgv(host, idle), artifacts, plans, events, null, () -> store).changing(true)
-            .classifyingToolsBy(registry)
             .issue(SeatHire.read(CODE_SEAT), site(idle), edits, twoSteps(), HiredRunProposesTest::passed, List.of());
 
         assertAll(
             () -> assertEquals(2, tested.stepsPassed(), "a worker that only ran tests was failed for an unchanged tree: "
                 + Files.readString(tested.record())),
             () -> assertTrue(tested.complete(), "a worker that only ran tests reads as incomplete"),
-            () -> assertEquals(0, nothing.stepsPassed(), "CONTROL: a worker told to change code that changed nothing moved its plan"));
+            () -> assertEquals(2, nothing.stepsPassed(), "a worker with no claims, no BUILD instruction and a tool of unknown kind was failed for an unchanged tree: "
+                + Files.readString(nothing.record())));
     }
 
     /**

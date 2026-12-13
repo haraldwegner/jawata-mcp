@@ -30,11 +30,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *                     before it wrote one and once it has ended
  * @param workingOn    what the hire works on, in the few words of the agent that hired it (28h-bugfixes D4): the card's "Working on:" while
  *                     it runs and "Did:" once it ended; empty for a hire nobody named a task for, and then absent on the wire
+ * @param outcome      how the ended hire ended, one of the six {@link org.jawata.mcp.execution.HireOutcome.Kind kinds} (FX-E5): it is published
+ *                     as {@code outcome} {kind, words, counted} next to {@code state} and its words are the card's title; absent for a hire that
+ *                     is still running, compacting, stalled or refused, and for a card made before the outcome existed
  */
 public record HireEntry(String planId, String seat, Optional<String> brain, Optional<String> model, String state, long elapsedMs,
         long tokens, OptionalDouble costUsd, String task, Optional<String> parentPlanId, Optional<String> brainSessionId,
         Optional<String> verdict, int level, int toolSteps, java.util.OptionalLong contextTokens, Optional<String> seatCommand, Optional<String> enginePlan, Optional<String> name, java.util.OptionalInt changedFiles, java.util.Optional<com.fasterxml.jackson.databind.JsonNode> toolUse, Optional<String> refusal, java.util.Optional<String> step, String workingOn,
-        Optional<String> ended, Optional<String> engineVersion) {
+        Optional<String> ended, Optional<String> engineVersion, java.util.Optional<org.jawata.mcp.execution.HireOutcome.Kind> outcome) {
 
     /** An entry that does not say which engine version ran it (28h-bugfixes H20 (e)). */
     public HireEntry(String planId, String seat, Optional<String> brain, Optional<String> model, String state, long elapsedMs, long tokens, OptionalDouble costUsd, String task, Optional<String> parentPlanId, Optional<String> brainSessionId, Optional<String> verdict, int level, int toolSteps, java.util.OptionalLong contextTokens, Optional<String> seatCommand, Optional<String> enginePlan, Optional<String> name, java.util.OptionalInt changedFiles, java.util.Optional<com.fasterxml.jackson.databind.JsonNode> toolUse, Optional<String> refusal, java.util.Optional<String> step, String workingOn, Optional<String> ended) {
@@ -79,10 +82,10 @@ public record HireEntry(String planId, String seat, Optional<String> brain, Opti
     public static final String COMPACTING = "compacting";
     /** The hire has shown no sign of life for the first ceiling (28h Stage 27, z28); it is still running, and the engine stops it at the second. */
     public static final String STALLED = "stalled";
-    public static final String ACCEPTED = "accepted";
-    public static final String REJECTED = "rejected";
-    /** The superior accepted the result and sent a follow-up hire naming what to correct; set by that hire's {@code fixes} argument. */
-    public static final String ACCEPTED_WITH_FIX = "accepted-with-fix";
+    public static final String ACCEPTED = org.jawata.mcp.execution.Judgement.ACCEPTED;
+    public static final String REJECTED = org.jawata.mcp.execution.Judgement.REJECTED;
+    /** The superior accepted the result and sent a follow-up hire naming what to correct; judged by that hire's {@code fixes} argument. */
+    public static final String ACCEPTED_WITH_FIX = org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX;
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -96,7 +99,32 @@ public record HireEntry(String planId, String seat, Optional<String> brain, Opti
         parts.add(seat);
         brain.ifPresent(parts::add);
         model.ifPresent(parts::add);
-        return String.join(" · ", parts) + " — " + state;
+        // FX-E5: an ended hire that carries an outcome says how it ended in the outcome's words, so no title says "failed" for a hire that left something
+        return String.join(" · ", parts) + " — " + outcome.map(org.jawata.mcp.execution.HireOutcome.Kind::words).orElse(state);
+    }
+
+    /**
+     * The status the ACP wire's tool call of this hire carries (FX-E5 part b): {@code in_progress} while the hire runs, compacts or has stalled;
+     * once it ended, the status its outcome gives when the card carries one ({@code failed} only for a hire that left nothing), else
+     * {@code failed} for a failed card with no outcome and {@code completed} for every other (a refused hire is not a failed brain).
+     */
+    public String acpStatus() {
+        if (RUNNING.equals(state) || COMPACTING.equals(state) || STALLED.equals(state)) {
+            return "in_progress";
+        }
+        return outcome.map(org.jawata.mcp.execution.HireOutcome.Kind::acpStatus).orElse(FAILED.equals(state) ? "failed" : "completed");
+    }
+
+    /**
+     * The {@code outcome} object a card carries on the wire, {kind, words, counted}, made from the kind alone so that no place types the words again:
+     * the card of an ended hire and the replay of a card cut off with its session both publish it.
+     */
+    static ObjectNode outcomeMeta(org.jawata.mcp.execution.HireOutcome.Kind kind) {
+        ObjectNode how = JSON.createObjectNode();
+        how.put("kind", kind.name());
+        how.put("words", kind.words());
+        how.put("counted", kind.counted());
+        return how;
     }
 
     /** The start of the one transcript line that keeps a hire's card, so a session that is loaded later can show the card again (28h item a). */
@@ -130,6 +158,8 @@ public record HireEntry(String planId, String seat, Optional<String> brain, Opti
         brain.flatMap(org.jawata.mcp.execution.SeatHire.Brain::named).ifPresent(known -> meta.put("brainTitle", known.program().title()));
         model.ifPresent(m -> meta.put("model", m));
         meta.put("state", state);
+        // FX-E5: how an ended hire ended, next to its state; a running or older card has none and keeps its shape
+        outcome.ifPresent(kind -> meta.set("outcome", outcomeMeta(kind)));
         meta.put("elapsedMs", elapsedMs);
         meta.put("tokens", tokens);
         costUsd.ifPresent(c -> meta.put("costUsd", c));
@@ -191,5 +221,9 @@ public record HireEntry(String planId, String seat, Optional<String> brain, Opti
 
     public HireEntry(String planId, String seat, Optional<String> brain, Optional<String> model, String state, long elapsedMs, long tokens, OptionalDouble costUsd, String task, Optional<String> parentPlanId, Optional<String> brainSessionId, Optional<String> verdict, int level, int toolSteps, java.util.OptionalLong contextTokens, Optional<String> seatCommand, Optional<String> enginePlan, Optional<String> name, java.util.OptionalInt changedFiles, java.util.Optional<com.fasterxml.jackson.databind.JsonNode> toolUse, Optional<String> refusal, java.util.Optional<String> step) {
         this(planId, seat, brain, model, state, elapsedMs, tokens, costUsd, task, parentPlanId, brainSessionId, verdict, level, toolSteps, contextTokens, seatCommand, enginePlan, name, changedFiles, toolUse, refusal, step, "");
+    }
+
+    public HireEntry(String planId, String seat, Optional<String> brain, Optional<String> model, String state, long elapsedMs, long tokens, OptionalDouble costUsd, String task, Optional<String> parentPlanId, Optional<String> brainSessionId, Optional<String> verdict, int level, int toolSteps, java.util.OptionalLong contextTokens, Optional<String> seatCommand, Optional<String> enginePlan, Optional<String> name, java.util.OptionalInt changedFiles, java.util.Optional<com.fasterxml.jackson.databind.JsonNode> toolUse, Optional<String> refusal, java.util.Optional<String> step, String workingOn, Optional<String> ended, Optional<String> engineVersion) {
+        this(planId, seat, brain, model, state, elapsedMs, tokens, costUsd, task, parentPlanId, brainSessionId, verdict, level, toolSteps, contextTokens, seatCommand, enginePlan, name, changedFiles, toolUse, refusal, step, workingOn, ended, engineVersion, java.util.Optional.empty());
     }
 }

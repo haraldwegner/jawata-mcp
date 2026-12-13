@@ -72,7 +72,7 @@ class AgentContractLevel1Test {
     private static final Map<String, String> HIRE_FIELDS = new LinkedHashMap<>();
     /** The fields a hire may leave out. */
     private static final Set<String> OPTIONAL_HIRE_FIELDS = Set.of("brainSessionId", "parentPlanId", "costUsd", "level", "toolSteps", "contextTokens", "verdict", "enginePlan", "name",
-        "workingOn", "brainTitle");
+        "workingOn", "brainTitle", "outcome");
     private static final Set<String> HIRE_STATES = Set.of("running", "compacting", "done", "failed");
     private static final Set<String> HIRE_METHODS = Set.of("_jawata/hire/stop", "_jawata/hire/transcript", "_jawata/hire/brain");
 
@@ -81,6 +81,8 @@ class AgentContractLevel1Test {
                 "workingOn", "brainTitle")) {
             HIRE_FIELDS.put(field, "string");
         }
+        // FX-E5 part a: the card of an ended hire carries how it ended, {kind, words, counted}; an object, which typeOf calls "other"
+        HIRE_FIELDS.put("outcome", "other");
         for (String field : List.of("elapsedMs", "tokens", "costUsd", "level", "toolSteps", "contextTokens")) {
             HIRE_FIELDS.put(field, "number");
         }

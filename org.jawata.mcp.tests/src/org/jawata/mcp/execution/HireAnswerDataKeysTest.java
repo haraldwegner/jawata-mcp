@@ -277,6 +277,36 @@ class HireAnswerDataKeysTest {
             () -> assertFalse(kept.has("changedFileCount"), "a count without a census: " + kept.path("changedFileCount")));
     }
 
+    // ---------------------------------------------------------------- judgement
+
+    @Test
+    @DisplayName("FX-E1d: the answer of a hire issued with fixes carries the object judgement (accepted-with-fix, by the lead) and no verdict key")
+    void aFixHiresAnswerCarriesTheLeadsJudgement() throws Exception {
+        assumeTrue(!HostOS.current().isWindows(), "the stand-in brain is a Java program started through the host's java");
+        com.fasterxml.jackson.databind.node.ObjectNode args = (com.fasterxml.jackson.databind.node.ObjectNode) hireArgs("DATAKEYS fixes " + System.nanoTime(), dir);
+        args.put("fixes", "plan-datakeys-corrected-" + System.nanoTime());
+
+        JsonNode kept = keptAnswerOf(hireTool(100).execute(args));
+
+        JsonNode judged = kept.path("judgement");
+        assertAll(
+            () -> assertTrue(judged.isObject(), "the answer carries no judgement object: " + keys(kept)),
+            () -> assertEquals("accepted-with-fix", judged.path("word").asText(""), "judgement: " + judged),
+            () -> assertEquals("LEAD", judged.path("by").asText(""), "judgement: " + judged),
+            () -> assertFalse(kept.has("verdict"), "the audit's verdict key is not the judgement: " + kept.path("verdict")));
+    }
+
+    @Test
+    @DisplayName("CONTROL: the answer of a hire issued without fixes carries no judgement")
+    void aHireWithoutFixesCarriesNoJudgement() throws Exception {
+        assumeTrue(!HostOS.current().isWindows(), "the stand-in brain is a Java program started through the host's java");
+        JsonNode kept = keptAnswerOf(hireTool(100).execute(hireArgs("DATAKEYS nofixes " + System.nanoTime(), dir)));
+
+        assertAll(
+            () -> assertTrue(kept.has("plan"), "the hire was not accounted: " + keys(kept)),
+            () -> assertFalse(kept.has("judgement"), "a judgement on a hire that corrects nothing: " + kept.path("judgement")));
+    }
+
     // ---------------------------------------------------------------- the full hire
 
     /** What the journal holds for the plan the kept answer names, and what the stand-in left in its state folder, for an assertion message. */

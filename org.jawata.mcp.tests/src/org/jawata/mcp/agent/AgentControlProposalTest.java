@@ -28,12 +28,17 @@ class AgentControlProposalTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** An agent whose brain runs one hire (planId t1, seat developer) that ends with the given answer, and the messages it sent the host. */
+    /** Counts the connections, so each hire of a test has a tool call id no other test's hire has. */
+    private static final java.util.concurrent.atomic.AtomicInteger IDS = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** An agent whose brain runs one hire (planId its own id, seat developer) that ends with the given answer, and the messages it sent the host. */
     private static final class Connection {
         final List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
         /** Every prompt the brain was given, in order: the person's own, then what the engine gave it as turns of its own. */
         final List<String> prompts = new java.util.concurrent.CopyOnWriteArrayList<>();
         final AcpServer server;
+        /** The tool call id of this connection's hire: its own, because the judgement of a hire is kept by the process-wide registry under that id. */
+        final String id = "t" + IDS.incrementAndGet();
 
         Connection(String answerJson, String status) {
             this(answerJson, status, AgentRecorder.off(), "");
@@ -53,14 +58,14 @@ class AgentControlProposalTest {
                         chunks.accept("ok");
                         return;
                     }
-                    ObjectNode started = JSON.createObjectNode().put("sessionUpdate", "tool_call").put("toolCallId", "t1").put("status", "pending")
+                    ObjectNode started = JSON.createObjectNode().put("sessionUpdate", "tool_call").put("toolCallId", id).put("status", "pending")
                         .put("title", "mcp__jawata-javata-dev__hire");
                     ObjectNode input = started.putObject("rawInput").put("hirer", "chief-engineer").put("seat", "developer").put("brief", "build it");
                     if (!workingDirectory.isEmpty()) {
                         input.put("workingDirectory", workingDirectory);
                     }
                     toolCalls.accept(started);
-                    ObjectNode ended = JSON.createObjectNode().put("sessionUpdate", "tool_call_update").put("toolCallId", "t1").put("status", status)
+                    ObjectNode ended = JSON.createObjectNode().put("sessionUpdate", "tool_call_update").put("toolCallId", id).put("status", status)
                         .put("title", "mcp__jawata-javata-dev__hire");
                     ended.put("rawOutput", answerJson);
                     toolCalls.accept(ended);
@@ -94,7 +99,7 @@ class AgentControlProposalTest {
             JsonNode entry = null;
             for (JsonNode m : said) {
                 JsonNode update = m.path("params").path("update");
-                if ("t1".equals(update.path("toolCallId").asText()) && update.path("_meta").has("jawata/hire")) {
+                if (id.equals(update.path("toolCallId").asText()) && update.path("_meta").has("jawata/hire")) {
                     entry = update.path("_meta").path("jawata/hire");
                 }
             }
@@ -112,7 +117,7 @@ class AgentControlProposalTest {
 
         assertEquals(1, connection.questions().size(), connection.said.toString());
         JsonNode params = connection.questions().get(0).path("params");
-        assertEquals("t1", params.path("toolCall").path("toolCallId").asText());
+        assertEquals(connection.id, params.path("toolCall").path("toolCallId").asText());
         assertTrue(params.path("toolCall").path("title").asText().contains("developer"), params.toString());
         assertTrue(params.path("toolCall").toString().contains("src/A.java") && params.path("toolCall").toString().contains("src/B.java"), params.toString());
         assertEquals("accept", params.path("options").get(0).path("optionId").asText());
@@ -127,7 +132,7 @@ class AgentControlProposalTest {
 
         assertEquals(1, connection.questions().size(), connection.said.toString());
         JsonNode marker = connection.questions().get(0).path("params").path("_meta").path("jawata/proposal");
-        assertEquals("t1", marker.path("planId").asText(), marker.toString());
+        assertEquals(connection.id, marker.path("planId").asText(), marker.toString());
         assertEquals("developer", marker.path("seat").asText(), marker.toString());
     }
 
@@ -139,7 +144,7 @@ class AgentControlProposalTest {
         JsonNode params = connection.questions().get(0).path("params");
         JsonNode hire = params.path("_meta").path("jawata/hire");
         assertEquals("developer", hire.path("seat").asText(), hire.toString());
-        assertEquals("t1", hire.path("planId").asText(), hire.toString());
+        assertEquals(connection.id, hire.path("planId").asText(), hire.toString());
         JsonNode marker = params.path("_meta").path("jawata/proposal");
         assertTrue(marker.isObject(), params.path("_meta").toString());
         assertEquals(params.path("toolCall").path("toolCallId").asText(), marker.path("planId").asText(), marker.toString());
@@ -243,7 +248,7 @@ class AgentControlProposalTest {
         assertTrue(java.nio.file.Files.exists(folder.resolve("src/A.java")), "a file the hire created was deleted");
         assertEquals(2, no.prompts.size(), no.prompts.toString());
         String told = no.prompts.get(1);
-        assertTrue(told.contains("not this, fix it") && told.contains("t1") && told.contains("src/A.java") && told.contains("src/B.java"), told);
+        assertTrue(told.contains("not this, fix it") && told.contains(no.id) && told.contains("src/A.java") && told.contains("src/B.java"), told);
         assertEquals("rejected", no.lastEntry().path("verdict").asText());
         assertTrue(no.said.toString().contains("Nothing was put back"), no.said.toString());
         assertEquals(1, yes.prompts.size(), "a yes started a turn: " + yes.prompts);
@@ -297,7 +302,7 @@ class AgentControlProposalTest {
         nothing.answer(nothing.questions().get(0), JSON.createObjectNode().put("outcome", "cancelled"), Channel.HOST);
 
         assertEquals(1, accepted.verdicts().size(), accepted.written.toString());
-        assertEquals("verdict_t1", accepted.verdicts().get(0).path("key").asText());
+        assertEquals("verdict_" + yes.id, accepted.verdicts().get(0).path("key").asText());
         assertTrue(accepted.verdicts().get(0).path("his").asText().contains("accepted"), accepted.verdicts().toString());
         assertTrue(rejected.verdicts().get(0).path("his").asText().contains("rejected"), rejected.verdicts().toString());
         assertEquals(0, cancelled.verdicts().size(), "a question that chose nothing was recorded as a verdict: " + cancelled.verdicts());
@@ -314,7 +319,7 @@ class AgentControlProposalTest {
         java.util.Optional<ObjectNode> card = tools.isArray() && tools.size() == 1 ? HireEntry.readCardLine(tools.get(0).asText()) : java.util.Optional.empty();
 
         assertTrue(card.isPresent(), "the verdict turn holds no card line: " + lane.verdicts());
-        assertEquals("t1", card.get().path("planId").asText());
+        assertEquals(yes.id, card.get().path("planId").asText());
         assertEquals("accepted", card.get().path("verdict").asText(), "the card in the line is the one with the verdict: " + card.get());
     }
 

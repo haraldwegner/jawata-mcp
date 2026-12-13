@@ -1211,6 +1211,70 @@ class HireToolTest {
     }
 
     @Test
+    @DisplayName("FX-E1d: a hire issued with fixes leaves the lead's accepted-with-fix on the plan it corrects")
+    void aFixHireLeavesTheLeadsJudgementOnThePlanItCorrects() throws Exception {
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
+        com.fasterxml.jackson.databind.node.ObjectNode withFix = (com.fasterxml.jackson.databind.node.ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+        withFix.put("fixes", "plan-fxe1d-lead");
+
+        dataOf(hire.execute(withFix));
+
+        java.util.Optional<org.jawata.mcp.execution.Judgement> kept = HireRegistry.shared().judgementOf("plan-fxe1d-lead");
+        assertAll(
+            () -> assertTrue(kept.isPresent(), "the plan the hire corrects was not judged"),
+            () -> assertEquals(org.jawata.mcp.execution.Judgement.By.LEAD, kept.orElseThrow().by()),
+            () -> assertEquals("accepted-with-fix", kept.orElseThrow().word()));
+    }
+
+    @Test
+    @DisplayName("FX-E1d: a second hire with the same fixes leaves the judgement as it was and tells no second event")
+    void aSecondFixHireJudgesNothingMore() throws Exception {
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
+        java.util.List<String> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Runnable listening = HireRegistry.shared().subscribe(event -> {
+            if ("judged".equals(event.kind())) {
+                heard.add(event.planId());
+            }
+        });
+        try {
+            for (int times = 0; times < 2; times++) {
+                com.fasterxml.jackson.databind.node.ObjectNode withFix = (com.fasterxml.jackson.databind.node.ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT));
+                withFix.put("fixes", "plan-fxe1d-twice");
+                dataOf(hire.execute(withFix));
+            }
+        } finally {
+            listening.run();
+        }
+        assertAll(
+            () -> assertEquals(java.util.List.of("plan-fxe1d-twice"), heard, "the judgement was told more or less than once"),
+            () -> assertEquals("accepted-with-fix", HireRegistry.shared().judgementOf("plan-fxe1d-twice").orElseThrow().word()));
+    }
+
+    @Test
+    @DisplayName("FX-E1d: a hire issued without fixes judges nothing")
+    void aHireWithoutFixesJudgesNothing() throws Exception {
+        HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
+        java.util.List<String> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Runnable listening = HireRegistry.shared().subscribe(event -> {
+            if ("judged".equals(event.kind())) {
+                heard.add(event.planId());
+            }
+        });
+        // the plan named "null" is judged by the tests above that pass String.valueOf of a plan their earlier hire did not answer, so it is compared before and after
+        java.util.Optional<org.jawata.mcp.execution.Judgement> nullPlanBefore = HireRegistry.shared().judgementOf("null");
+        try {
+            dataOf(hire.execute(hireArgs(seatFile(CATALOGUER_SEAT))));
+        } finally {
+            listening.run();
+        }
+        // a hire already judged is not judged again, so what a hire without fixes judged (under the blank or the text of a missing id) is looked for too
+        assertAll(
+            () -> assertTrue(heard.isEmpty(), "a hire that corrects nothing judged " + heard),
+            () -> assertTrue(HireRegistry.shared().judgementOf("").isEmpty(), "a hire that corrects nothing judged the blank plan"),
+            () -> assertEquals(nullPlanBefore, HireRegistry.shared().judgementOf("null"), "a hire that corrects nothing changed the judgement of the plan named null"));
+    }
+
+    @Test
     @DisplayName("28h item (c): a hire that carries out another hire's instructions names that hire as its parent in its journal row, and a hire that carries out none names none")
     void aHireIssuedFromAnotherNamesItsParentInItsRow() throws Exception {
         HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());

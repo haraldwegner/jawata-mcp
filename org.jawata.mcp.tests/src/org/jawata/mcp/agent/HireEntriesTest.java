@@ -254,23 +254,34 @@ class HireEntriesTest {
     }
 
     @Test
-    @DisplayName("a hire made to fix an earlier one marks the earlier one accepted-with-fix, found by the plan id the earlier hire's answer named")
+    @DisplayName("FX-E1d: once the lead's accepted-with-fix is judged on the plan the earlier hire's answer named, the earlier card shows it and takeFixed hands it on once")
     void aFixMarksTheEarlierHireAcceptedWithFix() {
+        String plan = "plan-fxe1d-entries-" + System.nanoTime();
         watch.observe(withInput(hireCall("tool_call", "f1", "pending"), "chief-engineer", "worker", "do it"));
-        watch.observe(answered(hireCall("tool_call_update", "f1", "completed"), "{\"cleanExit\":true,\"plan\":\"plan-aaa\"}"));
+        watch.observe(answered(hireCall("tool_call_update", "f1", "completed"), "{\"cleanExit\":true,\"plan\":\"" + plan + "\"}"));
         assertTrue(watch.entry("f1").orElseThrow().verdict().isEmpty(), "nobody has answered the first hire yet");
 
-        ObjectNode fix = withInput(hireCall("tool_call", "f2", "pending"), "chief-engineer", "worker", "correct the two names");
-        ((ObjectNode) fix.get("rawInput")).put("fixes", "plan-aaa");
-        watch.observe(fix);
+        // the hire tool's act, stood in for: the lead judges the plan and the registry tells the card
+        org.jawata.mcp.execution.HireRegistry.shared().judge(plan, new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.LEAD,
+            org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX, Optional.empty(), Optional.empty()));
+        watch.engineEvent(new org.jawata.mcp.execution.HireRegistry.Event("judged", plan, "", "", "", "", null));
 
+        Optional<HireEntry> handedOn = watch.takeFixed();
         assertEquals(Optional.of("accepted-with-fix"), watch.entry("f1").orElseThrow().verdict());
+        assertEquals("f1", handedOn.orElseThrow().planId(), "the corrected card was not handed on");
+        assertEquals(Optional.empty(), watch.takeFixed(), "the corrected card was handed on twice");
+
+        ObjectNode fix = withInput(hireCall("tool_call", "f2", "pending"), "chief-engineer", "worker", "correct the two names");
+        ((ObjectNode) fix.get("rawInput")).put("fixes", plan);
+        watch.observe(fix);
         assertTrue(watch.entry("f2").orElseThrow().verdict().isEmpty(), "the fix itself has no verdict yet");
 
-        ObjectNode strayFix = withInput(hireCall("tool_call", "f3", "pending"), "chief-engineer", "worker", "fix something unknown");
-        ((ObjectNode) strayFix.get("rawInput")).put("fixes", "plan-never-seen");
-        watch.observe(strayFix);
-        assertEquals(Optional.of("accepted-with-fix"), watch.entry("f1").orElseThrow().verdict(), "a plan id nobody knows marks nothing");
+        String stray = "plan-fxe1d-never-seen-" + System.nanoTime();
+        org.jawata.mcp.execution.HireRegistry.shared().judge(stray, new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.LEAD,
+            org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX, Optional.empty(), Optional.empty()));
+        watch.engineEvent(new org.jawata.mcp.execution.HireRegistry.Event("judged", stray, "", "", "", "", null));
+        assertEquals(Optional.of("accepted-with-fix"), watch.entry("f1").orElseThrow().verdict(), "a plan id nobody knows changed the earlier card");
+        assertEquals(Optional.empty(), watch.takeFixed(), "a plan id nobody knows was handed on as a corrected card");
     }
 
     @Test
@@ -836,7 +847,7 @@ class HireEntriesTest {
     }
 
     @Test
-    @DisplayName("28h z39, CONTROL: a hire whose brain started and failed is still failed, with its brain on the card, and the host is told the call failed")
+    @DisplayName("28h z39, CONTROL: a hire whose brain started and failed is still failed, with its brain on the card, and (FX-E5 b: it names no count of changed files, so work is read as kept) the host is told the call completed")
     void aHireWhoseBrainStartedAndFailedIsStillFailedOnTheCardAndTheWire() throws Exception {
         String brief = "run the whole suite, brain failed";
         java.nio.file.Path file = seatFile("---\nname: test-manager\nbrain: cursor\n---\n\nbody\n");
@@ -845,7 +856,8 @@ class HireEntriesTest {
 
         JsonNode last = lastForwarded("z3", refusedCall("z3", brief, file.toString()), failedAnswer);
 
-        assertEquals("failed", last.path("status").asText(), last.toString());
+        // FX-E5 b: the answer names no count of changed files, which reads as work kept (HireOutcome), so the wire says completed; the state word stays failed
+        assertEquals("completed", last.path("status").asText(), last.toString());
         assertEquals("failed", last.path("_meta").path("jawata/hire").path("state").asText(), last.toString());
         assertEquals("claude-code", last.path("_meta").path("jawata/hire").path("brain").asText(), "the failed hire lost its brain: " + last);
         assertFalse(last.path("_meta").path("jawata/hire").has("refusal"), "a failed brain was given a refusal: " + last);
