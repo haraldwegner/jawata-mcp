@@ -33,10 +33,28 @@ public final class ProjectRecord {
     public enum PhaseState { NOT_STARTED, IN_PROGRESS, DONE }
 
     /**
+     * One phase of a sprint: its document, how far it has got and, once he signed it off, the version he signed.
+     *
      * @param document the path of the phase's document, or the empty string when it has none
      * @param state    how far the phase has got
+     * @param signed   the version of the document he signed off, or null when the phase was never signed off through {@code sign_off}
      */
-    public record PhaseEntry(String document, PhaseState state) {
+    public record PhaseEntry(String document, PhaseState state, Signed signed) {
+
+        /**
+         * The version of a phase's document as he signed it off; it is kept for as long as the sprint lives, where the command history keeps
+         * only its last entries.
+         *
+         * @param sha256 the SHA-256 (hex) of the document's bytes at the moment he signed
+         * @param at     when he signed
+         */
+        public record Signed(String sha256, Instant at) {
+        }
+
+        /** A phase entry with no signed version: the phase was not signed off through {@code sign_off}. */
+        public PhaseEntry(String document, PhaseState state) {
+            this(document, state, null);
+        }
     }
 
     /**
@@ -777,6 +795,28 @@ public final class ProjectRecord {
                 audits.addAll(held);
             }
         }
+
+        /** Marks the phase DONE and keeps the version he signed: the SHA-256 of the document's bytes and the time of the sign-off. */
+        void signOff(Phase phase, String document, String sha256) {
+            phases.put(phase, new ProjectRecord.PhaseEntry(document, PhaseState.DONE, new ProjectRecord.PhaseEntry.Signed(sha256, clock.instant())));
+        }
+
+        /**
+         * Puts the signed version the file held on the stored entry of the phase, leaving its document and state as they are; it saves nothing.
+         * The file's reader is the only production caller.
+         */
+        void restoreSigned(Phase phase, ProjectRecord.PhaseEntry.Signed signed) {
+            synchronized (ProjectRecord.this) {
+                ProjectRecord.PhaseEntry stored = phases.get(phase);
+                if (stored != null) {
+                    phases.put(phase, new ProjectRecord.PhaseEntry(stored.document(), stored.state(), signed));
+                }
+            }
+        }
+
+        void approvePlan() {
+            phases.put(Phase.PLAN, new ProjectRecord.PhaseEntry(phase(Phase.PLAN).document(), PhaseState.DONE));
+        }
     }
 
     /** Where the record is kept, in words for the header: "plans folder", or why the record stayed in the engine's own folder. */
@@ -830,7 +870,7 @@ public final class ProjectRecord {
                 stage.releaseChoice = new ReleaseChoice(stage.releaseAdvice, clock.instant());
             }
         }
-        held.phases.put(Phase.PLAN, new PhaseEntry(held.phase(Phase.PLAN).document(), PhaseState.DONE));
+        held.approvePlan();
         save();
         recorded("approve_plan", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
         publish("plan of sprint " + sprint + " approved");
@@ -856,9 +896,10 @@ public final class ProjectRecord {
         } catch (java.io.IOException | RuntimeException unreadable) {
             return new Answer(false, "the document " + document + " of phase " + phase + " of sprint " + sprint + " does not exist or cannot be read");
         }
+        String sha256 = PlanRecordFile.sha256Hex(content);
         ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("phase", phase.name())
-            .put("document", document).put("contentSha256", PlanRecordFile.sha256Hex(content));
-        held.phases.put(phase, new PhaseEntry(document, PhaseState.DONE));
+            .put("document", document).put("contentSha256", sha256);
+        held.signOff(phase, document, sha256);
         save();
         recorded("sign_off", arguments, from);
         publish("phase " + phase + " of sprint " + sprint + " signed off");

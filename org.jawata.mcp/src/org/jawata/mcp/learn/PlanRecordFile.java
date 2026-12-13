@@ -159,7 +159,11 @@ public class PlanRecordFile {
             ObjectNode phases = stored.putObject("phases");
             for (ProjectRecord.Phase phase : ProjectRecord.Phase.values()) {
                 PhaseEntry entry = sprint.phase(phase);
-                phases.putObject(phase.name()).put("document", entry.document()).put("state", entry.state().name());
+                ObjectNode storedPhase = phases.putObject(phase.name());
+                storedPhase.put("document", entry.document()).put("state", entry.state().name());
+                if (entry.signed() != null) {
+                    storedPhase.putObject("signed").put("sha256", entry.signed().sha256()).put("at", entry.signed().at().toString());
+                }
             }
             ArrayNode stages = stored.putArray("stages");
             for (ProjectRecord.Stage stage : sprint.stages()) {
@@ -307,6 +311,17 @@ public class PlanRecordFile {
         return signOffs;
     }
 
+    /**
+     * The signed version of a stored phase; null when the node is absent or no object (an older file that never held it). A signed object whose
+     * {@code at} cannot be read fails the read strictly, as an unknown audit gate does: the caller's catch moves the file aside.
+     */
+    private static ProjectRecord.PhaseEntry.Signed signedOf(JsonNode object) {
+        if (!object.isObject()) {
+            return null;
+        }
+        return new ProjectRecord.PhaseEntry.Signed(object.path("sha256").asText(""), Instant.parse(object.path("at").asText()));
+    }
+
     /** The texts of a stored array, in order; empty when the node is no array (an old file that never held the entry). */
     private static List<String> textsOf(JsonNode array) {
         List<String> texts = new ArrayList<>();
@@ -342,6 +357,9 @@ public class PlanRecordFile {
                     if (entry.isObject()) {
                         boolean signed = PhaseState.DONE.name().equals(entry.path("state").asText());
                         sprint.setPhase(phase, entry.path("document").asText(), signed ? PhaseState.DONE : PhaseState.NOT_STARTED);
+                        if (signed) {
+                            sprint.restoreSigned(phase, signedOf(entry.path("signed")));
+                        }
                     }
                 }
                 for (JsonNode storedStage : stored.path("stages")) {
