@@ -137,7 +137,8 @@ class HireCardOutcomeTest {
         cards.add(cardEndedWith("g-nothing-done", NOTHING_DONE_ANSWER).toMeta());
         cards.add(cutOffCard().toMeta());
 
-        String text = JSON.writerWithDefaultPrettyPrinter().writeValueAsString(cards) + "\n";
+        // the pretty printer ends its lines with the system's separator; the tracked file has \n on every system, so Windows does not change it
+        String text = JSON.writerWithDefaultPrettyPrinter().writeValueAsString(cards).replace("\r\n", "\n") + "\n";
         Files.writeString(GOLDEN, text, StandardCharsets.UTF_8);
 
         assertAll(
