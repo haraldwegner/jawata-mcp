@@ -98,17 +98,16 @@ public final class ProjectSnapshot {
                 for (Stage stage : sprint.stages()) {
                     ObjectNode counted = stageOf(record, held, sprint.name(), stage);
                     stages.add(counted);
-                    boolean allPassed = counted.path("allPassed").asBoolean();
-                    counted.remove("allPassed");
+                    boolean stageClosed = record.stageClosed(sprint.name(), stage.id());
                     if (stage.getsRelease()) {
                         ObjectNode row = releases.addObject().put("sprint", sprint.name()).put("stage", stage.id());
                         boolean ordered = record.released(sprint.name(), stage.id());
-                        row.put("state", ordered ? "ordered" : allPassed ? "ready" : "waiting");
-                        if (!ordered && allPassed) {
+                        row.put("state", ordered ? "ordered" : stageClosed ? "ready" : "waiting");
+                        if (!ordered && stageClosed) {
                             waiting.add(row.deepCopy());
                         }
                     }
-                    if (allPassed) {
+                    if (stageClosed) {
                         closed.addObject().put("sprint", sprint.name()).put("stage", stage.id());
                     }
                 }
@@ -146,7 +145,7 @@ public final class ProjectSnapshot {
         }
     }
 
-    /** One stage with its marks, its release block, its bar counted from the plans under it, and a private {@code allPassed} the caller removes. */
+    /** One stage with its marks, its release block, and its bar counted from the plans under it. */
     private static ObjectNode stageOf(ProjectRecord record, Map<PlanId, PlanLedger.PlanView> held, String sprint, Stage stage) {
         ObjectNode shown = PlanLedger.JSON.createObjectNode();
         shown.put("id", stage.id()).put("order", stage.order()).put("title", stage.title()).put("origin", stage.origin());
@@ -168,7 +167,6 @@ public final class ProjectSnapshot {
         shown.putObject("bar").put("passed", progress.passed()).put("entered", progress.entered());
         shown.put("running", progress.running());
         shown.set("plans", plans);
-        shown.put("allPassed", progress.allPassed());
         return shown;
     }
 

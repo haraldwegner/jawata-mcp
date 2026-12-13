@@ -28,6 +28,11 @@ final class AuditFixtures {
         record(sprint, Audit.Gate.SPEC_PLAN, "", Audit.Verdict.SIGN_OFF, shaOf(sprint.phase(Phase.PLAN).document()), new Audit.Hired("fixture"));
     }
 
+    /** Records on {@code sprint} a hired SIGN_OFF audit of the checkpoint gate for the checkpoint of that name, with the empty audited sha (28i R1.1 P104). */
+    static void signOffCheckpoint(Sprint sprint, String checkpoint) {
+        record(sprint, Audit.Gate.CHECKPOINT, checkpoint, Audit.Verdict.SIGN_OFF, "", new Audit.Hired("fixture"));
+    }
+
     /** Records one audit on {@code sprint} in the next round of its gate and checkpoint. */
     static void record(Sprint sprint, Audit.Gate gate, String checkpoint, Audit.Verdict verdict, String auditedSha, Audit.Source source) {
         int round = sprint.nextRound(gate, checkpoint);

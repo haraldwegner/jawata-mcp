@@ -1529,7 +1529,8 @@ public final class ProjectRecord {
      * ({@link Sprint#waitsForHim}) and none means the run goes on; at a stage that gets a release and has no order that lets this run past
      * ({@link ReleaseOrder#letsTheRunPast}): "waits for your release", or, when a bound order is used but was used after the run began,
      * "is published; it waits for your Run or go on"; and at the end of the walk, with no marked stage with work left. A stage has work when it
-     * is not finished ({@link StageProgress}). Marks and orders are read at each call.
+     * is not closed ({@link #stageClosed}): its plans have not all passed, or its checkpoint audit lock is closed. Marks and orders are read at
+     * each call.
      *
      * @param run the run asking
      * @return the reason the run stops, or empty when it goes on
@@ -1541,10 +1542,9 @@ public final class ProjectRecord {
         if (run.paused()) {
             return Optional.of("the run is paused");
         }
-        Map<PlanId, PlanLedger.PlanView> held = StageProgress.held(this);
         for (Sprint sprint : sprints()) {
             for (Stage stage : sprint.stages()) {
-                boolean hasWork = !StageProgress.of(plansUnder(sprint.name(), stage.id()), held).allPassed();
+                boolean hasWork = !stageClosed(sprint.name(), stage.id());
                 if (stage.toDo().marked() && hasWork) {
                     return sprint.waitsForHim();
                 }
@@ -1592,15 +1592,79 @@ public final class ProjectRecord {
     }
 
     /**
+     * The stages a release order ships, in the record's order (28i R1.1 P104), over the sprints that are OPEN or IMPORTED (a FOUND or CLOSED sprint
+     * ships none). In each such sprint, going over its stages in stage order: let {@code from} be the index after the last stage that gets a
+     * release and is released (0 when there is none), and {@code to} the first stage at or after {@code from} that gets a release and is not
+     * released; the shipped stages are those from {@code from} up to and including {@code to}, and none when there is no {@code to}. The one place
+     * that says what an order ships.
+     */
+    private List<Attachment> stagesShipped() {
+        List<Attachment> shipped = new ArrayList<>();
+        for (Sprint sprint : sprints.values()) {
+            if (sprint.standing != Sprint.Standing.OPEN && sprint.standing != Sprint.Standing.IMPORTED) {
+                continue;
+            }
+            int from = 0;
+            for (int index = 0; index < sprint.stages.size(); index++) {
+                Stage stage = sprint.stages.get(index);
+                if (stage.getsRelease() && released(sprint.name, stage.id)) {
+                    from = index + 1;
+                }
+            }
+            int to = from;
+            while (to < sprint.stages.size() && !(sprint.stages.get(to).getsRelease() && !released(sprint.name, sprint.stages.get(to).id))) {
+                to++;
+            }
+            for (int index = from; index <= to && to < sprint.stages.size(); index++) {
+                shipped.add(new Attachment(sprint.name, sprint.stages.get(index).id));
+            }
+        }
+        return shipped;
+    }
+
+    /**
+     * The refusal of a release order for the first shipped stage ({@link #stagesShipped}) whose checkpoint audit is locked, in the record's order,
+     * or empty when none is: "the release order is refused: &lt;sprint&gt; &lt;stage&gt; checkpoint &lt;checkpoint&gt; is &lt;state&gt;; nothing was
+     * ordered", where the state is the one {@code Sprint#auditState} words. A stage with no checkpoint never refuses.
+     */
+    private Optional<String> shippedCheckpointRefusal() {
+        for (Attachment shipped : stagesShipped()) {
+            Sprint sprint = sprints.get(shipped.sprint());
+            Stage stage = sprint.stages.stream().filter(candidate -> candidate.id.equals(shipped.stage())).findFirst().orElseThrow();
+            if (stage.checkpoint() == null || stage.checkpoint().isEmpty()) {
+                continue;
+            }
+            Optional<String> state = sprint.auditState(AuditStep.checkpoint(stage.checkpoint()), checkpointVersion(stage));
+            if (state.isPresent()) {
+                return Optional.of("the release order is refused: " + sprint.name + " " + stage.id + " checkpoint " + stage.checkpoint() + " is "
+                    + state.get() + "; nothing was ordered");
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
      * His order to release (28i 1.9 (a)), given by his typed word: opened, saved with the record, recorded in the history and published. Only
      * HOST; refused while an order is still open, so the first order stays as it was. The record binds the order to its barrier stage, the first
      * release stage that has no open or used order; with no such stage the order is bound to none.
+     *
+     * <p>
+     * Since 28i R1.1 P104 the order is also refused, when no order is open, while the checkpoint audit of any stage it ships ({@link #stagesShipped})
+     * is locked: the answer is not applied, names the first such stage in the record's order and the state of its audit ("the release order is
+     * refused: &lt;sprint&gt; &lt;stage&gt; checkpoint &lt;checkpoint&gt; is &lt;state&gt;; nothing was ordered"), and nothing is added, saved,
+     * recorded or published.
      */
     public synchronized Answer openReleaseOrder(Channel from, String releaseStage, org.jawata.mcp.learn.ReleaseOrder.How how,
             Instant at) {
         String refusal = hisCommandOnly("release order", from);
         if (refusal != null) {
             return new Answer(false, refusal);
+        }
+        if (!latestOrderIsOpen()) {
+            Optional<String> locked = shippedCheckpointRefusal();
+            if (locked.isPresent()) {
+                return new Answer(false, locked.get());
+            }
         }
         String tag = releaseStage == null ? "" : releaseStage;
         Optional<Attachment> barrier = barrierStage();
@@ -1739,5 +1803,36 @@ public final class ProjectRecord {
             useReleaseOrder();
         }
         return true;
+    }
+
+    /**
+     * Whether a stage is closed (28i R1.1 P104): the plans under it have all passed ({@link StageProgress#allPassed}) and, when the stage has a
+     * checkpoint, the checkpoint's audit lock is open ({@link Sprint#lockOn} with {@link AuditStep#checkpoint}). A stage with no checkpoint owes no
+     * audit. Until a stage is closed it still has work, its release row waits, and it is not listed as closed. The one place that says what
+     * "closed" means; the run's walk, the snapshot's {@code closed} and its release rows all ask it.
+     *
+     * @param sprint the name of the sprint
+     * @param stage  the id of the stage in it
+     * @return whether the stage is closed; false for an unknown sprint or stage
+     */
+    public synchronized boolean stageClosed(String sprint, String stage) {
+        Sprint held = sprints.get(sprint);
+        Optional<Stage> found = held == null ? Optional.empty() : held.stage(stage);
+        if (found.isEmpty() || !StageProgress.of(plansUnder(sprint, stage), StageProgress.held(this)).allPassed()) {
+            return false;
+        }
+        String checkpoint = found.get().checkpoint();
+        return checkpoint == null || checkpoint.isEmpty() || held.lockOn(AuditStep.checkpoint(checkpoint), checkpointVersion(found.get())).isEmpty();
+    }
+
+    /**
+     * The version of the stage's work that its checkpoint audit must have seen. Today it is the empty string: the checkpoint audits recorded so
+     * far hold no sha. P107 gives the stage's commits and changes this one place; every caller that needs the version of a checkpoint asks here.
+     *
+     * @param stage the stage whose checkpoint is asked about
+     * @return the version the checkpoint audit must have seen, the empty string for now
+     */
+    private String checkpointVersion(Stage stage) {
+        return "";
     }
 }
