@@ -707,6 +707,10 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         // 28h-bugfixes H8 (d): while the engine serves a hire's call, that hire shows a sign of life, however long the call runs
         try (org.jawata.mcp.execution.HireRegistry.Busy served = org.jawata.mcp.execution.HireRegistry.shared().serving(caller.id())) {
             response = dispatch(name, arguments, caller);
+            // Row 28hb-255: a call that changes no code and names a file a sibling workspace holds is answered by that workspace's engine; one
+            // that changes code keeps this engine's answer and is told which workspace holds the file. Inside the sign of life above, because
+            // the sibling's answer may take as long as the call itself.
+            response = org.jawata.mcp.models.SiblingPassOn.instead(name, arguments, response, getTool(name).map(Tool::changesCode).orElse(true));
         }
         // Stage 27 (o): a call of a RUNNING hire that failed or was refused is kept under its plan id, for Agent Control. The stream a hire's
         // brain sends records a call and not its result, and this is the one place every call's answer passes. A caller that is no running hire

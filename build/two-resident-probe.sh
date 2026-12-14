@@ -270,6 +270,31 @@ else:
     else:
         bad("the request itself asked for sibling behaviour: %s" % asked_for)
 
+# --- Row 28hb-255: A CALL NAMING A FILE THE SECOND HOLDS IS ANSWERED BY THE SECOND ---------
+# The chat's agents are attached to their own engine, never to the studio's router, so the engine itself passes such a call on.
+# Only a call that changes no code: one that changes code keeps the first engine's answer and is told who holds the file.
+their_file = WS + "/projects/beta-proj/src/main/java/com/probe/beta/OnlyInBeta.java"
+read = call(PORT_A, TOKEN_A, "inspect", {"kind": "document_symbols", "filePath": their_file})
+text = json.dumps(read)
+if read.get("success") and "OnlyInBeta" in json.dumps(read.get("data")):
+    ok("a read on alpha of a file beta holds is ANSWERED, with beta's symbols")
+else:
+    bad("the read of beta's file on alpha was not answered by beta: %s" % text[:400])
+if "Answered by the engine of the 'beta' workspace" in text:
+    ok("the answer says which workspace answered")
+else:
+    bad("the answer does not say that beta answered: %s" % text[:400])
+change = call(PORT_A, TOKEN_A, "rename_symbol", {"filePath": their_file, "line": 3, "column": 13, "newName": "Renamed", "auto_apply": False})
+text = json.dumps(change)
+if not change.get("success") and "'beta' workspace holds this file" in text:
+    ok("a call that changes code is NOT passed on, and is told that beta holds the file")
+else:
+    bad("the code-changing call on beta's file was passed on, or not told who holds it: %s" % text[:400])
+if "class OnlyInBeta" in open(their_file).read():
+    ok("CONTROL: beta's file is unchanged")
+else:
+    bad("beta's file was changed through alpha")
+
 # --- stop the second, and ask again -------------------------------------------
 # BY PID, and confirmed dead. The first version ran `pkill -f "-port 8912"`;
 # pkill read the leading dash as its own option, errored, and killed nothing —
@@ -308,6 +333,13 @@ if "beta" in hint2 and "has it" in hint2:
     bad("alpha still claims beta HAS the symbol after beta stopped")
 else:
     ok("alpha no longer claims beta holds it")
+
+# Row 28hb-255, the same read with beta stopped: alpha's own answer, and no word that beta answered
+gone = call(PORT_A, TOKEN_A, "inspect", {"kind": "document_symbols", "filePath": their_file})
+if not gone.get("success") and (gone.get("error") or {}).get("code") == "NOT_A_JAVA_PROJECT" and "Answered by" not in json.dumps(gone):
+    ok("with beta stopped the read of its file keeps alpha's own answer")
+else:
+    bad("with beta stopped the read was not alpha's own answer: %s" % json.dumps(gone)[:400])
 
 print("TWO-RESIDENT-PROBE passed=%d failed=%d" % (passed, failed))
 sys.exit(0 if failed == 0 else 1)

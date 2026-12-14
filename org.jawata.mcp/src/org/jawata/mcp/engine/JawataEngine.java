@@ -866,6 +866,9 @@ public class JawataEngine {
 					org.jawata.mcp.models.SiblingRegistry.around(identityDataDir, engineNotesDir,
 							org.jawata.mcp.models.WorkspaceIdentity.name()),
 					peekClient));
+			// Row 28hb-255: and a call that changes no code is passed on to the sibling whose project holds the file it names
+			org.jawata.mcp.models.SiblingPassOn.install(() -> org.jawata.mcp.models.SiblingRegistry.around(identityDataDir, engineNotesDir,
+					org.jawata.mcp.models.WorkspaceIdentity.name()), peekClient);
 			org.jawata.mcp.models.WorkspaceIdentity.installLiveKeys(() -> host.workspace().folders().stream()
 					.map(org.jawata.spi.host.HostWorkspace.ProjectFolder::name).toList());
 			// mcp#32: the declared list covers the LOADING window only. Once the load has terminally failed, the identity says so
@@ -893,6 +896,7 @@ public class JawataEngine {
 		org.jawata.mcp.models.WorkspaceIdentity.installLoadPending(null);
 		org.jawata.mcp.models.WorkspaceIdentity.installSiblings(null);
 		org.jawata.mcp.models.WorkspaceIdentity.installPeek(null);
+		org.jawata.mcp.models.SiblingPassOn.install(null, null);
 	}
 
 	public void assemble() {
