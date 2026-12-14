@@ -330,6 +330,11 @@ public abstract class AbstractApplyingRefactoringTool extends AbstractTool {
         data.put("undoChangeId", undoChangeId);
         data.put("summary", summary);
         followed.forEach(data::putIfAbsent);
+        // 28h-bugfixes 2e W20a (row 28hb-257): a tool that knows the file does not compile after its change takes the claim back. It can
+        // only take it back: what a tool says never turns a failed gate into a verified one.
+        if (Boolean.FALSE.equals(preparation.extras.get("compileVerified"))) {
+            data.put("compileVerified", false);
+        }
         preparation.extras.forEach(data::putIfAbsent);
         return ToolResponse.success(data, ResponseMeta.builder()
             .totalCount(outcome.modifiedFilePaths().size())

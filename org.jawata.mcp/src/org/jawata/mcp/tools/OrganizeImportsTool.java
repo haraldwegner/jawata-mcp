@@ -205,6 +205,15 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
         extras.put("organizedImportBlock", importBlock);
         putDeclined(extras, organized.declined());
         putUnresolved(extras, organized.unresolved());
+        // 28h-bugfixes 2e W20a (row 28hb-257): the compile gate says whether THIS change brought a new error, and a file whose names
+        // were unresolved before the run brings none. So an answer that lists unresolved or declined names does not also say the
+        // compile was verified: the file does not compile, and the answer says why.
+        int stillOpen = organized.declined().size() + (organized.unresolved() == null ? 0 : organized.unresolved().size());
+        if (stillOpen > 0) {
+            extras.put("compileVerified", false);
+            extras.put("verificationNote", "the change itself brought no new compiler error, but the file does not compile yet: " + stillOpen
+                + " name(s) are still unresolved, see unresolved and declinedAmbiguous");
+        }
 
         String summary = "organize imports (" + organized.added() + " added, "
             + organized.removed() + " removed, " + reordered + " reordered)";
@@ -456,9 +465,147 @@ public class OrganizeImportsTool extends AbstractApplyingRefactoringTool {
         if (!refused.isEmpty()) {
             edit = withoutImportLines(cu, edit, refused);
         }
+        // 28h-bugfixes 2e W20a (row 28hb-257): a name the JDK also has is not guessed. JDT adds an import at once when its name search
+        // returns one type, and asks only when it returns several. Measured on the running engine, the search returned no JDK type at
+        // all, so for UncheckedIOException it returned Gradle's class alone and that was imported. The JDK is therefore asked directly,
+        // through the project's own class path and not through the search: where it has a public type of the name, the import is taken
+        // out again and the name is declined, with both candidates.
+        List<String> guessed = new ArrayList<>();
+        for (String line : addedTypeImports(cu, edit)) {
+            String added = line.replaceFirst("^import\\s+", "").replace(";", "").trim();
+            if (added.startsWith("java.")) {
+                continue;
+            }
+            String simple = added.substring(added.lastIndexOf('.') + 1);
+            List<String> inTheJdk = jdkTypesNamed(cu.getJavaProject(), simple);
+            if (inTheJdk.isEmpty()) {
+                continue;
+            }
+            guessed.add(line);
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("name", simple);
+            List<String> candidates = new ArrayList<>(inTheJdk);
+            candidates.add(added);
+            entry.put("candidates", candidates);
+            entry.put("note", "the name search returned " + added + " alone, and the JDK has a type of this name too");
+            declined.add(entry);
+        }
+        if (!guessed.isEmpty()) {
+            edit = withoutImportLines(cu, edit, guessed);
+        }
+        // 2e W20a: an import whose name the file still uses stays. JDT drops the import of a name it could not resolve and its search
+        // did not find, which is what removed java.net.URI from a file whose lambda used it: the lambda's own type was not imported
+        // yet, so nothing in its body was resolved, and the search returned no JDK type.
+        List<String> kept = usedButDropped(cu, ast, edit);
+        if (!kept.isEmpty()) {
+            edit = withImportLines(cu, edit, kept);
+        }
         List<Map<String, Object>> unresolved = stillUnresolved(cu, ast, edit, declined, scope);
-        return new Organized(edit, operation.getNumberOfImportsAdded() - refused.size(),
-            operation.getNumberOfImportsRemoved(), ast.imports().size(), List.copyOf(declined), unresolved);
+        return new Organized(edit, operation.getNumberOfImportsAdded() - refused.size() - guessed.size(),
+            operation.getNumberOfImportsRemoved() - kept.size(), ast.imports().size(), List.copyOf(declined), unresolved);
+    }
+
+    /**
+     * The public types of the JDK's own {@code java.} packages that have this simple name, read from the project's class path and not from
+     * the name search (2e W20a): the search of a running engine was measured to return no JDK type, and a decision between candidates
+     * must not rest on what it left out.
+     */
+    private static List<String> jdkTypesNamed(org.eclipse.jdt.core.IJavaProject project, String simpleName) throws JavaModelException {
+        List<String> found = new ArrayList<>();
+        if (project == null) {
+            return found;
+        }
+        for (org.eclipse.jdt.core.IPackageFragmentRoot root : project.getAllPackageFragmentRoots()) {
+            String archive = root.getPath().lastSegment();
+            // the JDK's own image (one root per module of it) or, for an older JDK, its rt.jar; no other library holds java. packages
+            if (root.getKind() != org.eclipse.jdt.core.IPackageFragmentRoot.K_BINARY || archive == null
+                    || !(archive.equals("jrt-fs.jar") || archive.equals("rt.jar"))) {
+                continue;
+            }
+            for (org.eclipse.jdt.core.IJavaElement child : root.getChildren()) {
+                if (child instanceof org.eclipse.jdt.core.IPackageFragment fragment && fragment.getElementName().startsWith("java.")) {
+                    org.eclipse.jdt.core.IOrdinaryClassFile classFile = fragment.getOrdinaryClassFile(simpleName + ".class");
+                    if (classFile.exists() && org.eclipse.jdt.core.Flags.isPublic(classFile.getType().getFlags())) {
+                        found.add(fragment.getElementName() + "." + simpleName);
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * The single-type imports this run takes out although the file still uses their name (2e W20a): the name stands somewhere in the
+     * file's code as a name the compiler could not resolve. A name that resolves and is unused has no such use, so an unused import is
+     * still removed.
+     */
+    private static List<String> usedButDropped(ICompilationUnit cu, CompilationUnit ast, TextEdit edit) throws Exception {
+        java.util.Set<String> after = new java.util.HashSet<>(importLines(previewImportBlock(cu, edit)));
+        List<String> dropped = new ArrayList<>();
+        for (String line : importLines(cu.getSource())) {
+            if (!after.contains(line) && !line.startsWith("import static ") && !line.endsWith(".*;")) {
+                dropped.add(line);
+            }
+        }
+        if (dropped.isEmpty()) {
+            return dropped;
+        }
+        java.util.Set<String> usedUnresolved = new java.util.HashSet<>();
+        ast.accept(new org.eclipse.jdt.core.dom.ASTVisitor() {
+            @Override
+            public boolean visit(org.eclipse.jdt.core.dom.ImportDeclaration node) {
+                return false;
+            }
+
+            @Override
+            public boolean visit(org.eclipse.jdt.core.dom.SimpleName node) {
+                if (node.resolveBinding() == null) {
+                    usedUnresolved.add(node.getIdentifier());
+                }
+                return true;
+            }
+        });
+        dropped.removeIf(line -> !usedUnresolved.contains(line.substring(line.lastIndexOf('.') + 1).replace(";", "").trim()));
+        return dropped;
+    }
+
+    /**
+     * The edit, with the given import lines put back into the text it produces (2e W20a): each before the first import that sorts after
+     * it, after the last import where none does, and after the package line where the run left no import at all.
+     */
+    private static TextEdit withImportLines(ICompilationUnit cu, TextEdit edit, List<String> lines) throws Exception {
+        String original = cu.getSource();
+        Document preview = new Document(original);
+        edit.copy().apply(preview);
+        String text = preview.get();
+        for (String line : lines) {
+            int before = -1;
+            int afterTheLast = -1;
+            int offset = 0;
+            for (String existing : text.split("\n", -1)) {
+                String trimmed = existing.trim();
+                if (trimmed.startsWith("import ") && !trimmed.startsWith("import static ")) {
+                    if (before < 0 && trimmed.compareTo(line) > 0) {
+                        before = offset;
+                    }
+                    afterTheLast = Math.min(text.length(), offset + existing.length() + 1);
+                }
+                offset += existing.length() + 1;
+            }
+            int at = before >= 0 ? before : afterTheLast;
+            if (at >= 0) {
+                text = text.substring(0, at) + line + "\n" + text.substring(at);
+                continue;
+            }
+            java.util.regex.Matcher packageLine = java.util.regex.Pattern.compile("(?m)^\\s*package\\s+[^;]+;[^\\n]*\\n").matcher(text);
+            if (packageLine.find()) {
+                String rest = text.substring(packageLine.end());
+                text = text.substring(0, packageLine.end()) + "\n" + line + "\n" + (rest.startsWith("\n") ? "" : "\n") + rest;
+            } else {
+                text = line + "\n\n" + text;
+            }
+        }
+        return new ReplaceEdit(0, original.length(), text);
     }
 
     /**
