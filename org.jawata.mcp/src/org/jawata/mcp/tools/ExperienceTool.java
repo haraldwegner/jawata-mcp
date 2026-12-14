@@ -389,7 +389,7 @@ public final class ExperienceTool implements Tool {
 
             kind:
             - record: type, summary; lesson and failure_mode need situation and verdict; anchor symbol or
-              packages[]/symbols[].
+              packages[]/symbols[]. type=job for several members at once: jobs=[{symbol, summary}, ...].
             - recall: lane or lanes (or occasion) AND a cue (symbol, package, operation, symptom, external_system).
               A call naming no lane is refused. format=text for plain lines.
             - nominate (lane(s), question) ranks candidates; decide (query_id, selected_ids).
@@ -521,6 +521,12 @@ public final class ExperienceTool implements Tool {
             "description", "record: scope packages."));
         props.put("symbols", Map.of("type", "array", "items", Map.of("type", "string"),
             "description", "record: scope symbols."));
+        props.put("jobs", Map.of("type", "array", "description", "record, type=job: the jobs of several members in one call, at most "
+                + JOBS_PER_CALL + "; each is checked like a single record and answered by name. Not with symbol and summary.",
+            "items", Map.of("type", "object", "properties", Map.of(
+                "symbol", Map.of("type", "string", "description", "the member: pkg.Type#member."),
+                "summary", Map.of("type", "string", "description", "what that member is FOR.")),
+                "required", List.of("symbol", "summary"))));
         props.put("details", Map.of("type", "string", "description",
             "record: longer story; paths, ids and code references go here."));
         props.put("operation", Map.of("type", "string", "description",
@@ -2765,7 +2771,8 @@ public final class ExperienceTool implements Tool {
         if (!missing.isEmpty()) {
             out.put("next", "experience(kind=record, type=job, symbol=<one of the missing>,"
                 + " summary=<what that member is FOR, in a sentence that is not its own"
-                + " name restated>)");
+                + " name restated>); for several members one call: experience(kind=record, type=job,"
+                + " jobs=[{symbol, summary}, ...])");
         }
         return respond(args, out);
     }
@@ -4179,7 +4186,82 @@ public final class ExperienceTool implements Tool {
      */
     public static final String KNOWLEDGE_UNAVAILABLE = "KNOWLEDGE_UNAVAILABLE";
 
+    /** How many jobs one call of the list form takes (28h-bugfixes 2e W20, candidate 214). */
+    static final int JOBS_PER_CALL = 50;
+
+    /**
+     * The jobs of several members recorded in one call (28h-bugfixes 2e W20, candidate 214, row 28hb-214). One job per call was measured on
+     * the 273 job records of one real session: about 276,000 characters moved to store 51,000 characters of descriptions, more than half of
+     * them the text the engine adds to every answer. Each entry of the list goes through {@link #record} as a single record does, so no
+     * job gets in by the list that a single call would refuse. The answer names every entry: the row it became, or why it was refused.
+     * Some stored and some refused is a success that counts both and says what to do; none stored is a failed call that says each reason,
+     * so a caller that reads only success or failure never takes a list that stored nothing for done.
+     */
+    private ToolResponse recordJobs(JsonNode args) {
+        String type = text(args, "type");
+        if (type == null || !"job".equals(type.strip().toLowerCase(Locale.ROOT))) {
+            return ToolResponse.invalidParameter("jobs", "jobs is the list form of type=job: each entry is one member's job. A record of another"
+                + " type takes its own summary");
+        }
+        JsonNode jobs = args.get("jobs");
+        if (!jobs.isArray() || jobs.isEmpty()) {
+            return ToolResponse.invalidParameter("jobs", "jobs is a list of {symbol, summary}, one entry per member, and this one holds none");
+        }
+        if (args.hasNonNull("symbol") || args.hasNonNull("summary")) {
+            return ToolResponse.invalidParameter("jobs", "give the jobs as the list, or one job with symbol and summary, not both in one call:"
+                + " one of the two would be dropped");
+        }
+        if (jobs.size() > JOBS_PER_CALL) {
+            return ToolResponse.invalidParameter("jobs", "one call takes at most " + JOBS_PER_CALL + " jobs and this one holds " + jobs.size()
+                + "; send the rest in a second call");
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<String> refusals = new ArrayList<>();
+        for (JsonNode job : jobs) {
+            String symbol = job.path("symbol").asText("").strip();
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("symbol", symbol);
+            ToolResponse one;
+            if (symbol.isEmpty()) {
+                one = ToolResponse.invalidParameter("symbol", "a job names its member (pkg.Type#member), and this entry names none");
+            } else {
+                com.fasterxml.jackson.databind.node.ObjectNode single = args.deepCopy();
+                single.remove("jobs");
+                single.put("symbol", symbol);
+                single.put("summary", job.path("summary").asText(""));
+                one = record(single);
+            }
+            if (one.isSuccess()) {
+                if (one.getData() instanceof Map<?, ?> stored) {
+                    stored.forEach((key, value) -> row.put(String.valueOf(key), value));
+                }
+            } else {
+                String why = one.getError() == null || one.getError().getMessage() == null ? "refused, with no reason given" : one.getError().getMessage();
+                row.put("refused", why);
+                refusals.add((symbol.isEmpty() ? "(an entry with no symbol)" : symbol) + ": " + why);
+            }
+            rows.add(row);
+        }
+        int recorded = rows.size() - refusals.size();
+        if (recorded == 0) {
+            return ToolResponse.error("NO_JOB_RECORDED", "none of the " + rows.size() + " job(s) was recorded: " + String.join(" | ", refusals),
+                "correct each entry as its refusal says and send the list again");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("recorded", recorded);
+        out.put("refused", refusals.size());
+        out.put("jobs", rows);
+        if (!refusals.isEmpty()) {
+            out.put("next", "the refused entries were NOT stored: correct each as its refusal says and send only those again; the others are stored");
+        }
+        return ToolResponse.success(out);
+    }
+
     private ToolResponse record(JsonNode args) {
+        // 28h-bugfixes 2e W20 (candidate 214): the jobs of several members in one call
+        if (args != null && args.has("jobs") && !args.get("jobs").isNull()) {
+            return recordJobs(args);
+        }
         String type = text(args, "type");
         String summary = text(args, "summary");
         if (type == null || type.isBlank()) {

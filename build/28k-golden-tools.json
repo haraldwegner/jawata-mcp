@@ -3616,6 +3616,27 @@
      },
      "type": "array"
     },
+    "jobs": {
+     "description": "record, type=job: the jobs of several members in one call, at most 50; each is checked like a single record and answered by name. Not with symbol and summary.",
+     "items": {
+      "properties": {
+       "summary": {
+        "description": "what that member is FOR.",
+        "type": "string"
+       },
+       "symbol": {
+        "description": "the member: pkg.Type#member.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "symbol",
+       "summary"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
     "key": {
      "description": "transcript_append: client's id of the turn's opening record.",
      "type": "string"
