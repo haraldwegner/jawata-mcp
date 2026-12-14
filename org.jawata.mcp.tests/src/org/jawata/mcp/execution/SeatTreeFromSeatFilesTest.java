@@ -149,6 +149,29 @@ class SeatTreeFromSeatFilesTest {
     }
 
     @Test
+    @DisplayName("2e W20b (row 28hb-259): a reviewer may hold the engine's shell, through which its instruments run (28h z31); a lead that lists the shell is refused, and a reviewer that lists another tool that changes code is refused as before")
+    void aReviewerMayHoldTheShellAndNoOtherToolThatChangesCode() throws IOException {
+        Set<String> withTheShell = Set.of("shell", "rename_symbol");
+        seat("architect", "tools: [shell, shell_wait, inspect]\n");
+        seat("profiler", "tools: [shell, profile]\n");
+        SeatTree.Loaded reviewersWithTheShell = SeatTree.in(folder, withTheShell);
+
+        seat("pm", "tools: [shell, hire]\n");
+        SeatTree.Loaded aLeadWithTheShell = SeatTree.in(folder, withTheShell);
+        seat("pm", "tools: [hire]\n");
+        seat("architect", "tools: [shell, rename_symbol]\n");
+        SeatTree.Loaded aReviewerThatRenames = SeatTree.in(folder, withTheShell);
+
+        assertEquals(java.util.List.of(), reviewersWithTheShell.refusals(), "THE CLAIM: a reviewer that lists the engine's shell is refused");
+        assertTrue(aLeadWithTheShell.refusals().stream().anyMatch(line -> line.startsWith("pm:") && line.contains("'shell'")),
+            "a lead that lists the shell is not refused: " + aLeadWithTheShell.refusals());
+        assertEquals(1, aLeadWithTheShell.refusals().size(), "only the lead is refused for it: " + aLeadWithTheShell.refusals());
+        assertTrue(aReviewerThatRenames.refusals().stream().anyMatch(line -> line.startsWith("architect:") && line.contains("'rename_symbol'")),
+            "CONTROL: a reviewer that lists a refactoring tool is no longer refused: " + aReviewerThatRenames.refusals());
+        assertEquals(1, aReviewerThatRenames.refusals().size(), "the shell beside it is not a second refusal: " + aReviewerThatRenames.refusals());
+    }
+
+    @Test
     @DisplayName("28hb-202 P4b1: changes_code is ignored, a reviewer's list is the one rule: changes_code true with no editor listed is not refused")
     void changesCodeIsNoLongerRead() throws IOException {
         seat("architect", "changes_code: true\ntools: [inspect]\n");

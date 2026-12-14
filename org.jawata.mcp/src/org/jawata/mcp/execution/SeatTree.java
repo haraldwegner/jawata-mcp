@@ -259,8 +259,17 @@ public final class SeatTree {
     }
 
     /**
+     * The engine's own shell, which a reviewer may hold (28h z31, 2026-11-28: the architect and the screen review were given it, and the
+     * debugger and the profiler start and measure a program through it). It is flagged as a tool that changes code, because a command can
+     * write; what a reviewer's run wrote outside the documents is put back when it ends (28h-bugfixes K24). A lead holds no shell.
+     */
+    private static final String REVIEWERS_SHELL = "shell";
+
+    /**
      * A seat that is not a worker lists no tool that changes code, neither by name nor through a category it names; its {@code tools} list
-     * is the one rule and {@code changes_code} is not read. A category the table does not hold is refused by name.
+     * is the one rule and {@code changes_code} is not read. A category the table does not hold is refused by name. 28h-bugfixes 2e W20b
+     * (row 28hb-259): a reviewer may list the engine's shell. Without that the rule refused the tree the shipped seat files declare, at
+     * every start and in every hire's answer, for the four reviewers that hold the shell on purpose.
      */
     private static void checkCode(Map<String, Declaration> declared, Map<String, SeatFiles.SeatFile> files, Set<String> codeChangingTools,
             List<String> refusals) {
@@ -270,7 +279,9 @@ public final class SeatTree {
                 continue;
             }
             String role = entry.getValue().role().spelling();
-            java.util.function.Predicate<String> holdsCode = name -> codeChangingTools.contains(name) || BRAIN_EDITORS.contains(name);
+            boolean mayHoldTheShell = entry.getValue().role() == Role.REVIEWER;
+            java.util.function.Predicate<String> holdsCode = name -> (codeChangingTools.contains(name) || BRAIN_EDITORS.contains(name))
+                && !(mayHoldTheShell && REVIEWERS_SHELL.equals(name));
             for (String tool : Frontmatter.list(file.front().get("tools"))) {
                 if (tool.startsWith("@") && !SeatCategories.standard().knows(tool.substring(1))) {
                     refusals.add(entry.getKey() + ": unknown category " + tool);
