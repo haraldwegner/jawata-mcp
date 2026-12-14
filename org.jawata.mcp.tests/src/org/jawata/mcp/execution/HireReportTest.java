@@ -490,6 +490,42 @@ class HireReportTest {
     }
 
     @Test
+    @DisplayName("2e W16: a hire's report names only the files a write of its own was recorded for; the files that changed in its folder with no such write, and the files other hires changed, are counted and not named")
+    void aReportNamesTheHiresOwnFilesAndCountsTheRest() throws Exception {
+        String answer = """
+            {"cleanExit":true,"answer":"REPORT: done","changedFileCount":3,
+             "changedFiles":["src/own.rs","docs/another-track.md","build/out.log"],
+             "changedUnrecorded":["docs/another-track.md","build/out.log"],
+             "changedByOthers":{"src/theirs.rs":["plan-other"]}}
+            """;
+        String report = reportOf(answer);
+        JsonNode told = HireReport.shortOf(JSON.readTree(answer));
+        String onlyItsOwn = reportOf("""
+            {"cleanExit":true,"answer":"REPORT: done","changedFileCount":1,"changedFiles":["src/own.rs"]}
+            """);
+        String noneOfItsOwn = reportOf("""
+            {"cleanExit":true,"answer":"REPORT: looked, changed nothing","changedFileCount":2,
+             "changedFiles":["docs/another-track.md","build/out.log"],"changedUnrecorded":["docs/another-track.md","build/out.log"]}
+            """);
+
+        assertAll(
+            () -> assertTrue(report.contains("Files changed: 1 (src/own.rs)\n"), "the hire's own file is not the one named: " + report),
+            () -> assertFalse(report.contains("another-track.md") || report.contains("out.log") || report.contains("theirs.rs"),
+                "a file the hire did not write is named in its report: " + report),
+            () -> assertTrue(report.contains("Also changed in its folder while it ran: 2 with no write of this hire recorded, 1 by other hires"),
+                "the files that are not the hire's own are not counted: " + report),
+            () -> assertTrue(told.path("changedFiles").size() == 1, "the short answer a lead is told still lists files that are not the hire's own: " + told),
+            () -> assertTrue(told.path("changedUnrecordedCount").asInt() == 2, String.valueOf(told)),
+            () -> assertTrue(told.path("changedByOthersCount").asInt() == 1, String.valueOf(told)),
+            () -> assertFalse(told.has("changedUnrecorded") || told.has("changedByOthers"), "the names of files that are not the hire's own are sent up: " + told),
+            () -> assertTrue(onlyItsOwn.contains("Files changed: 1 (src/own.rs)\n") && !onlyItsOwn.contains("Also changed"),
+                "CONTROL: a hire with only its own file reads otherwise than before: " + onlyItsOwn),
+            () -> assertTrue(noneOfItsOwn.contains("Files changed: none with a write of this hire recorded\n")
+                && noneOfItsOwn.contains("Also changed in its folder while it ran: 2 with no write of this hire recorded"),
+                "a hire with no file of its own is said to have changed the files of others: " + noneOfItsOwn));
+    }
+
+    @Test
     @DisplayName("28h Stage 28 (i) M4: a hire that says it is finished, with a clean exit and every check passed, is still reported as not finished while its plan has open steps")
     void aHireThatSaysItIsFinishedIsReportedAsNotFinishedWhileItsPlanIsOpen() throws Exception {
         String report = reportOf("""

@@ -69,4 +69,17 @@ class CensusCreditTest {
         assertEquals(List.of("Generated.java"), split.credited(), "a hire's own unrecorded file was not credited, so no commit takes it");
         assertEquals(Map.of(), split.others());
     }
+
+    @Test
+    @DisplayName("2e W16: of the credited files, the ones no call recorded are told apart, so a report counts them and names only the files a write was recorded for; they stay credited")
+    void theCreditedFilesNoCallRecordedAreToldApart() {
+        Map<String, Set<String>> writers = Map.of("Mine.java", Set.of("plan-dev"), "Sub.java", Set.of("plan-sub"));
+        List<String> credited = CensusCredit.split(List.of("Mine.java", "Sub.java", "AnotherTrack.md", "out.log"), "plan-dev", TOP,
+            (top, file) -> writers.getOrDefault(file, Set.of()), (writer, account) -> writer.equals(account) || writer.equals("plan-sub"),
+            file -> java.util.Optional.empty()).credited();
+
+        assertEquals(List.of("Mine.java", "Sub.java", "AnotherTrack.md", "out.log"), credited, "CONTROL: the split credits all four, as before");
+        assertEquals(List.of("AnotherTrack.md", "out.log"), CensusCredit.unrecorded(credited, TOP, (top, file) -> writers.getOrDefault(file, Set.of())),
+            "the files with no recorded write are not the two nobody's call wrote");
+    }
 }

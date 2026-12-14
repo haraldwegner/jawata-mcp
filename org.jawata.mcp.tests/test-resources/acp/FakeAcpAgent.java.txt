@@ -658,6 +658,20 @@ public class FakeAcpAgent {
                         + "\",\"background\":true}");
                     read += " CHAIN-JOB[" + (started.contains("jobId") ? "started" : "not started") + "]";
                 }
+                // 2e W16: where its brief says so (CHAINWRITE), the last of the chain writes one document of its own into the folder it was
+                // hired in, with its own editor, as a call the engine sees (named Edit, with the file's path). The call's kind is "other",
+                // so the engine does not take it for an edit after which it asks the hire's check while the hire still works.
+                if (text.contains("CHAINWRITE")) {
+                    String own = chain.group(3) + "/leaf-own.md";
+                    Files.writeString(Path.of(own), "written by the last of the chain\n");
+                    send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                        + "\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"lw1\",\"title\":\"Edit\",\"kind\":\"other\",\"status\":\"pending\",\"rawInput\":{}}}}");
+                    send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                        + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"lw1\",\"rawInput\":{\"file_path\":\"" + own + "\"}}}}");
+                    send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                        + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"lw1\",\"status\":\"completed\"}}}");
+                    read += " CHAIN-WROTE[leaf-own.md]";
+                }
                 // 2e W10: the last of the chain keeps a word in its session, as HIREREMEMBER does, so a correction that continues this session can
                 // give it back (HIRERECALL) and one that started a new session cannot
                 Files.writeString(memory, "the-word-of-" + System.getenv("JAWATA_HIRE_PLAN"));
@@ -724,9 +738,13 @@ public class FakeAcpAgent {
                     // 2e W11: where the harness names a project (FAKE_ACP_CHAIN_SECOND_CHECK), the second worker's one check is the compile of
                     // that project, which the harness lets fail until that worker has mended
                     String checked = System.getenv("FAKE_ACP_CHAIN_SECOND_CHECK");
+                    // 2e W16: where the harness names a folder (FAKE_ACP_CHAIN_SECOND_REPO), the second worker is hired in that folder of
+                    // the chain's folder, a git repository of its own, and told to write one document of its own there
+                    String repo = System.getenv("FAKE_ACP_CHAIN_SECOND_REPO");
+                    String folder = repo == null ? place[1] : place[1] + "/" + repo;
                     chunk(session, " CHAIN-SECOND " + callEngine(session, "hire", "{\"seat\":\"" + corrects + "\",\"seatFile\":\"" + place[0]
-                        + "\",\"task\":\"a second " + corrects + "\",\"brief\":\"CHAINHIRE[|" + place[0] + "|" + place[1] + "]" + instruction
-                        + "\",\"workingDirectory\":\"" + place[1] + "\",\"fresh\":true,\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{"
+                        + "\",\"task\":\"a second " + corrects + "\",\"brief\":\"CHAINHIRE[|" + place[0] + "|" + folder + "]" + (repo == null ? "" : " CHAINWRITE")
+                        + instruction + "\",\"workingDirectory\":\"" + folder + "\",\"fresh\":true,\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{"
                         + (checked == null ? "" : "\"projectKey\":\"" + checked + "\"") + "}}]}"));
                 } else if (firstWorker.containsKey(session) && corrected.add(session)) {
                     chunk(session, " CHAIN-CORRECTED " + callEngine(session, "team", "{\"action\":\"instruct\",\"hireId\":\"" + firstWorker.get(session)

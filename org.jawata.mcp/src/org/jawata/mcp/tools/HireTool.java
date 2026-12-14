@@ -1551,6 +1551,17 @@ public class HireTool extends NeutralTool {
             if (!split.others().isEmpty()) {
                 data.put("changedByOthers", split.others());
             }
+            // 28h-bugfixes 2e W16 (D13 item 6): of the credited files, the ones no write was recorded for. They stay credited (a commit takes
+            // them as before), but a lead is told only their number: nothing says this hire wrote them, and they may be another track's.
+            // Only for a brain started over ACP, whose own editor's writes the engine sees; where the engine sees none of a brain's
+            // writes, every file would be one of these, and the names are told as before.
+            if (top != null && ran.brainProgram != null && ran.brainProgram.isPresent()) {
+                List<String> unrecorded = org.jawata.mcp.execution.CensusCredit.unrecorded(split.credited(), top,
+                    org.jawata.mcp.execution.WrittenFiles.shared()::writersOf);
+                if (!unrecorded.isEmpty()) {
+                    data.put("changedUnrecorded", unrecorded);
+                }
+            }
         });
         data.put("changedFilesBasis", ran.hire.getProposal().changed().basis());
         // 28h-bugfixes 1a M4a: what the hire wrote in other folders is counted too; changedFiles stays the census, which a commit reads

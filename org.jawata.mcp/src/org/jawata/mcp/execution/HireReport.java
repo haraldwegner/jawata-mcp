@@ -228,6 +228,24 @@ public final class HireReport {
                 told.set(key, answer.get(key));
             }
         }
+        // 28h-bugfixes 2e W16 (D13 item 6): a lead is told the names of the files a write of this hire was recorded for. The files that
+        // changed in its folder with no such write (changedUnrecorded: its own shell, or someone the engine did not record) and the files
+        // other hires changed are counted, not named; their names stay in the hire's record, which a commit reads.
+        JsonNode unrecorded = answer.path("changedUnrecorded");
+        if (unrecorded.isArray() && !unrecorded.isEmpty() && answer.path("changedFiles").isArray()) {
+            java.util.Set<String> notItsOwn = new java.util.HashSet<>();
+            unrecorded.forEach(path -> notItsOwn.add(path.asText()));
+            ArrayNode itsOwn = told.putArray("changedFiles");
+            answer.path("changedFiles").forEach(path -> {
+                if (!notItsOwn.contains(path.asText())) {
+                    itsOwn.add(path.asText());
+                }
+            });
+            told.put("changedUnrecordedCount", unrecorded.size());
+        }
+        if (answer.path("changedByOthers").isObject() && !answer.path("changedByOthers").isEmpty()) {
+            told.put("changedByOthersCount", answer.path("changedByOthers").size());
+        }
         figure(told, "costUsd", answer.path("costUsd"));
         figure(told, "elapsedMs", answer.path("journalRow").path("detail").path("elapsedMs"));
         figure(told, "tokensSpent", answer.path("tokens").path("spent"));
@@ -306,11 +324,26 @@ public final class HireReport {
     private static void appendFigures(StringBuilder text, JsonNode told) {
         JsonNode paths = told.path("changedFiles");
         JsonNode files = told.path("changedFileCount");
+        int unrecorded = told.path("changedUnrecordedCount").asInt(0);
+        int byOthers = told.path("changedByOthersCount").asInt(0);
         if (paths.isArray()) {
             if (!paths.isEmpty()) {
                 java.util.StringJoiner names = new java.util.StringJoiner(", ");
                 paths.forEach(path -> names.add(path.asText()));
                 text.append("Files changed: ").append(paths.size()).append(" (").append(names).append(")\n");
+            } else if (unrecorded > 0) {
+                // 2e W16: files changed while it ran, and none of them by a write of its own that was recorded
+                text.append("Files changed: none with a write of this hire recorded\n");
+            }
+            if (unrecorded > 0 || byOthers > 0) {
+                java.util.StringJoiner rest = new java.util.StringJoiner(", ");
+                if (unrecorded > 0) {
+                    rest.add(unrecorded + " with no write of this hire recorded");
+                }
+                if (byOthers > 0) {
+                    rest.add(byOthers + " by other hires");
+                }
+                text.append("Also changed in its folder while it ran: ").append(rest).append(". Their names are in the hire's record.\n");
             }
         } else if (files.isNumber()) {
             if (files.asLong() != 0) {

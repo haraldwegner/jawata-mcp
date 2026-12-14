@@ -108,9 +108,17 @@ class TheWholeChainHiresThroughTheEngineTest {
                 // 2e W12: the first developer starts a command in the background through the engine's shell tool and ends its turn
                 // 2e W14: before it hires the developer, the chief engineer tries three hires whose brief names what is not there: a file,
                 // a member of this type of the loaded fixture project, and a test command that is no row of the folder's command table
+                // 2e W16: the second developer is hired in a folder of its own that is a git repository, and writes one document there
                 "env", Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_CHAIN_READ", "com.example.SearchPatterns",
                     "FAKE_ACP_CHAIN_CORRECTS", "developer", "FAKE_ACP_CHAIN_SECOND_CHECK", "second", "FAKE_ACP_CHAIN_JOB", "yes",
-                    "FAKE_ACP_CHAIN_BAD_BRIEFS", "com.example.SearchPatterns"))));
+                    "FAKE_ACP_CHAIN_BAD_BRIEFS", "com.example.SearchPatterns", "FAKE_ACP_CHAIN_SECOND_REPO", "second-repo"))));
+            // 2e W16: that folder, a repository with one committed file, so the engine can see what changes in it while the hire runs
+            Path secondRepo = Files.createDirectory(dir.resolve("second-repo"));
+            Files.writeString(secondRepo.resolve("README.md"), "the second developer's folder\n");
+            for (List<String> git : List.of(List.of("git", "init", "-q"), List.of("git", "add", "README.md"),
+                    List.of("git", "-c", "user.email=p@p", "-c", "user.name=probe", "commit", "-qm", "base"))) {
+                HostProcesses.system().run(org.jawata.core.host.HostCommand.of(git).in(secondRepo));
+            }
             // 2e W14: the folder the chain works in has a table of its build and test commands, as a repository has (W13)
             Files.writeString(dir.resolve("jawata-commands.md"), "# The commands of the chain's folder\n\n"
                 + "| name | where | command | who | what it is for |\n|---|---|---|---|---|\n"
@@ -143,7 +151,15 @@ class TheWholeChainHiresThroughTheEngineTest {
                 public ToolResponse execute(JsonNode arguments) {
                     // 2e W11: the second developer's check is red until that developer, sent back for it, has dropped its marker
                     if (arguments != null && "second".equals(arguments.path("projectKey").asText())) {
-                        askedOfTheSecond.incrementAndGet();
+                        // 2e W16: while that developer's hire runs, a file changes in its folder that no call of any hire wrote, as another
+                        // track's work does; the first asking of its check is the moment
+                        if (askedOfTheSecond.incrementAndGet() == 1) {
+                            try {
+                                Files.writeString(dir.resolve("second-repo").resolve("someone-elses.txt"), "changed by nobody the engine recorded\n");
+                            } catch (IOException failed) {
+                                throw new UncheckedIOException(failed);
+                            }
+                        }
                         return ToolResponse.success(Map.of("errorCount", Files.exists(dir.resolve("mended.marker")) ? 0 : 1));
                     }
                     return ToolResponse.success(Map.of("errorCount", 0));
@@ -238,6 +254,8 @@ class TheWholeChainHiresThroughTheEngineTest {
                 () -> assertNotNull(developer, "no developer's hire finished; " + seen),
                 () -> assertNotNull(second, "the chief engineer's second developer did not finish; " + seen),
                 () -> assertNotNull(correction, "THE CLAIM (2e W10): the chief engineer's correction started no run that continues the developer; " + seen));
+            // 2e W16: the report of the second developer as its lead reads it
+            String reportOfTheSecond = second == null ? "the second developer did not finish" : org.jawata.mcp.execution.HireReport.of(second, List.of());
             // 2e W11: what the stand-ins were told when the engine sent one of them back, a line each, opened by the session it was told in
             List<String> sentBack = Files.exists(dir.resolve("sent-back.txt")) ? Files.readAllLines(dir.resolve("sent-back.txt")) : List.of();
             List<String> ledger = plans.view().stream().map(plan -> plan.id().value()).toList();
@@ -283,6 +301,20 @@ class TheWholeChainHiresThroughTheEngineTest {
                     "CONTROL: the second developer ran in the first one's session, so the seat's last session and the corrected one are the same "
                         + "and this test cannot tell them apart; " + seen),
                 () -> assertEquals(developer.planId(), correction.answer().path("continues").asText(), "the correction's answer does not name the hire it continues; " + seen),
+                // 2e W16: a hire's report lists only its own changes. In the second developer's folder two files changed while it ran: the
+                // document it wrote with its own editor, and a file nobody's call wrote. Both are in the hire's record (a commit reads it);
+                // the report its lead reads names its own document and counts the other
+                () -> assertTrue(second.answer().path("changedFiles").toString().contains("leaf-own.md")
+                    && second.answer().path("changedFiles").toString().contains("someone-elses.txt"),
+                    "CONTROL: the second developer's record does not hold both files that changed in its folder: " + second.answer().path("changedFiles")
+                        + " (" + second.answer().path("changedFilesBasis").asText() + ")"),
+                () -> assertEquals("[\"someone-elses.txt\"]", second.answer().path("changedUnrecorded").toString(),
+                    "the file no call wrote is not told apart from the hire's own: " + second.answer().path("changedUnrecorded")),
+                () -> assertTrue(reportOfTheSecond.contains("Files changed: 1 (leaf-own.md)\n"),
+                    "THE CLAIM (2e W16): the second developer's report does not name its own file, and only that: " + reportOfTheSecond),
+                () -> assertTrue(!reportOfTheSecond.contains("someone-elses.txt")
+                    && reportOfTheSecond.contains("Also changed in its folder while it ran: 1 with no write of this hire recorded"),
+                    "the file nobody's call wrote is named in the second developer's report, or not counted: " + reportOfTheSecond),
                 // 2e W14: a brief is checked before the hire starts. The chief engineer's three hires whose brief named a file that does not
                 // exist, a member the type does not have, and a test command that is no row of the folder's table were each refused, with
                 // the missing thing named, and none of them was started

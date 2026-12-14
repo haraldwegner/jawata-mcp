@@ -56,4 +56,18 @@ public final class CensusCredit {
         }
         return new Split(List.copyOf(credited), Map.copyOf(others));
     }
+
+    /**
+     * The credited files for which no write was recorded at all (28h-bugfixes 2e W16, D13 item 6: a hire's report lists only its own
+     * changes). Such a file stays credited, so a commit of the hire takes it as before; but nothing says the hire wrote it. It may be the
+     * hire's own shell, and it may be the person, another session or a build that changed it while the hire ran. A lead is told the names of
+     * the files a write of the hire was recorded for, and the number of these.
+     *
+     * @param credited  the files {@link #split} credited to the hire, as paths from {@code top}
+     * @param top       the repository's top folder the paths are relative to
+     * @param writersOf the plans recorded as writing a file, as {@link WrittenFiles#writersOf} answers
+     */
+    public static List<String> unrecorded(List<String> credited, Path top, BiFunction<Path, String, Set<String>> writersOf) {
+        return credited.stream().filter(file -> writersOf.apply(top, file).isEmpty()).toList();
+    }
 }
