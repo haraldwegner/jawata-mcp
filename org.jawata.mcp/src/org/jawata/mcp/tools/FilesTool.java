@@ -50,7 +50,8 @@ public final class FilesTool implements Tool {
             Read any file, search a folder, and write or edit text documents (.md, .csv, .txt, .html ...); never code
             or configuration. Paths are absolute.
 
-            - read: path; offset (0-based), limit.
+            - read: path; offset (0-based), limit. A .java file is read only with offset or limit; for a type's
+              members and their lines ask inspect(kind=source).
             - search: folder, pattern (Java regex); glob, maxResults. Result lines are 1-based.
             - write: path, content (replaces the file).
             - edit: path, oldText (must occur exactly once), newText.
@@ -127,6 +128,17 @@ public final class FilesTool implements Tool {
             return Files.exists(path)
                 ? ToolResponse.invalidParameter("path", "'" + given + "' is not a file; read needs a file")
                 : ToolResponse.error(org.jawata.mcp.models.ErrorInfo.fileNotFound(given));
+        }
+        // 28h-bugfixes 2e W8 (D13 item 4): a whole Java file is not read without a line range. Whole Java files read by leads and
+        // workers were paid for on every later turn (2e.2a); the compiler tool answers with the type's members and their lines, and
+        // the lines wanted are then read here.
+        boolean ranged = !arguments.path("offset").isMissingNode() && !arguments.path("offset").isNull()
+            || !arguments.path("limit").isMissingNode() && !arguments.path("limit").isNull();
+        if (given.endsWith(".java") && !ranged) {
+            return ToolResponse.invalidParameter("path", "a whole Java file is not read without a line range. Ask the compiler for it:"
+                + " inspect(kind=source, typeName=<the type's full name>) answers with the type's members and their lines, and with"
+                + " typeName=<type>#<member> it answers with one member's source. Lines are read here with offset (the first line,"
+                + " 0-based) and limit (the number of lines)", "WHOLE_JAVA_FILE");
         }
         List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
         int offset = Math.max(0, arguments.path("offset").asInt(0));

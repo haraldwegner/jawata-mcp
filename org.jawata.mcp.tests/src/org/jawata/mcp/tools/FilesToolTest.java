@@ -284,12 +284,15 @@ class FilesToolTest {
     }
 
     @Test
-    @DisplayName("28h D57 (j): a source file can be read, though not written")
+    @DisplayName("28h D57 (j): a source file can be read, though not written; since 2e W8 a Java source by a line range, any other source whole")
     void aSourceFileIsRead(@TempDir Path folder) throws Exception {
         Path source = folder.resolve("Foo.java");
         Files.writeString(source, "class Foo {}\n");
+        Path rust = folder.resolve("main.rs");
+        Files.writeString(rust, "fn main() {}\n");
 
-        assertEquals("class Foo {}\n", data(call("read", Map.of("path", source.toString()))).get("content"));
+        assertEquals("class Foo {}\n", data(call("read", Map.of("path", source.toString(), "offset", "0", "limit", "10"))).get("content"));
+        assertEquals("fn main() {}\n", data(call("read", Map.of("path", rust.toString()))).get("content"));
     }
 
     @Test
@@ -350,5 +353,33 @@ class FilesToolTest {
     void itChangesNoCode() {
         assertFalse(files.changesCode());
         assertEquals("files", files.getName());
+    }
+
+    @Test
+    @DisplayName("28h-bugfixes 2e W8 (D13 item 4): a whole Java file is not read without a line range, and the refusal names the compiler tool; "
+        + "with a line range, and for a file that is not Java, the read is as before")
+    void aWholeJavaFileIsNotReadWithoutALineRange(@TempDir Path folder) throws Exception {
+        Path java = folder.resolve("src").resolve("demo").resolve("Thing.java");
+        Files.createDirectories(java.getParent());
+        Files.writeString(java, "package demo;\n\nclass Thing {\n    int one() {\n        return 1;\n    }\n}\n");
+        Path notes = folder.resolve("Thing.java.md");
+        Files.writeString(notes, "notes on Thing\n");
+
+        ToolResponse whole = call("read", Map.of("path", java.toString()));
+        ToolResponse ranged = call("read", Map.of("path", java.toString(), "offset", "3", "limit", "3"));
+        ToolResponse fromTheStart = call("read", Map.of("path", java.toString(), "limit", "2"));
+        ToolResponse other = call("read", Map.of("path", notes.toString()));
+
+        assertAll(
+            () -> assertFalse(whole.isSuccess(), "THE CLAIM: a whole Java file was read without a line range"),
+            () -> assertEquals("WHOLE_JAVA_FILE", whole.getError().getReason(), "the refusal does not say which rule refused: " + whole.getError()),
+            () -> assertTrue((whole.getError().getMessage() + " " + whole.getError().getHint()).contains("inspect(kind=source"),
+                "the refusal does not name the compiler tool: " + whole.getError()),
+            () -> assertTrue((whole.getError().getMessage() + " " + whole.getError().getHint()).contains("offset")
+                && (whole.getError().getMessage() + " " + whole.getError().getHint()).contains("limit"),
+                "the refusal does not say how a line range is read: " + whole.getError()),
+            () -> assertEquals("    int one() {\n        return 1;\n    }\n", data(ranged).get("content"), "a line range of a Java file is not read"),
+            () -> assertEquals("package demo;\n\n", data(fromTheStart).get("content"), "a limit alone is a line range from the first line"),
+            () -> assertEquals("notes on Thing\n", data(other).get("content"), "CONTROL: a file that is not Java is no longer read whole"));
     }
 }
