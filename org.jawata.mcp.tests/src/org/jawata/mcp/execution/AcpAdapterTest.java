@@ -78,6 +78,33 @@ class AcpAdapterTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2e W5: Claude's adapter asks a hire's session to list no skill, to load no CLAUDE.md file and no memory file, and "
+        + "leaves the options every session carries as they are; the other programs' adapters add nothing for a hire")
+    void claudesAdapterCutsTheSkillListingAndTheInstructionFilesForAHire() {
+        ObjectNode params = optionsOf("claude-code", AcpBrainSession.OwnTools.KEPT);
+        adapterOf("claude-code").hireOptions(params);
+        JsonNode options = params.path("_meta").path("claudeCode").path("options");
+
+        assertTrue(options.path("skills").isArray() && options.path("skills").isEmpty(), "THE CLAIM: a hire is not asked to list no skill: " + options);
+        assertEquals(List.of("**/CLAUDE.md"), texts(options.path("settings").path("claudeMdExcludes")), "a hire still loads CLAUDE.md files: " + options);
+        assertTrue(options.path("settings").has("autoMemoryEnabled") && !options.path("settings").path("autoMemoryEnabled").asBoolean(true),
+            "a hire still loads the memory file: " + options);
+        // what carries the guard: the person's own settings stay the one source, and nothing of the options every session has is lost
+        assertEquals(List.of("user"), texts(options.path("settingSources")), "the person's settings, with the guard hooks, are no longer loaded");
+        assertTrue(options.path("strictMcpConfig").asBoolean(false), "strictMcpConfig was lost");
+        assertEquals(AcpBrainSession.OWN_SHELL, texts(options.path("disallowedTools")), "the withheld tools were lost");
+        assertFalse(options.path("settings").has("hooks") || options.path("settings").has("permissions"),
+            "the hire's own settings layer touches the hooks or the permissions, which are the person's: " + options);
+
+        for (String brain : OTHERS) {
+            ObjectNode others = optionsOf(brain, AcpBrainSession.OwnTools.KEPT);
+            String before = others.toString();
+            adapterOf(brain).hireOptions(others);
+            assertEquals(before, others.toString(), brain + " adds options for a hire");
+        }
+    }
+
+    @Test
     @DisplayName("a Claude call is named by _meta.claudeCode.toolName for its editor, its shell and its reader, and the other programs keep the name they were given")
     void aClaudeCallIsNamedByItsMeta() throws Exception {
         JsonNode editor = json("{\"sessionUpdate\":\"tool_call\",\"kind\":\"edit\",\"title\":\"Preparing file\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Write\"}}}");

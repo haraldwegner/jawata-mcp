@@ -160,6 +160,30 @@ class AcpBrainSessionTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2e W5 (D13 item 3 (a)): the session of a hire, worker or lead, new or resumed, is asked to list no skill and to load no "
+        + "CLAUDE.md and no memory file, while the person's own settings stay loaded; the principal's own session is asked none of it")
+    void aHireIsStartedWithoutTheSkillListingAndTheInstructionFiles() throws Exception {
+        agent = agent.named("claude-code");
+        HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
+        String cut = "no skills; no CLAUDE.md; no memory file";
+
+        String worker = hire("WHICHCUT").text();
+        String resumed = hire("WHICHCUT", List.of(), Optional.of("fake-earlier-session"), ceilings, null).text();
+        String lead = AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "WHICHCUT", null, List.of(), Optional.empty(), ceilings, null, null,
+            update -> { }, HireRegistry.shared().inboxFor("w5-lead-" + System.nanoTime()), "w5-lead", null, text -> Optional.empty(), null).text();
+        String settingsOfAHire = hire("WHICHSETTINGS").text();
+        String principal = converse("WHICHCUT", List.of(), AcpBrainSession.OwnTools.KEPT);
+
+        assertEquals(cut, worker, "THE CLAIM: a hired worker's session still gets the skill listing or the instruction files");
+        assertEquals(cut, resumed, "a hire that continues its earlier session still gets them");
+        assertEquals(cut, lead, "a hired lead's session still gets them");
+        // measured 2026-12-14 with the real adapter: with these options and the person's settings loaded, the guard hooks still ran
+        assertEquals("[\"user\"]", settingsOfAHire, "the person's own settings, which carry the guard hooks and the deny rules, are no longer loaded for a hire");
+        assertEquals("skills as the program has them; CLAUDE.md files loaded; memory file loaded", principal,
+            "CONTROL: the principal's own session was asked to drop its skills or its instruction files");
+    }
+
+    @Test
     @DisplayName("28h Stage 27 (z2): a brain whose own tools are withheld stays in its normal mode although it offers a read-only 'ask' mode, as Cursor's agent does, because 'ask' hides the jawata tools and with them hire")
     void aWithheldBrainStaysInItsNormalMode() throws Exception {
         agent = new AcpBrainSession.Program(agent.command(), Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_MODES", "agent,plan,ask"));

@@ -370,7 +370,8 @@ public final class AcpBrainSession {
             java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, Consumer<String> onText, Consumer<JsonNode> onToolUpdate, Consumer<JsonNode> onThinking, String model, String effort, OwnTools ownTools) throws IOException, InterruptedException {
         Conversation conversation;
         try {
-            conversation = Conversation.open(host, program, base, mcp, allowed, resume, ceilings, ownTools);
+            // 28h-bugfixes 2e W5: this is a hire's session, so it is asked what a hire's is (no skill listing, no instruction files)
+            conversation = Conversation.open(host, program, base, mcp, allowed, resume, ceilings, ownTools, true);
         } catch (IOException e) {
             throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
         }
@@ -426,7 +427,8 @@ public final class AcpBrainSession {
         Conversation conversation = null;
         try {
             try {
-                conversation = Conversation.open(host, program, base, mcp, listing(allowedTools), resume, ceilings, OwnTools.WITHHELD);
+                // 28h-bugfixes 2e W5: a hired lead is a hire too
+                conversation = Conversation.open(host, program, base, mcp, listing(allowedTools), resume, ceilings, OwnTools.WITHHELD, true);
             } catch (IOException e) {
                 throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
             }
@@ -682,6 +684,11 @@ public final class AcpBrainSession {
         private final OwnTools ownTools;
         /** What the brain's program says over ACP; the neutral adapter until {@link #open} learns which program this is. */
         private AcpAdapter adapter = AcpAdapter.NEUTRAL;
+        /**
+         * Whether this is the session of a hire, worker or lead, and not the principal's (28h-bugfixes 2e W5): a hire's session is asked what
+         * {@link AcpAdapter#hireOptions} adds, the principal's never. Set by {@link #open} before the session is opened.
+         */
+        private boolean hired;
         /** The latest name the program gave its own session (28hb-228); kept across the conversation's turns, unlike what a turn said. */
         private Optional<String> sessionName = Optional.empty();
 
@@ -700,7 +707,7 @@ public final class AcpBrainSession {
          */
         public static Conversation start(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, List<String> allowedTools,
                 Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools) throws IOException {
-            Conversation conversation = open(host, program, base, mcp, listing(allowedTools), resume, ceilings, ownTools);
+            Conversation conversation = open(host, program, base, mcp, listing(allowedTools), resume, ceilings, ownTools, false);
             conversation.disarm();
             return conversation;
         }
@@ -750,7 +757,7 @@ public final class AcpBrainSession {
             return base.cleanEnvironment() ? "NOT SET" : java.util.Optional.ofNullable(System.getenv("PATH")).orElse("NOT SET");
         }
 
-        private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools) throws IOException {
+        private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools, boolean hired) throws IOException {
             Map<String, String> environment = environmentOf(base, program);
             Process child = host.start(new HostCommand(program.command(), base.workingDirectory(), environment,
                 ceilings.wallClock(), false, base.cleanEnvironment()));
@@ -762,6 +769,7 @@ public final class AcpBrainSession {
             conversation.wire.folder = base.workingDirectory();
             conversation.adapter = program.adapter();
             conversation.wire.adapter = conversation.adapter;
+            conversation.hired = hired;
             conversation.arm(ceilings);
             try {
                 conversation.handshake(base, mcp, resume);
@@ -866,6 +874,9 @@ public final class AcpBrainSession {
          */
         private void sessionOptions(ObjectNode params) {
             adapter.sessionOptions(params, ownTools);
+            if (hired) {
+                adapter.hireOptions(params);
+            }
         }
 
         /**

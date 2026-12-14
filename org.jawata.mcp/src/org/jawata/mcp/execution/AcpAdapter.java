@@ -56,6 +56,14 @@ public interface AcpAdapter {
     }
 
     /**
+     * Adds, after {@link #sessionOptions}, what the session of a HIRE is asked beyond a principal's (28h-bugfixes 2e W5, D13 item 3 (a)): a
+     * hire takes its instructions from its role text and its brief, so the texts the program adds for a person at a keyboard are left out
+     * of its context where the program can be asked to. The principal's own session is never given these.
+     */
+    default void hireOptions(ObjectNode params) {
+    }
+
+    /**
      * The name this program gives a call it opens, read from the {@code tool_call} update.
      *
      * @param update the update

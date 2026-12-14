@@ -98,6 +98,25 @@ final class ClaudeCodeAcpAdapter implements AcpAdapter {
     }
 
     /**
+     * A hire is listed no skill and loads no CLAUDE.md file and no memory file (28h-bugfixes 2e W5, D13 item 3 (a)). The person's own
+     * settings stay the one source loaded, so the guard hooks and the deny rules hold as before, and this adds its own keys only: it sets no
+     * hook and no permission. Measured 2026-12-14 with claude-agent-acp 0.106.0 in the jawata-studio folder: a session started as a hire is
+     * started had 68,861 characters attached to its context, 20,596 of them the skill listing and 28,867 the instruction files (the global
+     * CLAUDE.md and the project's MEMORY.md); with these options 19,398, and the UserPromptSubmit and SessionStart hooks of the person's
+     * settings still ran. {@code skills} is the program's filter of the skills it lists, an empty list lists none; {@code settings} is its
+     * highest layer of settings, where {@code claudeMdExcludes} names the instruction files not to load and {@code autoMemoryEnabled} the
+     * memory file.
+     */
+    @Override
+    public void hireOptions(ObjectNode params) {
+        ObjectNode options = params.with("_meta").with("claudeCode").with("options");
+        options.putArray("skills");
+        ObjectNode settings = options.with("settings");
+        settings.putArray("claudeMdExcludes").add("**/CLAUDE.md");
+        settings.put("autoMemoryEnabled", false);
+    }
+
+    /**
      * Claude's adapter names its editor, its shell and its reader only in {@code _meta.claudeCode.toolName}. It opens the write of a new file
      * as "Preparing file…" and never renames it (28h Stage 27 (z5), live), opens a shell call under the call's own description (28h Stage 27
      * (z24)), and titles a read or search by what it shows, "Read File" (28h z129).

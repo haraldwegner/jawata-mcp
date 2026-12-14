@@ -53,6 +53,19 @@ public class FakeAcpAgent {
     static final Map<String, String> sources = new HashMap<>();
     /** Whether the client asked the brain, in the session's own options, never to allow the mode that runs without asking (28h Stage 27 (z11)); a prompt WHICHBYPASS answers it. */
     static final Map<String, String> bypass = new HashMap<>();
+    /**
+     * What the client asked the brain to leave out of the session's context, in the session's own options (28h-bugfixes 2e W5): the skill
+     * listing, the CLAUDE.md files and the memory file; a prompt WHICHCUT answers the three.
+     */
+    static final Map<String, String> cut = new HashMap<>();
+    /** The sessions that hired the next of the chain harness's chain (prompt CHAINHIRE); each says its cut again when it reads that hire's report. */
+    static final Set<String> chained = new HashSet<>();
+
+    static String cutIn(String line) {
+        return (line.contains("\"skills\":[]") ? "no skills" : "skills as the program has them") + "; "
+            + (line.contains("\"claudeMdExcludes\":[\"**/CLAUDE.md\"]") ? "no CLAUDE.md" : "CLAUDE.md files loaded") + "; "
+            + (line.contains("\"autoMemoryEnabled\":false") ? "no memory file" : "memory file loaded");
+    }
 
     static String modes() {
         StringBuilder available = new StringBuilder();
@@ -120,6 +133,7 @@ public class FakeAcpAgent {
                     only.put(session, line.contains("\"strictMcpConfig\":true") ? "only the named servers" : "every server it can find");
                     sources.put(session, between(line, "\"settingSources\":"));
                     bypass.put(session, line.contains("\"allowDangerouslySkipPermissions\":false") ? "bypass refused" : "bypass left to the settings");
+                    cut.put(session, cutIn(line));
                     reply(id, "{\"sessionId\":\"" + session + "\""
                         + (offeredModels.length == 0 ? "" : ",\"configOptions\":[" + modelOption() + "]")
                         + (offeredModes.length == 0 ? "" : ",\"modes\":" + modes()) + "}");
@@ -159,6 +173,7 @@ public class FakeAcpAgent {
                     only.put(session, line.contains("\"strictMcpConfig\":true") ? "only the named servers" : "every server it can find");
                     sources.put(session, between(line, "\"settingSources\":"));
                     bypass.put(session, line.contains("\"allowDangerouslySkipPermissions\":false") ? "bypass refused" : "bypass left to the settings");
+                    cut.put(session, cutIn(line));
                     chunk(session, "HISTORY of the earlier session");
                     // With FAKE_ACP_LOAD_NAMES_MODELS set, a loaded session names its model option as a new one does (28h z82); without it, nothing.
                     boolean names = offeredModels.length > 0 && System.getenv("FAKE_ACP_LOAD_NAMES_MODELS") != null;
@@ -334,6 +349,8 @@ public class FakeAcpAgent {
             chunk(session, sources.getOrDefault(session, "none"));
         } else if (text.contains("WHICHBYPASS")) {
             chunk(session, bypass.getOrDefault(session, "unknown"));
+        } else if (text.contains("WHICHCUT")) {
+            chunk(session, cut.getOrDefault(session, "unknown"));
         } else if (text.contains("WITHHELD")) {
             chunk(session, withheld.getOrDefault(session, "none"));
         } else if (text.contains("WHICHMODEL")) {
@@ -571,8 +588,11 @@ public class FakeAcpAgent {
             // only answers. The hire call's own answer is streamed as the tool call's output, as an agent's adapter streams it.
             Matcher chain = Pattern.compile("CHAINHIRE\\[([^\\]|]*)\\|([^\\]|]*)\\|([^\\]|]*)\\]").matcher(text);
             if (!chain.find() || chain.group(1).isBlank()) {
-                chunk(session, "CHAIN-LEAF done");
+                // 2e W5: every hire of the chain says what its session was started without, so the harness reads it for each of the three; the
+                // last of the chain says it here, a lead in the turn that reads its hire's report, which is the answer the engine keeps of it
+                chunk(session, "CHAIN-LEAF done CHAIN-CUT[" + cut.get(session) + "]");
             } else {
+                chained.add(session);
                 String[] seats = chain.group(1).split(",");
                 String rest = String.join(",", Arrays.copyOfRange(seats, 1, seats.length));
                 boolean worker = Set.of("developer", "senior-developer", "tester", "javadoc-writer", "test-writer").contains(seats[0]);
@@ -592,6 +612,9 @@ public class FakeAcpAgent {
         } else if (text.contains("A hire you started has ended")) {
             // a report from a hire this brain started (Stage 24): it says which hire, and a report whose summary is SPEND makes the five tool calls again
             chunk(session, "report read: " + text.substring(text.indexOf("Hire: ")).split("\n")[0]);
+            if (chained.contains(session)) {
+                chunk(session, " CHAIN-CUT[" + cut.get(session) + "]");
+            }
             if (text.contains("Report: SPEND")) {
                 spend(session);
             }

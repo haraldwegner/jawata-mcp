@@ -56,6 +56,9 @@ class TheWholeChainHiresThroughTheEngineTest {
 
     private static final String TOKEN = "chain-harness-token";
 
+    /** What the stand-in says of a session that was started as a hire is started (2e W5): no skill listing, no CLAUDE.md file, no memory file. */
+    private static final String STARTED_CUT = "no skills; no CLAUDE.md; no memory file";
+
     /** One seat text for every seat of the chain: the engine takes the role from the seat's name and the text only says what the brain is. */
     private static final String SEAT = """
         ---
@@ -212,6 +215,11 @@ class TheWholeChainHiresThroughTheEngineTest {
                 () -> assertEquals(pm.planId(), chief.leadId(), "the chief engineer is not led by the pm; " + seen),
                 () -> assertEquals(chief.planId(), developer.leadId(), "the developer is not led by the chief engineer; " + seen),
                 () -> assertTrue(developer.answer().path("answer").asText().contains("CHAIN-LEAF done"), "the developer did not answer; " + seen),
+                // 2e W5: each hire of the chain, the two that lead and the worker, was started without the skill listing and the instruction files
+                () -> assertEquals(List.of(STARTED_CUT, STARTED_CUT, STARTED_CUT),
+                    List.of(pm, chief, developer).stream().map(event -> event.answer().path("answer").asText().replaceAll("(?s).*CHAIN-CUT\\[([^\\]]*)\\].*", "$1")).toList(),
+                    "a hire of the chain (pm, chief engineer, developer in this order) was not started without the skill listing, the CLAUDE.md "
+                        + "files and the memory file; " + seen),
                 () -> assertTrue(chief.answer().path("answer").asText().contains("report read: Hire: " + developer.name() + " · developer ("
                     + developer.planId() + ")"), "the developer's report did not arrive at the chief engineer; " + seen),
                 () -> assertTrue(pm.answer().path("answer").asText().contains("report read: Hire: " + chief.name() + " · chief-engineer ("
