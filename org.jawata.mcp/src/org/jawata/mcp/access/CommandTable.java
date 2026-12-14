@@ -78,12 +78,12 @@ public final class CommandTable {
     }
 
     /** The repository's root, which is the folder that holds the file. */
-    public Path root() {
+    Path root() {
         return root;
     }
 
     /** The rows, in the order of the file. */
-    public List<Row> rows() {
+    List<Row> rows() {
         return rows;
     }
 
