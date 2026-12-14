@@ -3214,6 +3214,11 @@ public final class H2ExperienceStore implements ExperienceStore {
         }
     }
 
+    /** The JDBC address this store opened, so a test of this package can ask the database itself whether it still exists. */
+    String url() {
+        return url;
+    }
+
     @Override
     public synchronized void close() {
         // mcp#38: set BEFORE the connection is touched. live() is not synchronized, so a
@@ -3224,6 +3229,13 @@ public final class H2ExperienceStore implements ExperienceStore {
         discardReadPool();
         try {
             if (conn != null && !conn.isClosed()) {
+                if (storeFile == null) {
+                    // 28hb-252: an in-memory store is opened with DB_CLOSE_DELAY=-1, so closing its last connection keeps the whole
+                    // database for the life of the JVM; its name is this store's alone, so shutting it down frees it and nothing else
+                    try (Statement s = conn.createStatement()) {
+                        s.execute("SHUTDOWN");
+                    }
+                }
                 conn.close();
             }
         } catch (SQLException e) {
