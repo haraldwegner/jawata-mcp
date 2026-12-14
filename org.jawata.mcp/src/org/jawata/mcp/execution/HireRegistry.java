@@ -3229,8 +3229,10 @@ public final class HireRegistry {
     /**
      * Gives the lead of a running hire an instruction (28hb-234 F2): a working turn it does with its own tools, not an answer-only ask. Only
      * the hire's own lead, or a hire or principal above it, may. It travels on the lead's question queue: a waiting lead is given the turn at
-     * once, one inside a turn gets it after that turn. Refused, nothing delivered, when no running hire has the plan id, the caller is not
-     * above it, the text is blank, the hire has no inbox (it is no lead) or its run has ended.
+     * once, one inside a turn gets it after that turn. A running hire that is no lead takes it the same way while its run takes turns
+     * (28h-bugfixes 2e W12): at once while it waits for a command of its own, else after its turn. Refused, nothing delivered, when no running
+     * hire has the plan id, the caller is not above it, the text is blank, the hire is no lead and its run takes no instruction (its brain
+     * runs once, or its run is ending), or a lead's run has ended.
      *
      * @param callerId the caller instructing, which must be above the hire
      * @param planId   the plan id of the lead hire to instruct
@@ -3262,12 +3264,73 @@ public final class HireRegistry {
         }
         Inbox inbox = inboxes.get(planId);
         if (inbox == null) {
-            return Optional.of("hire " + planId + " has no inbox: it is no lead, so there is no turn to give an instruction to");
+            // 2e W12: a running hire that is no lead takes an instruction between its turns, while its run takes any
+            java.util.Deque<String> waiting = workerInstructions.get(planId);
+            if (waiting == null) {
+                return Optional.of("hire " + planId + " has no inbox and takes no instruction now: it is no lead, and its brain runs once or its"
+                    + " run is ending. Give the correction when its report has come: it then continues that worker");
+            }
+            waiting.add(instructionForAWorker(seatOfCaller(callerId).orElse("main"), text));
+            return Optional.empty();
         }
         if (inbox.ask(Question.instruction(seatOfCaller(callerId).orElse("main"), text)) == Delivery.REFUSED) {
             return Optional.of("hire " + planId + " cannot be instructed: its run has ended");
         }
         return Optional.empty();
+    }
+
+    /**
+     * The instructions that wait for running hires that are no leads (28h-bugfixes 2e W12, D13 item 6), by plan id, each as the turn the hire
+     * is given, in the order they came. A hire's run opens its place when it starts and takes from it between its turns; a hire with no place
+     * takes no instruction, and {@link #instruct} says so.
+     */
+    private final java.util.Map<String, java.util.Deque<String>> workerInstructions = new java.util.HashMap<>();
+
+    /** The turn a running hire that is no lead is given for an instruction (2e W12): a working turn, after which it goes on with its own work. */
+    static String instructionForAWorker(String asker, String text) {
+        return "INSTRUCTION. " + asker + " tells you:\n\"" + text.strip() + "\"\n"
+            + "Do it now, with your own tools: this is a working turn, and it comes before the rest of your work. Then go on with what your brief"
+            + " still asks, and give your whole answer when all of it is done.";
+    }
+
+    /** Opens the place the instructions for this running hire wait in (2e W12); its run ends the taking with {@link #takeInstructionOrEnd}. */
+    public synchronized void takesInstructions(String planId) {
+        if (planId != null && !planId.isEmpty()) {
+            workerInstructions.putIfAbsent(planId, new java.util.ArrayDeque<>());
+        }
+    }
+
+    /** Whether an instruction waits for this hire (2e W12), so a hire that waits for a command of its own stops waiting and takes it. */
+    public synchronized boolean hasInstruction(String planId) {
+        java.util.Deque<String> waiting = workerInstructions.get(planId);
+        return waiting != null && !waiting.isEmpty();
+    }
+
+    /** The next instruction that waits for this hire, as the turn it is given, taken out (2e W12); empty when none waits. */
+    public synchronized Optional<String> takeInstruction(String planId) {
+        java.util.Deque<String> waiting = workerInstructions.get(planId);
+        return waiting == null ? Optional.empty() : Optional.ofNullable(waiting.poll());
+    }
+
+    /**
+     * The next instruction that waits for this hire, or, when none waits, the end of its taking any (2e W12): asked by a run that is about to
+     * end. From the moment it answers empty an instruction for the hire is refused, so none is accepted that no turn would read.
+     */
+    public synchronized Optional<String> takeInstructionOrEnd(String planId) {
+        Optional<String> next = takeInstruction(planId);
+        if (next.isEmpty()) {
+            workerInstructions.remove(planId);
+        }
+        return next;
+    }
+
+    /**
+     * Ends this hire's taking of instructions whatever waits (2e W12): its run ended without a last look, because its brain was stopped or
+     * is gone. Answers the instructions that were accepted and that no turn read, so the run can say so.
+     */
+    public synchronized List<String> endInstructions(String planId) {
+        java.util.Deque<String> waiting = workerInstructions.remove(planId);
+        return waiting == null ? List.of() : List.copyOf(waiting);
     }
 
     /**

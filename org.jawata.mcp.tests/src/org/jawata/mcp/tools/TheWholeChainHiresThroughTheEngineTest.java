@@ -67,7 +67,7 @@ class TheWholeChainHiresThroughTheEngineTest {
         model: claude-sonnet-5
         kind: code
         effort: medium
-        tools: [hire, hire_wait, team, inspect]
+        tools: [hire, hire_wait, team, inspect, shell]
         gates: []
         ttl_secs: 900
         max_iterations: 1
@@ -105,8 +105,9 @@ class TheWholeChainHiresThroughTheEngineTest {
                 // 2e W8: the last of the chain asks the engine for the whole source of this type of the loaded fixture project
                 // 2e W10: the lead that reads a developer's report corrects that developer's work once, through team instruct
                 // 2e W11: that lead's second developer is given one check, the compile of the project "second", which fails until it has mended
+                // 2e W12: the first developer starts a command in the background through the engine's shell tool and ends its turn
                 "env", Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_CHAIN_READ", "com.example.SearchPatterns",
-                    "FAKE_ACP_CHAIN_CORRECTS", "developer", "FAKE_ACP_CHAIN_SECOND_CHECK", "second"))));
+                    "FAKE_ACP_CHAIN_CORRECTS", "developer", "FAKE_ACP_CHAIN_SECOND_CHECK", "second", "FAKE_ACP_CHAIN_JOB", "yes"))));
             java.util.concurrent.atomic.AtomicInteger askedOfTheSecond = new java.util.concurrent.atomic.AtomicInteger();
             String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5";
             EngineSettings settings = key -> HireTool.BRAINS_SETTING.equals(key) ? Optional.of(brains)
@@ -142,6 +143,8 @@ class TheWholeChainHiresThroughTheEngineTest {
                 }
             });
             registry.register(new HireWaitTool(HireRegistry.shared()));
+            // 2e W12: the real shell tool, so the worker's background command is started, owned and ended as the engine does it
+            registry.register(new ShellTool());
             // 2e W10: the real team tool, which asks the hire tool of this registry to continue a worker whose run has ended
             registry.register(new TeamTool(() -> registry));
             // 2e W8: the real inspect tool over a loaded fixture project, so the worker's read of a whole type is answered as the engine answers it
@@ -270,6 +273,12 @@ class TheWholeChainHiresThroughTheEngineTest {
                     "CONTROL: the second developer ran in the first one's session, so the seat's last session and the corrected one are the same "
                         + "and this test cannot tell them apart; " + seen),
                 () -> assertEquals(developer.planId(), correction.answer().path("continues").asText(), "the correction's answer does not name the hire it continues; " + seen),
+                // 2e W12: a worker does not stop after one step. The first developer started a command in the background through the engine's
+                // shell tool and ended its turn; the engine gave it the command's end as its next turn, and that turn told it to go on
+                () -> assertTrue(developer.answer().path("answer").asText().contains("CHAIN-JOB[started]"),
+                    "CONTROL: the first developer's background command was not started through the engine's shell tool; " + seen),
+                () -> assertTrue(developer.answer().path("answer").asText().contains("CHAIN-JOB-ENDED[told to go on]"),
+                    "THE CLAIM (2e W12): the first developer was not given the end of its background command as a turn that tells it to go on; " + seen),
                 // 2e W11: a failed check sends the same hire back before it ends. The second developer's one check failed when its first turn
                 // ended; the engine told that same session which check, it mended, and its hire ended passed with the answer it then gave
                 () -> assertEquals(1, sentBack.size(), "THE CLAIM (2e W11): the second developer, whose check failed at the end of its turn, was not "
@@ -295,12 +304,13 @@ class TheWholeChainHiresThroughTheEngineTest {
                 () -> assertEquals(pm.planId(), parentOnCard.get(chief.planId()), "the chief engineer's card while it ran is not under the pm's: " + parentOnCard),
                 () -> assertEquals(chief.planId(), parentOnCard.get(developer.planId()),
                     "the developer's card while it ran is not under the chief engineer's: " + parentOnCard),
-                () -> assertTrue(endedPlans.containsAll(List.of(pm.planId(), chief.planId(), second.planId(), correction.planId())),
-                    "the engine's list of ended hires under main's session does not hold the pm, the chief engineer, the second developer and the "
-                        + "corrected developer: " + endedCards + "; " + seen),
-                // 2e W10: the corrected developer is one agent: its card is the run that continued it, and its first run is no second card
-                () -> assertTrue(!endedPlans.contains(developer.planId()),
-                    "the developer and the run that continues it are two cards after the end: " + endedCards + "; " + seen),
+                // The engine's list of ended hires holds every hire that ended, each under its own plan id: the first developer's run and the
+                // run that continued it are two entries. (Corrected with 2e W12: until then this test held that the first developer's entry
+                // was gone after its correction. It was gone because the second developer had the same seat and the same brief, word for
+                // word, and the list keeps one entry per seat and brief; with a brief of its own the first developer's entry stays.)
+                () -> assertTrue(endedPlans.containsAll(List.of(pm.planId(), chief.planId(), developer.planId(), second.planId(), correction.planId())),
+                    "the engine's list of ended hires under main's session does not hold the pm, the chief engineer, the first developer, the "
+                        + "second developer and the run that continued the first: " + endedCards + "; " + seen),
                 () -> assertTrue(endedCards.stream().noneMatch(card -> String.valueOf(card.get("state")).isBlank()),
                     "an ended card says no state: " + endedCards),
                 () -> assertTrue(ledger.containsAll(List.of(pm.planId(), chief.planId(), developer.planId(), second.planId(), correction.planId())),

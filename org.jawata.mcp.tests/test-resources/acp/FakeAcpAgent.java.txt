@@ -243,7 +243,13 @@ public class FakeAcpAgent {
             chunk(session, "done");
         } else if (text.startsWith("[jawata] A command you started in the background has ended")) {
             // 28h-bugfixes H30: the engine gives a hire the end of its background command as a turn; it answers what it was told
-            chunk(session, "saw the end of " + (text.contains("the-command-ended") ? "the command, with its output" : "a command"));
+            // 2e W12: and whether that turn told it to go on with its work; the last of the chain gives its own answer again with that
+            String goOn = text.contains("Go on with your work") ? "told to go on" : "not told to go on";
+            if (leafAnswers.containsKey(session)) {
+                chunk(session, leafAnswers.get(session) + " CHAIN-JOB-ENDED[" + goOn + "]");
+            } else {
+                chunk(session, "saw the end of " + (text.contains("the-command-ended") ? "the command, with its output" : "a command") + "; " + goOn);
+            }
         } else if ((halfDone || leafAnswers.containsKey(session)) && text.startsWith("[jawata] Your hire is not finished")) {
             // 28h-bugfixes 2e W11: the engine sends a hire back, in its own session, for what its turn left open. Only a brain that was HALFDONE
             // before, or was the last of the chain, answers it this way; any other answers it with nothing, as before. What it was told is
@@ -644,6 +650,14 @@ public class FakeAcpAgent {
                     read = " CHAIN-READ[" + (Pattern.compile("\\\\?\"methods\\\\?\"\\s*:").matcher(answered).find() ? "members" : "no members")
                         + (Pattern.compile("\\\\?\"source\\\\?\"\\s*:").matcher(answered).find() ? ", source" : ", no source") + "]";
                 }
+                // 2e W12: where its brief says so (CHAINJOB), the last of the chain starts a command in the background through the engine's own
+                // shell tool, as a worker starts a build, and ends its turn; the engine gives it the command's end as its next turn
+                if (text.contains("CHAINJOB")) {
+                    String java = ProcessHandle.current().info().command().orElse("java").replace("\\", "\\\\");
+                    String started = callEngine(session, "shell", "{\"command\":\"\\\"" + java + "\\\" -version\",\"folder\":\"" + chain.group(3)
+                        + "\",\"background\":true}");
+                    read += " CHAIN-JOB[" + (started.contains("jobId") ? "started" : "not started") + "]";
+                }
                 // 2e W10: the last of the chain keeps a word in its session, as HIREREMEMBER does, so a correction that continues this session can
                 // give it back (HIRERECALL) and one that started a new session cannot
                 Files.writeString(memory, "the-word-of-" + System.getenv("JAWATA_HIRE_PLAN"));
@@ -656,7 +670,9 @@ public class FakeAcpAgent {
                 String[] seats = chain.group(1).split(",");
                 String rest = String.join(",", Arrays.copyOfRange(seats, 1, seats.length));
                 boolean worker = Set.of("developer", "senior-developer", "tester", "javadoc-writer", "test-writer").contains(seats[0]);
+                // 2e W12: where the harness says so (FAKE_ACP_CHAIN_JOB), the last of the chain is told to start a command in the background
                 String brief = "CHAINHIRE[" + rest + "|" + chain.group(2) + "|" + chain.group(3) + "]"
+                    + (rest.isEmpty() && System.getenv("FAKE_ACP_CHAIN_JOB") != null ? " CHAINJOB" : "")
                     + (worker ? "\\n\\nINSTRUCTION 1\\nBUILD: the last answer of the chain\\nTESTS: none; the stand-in writes nothing\\n" : "");
                 String arguments = "{\"seat\":\"" + seats[0] + "\",\"seatFile\":\"" + chain.group(2) + "\",\"task\":\"chain step " + seats[0]
                     + "\",\"brief\":\"" + brief + "\",\"workingDirectory\":\"" + chain.group(3)

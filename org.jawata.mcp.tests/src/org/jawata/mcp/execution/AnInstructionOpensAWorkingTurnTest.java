@@ -275,4 +275,127 @@ class AnInstructionOpensAWorkingTurnTest {
             () -> assertEquals(Optional.empty(), given.get(), "the instruction was refused: " + given.get()),
             () -> assertEquals(1, times, "the instruction was not delivered exactly once after the turn: " + said));
     }
+
+    /** A worker's run as the engine runs it: one prompt to a hire that is no lead, under its plan id; what its brain streams goes to {@code streamed}. */
+    private HiredBrain.Outcome runAsWorker(String prompt, String planId, java.util.function.Consumer<String> streamed) throws Exception {
+        return AcpBrainSession.run(host, agent, new HireSite(dir, Map.of(HireProcesses.VARIABLE, planId), false), prompt, null, tool -> false,
+            Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)), streamed, null, update -> { }, null, null, AcpBrainSession.OwnTools.KEPT,
+            soFar -> Optional.empty());
+    }
+
+    @Test
+    @DisplayName("2e W12 (D13 item 6): a worker that waits for its background command is given its lead's instruction as a working turn at once, before the command ends, and goes on waiting after it")
+    void aWorkerWaitingForItsCommandIsGivenItsLeadsInstructionAtOnce() throws Exception {
+        String worker = "w12-worker-waiting";
+        String lead = "w12-lead-waiting";
+        HireRegistry.Registration workerRun = HireRegistry.shared().begin("developer", "w12 a waiting worker is instructed", "", lead, Optional.empty());
+        AtomicReference<Optional<String>> given = new AtomicReference<>();
+        List<String> streamed = new CopyOnWriteArrayList<>();
+        HiredBrain.Outcome outcome;
+        try {
+            HireRegistry.shared().planOpened(worker);
+            // the worker's own command runs for six seconds, so its first turn ends long before it and the worker waits
+            Files.writeString(dir.resolve("Sleep.java"),
+                "class Sleep { public static void main(String[] a) throws Exception { Thread.sleep(6000); System.out.println(\"the-command-ended\"); } }");
+            Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+            org.jawata.mcp.tools.ShellJobs.shared().start(org.jawata.core.host.HostCommand.of(List.of(java.toString(), dir.resolve("Sleep.java").toString()))
+                .in(dir), "java Sleep.java", worker, Duration.ofSeconds(60));
+            Thread instructing = new Thread(() -> {
+                try {
+                    untilWaiting(worker);
+                    given.set(HireRegistry.shared().instruct(lead, worker, "use the other class"));
+                } catch (InterruptedException ended) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            instructing.setDaemon(true);
+            children.add(instructing);
+            instructing.start();
+            outcome = runAsWorker("RECALL", worker, streamed::add);
+        } finally {
+            workerRun.close();
+        }
+
+        int instructedAt = -1;
+        int endedAt = -1;
+        for (int i = 0; i < streamed.size(); i++) {
+            instructedAt = instructedAt < 0 && streamed.get(i).contains("instructed: INSTRUCTION.") ? i : instructedAt;
+            endedAt = endedAt < 0 && streamed.get(i).contains("saw the end of") ? i : endedAt;
+        }
+        int instructed = instructedAt;
+        int ended = endedAt;
+        assertAll(
+            () -> assertEquals(Optional.empty(), given.get(), "the instruction for a waiting worker was refused: " + given.get()),
+            () -> assertTrue(instructed >= 0 && streamed.get(instructed).contains("use the other class"),
+                "the waiting worker was not given the instruction as a turn: " + streamed),
+            () -> assertTrue(ended > instructed, "the instruction came only after the command had ended, not while the worker waited: " + streamed),
+            () -> assertTrue(outcome.text().contains("saw the end of the command"), "after the instruction the worker did not go on waiting for its command: "
+                + outcome.text()),
+            () -> assertEquals(1, outcome.toolSteps(), "the run does not count the tool call of the instructed turn: " + outcome.toolCalls()));
+    }
+
+    @Test
+    @DisplayName("2e W12: an instruction given while a worker is inside its turn is given to it after that turn, once, before its hire ends; a worker whose run has ended takes none")
+    void anInstructionGivenWhileAWorkerWorksIsGivenAfterItsTurnOnce() throws Exception {
+        String worker = "w12-worker-working";
+        String lead = "w12-lead-working";
+        HireRegistry.Registration workerRun = HireRegistry.shared().begin("developer", "w12 a working worker is instructed", "", lead, Optional.empty());
+        AtomicReference<Optional<String>> given = new AtomicReference<>();
+        List<String> streamed = new CopyOnWriteArrayList<>();
+        HiredBrain.Outcome outcome;
+        Optional<String> afterTheRun;
+        try {
+            HireRegistry.shared().planOpened(worker);
+            // given from the brain's own first text: the worker is inside its turn
+            outcome = runAsWorker("STREAM", worker, text -> {
+                streamed.add(text);
+                if (given.get() == null) {
+                    given.set(HireRegistry.shared().instruct(lead, worker, "write the failing test first"));
+                }
+            });
+            afterTheRun = HireRegistry.shared().instruct(lead, worker, "one more thing");
+        } finally {
+            workerRun.close();
+        }
+
+        String said = String.join("", streamed);
+        int times = said.split("instructed: INSTRUCTION\\.", -1).length - 1;
+        assertAll(
+            () -> assertEquals(Optional.empty(), given.get(), "the instruction for a working worker was refused: " + given.get()),
+            () -> assertEquals(1, times, "the instruction was not given exactly once after the turn: " + said),
+            () -> assertTrue(outcome.text().contains("write the failing test first"), "the run's answer is not the instructed turn's: " + outcome.text()),
+            () -> assertTrue(afterTheRun.orElse("").contains(worker), "an instruction for a worker whose run had ended was taken: " + afterTheRun));
+    }
+
+    @Test
+    @DisplayName("2e W12: once a run has had its last look and nothing waited, an instruction for that hire is refused, naming the other way; one accepted by a run that ended without a look is answered to that run, not lost")
+    void anInstructionIsNotAcceptedOnceNoTurnWouldReadIt() throws Exception {
+        String worker = "w12-worker-ending";
+        String lead = "w12-lead-ending";
+        HireRegistry hires = HireRegistry.shared();
+        HireRegistry.Registration workerRun = hires.begin("developer", "w12 an ending worker is instructed", "", lead, Optional.empty());
+        try {
+            hires.planOpened(worker);
+            hires.takesInstructions(worker);
+            Optional<String> accepted = hires.instruct(lead, worker, "first");
+            Optional<String> taken = hires.takeInstructionOrEnd(worker);
+            Optional<String> lastLook = hires.takeInstructionOrEnd(worker);
+            Optional<String> tooLate = hires.instruct(lead, worker, "too late");
+            hires.takesInstructions(worker);
+            Optional<String> acceptedAgain = hires.instruct(lead, worker, "second");
+            List<String> unread = hires.endInstructions(worker);
+            Optional<String> afterTheEnd = hires.instruct(lead, worker, "third");
+
+            assertAll(
+                () -> assertEquals(Optional.empty(), accepted, "an instruction for a hire whose run takes them was refused"),
+                () -> assertTrue(taken.orElse("").startsWith("INSTRUCTION.") && taken.orElse("").contains("first"), "the run was not given the instruction as a turn: " + taken),
+                () -> assertEquals(Optional.empty(), lastLook, "the last look found an instruction nobody gave"),
+                () -> assertTrue(tooLate.orElse("").contains("when its report has come"), "an instruction after the run's last look was accepted, or refused without the other way: " + tooLate),
+                () -> assertEquals(Optional.empty(), acceptedAgain),
+                () -> assertTrue(unread.size() == 1 && unread.get(0).contains("second"), "the instruction no turn read was not answered to the run: " + unread),
+                () -> assertTrue(afterTheEnd.isPresent(), "an instruction was accepted after the hire's taking had ended"));
+        } finally {
+            workerRun.close();
+        }
+    }
 }

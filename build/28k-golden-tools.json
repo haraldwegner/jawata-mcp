@@ -3973,7 +3973,7 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "ask: put question to every hire under you, answer-only; widen: grow the claims of your hire hireId; narrow: shrink the claims of your hire hireId to claims; instruct: give the lead hireId an instruction that opens a working turn; handover: move the running hires, waiting reports and plan of your lead hireId to your lead successorHireId.",
+     "description": "ask: put question to every hire under you, answer-only; widen: grow the claims of your hire hireId; narrow: shrink the claims of your hire hireId to claims; instruct: give the running hire hireId an instruction that opens a working turn, or correct the work of the ended hire hireId; handover: move the running hires, waiting reports and plan of your lead hireId to your lead successorHireId.",
      "enum": [
       "ask",
       "widen",
@@ -3991,7 +3991,7 @@
      "type": "array"
     },
     "hireId": {
-     "description": "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the lead to instruct, or of an ended hire whose work is corrected.",
+     "description": "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the running lead or worker to instruct, or of an ended hire whose work is corrected.",
      "type": "string"
     },
     "precedentOverride": {
@@ -4007,7 +4007,7 @@
      "type": "string"
     },
     "text": {
-     "description": "instruct: what the lead is to do, or the correction for an ended hire.",
+     "description": "instruct: what the hire is to do, or the correction for an ended hire.",
      "type": "string"
     },
     "workingDirectory": {

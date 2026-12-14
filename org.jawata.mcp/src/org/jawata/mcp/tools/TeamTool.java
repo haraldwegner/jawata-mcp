@@ -44,8 +44,8 @@ public final class TeamTool implements Tool {
 
     @Override
     public String getDescription() {
-        return "The team under you: ask what every hire is doing, widen or narrow the claims of one hire, instruct a lead or correct an"
-            + " ended hire's work, or replace a lead at its context limit (handover).\n\n"
+        return "The team under you: ask what every hire is doing, widen or narrow the claims of one hire, instruct a running hire or correct"
+            + " an ended hire's work, or replace a lead at its context limit (handover).\n\n"
             + "USAGE:\n"
             + "- team(action=\"ask\", question=\"...\") asks every hire under you what it is doing: a waiting lead answers in its own words,"
             + " a working hire is answered from what ran; it starts no hire. ask is answer-only: the lead does no work for it.\n"
@@ -56,7 +56,9 @@ public final class TeamTool implements Tool {
             + " that would be dropped, and for a path the hire does not hold now (use widen to add one).\n"
             + "- team(action=\"instruct\", hireId=\"...\", text=\"...\") hands a lead you hired, or one below you, an instruction that opens a"
             + " working turn: the lead does it with its own tools and hires if it needs hires. A waiting lead takes it at once, one inside a turn"
-            + " after that turn; refused when you are not above that lead or when a running hire is no lead. For a hire whose run has ended"
+            + " after that turn. A running worker takes it the same way (at once while it waits for a command of its own, else after its turn)"
+            + " and then goes on with its work; refused when you are not above that hire, or when its brain takes no further turn. For a hire"
+            + " whose run has ended"
             + " the text is a correction of its work: a run is started that continues that same worker in its own session, and the answer"
             + " names its hireId; refused when nothing is kept of that hire to continue (then hire the seat with fixes).\n"
             + "- team(action=\"handover\", hireId=\"...\", successorHireId=\"...\") replaces a lead that is at its context limit while its hires run:"
@@ -70,17 +72,18 @@ public final class TeamTool implements Tool {
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("action", Map.of("type", "string", "enum", List.of("ask", "widen", "narrow", "instruct", "handover"),
             "description", "ask: put question to every hire under you, answer-only; widen: grow the claims of your hire hireId;"
-                + " narrow: shrink the claims of your hire hireId to claims; instruct: give the lead hireId an instruction that opens a working turn;"
+                + " narrow: shrink the claims of your hire hireId to claims; instruct: give the running hire hireId an instruction that opens a"
+                + " working turn, or correct the work of the ended hire hireId;"
                 + " handover: move the running hires, waiting reports and plan of your lead hireId to your lead successorHireId."));
         properties.put("successorHireId", Map.of("type", "string",
             "description", "handover: the hireId of the running lead of the same seat that takes over; it is not hireId."));
         properties.put("question", Map.of("type", "string",
             "description", "ask: what to ask the team, e.g. what are you doing?"));
         properties.put("hireId", Map.of("type", "string",
-            "description", "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the lead to instruct,"
-                + " or of an ended hire whose work is corrected."));
+            "description", "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the running lead or"
+                + " worker to instruct, or of an ended hire whose work is corrected."));
         properties.put("text", Map.of("type", "string",
-            "description", "instruct: what the lead is to do, or the correction for an ended hire."));
+            "description", "instruct: what the hire is to do, or the correction for an ended hire."));
         properties.put("claims", Map.of("type", "array", "items", Map.of("type", "string"),
             "description", "widen: paths of the files or folders the hire may now change; narrow: the paths it keeps, all it may change from now on."));
         properties.put("workingDirectory", Map.of("type", "string",
@@ -252,21 +255,22 @@ public final class TeamTool implements Tool {
     /**
      * 28hb-234 F2: a lead gives the lead it hired, or one below it, an instruction that opens a working turn of that lead, where {@code ask} only
      * gets an answer. The registry decides: refused when the caller is not above the lead, when the hire is no lead or its run has ended. A
-     * waiting lead takes the instruction at once, one inside a turn after that turn.
+     * waiting lead takes the instruction at once, one inside a turn after that turn. 28h-bugfixes 2e W12: a running hire that is no lead
+     * takes it the same way while its run takes turns, and then goes on with its own work.
      */
     static ToolResponse instructTheLead(JsonNode arguments, String callerId) {
         String hireId = arguments.path("hireId").asText("");
         if (hireId.isBlank()) {
-            return ToolResponse.invalidParameter("hireId", "instruct names the lead to instruct: the hireId its hire call answered");
+            return ToolResponse.invalidParameter("hireId", "instruct names the hire to instruct: the hireId its hire call answered");
         }
         String text = arguments.path("text").asText("");
         if (text.isBlank()) {
-            return ToolResponse.invalidParameter("text", "instruct says what the lead is to do, for example text=\"write the failing test first\"");
+            return ToolResponse.invalidParameter("text", "instruct says what the hire is to do, for example text=\"write the failing test first\"");
         }
         Optional<String> refused = HireRegistry.shared().instruct(callerId, hireId, text);
         if (refused.isPresent()) {
             return ToolResponse.error("INSTRUCTION_REFUSED", "refused: " + refused.get(),
-                "instruct a lead you hired, or one below you, while its run lasts; to ask what it is doing use action=ask");
+                "instruct a hire you hired, or one below you, while its run lasts; to ask what it is doing use action=ask");
         }
         return ToolResponse.success(Map.of("hireId", hireId, "delivered", true));
     }

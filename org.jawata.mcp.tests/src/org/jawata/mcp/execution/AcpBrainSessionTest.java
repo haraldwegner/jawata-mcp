@@ -74,7 +74,7 @@ class AcpBrainSessionTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes H30: a hire whose turn ends while its background command runs waits for it, and gets its end as the next turn; an end it already read is not given again")
+    @DisplayName("28h-bugfixes H30: a hire whose turn ends while its background command runs waits for it, and gets its end as the next turn; an end it already read is not given again. 2e W12: that turn tells the hire to go on with its work")
     void aHireIsGivenTheEndOfItsBackgroundCommandAsItsNextTurn() throws Exception {
         String owner = "plan-h30-worker-" + System.nanoTime();
         Files.writeString(dir.resolve("Sleep.java"),
@@ -95,6 +95,8 @@ class AcpBrainSessionTest {
 
         assertTrue(waited.text().contains("saw the end of the command, with its output"),
             "the hire ended without being given the end of its background command: " + waited.text());
+        // 2e W12 (D13 item 6): the end of its command is not a turn a hire may simply end; it is told to go on with its work
+        assertTrue(waited.text().contains("; told to go on"), "the turn that gave the hire the end of its command did not tell it to go on: " + waited.text());
         assertFalse(seen.text().contains("saw the end"), "CONTROL: an end the hire had already read was given again: " + seen.text());
     }
 

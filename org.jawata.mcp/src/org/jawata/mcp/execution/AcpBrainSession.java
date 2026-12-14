@@ -392,10 +392,13 @@ public final class AcpBrainSession {
             throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
         }
         Turns turns = new Turns();
+        String owner = base.environment().getOrDefault(HireProcesses.VARIABLE, "");
+        List<String> unread = List.of();
         try {
             conversation.onModel(model);
             conversation.onEffort(effort);
-            String owner = base.environment().getOrDefault(HireProcesses.VARIABLE, "");
+            // 2e W12: from here on the hire's lead can give it an instruction, which it takes between its turns
+            HireRegistry.shared().takesInstructions(owner);
             Set<String> told = new HashSet<>();
             String next = prompt;
             HiredBrain.Ceilings forTurn = ceilings;
@@ -406,6 +409,13 @@ public final class AcpBrainSession {
                 // 28h-bugfixes H30, his word 2026-12-05 (*"jawata is the agent"*): a hire that ends its turn while a command it started in the
                 // background still runs is not finished. It waits, its card says on what, and the command's end comes to it as its next turn.
                 while (!owner.isEmpty() && !conversation.lost()) {
+                    // 2e W12: an instruction of its lead comes first, whether it came while the hire worked or while it waits
+                    Optional<String> instruction = HireRegistry.shared().takeInstruction(owner);
+                    if (instruction.isPresent()) {
+                        conversation.turn(instruction.get(), List.of(), ceilings, onText, onToolUpdate, onThinking);
+                        turns.add(conversation.outcome());
+                        continue;
+                    }
                     Optional<org.jawata.mcp.tools.ShellJobs.Status> ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, 0);
                     if (ended.isEmpty()) {
                         List<String> running = org.jawata.mcp.tools.ShellJobs.shared().runningFor(owner);
@@ -413,11 +423,19 @@ public final class AcpBrainSession {
                             break;
                         }
                         try (HireRegistry.Busy waiting = HireRegistry.shared().waitingOn(owner, "background command " + String.join(", ", running))) {
-                            ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, JOB_WAIT_SLICE_MS);
+                            // the wait is asked in short pieces, so an instruction for the waiting hire is taken at once (2e W12)
+                            long until = System.currentTimeMillis() + JOB_WAIT_SLICE_MS;
+                            while (ended.isEmpty() && System.currentTimeMillis() < until && !conversation.lost()
+                                    && !HireRegistry.shared().hasInstruction(owner)
+                                    && !org.jawata.mcp.tools.ShellJobs.shared().runningFor(owner).isEmpty()) {
+                                ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, INSTRUCTION_LOOK_MS);
+                            }
                         }
                     }
                     if (ended.isPresent()) {
-                        conversation.turn(org.jawata.mcp.tools.ShellJobs.jobEndText(ended.get()), List.of(), ceilings, onText, onToolUpdate, onThinking);
+                        // 2e W12 (D13 item 6): the end of its command is no turn a hire may end its work in, so it is told to go on
+                        conversation.turn(org.jawata.mcp.tools.ShellJobs.jobEndText(ended.get()) + GO_ON, List.of(), ceilings, onText, onToolUpdate,
+                            onThinking);
                         turns.add(conversation.outcome());
                     }
                 }
@@ -433,13 +451,37 @@ public final class AcpBrainSession {
                     forTurn = ceilings.maxToolSteps() > 0
                         ? new HiredBrain.Ceilings(ceilings.wallClock(), ceilings.maxToolSteps() - turns.steps(), ceilings.maxCostUsd())
                         : ceilings;
+                } else {
+                    // 2e W12: the run is about to end. An instruction that came just now is still taken, and from the moment none waits no
+                    // further one is accepted for this hire, so none is accepted that no turn would read
+                    next = HireRegistry.shared().takeInstructionOrEnd(owner).orElse(null);
+                    forTurn = ceilings;
                 }
             }
         } finally {
             conversation.end();
+            unread = HireRegistry.shared().endInstructions(owner);
         }
-        return turns.asOne(conversation.outcome());
+        HiredBrain.Outcome whole = turns.asOne(conversation.outcome());
+        if (unread.isEmpty()) {
+            return whole;
+        }
+        // an instruction was accepted and the run ended without a turn for it (its brain was stopped or is gone): the run says so, since the
+        // lead that gave it was told it would be read
+        return turns.asOne(whole, Optional.of(whole.stoppedBy().map(stopped -> stopped + "; ").orElse("") + unread.size()
+            + " instruction(s) of its lead were accepted and no turn read them"), whole.exitCode());
     }
+
+    /**
+     * What a hire is told after the end of its background command (28h-bugfixes 2e W12, D13 item 6: a worker does not stop after one step):
+     * the end of a command is one step of its work, not the end of it.
+     */
+    static final String GO_ON = "\n\n[jawata] Go on with your work now: the end of this command is one step of it, not the end of your hire. Do what"
+        + " your brief still asks, and give your whole answer only when all of it is done. If you start another command in the background, end"
+        + " your turn again: its end comes back to you the same way.";
+
+    /** How long a hire that waits for its background command waits at a time before it looks whether its lead gave it an instruction (2e W12). */
+    static final long INSTRUCTION_LOOK_MS = 1_000;
 
     /**
      * What a hire's run still leaves open at the end of a turn (28h-bugfixes 2e W11).
