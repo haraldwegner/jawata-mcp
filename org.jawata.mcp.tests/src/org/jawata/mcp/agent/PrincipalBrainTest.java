@@ -774,6 +774,34 @@ class PrincipalBrainTest {
         }
     }
 
+    @Test
+    @DisplayName("2e W18: the person's own agent (the conversation, the side panel, the consult) says a failed answer in one sentence that names the program and its model, once: when the program answers its prompt with an error, and when its answer is only its own error line")
+    void aFailedAnswerOfThePersonsAgentIsSaidInPlainWords() {
+        Map<String, String> environment = new java.util.LinkedHashMap<>(fake.environment());
+        environment.put("FAKE_ACP_MODELS", "grok=grok-4.7,other=Other");
+        AcpBrainSession.Program onGrok = new AcpBrainSession.Program(fake.command(), environment, "cursor");
+        String sentence = org.jawata.mcp.execution.BrainFailure.ofError("RetriableError: [resource_exhausted] Error").orElseThrow()
+            .sentence("cursor", Optional.of("grok-4.7"));
+        // the program is named as the person reads it on the Seats page
+        String who = org.jawata.mcp.execution.BrainRoster.labelOf("cursor") + " (model grok-4.7) did not answer: ";
+        PrincipalBrain refusing = brain(Optional.of(onGrok));
+        PrincipalBrain writing = brain(Optional.of(onGrok));
+        try {
+            String refused = ask(refusing, "FAILERROR", new ArrayList<>());
+            String written = ask(writing, "FAILTEXT", new ArrayList<>());
+
+            assertAll(
+                () -> assertEquals(sentence, refused, "a prompt the program answered with an error is not said as the one sentence"),
+                () -> assertTrue(sentence.startsWith(who), "the sentence does not open with the program and its model: " + sentence),
+                () -> assertTrue(written.startsWith("Error: RetriableError: [resource_exhausted] Error\n\n" + who)
+                    && written.endsWith("The program's own words: \"Error: RetriableError: [resource_exhausted] Error\"."),
+                    "an answer that is only the program's error line is not followed by the sentence, once: " + written));
+        } finally {
+            refusing.close();
+            writing.close();
+        }
+    }
+
     /** The stand-in agent, offering two models and on the first (D54 (a)). */
     private AcpBrainSession.Program fakeWithModels() {
         Map<String, String> environment = new java.util.LinkedHashMap<>(fake.environment());

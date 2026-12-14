@@ -111,7 +111,10 @@ class TheWholeChainHiresThroughTheEngineTest {
                 // 2e W16: the second developer is hired in a folder of its own that is a git repository, and writes one document there
                 "env", Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_CHAIN_READ", "com.example.SearchPatterns",
                     "FAKE_ACP_CHAIN_CORRECTS", "developer", "FAKE_ACP_CHAIN_SECOND_CHECK", "second", "FAKE_ACP_CHAIN_JOB", "yes",
-                    "FAKE_ACP_CHAIN_BAD_BRIEFS", "com.example.SearchPatterns", "FAKE_ACP_CHAIN_SECOND_REPO", "second-repo"))));
+                    "FAKE_ACP_CHAIN_BAD_BRIEFS", "com.example.SearchPatterns", "FAKE_ACP_CHAIN_SECOND_REPO", "second-repo",
+                    // 2e W18: before it hires the developer, the chief engineer hires a senior developer whose program answers its prompt
+                    // with an error, in the words Cursor's agent gave for a request its provider refused
+                    "FAKE_ACP_CHAIN_FAILS", "senior-developer"))));
             // 2e W16: that folder, a repository with one committed file, so the engine can see what changes in it while the hire runs
             Path secondRepo = Files.createDirectory(dir.resolve("second-repo"));
             Files.writeString(secondRepo.resolve("README.md"), "the second developer's folder\n");
@@ -124,7 +127,8 @@ class TheWholeChainHiresThroughTheEngineTest {
                 + "| name | where | command | who | what it is for |\n|---|---|---|---|---|\n"
                 + "| one-test | . | `cargo test --lib <test name>` | worker | One test. |\n");
             java.util.concurrent.atomic.AtomicInteger askedOfTheSecond = new java.util.concurrent.atomic.AtomicInteger();
-            String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5";
+            String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5"
+                + ";senior-developer=claude-code/claude-sonnet-5";
             EngineSettings settings = key -> HireTool.BRAINS_SETTING.equals(key) ? Optional.of(brains)
                 : SettingKeys.SEATS_BRAINS.name().equals(key) ? Optional.of(choices) : Optional.empty();
 
@@ -254,6 +258,13 @@ class TheWholeChainHiresThroughTheEngineTest {
                 () -> assertNotNull(developer, "no developer's hire finished; " + seen),
                 () -> assertNotNull(second, "the chief engineer's second developer did not finish; " + seen),
                 () -> assertNotNull(correction, "THE CLAIM (2e W10): the chief engineer's correction started no run that continues the developer; " + seen));
+            // 2e W18: the chief engineer's senior developer, whose program answered its prompt with an error; what its lead reads of it, and the
+            // reasons its card in the Agent Control panel is made of (the card's "Ended because" joins them)
+            HireRegistry.Event failedWorker = finished.stream().filter(event -> "senior-developer".equals(event.seat())).findFirst().orElse(null);
+            assertNotNull(failedWorker, "the chief engineer's senior developer, whose program fails, did not finish; " + seen);
+            String reportOfTheFailed = org.jawata.mcp.execution.HireReport.of(failedWorker, List.of());
+            String cardOfTheFailed = String.join("; ", org.jawata.mcp.execution.HireOutcome.reasons(failedWorker.answer()));
+            String whoFailed = org.jawata.mcp.execution.BrainRoster.labelOf("claude-code") + " did not answer: its provider turned the request away";
             // 2e W16: the report of the second developer as its lead reads it
             String reportOfTheSecond = second == null ? "the second developer did not finish" : org.jawata.mcp.execution.HireReport.of(second, List.of());
             // 2e W11: what the stand-ins were told when the engine sent one of them back, a line each, opened by the session it was told in
@@ -329,6 +340,20 @@ class TheWholeChainHiresThroughTheEngineTest {
                 () -> assertTrue(refusedHires.stream().allMatch(event -> event.answer().path("error").asText().contains("the brief names what is not there")),
                     "a hire told as ended without a plan is not one of the three refused for its brief: "
                         + refusedHires.stream().map(event -> event.answer().path("error").asText()).toList()),
+                // 2e W18: an agent's failure reaches the person in plain words. The senior developer's program answered its prompt with
+                // "RetriableError: [resource_exhausted] Error". Its hire ended failed, and why is one sentence that names the program, says
+                // what the failure means and the ways out, and quotes the program: in the hire's answer, in the report its lead reads, and
+                // in the reasons its card shows
+                () -> assertTrue(failedWorker.answer().path("answer").asText().startsWith(whoFailed)
+                    && failedWorker.answer().path("answer").asText().contains("\"RetriableError: [resource_exhausted] Error\""),
+                    "THE CLAIM (2e W18): the answer of a hire whose program failed does not say who did not answer and why, with the program's own "
+                        + "words: " + failedWorker.answer().path("answer").asText() + "; " + seen),
+                () -> assertEquals("failed", org.jawata.mcp.execution.HireOutcome.stateOf(org.jawata.mcp.execution.HireOutcome.reasons(failedWorker.answer())),
+                    "a hire whose program failed did not end failed: " + failedWorker.answer()),
+                () -> assertTrue(reportOfTheFailed.contains(whoFailed) && reportOfTheFailed.contains("choose another agent for this role on the Seats page"),
+                    "the report a lead reads of a hire whose program failed does not carry the sentence with the ways out: " + reportOfTheFailed),
+                () -> assertTrue(cardOfTheFailed.contains(whoFailed) && cardOfTheFailed.contains("choose another agent for this role on the Seats page"),
+                    "the reasons the card of a hire whose program failed shows do not carry the sentence with the ways out: " + cardOfTheFailed),
                 // 2e W12: a worker does not stop after one step. The first developer started a command in the background through the engine's
                 // shell tool and ended its turn; the engine gave it the command's end as its next turn, and that turn told it to go on
                 () -> assertTrue(developer.answer().path("answer").asText().contains("CHAIN-JOB[started]"),

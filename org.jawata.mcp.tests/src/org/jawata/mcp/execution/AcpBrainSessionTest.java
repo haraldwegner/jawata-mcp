@@ -703,6 +703,49 @@ class AcpBrainSessionTest {
         assertTrue(outcome.text().contains("ended before it answered"), outcome.text());
     }
 
+    /** One hire of the stand-in agent running as Cursor's agent on the model grok-4.7, with what it streamed added to {@code streamed}. */
+    private HiredBrain.Outcome hireOnGrok(String prompt, List<String> streamed) throws Exception {
+        AcpBrainSession.Program cursor = new AcpBrainSession.Program(agent.command(),
+            Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_MODELS", "default=Default,grok=grok-4.7"), "cursor");
+        return AcpBrainSession.run(host, cursor, HireSite.in(dir), prompt, null, List.of(), Optional.empty(),
+            HiredBrain.Ceilings.of(Duration.ofSeconds(60)), streamed::add, null, update -> { }, "grok-4.7", null, AcpBrainSession.OwnTools.KEPT);
+    }
+
+    @Test
+    @DisplayName("2e W18: a prompt the program answers with an error is told in one sentence that names the program and the model, says what the failure means and the ways out, and quotes the program's own words; the run is stopped by it")
+    void aPromptAnsweredWithAnErrorIsSaidInPlainWords() throws Exception {
+        List<String> streamed = new java.util.ArrayList<>();
+        HiredBrain.Outcome outcome = hireOnGrok("FAILERROR", streamed);
+        String who = BrainRoster.labelOf("cursor") + " (model grok-4.7) did not answer";
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertTrue(outcome.text().startsWith(who), "the answer does not open with who did not answer: " + outcome.text()),
+            () -> assertTrue(outcome.text().contains("high load") && outcome.text().contains("usage limit"), "what the failure means is not said: " + outcome.text()),
+            () -> assertTrue(outcome.text().contains("Try again in a moment, choose another model, or choose another agent for this role on the Seats page."),
+                "the ways out are not given: " + outcome.text()),
+            () -> assertTrue(outcome.text().contains("\"RetriableError: [resource_exhausted] Error\""), "the program's own words are lost: " + outcome.text()),
+            () -> assertFalse(outcome.text().contains("ended before it answered"), "a program that said why it failed is told as one that only ended: " + outcome.text()),
+            () -> assertEquals(outcome.text(), outcome.stoppedBy().orElse("not stopped"), "the run does not say that this failure stopped it"),
+            () -> assertFalse(outcome.clean(), "a failed prompt is a clean run"),
+            () -> assertEquals(outcome.text(), String.join("", streamed).strip(), "a display that reads the stream is not told the sentence"));
+    }
+
+    @Test
+    @DisplayName("2e W18: an answer that is nothing but the program's own error line gets the same sentence after it, in the stream too, and stops the run; an answer that speaks about such a line is an answer")
+    void anAnswerThatIsOnlyTheProgramsErrorLineIsExplained() throws Exception {
+        List<String> streamed = new java.util.ArrayList<>();
+        HiredBrain.Outcome failed = hireOnGrok("FAILTEXT", streamed);
+        HiredBrain.Outcome quoting = hireOnGrok("QUOTEERROR", new java.util.ArrayList<>());
+        String sentence = BrainFailure.ofAnswer("Error: RetriableError: [resource_exhausted] Error").orElseThrow().sentence("cursor", Optional.of("grok-4.7"));
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals("Error: RetriableError: [resource_exhausted] Error\n\n" + sentence, failed.text(), "the error line is not followed by the sentence"),
+            () -> assertEquals(failed.text(), String.join("", streamed), "a display that reads the stream is not told the sentence"),
+            () -> assertEquals(sentence, failed.stoppedBy().orElse("not stopped"), "the run does not say that this failure stopped it"),
+            () -> assertTrue(quoting.stoppedBy().isEmpty() && quoting.clean(), "CONTROL: an answer that quotes an error line was read as a failure: " + quoting.stoppedBy()),
+            () -> assertFalse(quoting.text().contains("did not answer"), "CONTROL: an answer that quotes an error line got the sentence: " + quoting.text()));
+    }
+
     @Test
     @DisplayName("28h D57 (c): a hire runs on the model its seat names, by the name its session offers; a model it does not offer is refused")
     void aHireRunsOnTheModelItsSeatNames() throws Exception {

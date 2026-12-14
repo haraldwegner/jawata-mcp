@@ -809,6 +809,10 @@ public final class AcpBrainSession {
         private boolean hired;
         /** The latest name the program gave its own session (28hb-228); kept across the conversation's turns, unlike what a turn said. */
         private Optional<String> sessionName = Optional.empty();
+        /** The program this conversation runs, as a seat names it (28h-bugfixes 2e W18): a failure of its turn is told with it; empty for a program of no known brain. */
+        private String program = "";
+        /** The sentence that says why the turn failed, when the program answered its prompt with an error or wrote only its own error line (2e W18). */
+        private String failed;
 
         private Conversation(Process child, java.util.function.Predicate<String> allowed, HiredBrain.Ceilings ceilings, OwnTools ownTools) {
             this.ownTools = ownTools;
@@ -890,6 +894,7 @@ public final class AcpBrainSession {
             conversation.adapter = program.adapter();
             conversation.wire.adapter = conversation.adapter;
             conversation.hired = hired;
+            conversation.program = program.brain();
             conversation.arm(ceilings);
             try {
                 conversation.handshake(base, mcp, resume);
@@ -1214,6 +1219,7 @@ public final class AcpBrainSession {
             stoppedBy = null;
             answered = false;
             endedUnanswered = false;
+            failed = null;
             tokens = Optional.empty();
             if (sessionId == null) {
                 return;
@@ -1229,6 +1235,8 @@ public final class AcpBrainSession {
                 String id = sessionId;
                 // A new turn starts a new line, so a STEP line that opens it is not read as the end of the turn before (28h z85).
                 HireRegistry.shared().noteText("\n");
+                // 2e W18: an error an earlier request was answered with is not this prompt's; after the call the error is the prompt's own or none
+                wire.lastError = null;
                 JsonNode stop = wire.call(promptId++, "session/prompt", params -> {
                     params.put("sessionId", id);
                     ArrayNode blocks = params.putArray("prompt");
@@ -1334,7 +1342,20 @@ public final class AcpBrainSession {
             stoppedBy = wire.stoppedBy;
             answered = stop != null;
             endedUnanswered = stop == null && !reaped && stoppedBy == null;
-            if (endedUnanswered) {
+            // 28h-bugfixes 2e W18 (D13 item 7, row 28hb-250): a program's failure reaches the person in plain words. It comes as the error the
+            // prompt was answered with, or as an answer that is nothing but the program's own error line; either is told in one sentence
+            // that names the program and the model, says what it means and the ways out, and quotes the program. The sentence goes into
+            // what the turn said and into the stream, so a chat that shows the stream and a report that shows the answer both carry it.
+            Optional<BrainFailure> failure = endedUnanswered ? BrainFailure.ofError(wire.lastError == null ? "" : wire.lastError.path("message").asText(""))
+                : answered && stoppedBy == null ? BrainFailure.ofAnswer(said.toString()) : Optional.empty();
+            if (failure.isPresent()) {
+                failed = failure.get().sentence(program, currentModel().map(Model::name));
+                String added = (said.length() == 0 ? "" : "\n\n") + failed;
+                said.append(added);
+                if (wire.onText != null) {
+                    wire.onText.accept(added);
+                }
+            } else if (endedUnanswered) {
                 said.append(said.length() == 0 ? "" : "\n").append("(the brain ended before it answered the prompt)");
             }
         }
@@ -1385,7 +1406,8 @@ public final class AcpBrainSession {
                 exit = OptionalInt.of(0);
             }
             // 28h-bugfixes 1a M6: a brain that opened no session did no work, and without this its hire ended with no reason anywhere.
-            String why = stoppedBy;
+            // 2e W18: a turn the program failed is a stopped run, and the sentence that says so is why
+            String why = stoppedBy != null ? stoppedBy : failed;
             if (why == null && sessionId == null && !reaped) {
                 why = "The brain " + NOT_LOADED + "it did not open a session" + (refusal().isBlank() ? "" : ": " + refusal());
             }

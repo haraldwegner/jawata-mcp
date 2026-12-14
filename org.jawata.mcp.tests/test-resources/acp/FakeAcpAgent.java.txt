@@ -702,6 +702,16 @@ public class FakeAcpAgent {
                         + " command=" + badBrief(session, seats[0], chain.group(2), folder, "mvn test",
                             "INSTRUCTION 1\\nTOOL: shell\\nARGUMENTS: {\\\"command\\\": \\\"mvn test\\\", \\\"folder\\\": \\\"" + folder + "\\\"}\\n"));
                 }
+                // 2e W18: where the harness names a seat (FAKE_ACP_CHAIN_FAILS), the lead that hires the last of the chain first hires one
+                // worker of that seat whose program answers its prompt with an error, in the words Cursor's agent gave for a request its
+                // provider refused (FAILERROR). Its report comes to this lead like any other.
+                String fails = System.getenv("FAKE_ACP_CHAIN_FAILS");
+                if (worker && rest.isEmpty() && fails != null) {
+                    callEngine(session, "hire", "{\"seat\":\"" + fails + "\",\"seatFile\":\"" + chain.group(2)
+                        + "\",\"task\":\"a worker whose program fails\",\"brief\":\"FAILERROR\\n\\nINSTRUCTION 1\\nBUILD: nothing; the program fails\\n"
+                        + "TESTS: none; the stand-in writes nothing\\n\",\"workingDirectory\":\"" + chain.group(3)
+                        + "\",\"fresh\":true,\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}");
+                }
                 String arguments = "{\"seat\":\"" + seats[0] + "\",\"seatFile\":\"" + chain.group(2) + "\",\"task\":\"chain step " + seats[0]
                     + "\",\"brief\":\"" + brief + "\",\"workingDirectory\":\"" + chain.group(3)
                     + "\",\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}";
@@ -789,6 +799,16 @@ public class FakeAcpAgent {
             Thread.sleep(60_000);
         } else if (text.startsWith("DIE")) {
             System.exit(3);
+        } else if (text.contains("FAILERROR")) {
+            // 28h-bugfixes 2e W18: the prompt is answered with an error, in the words Cursor's agent gave for a request its provider refused
+            send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":-32603,\"message\":\"RetriableError: [resource_exhausted] Error\"}}");
+            return;
+        } else if (text.contains("FAILTEXT")) {
+            // 28h-bugfixes 2e W18: the same failure written as the whole answer of a turn that then ends as any other
+            chunk(session, "Error: RetriableError: [resource_exhausted] Error");
+        } else if (text.contains("QUOTEERROR")) {
+            // the control: an answer that speaks about such a line is an answer
+            chunk(session, "The log of the build holds this line:\nError: RetriableError: [resource_exhausted] Error");
         }
         // With a file "cost" in the state folder, each ordinary turn costs that much more, and the usage update carries the session's total so far,
         // as Claude's adapter reports cost (28h z165).
