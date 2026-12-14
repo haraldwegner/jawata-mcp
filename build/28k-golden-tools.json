@@ -914,6 +914,7 @@
       "stage_add",
       "status",
       "sprint_found",
+      "unowned_decisions",
       "mark",
       "unmark",
       "release_yes",
@@ -1007,6 +1008,10 @@
      "description": "stage_add: his quoted words, or finding ids, or 'from the plan'.",
      "type": "string"
     },
+    "plan": {
+     "description": "unowned_decisions: path of the plan, where no sprint is named or its record holds none.",
+     "type": "string"
+    },
     "precedentOverride": {
      "description": "One line why to call despite a surfaced past failure; logged.",
      "type": "string"
@@ -1067,8 +1072,12 @@
      },
      "type": "array"
     },
+    "spec": {
+     "description": "unowned_decisions: path of the spec, where no sprint is named or its record holds none.",
+     "type": "string"
+    },
     "sprint": {
-     "description": "stage_add: the sprint the stage enters.",
+     "description": "stage_add: the sprint the stage enters. unowned_decisions: the sprint whose spec and plan are read.",
      "type": "string"
     },
     "stages": {

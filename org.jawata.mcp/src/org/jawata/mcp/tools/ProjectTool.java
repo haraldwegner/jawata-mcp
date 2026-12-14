@@ -28,7 +28,7 @@ public class ProjectTool implements Tool {
     private static final List<String> HIS_COMMANDS = ProjectRecord.HIS_COMMANDS;
 
     private static final List<String> ACTIONS = java.util.stream.Stream.concat(
-        List.of("list", "add", "remove", "sprint_add", "stage_add", "status", "sprint_found").stream(), HIS_COMMANDS.stream()).toList();
+        List.of("list", "add", "remove", "sprint_add", "stage_add", "status", "sprint_found", "unowned_decisions").stream(), HIS_COMMANDS.stream()).toList();
 
     private final ListProjectsTool list;
     private final AddProjectTool add;
@@ -80,6 +80,8 @@ public class ProjectTool implements Tool {
             - stage_add  — enter a stage UNMARKED into a sprint. Needs: sprint, id, title, origin (his quoted words, finding ids, or
                            'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason.
             - status     — read the sprints, their stages and plans, the plans not attached, the file and push state. (no params)
+            - unowned_decisions — list the decisions of a sprint's spec (paragraphs that open with **D and a number) that no line of
+                           its plan names. Needs: sprint (its spec and plan are the record's), or spec and plan (two file paths).
             - sprint_found — enter a found sprint, unsigned. Needs: name. Optional: documents, stages, audits, signOffs, unread.
                            An audit's outcome is read from its file.
             - %s — his commands, given by the person on his channel
@@ -135,7 +137,9 @@ public class ProjectTool implements Tool {
                 "required", List.of("phase", "file"))));
         properties.put("unread", Map.of("type", "array", "items", Map.of("type", "string"), "description", "sprint_found: names of files in the sprint's folder that could not be read."));
         properties.put("startupDocument", Map.of("type", "string", "description", "sprint_add: path of the start-up document the sprint was cut from."));
-        properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters."));
+        properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters. unowned_decisions: the sprint whose spec and plan are read."));
+        properties.put("spec", Map.of("type", "string", "description", "unowned_decisions: path of the spec, where no sprint is named or its record holds none."));
+        properties.put("plan", Map.of("type", "string", "description", "unowned_decisions: path of the plan, where no sprint is named or its record holds none."));
         properties.put("id", Map.of("type", "string", "description", "stage_add: the stage's id; an id is used once."));
         properties.put("after", Map.of("type", "string", "description", "stage_add: id of the stage it enters after; empty puts it last."));
         properties.put("title", Map.of("type", "string", "description", "stage_add: the stage's title."));
@@ -172,9 +176,78 @@ public class ProjectTool implements Tool {
             case "stage_add"  -> stageAdd(arguments);
             case "status"     -> status();
             case "sprint_found" -> sprintFound(arguments);
+            case "unowned_decisions" -> unownedDecisions(arguments);
             default -> ToolResponse.invalidParameter("action",
                 "Unknown action '" + action + "'. Allowed: " + ACTIONS);
         };
+    }
+
+    /**
+     * unowned_decisions (28h-bugfixes 2e W17, D13 item 6: every signed decision has an owner in the plan before building starts): reads a
+     * sprint's spec and plan and lists the decisions of the spec no line of the plan names. The two files are the record's for the sprint
+     * named, or the two paths given. A file that cannot be read, and a spec in which no decision is found, are refused and said: "none
+     * unowned" from a file nobody read would pass for a plan that owns everything.
+     */
+    private ToolResponse unownedDecisions(JsonNode arguments) {
+        String sprintName = text(arguments, "sprint");
+        String spec = text(arguments, "spec");
+        String plan = text(arguments, "plan");
+        if (!sprintName.isEmpty() && (spec.isEmpty() || plan.isEmpty())) {
+            java.util.Optional<ProjectRecord.Sprint> sprint = record.sprint(sprintName);
+            if (sprint.isEmpty()) {
+                return ToolResponse.preconditionNotMet("The record holds no sprint '" + sprintName + "'; give its two files with spec and plan",
+                    "NO_SUCH_SPRINT");
+            }
+            ProjectRecord.Documents held = sprint.get().documents();
+            spec = spec.isEmpty() && held != null && held.spec() != null ? held.spec().strip() : spec;
+            plan = plan.isEmpty() && held != null && held.plan() != null ? held.plan().strip() : plan;
+        }
+        if (spec.isEmpty() || plan.isEmpty()) {
+            String missing = spec.isEmpty() ? "spec" : "plan";
+            return ToolResponse.invalidParameter(missing, "unowned_decisions reads a spec and a plan: name the sprint, whose two files are the record's,"
+                + " or give spec and plan, each the path of a file"
+                + (sprintName.isEmpty() ? "" : "; the record of sprint " + sprintName + " holds no " + missing));
+        }
+        String[] texts = new String[2];
+        for (int i = 0; i < 2; i++) {
+            String file = i == 0 ? spec : plan;
+            try {
+                texts[i] = java.nio.file.Files.readString(Path.of(file));
+            } catch (java.io.IOException | RuntimeException unread) {
+                return ToolResponse.preconditionNotMet("The " + (i == 0 ? "spec " : "plan ") + file + " could not be read (" + unread
+                    + "), so no decision was checked", "FILE_NOT_READ");
+            }
+        }
+        List<org.jawata.mcp.learn.DecisionOwners.Decision> decisions = org.jawata.mcp.learn.DecisionOwners.of(texts[0], texts[1]);
+        if (decisions.isEmpty()) {
+            return ToolResponse.preconditionNotMet("No decision was found in " + spec + ": a decision is a paragraph that opens with **D and a"
+                + " number, such as **D13; a spec that writes its decisions otherwise is not read by this action", "NO_DECISION_FOUND");
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<String> unowned = new ArrayList<>();
+        for (org.jawata.mcp.learn.DecisionOwners.Decision decision : decisions) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", decision.id());
+            row.put("title", decision.title());
+            row.put("specLine", decision.specLine());
+            row.put("owned", decision.owned());
+            row.put("named", decision.named());
+            row.put("planLines", decision.planLines());
+            rows.add(row);
+            if (!decision.owned()) {
+                unowned.add(decision.id());
+            }
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("spec", spec);
+        data.put("plan", plan);
+        data.put("decisions", rows);
+        data.put("unowned", unowned);
+        data.put("summary", unowned.isEmpty()
+            ? "every one of the " + decisions.size() + " decisions of the spec is named by a line of the plan"
+            : unowned.size() + " of " + decisions.size() + " decisions of the spec are named by no line of the plan: " + String.join(", ", unowned));
+        data.put("basis", "a decision is named when a line of the plan holds its id as a word; what the line says about it is not judged");
+        return ToolResponse.success(data);
     }
 
     private static String text(JsonNode arguments, String field) {
