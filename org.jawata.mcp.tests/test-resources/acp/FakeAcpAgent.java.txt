@@ -244,6 +244,31 @@ public class FakeAcpAgent {
         } else if (text.startsWith("[jawata] A command you started in the background has ended")) {
             // 28h-bugfixes H30: the engine gives a hire the end of its background command as a turn; it answers what it was told
             chunk(session, "saw the end of " + (text.contains("the-command-ended") ? "the command, with its output" : "a command"));
+        } else if ((halfDone || leafAnswers.containsKey(session)) && text.startsWith("[jawata] Your hire is not finished")) {
+            // 28h-bugfixes 2e W11: the engine sends a hire back, in its own session, for what its turn left open. Only a brain that was HALFDONE
+            // before, or was the last of the chain, answers it this way; any other answers it with nothing, as before. What it was told is
+            // kept, one line per turn, in $FAKE_ACP_STATE/sent-back.txt. With unmended.marker it answers as it did before. Otherwise it drops
+            // mended.marker (a test's check can pass from then on), reports one more edit (of the file named in $FAKE_ACP_STATE/mend-writes,
+            // which it then really writes) and gives its upward message whole. The last of the chain gives its own answer again, and says
+            // that it mended.
+            Files.writeString(state.resolve("sent-back.txt"), session + "|" + text + "\n",
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            if (leafAnswers.containsKey(session)) {
+                Files.writeString(state.resolve("mended.marker"), "mended");
+                chunk(session, leafAnswers.get(session) + " CHAIN-MENDED");
+            } else if (Files.exists(state.resolve("unmended.marker"))) {
+                chunk(session, HALF_UPWARD);
+            } else {
+                Files.writeString(state.resolve("mended.marker"), "mended");
+                halfDoneEdit(session, "d2", state.resolve("mend-writes"));
+                chunk(session, HALF_UPWARD + "\n**Cost:** no merge until it compiles.");
+            }
+        } else if (text.contains("HALFDONE")) {
+            // 28h-bugfixes 2e W11: a hire whose first answer leaves a check open: one edit (of the file named in $FAKE_ACP_STATE/first-writes,
+            // which it then really writes), and an upward message that names no cost
+            halfDone = true;
+            halfDoneEdit(session, "d1", state.resolve("first-writes"));
+            chunk(session, HALF_UPWARD);
         } else if (text.startsWith("SLOWSTREAM")) {
             // a turn longer than the five seconds a closed process is given to finish (28h-bugfixes 2a_2, audit)
             chunk(session, "first");
@@ -622,7 +647,9 @@ public class FakeAcpAgent {
                 // 2e W10: the last of the chain keeps a word in its session, as HIREREMEMBER does, so a correction that continues this session can
                 // give it back (HIRERECALL) and one that started a new session cannot
                 Files.writeString(memory, "the-word-of-" + System.getenv("JAWATA_HIRE_PLAN"));
-                chunk(session, "CHAIN-LEAF done CHAIN-CUT[" + cut.get(session) + "] CHAIN-MARK[" + System.getenv("JAWATA_HIRE_PLAN") + "]" + read);
+                // 2e W11: kept, so the last of the chain can give its whole answer again when the engine sends it back for an open check
+                leafAnswers.put(session, "CHAIN-LEAF done CHAIN-CUT[" + cut.get(session) + "] CHAIN-MARK[" + System.getenv("JAWATA_HIRE_PLAN") + "]" + read);
+                chunk(session, leafAnswers.get(session));
             } else {
                 chained.add(session);
                 chainPlaces.put(session, new String[] {chain.group(2), chain.group(3)});
@@ -660,9 +687,13 @@ public class FakeAcpAgent {
                 String instruction = "\\n\\nINSTRUCTION 1\\nBUILD: the last answer of the chain\\nTESTS: none; the stand-in writes nothing\\n";
                 if (!firstWorker.containsKey(session) && place != null) {
                     firstWorker.put(session, reported.group(2));
+                    // 2e W11: where the harness names a project (FAKE_ACP_CHAIN_SECOND_CHECK), the second worker's one check is the compile of
+                    // that project, which the harness lets fail until that worker has mended
+                    String checked = System.getenv("FAKE_ACP_CHAIN_SECOND_CHECK");
                     chunk(session, " CHAIN-SECOND " + callEngine(session, "hire", "{\"seat\":\"" + corrects + "\",\"seatFile\":\"" + place[0]
                         + "\",\"task\":\"a second " + corrects + "\",\"brief\":\"CHAINHIRE[|" + place[0] + "|" + place[1] + "]" + instruction
-                        + "\",\"workingDirectory\":\"" + place[1] + "\",\"fresh\":true,\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}"));
+                        + "\",\"workingDirectory\":\"" + place[1] + "\",\"fresh\":true,\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{"
+                        + (checked == null ? "" : "\"projectKey\":\"" + checked + "\"") + "}}]}"));
                 } else if (firstWorker.containsKey(session) && corrected.add(session)) {
                     chunk(session, " CHAIN-CORRECTED " + callEngine(session, "team", "{\"action\":\"instruct\",\"hireId\":\"" + firstWorker.get(session)
                         + "\",\"text\":\"HIRERECALL" + instruction + "\"}"));
@@ -718,6 +749,39 @@ public class FakeAcpAgent {
         // With a file "usage" in the state folder, each ordinary turn's answer carries it, as Claude's adapter answers a prompt (28h z142).
         Path usage = state.resolve("usage");
         reply(id, Files.exists(usage) ? "{\"stopReason\":\"end_turn\",\"usage\":" + Files.readString(usage).strip() + "}" : "{\"stopReason\":\"end_turn\"}");
+    }
+
+    /** Whether this brain was asked to be half done (28h-bugfixes 2e W11), so only such a brain mends when the engine sends it back. */
+    static boolean halfDone;
+
+    /** The answer each session of this brain gave as the last of the chain (28h-bugfixes 2e W11), which it gives again when it is sent back. */
+    static final Map<String, String> leafAnswers = new HashMap<>();
+
+    /** The upward message of a hire that is half done (28h-bugfixes 2e W11): its fact and its cause, and no cost. */
+    static final String HALF_UPWARD = "**Upward.**\n**Fact.** the build is red.\n**Cause:** the class does not compile.";
+
+    /**
+     * One edit of the brain's own editor, reported as pending and then completed (28h-bugfixes 2e W11). When the file {@code named} exists, its
+     * one line is the path of the file edited: the call carries it, and the file is really written.
+     */
+    static void halfDoneEdit(String session, String id, Path named) throws Exception {
+        String file = Files.exists(named) ? Files.readString(named).strip() : null;
+        if (file != null) {
+            Path target = Path.of(file);
+            if (target.getParent() != null) {
+                Files.createDirectories(target.getParent());
+            }
+            Files.writeString(target, "changed by the brain in call " + id + "\n");
+        }
+        send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+            + "\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"" + id + "\",\"title\":\"Edit\",\"kind\":\"edit\",\"status\":\"pending\",\"rawInput\":{}}}}");
+        if (file != null) {
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"" + id + "\",\"rawInput\":{\"file_path\":\""
+                + file.replace("\\", "\\\\") + "\"}}}}");
+        }
+        send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+            + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"" + id + "\",\"status\":\"completed\"}}}");
     }
 
     /** Five tool calls, each with a usage update that raises the cost. */

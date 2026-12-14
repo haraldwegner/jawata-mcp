@@ -368,6 +368,22 @@ public final class AcpBrainSession {
      */
     public static HiredBrain.Outcome run(HostProcesses host, Program program, HireSite base, String prompt, SelfEndpoint mcp,
             java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, Consumer<String> onText, Consumer<JsonNode> onToolUpdate, Consumer<JsonNode> onThinking, String model, String effort, OwnTools ownTools) throws IOException, InterruptedException {
+        return run(host, program, base, prompt, mcp, allowed, resume, ceilings, onText, onToolUpdate, onThinking, model, effort, ownTools,
+            soFar -> Optional.empty());
+    }
+
+    /**
+     * {@link #run} for a hire whose checks are asked at the end of each of its turns (28h-bugfixes 2e W11, D13 item 6): once a turn has ended and
+     * no background command of the hire still runs, {@code stillOpen} is asked with the run so far, and what it names is told to the same
+     * session as its next turn. Each thing is told once: one that was told before and is still open ends the run, and so does a brain that a
+     * ceiling or the clock stopped, or that is gone. The tool-step ceiling is counted over all the turns, as a lead's is. The outcome is the
+     * whole run's ({@link Turns}): the last turn's answer, with the tool steps, calls, time in tools and tokens of every turn.
+     *
+     * @param stillOpen what the run so far leaves open, asked at the end of a turn; empty when nothing is
+     */
+    public static HiredBrain.Outcome run(HostProcesses host, Program program, HireSite base, String prompt, SelfEndpoint mcp,
+            java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, Consumer<String> onText, Consumer<JsonNode> onToolUpdate, Consumer<JsonNode> onThinking, String model, String effort, OwnTools ownTools,
+            Function<HiredBrain.Outcome, Optional<StillOpen>> stillOpen) throws IOException, InterruptedException {
         Conversation conversation;
         try {
             // 28h-bugfixes 2e W5: this is a hire's session, so it is asked what a hire's is (no skill listing, no instruction files)
@@ -375,32 +391,109 @@ public final class AcpBrainSession {
         } catch (IOException e) {
             throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
         }
+        Turns turns = new Turns();
         try {
             conversation.onModel(model);
             conversation.onEffort(effort);
-            conversation.turn(prompt, List.of(), ceilings, onText, onToolUpdate, onThinking);
-            // 28h-bugfixes H30, his word 2026-12-05 (*"jawata is the agent"*): a hire that ends its turn while a command it started in the
-            // background still runs is not finished. It waits, its card says on what, and the command's end comes to it as its next turn.
             String owner = base.environment().getOrDefault(HireProcesses.VARIABLE, "");
-            while (!owner.isEmpty() && !conversation.lost()) {
-                Optional<org.jawata.mcp.tools.ShellJobs.Status> ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, 0);
-                if (ended.isEmpty()) {
-                    List<String> running = org.jawata.mcp.tools.ShellJobs.shared().runningFor(owner);
-                    if (running.isEmpty()) {
-                        break;
+            Set<String> told = new HashSet<>();
+            String next = prompt;
+            HiredBrain.Ceilings forTurn = ceilings;
+            while (next != null) {
+                conversation.turn(next, List.of(), forTurn, onText, onToolUpdate, onThinking);
+                turns.add(conversation.outcome());
+                next = null;
+                // 28h-bugfixes H30, his word 2026-12-05 (*"jawata is the agent"*): a hire that ends its turn while a command it started in the
+                // background still runs is not finished. It waits, its card says on what, and the command's end comes to it as its next turn.
+                while (!owner.isEmpty() && !conversation.lost()) {
+                    Optional<org.jawata.mcp.tools.ShellJobs.Status> ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, 0);
+                    if (ended.isEmpty()) {
+                        List<String> running = org.jawata.mcp.tools.ShellJobs.shared().runningFor(owner);
+                        if (running.isEmpty()) {
+                            break;
+                        }
+                        try (HireRegistry.Busy waiting = HireRegistry.shared().waitingOn(owner, "background command " + String.join(", ", running))) {
+                            ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, JOB_WAIT_SLICE_MS);
+                        }
                     }
-                    try (HireRegistry.Busy waiting = HireRegistry.shared().waitingOn(owner, "background command " + String.join(", ", running))) {
-                        ended = org.jawata.mcp.tools.ShellJobs.shared().nextUnseenEnd(owner, JOB_WAIT_SLICE_MS);
+                    if (ended.isPresent()) {
+                        conversation.turn(org.jawata.mcp.tools.ShellJobs.jobEndText(ended.get()), List.of(), ceilings, onText, onToolUpdate, onThinking);
+                        turns.add(conversation.outcome());
                     }
                 }
-                if (ended.isPresent()) {
-                    conversation.turn(org.jawata.mcp.tools.ShellJobs.jobEndText(ended.get()), List.of(), ceilings, onText, onToolUpdate, onThinking);
+                // 2e W11: the turn is over and nothing of the hire still runs, so what it leaves open is asked now, while its session can mend it
+                HiredBrain.Outcome last = conversation.outcome();
+                boolean stepsUsedUp = ceilings.maxToolSteps() > 0 && turns.steps() >= ceilings.maxToolSteps();
+                if (last.stoppedBy().isPresent() || last.timedOut() || conversation.lost() || stepsUsedUp) {
+                    break;
+                }
+                Optional<StillOpen> open = stillOpen.apply(turns.asOne(last));
+                if (open.isPresent() && told.add(open.get().what())) {
+                    next = open.get().told();
+                    forTurn = ceilings.maxToolSteps() > 0
+                        ? new HiredBrain.Ceilings(ceilings.wallClock(), ceilings.maxToolSteps() - turns.steps(), ceilings.maxCostUsd())
+                        : ceilings;
                 }
             }
         } finally {
             conversation.end();
         }
-        return conversation.outcome();
+        return turns.asOne(conversation.outcome());
+    }
+
+    /**
+     * What a hire's run still leaves open at the end of a turn (28h-bugfixes 2e W11).
+     *
+     * @param what the open thing, by a name that stays the same for as long as it stays open, so it is told once
+     * @param told what the hire's brain is told as its next turn
+     */
+    public record StillOpen(String what, String told) {
+    }
+
+    /**
+     * The turns of one run of a brain, summed (28h-bugfixes 2e W11). An outcome a conversation gives is one turn's; a run of several turns says
+     * what it did as a whole through this: the tool steps, tool names and calls of every turn in their order, the time spent in tools, and the
+     * tokens, which are absent once any turn reports none, since a partial sum would read as a cheaper run (28h z142).
+     */
+    static final class Turns {
+
+        private int steps;
+        private final List<String> names = new ArrayList<>();
+        private final List<ToolCall> calls = new ArrayList<>();
+        private long toolMillis;
+        private Optional<TokenUsage> tokens = Optional.empty();
+        private boolean any;
+
+        /** Counts one more turn into the run. */
+        void add(HiredBrain.Outcome turn) {
+            steps += turn.toolSteps();
+            names.addAll(turn.toolNames());
+            calls.addAll(turn.toolCalls());
+            toolMillis += turn.toolMillis();
+            Optional<TokenUsage> ofTurn = turn.tokens();
+            tokens = !any ? ofTurn : tokens.isPresent() && ofTurn.isPresent() ? Optional.of(tokens.get().plus(ofTurn.get())) : Optional.empty();
+            any = true;
+        }
+
+        /** The tool steps of all the turns so far. */
+        int steps() {
+            return steps;
+        }
+
+        /** The run as one outcome: what its last turn said and how that turn ended, with what every turn did. */
+        HiredBrain.Outcome asOne(HiredBrain.Outcome last) {
+            return asOne(last, last.stoppedBy(), last.exitCode());
+        }
+
+        /**
+         * The run as one outcome where the run itself says how it ended: a lead's run can end for a reason its last turn does not carry (an
+         * answer-only turn reached a ceiling, its brain died with reports unread), and then says so, with the exit that goes with it.
+         */
+        HiredBrain.Outcome asOne(HiredBrain.Outcome last, Optional<String> stoppedBy, java.util.OptionalInt exit) {
+            return new HiredBrain.Outcome(last.text(), last.costUsd(), steps, last.unreadableLines(), last.sawTerminalCost(), last.timedOut(),
+                exit, last.stderrTail(), stoppedBy, List.copyOf(names), Optional.empty(), tokens, List.copyOf(calls),
+                last.brainSessionId(), toolMillis);
+        }
     }
 
     /** How long a hire waits for its background command at a time before it looks again whether it was lost (28h-bugfixes H30). */
@@ -450,12 +543,9 @@ public final class AcpBrainSession {
             };
             conversation.turn(prompt, List.of(), ceilings, onText, toolUpdates, onThinking);
             HiredBrain.Outcome last = conversation.outcome();
-            int steps = last.toolSteps();
-            List<String> names = new ArrayList<>(last.toolNames());
-            List<ToolCall> calls = new ArrayList<>(last.toolCalls());
-            long toolMillis = last.toolMillis();
-            // 28h z142: summed over the turns, and absent once any turn reports none, since a partial sum would read as a cheaper run.
-            Optional<TokenUsage> spentTokens = last.tokens();
+            // the run's turns, summed: its tool steps, calls, time in tools and tokens (28h z142; 2e W11: the one sum a worker's run uses too)
+            Turns turns = new Turns();
+            turns.add(last);
             int passedWhenLastTold = -1;
             // Phase 1b H2 (section 5b): the steps of the plan the lead entered are bounded too, by the same rule in a form that fits them
             int planPassedWhenLastTold = -1;
@@ -472,7 +562,7 @@ public final class AcpBrainSession {
                 String next;
                 if (inbox.outstanding() > 0 || !inbox.isEmpty()) {
                     // the wait for the reports of the lead's hires, its upward message and the answer of the lead above are the phase's
-                    LeadWaitingPhase.Result waited = phase.await(last.text(), steps);
+                    LeadWaitingPhase.Result waited = phase.await(last.text(), turns.steps());
                     answerStopped = waited.answerStopped();
                     reports = waited.reports();
                     // a report that came for a brain that has died is never put into it: closing the inbox hands it up (28h-C27-18)
@@ -501,11 +591,11 @@ public final class AcpBrainSession {
                     next = open.get().told();
                 }
                 // Phase 1b H4: a question put to the lead while it worked is answered here, between its turns, in an answer-only turn of its own
-                answerStopped = answerQuestions(brain, inbox, ceilings, steps + stepsOf(answering), answering, onText, toolUpdates, onThinking);
+                answerStopped = answerQuestions(brain, inbox, ceilings, turns.steps() + stepsOf(answering), answering, onText, toolUpdates, onThinking);
                 if (answerStopped.isPresent() || conversation.lost()) {
                     break;
                 }
-                int used = steps + stepsOf(answering);
+                int used = turns.steps() + stepsOf(answering);
                 HiredBrain.Ceilings left = ceilings.maxToolSteps() > 0
                     ? new HiredBrain.Ceilings(ceilings.wallClock(), Math.max(1, ceilings.maxToolSteps() - used), ceilings.maxCostUsd())
                     : ceilings;
@@ -518,26 +608,14 @@ public final class AcpBrainSession {
                     inbox.delivered(reports);
                 }
                 last = conversation.outcome();
-                steps += last.toolSteps();
-                names.addAll(last.toolNames());
-                calls.addAll(last.toolCalls());
-                toolMillis += last.toolMillis();
-                Optional<TokenUsage> turnTokens = last.tokens();
-                spentTokens = spentTokens.isPresent() && turnTokens.isPresent()
-                    ? Optional.of(spentTokens.get().plus(turnTokens.get())) : Optional.empty();
+                turns.add(last);
             }
             // Phase 1b H4: a question still waiting when the lead's work is done is answered before it ends, unless something stopped it
             if (answerStopped.isEmpty() && last.stoppedBy().isEmpty() && !last.timedOut()) {
-                answerStopped = answerQuestions(conversation, inbox, ceilings, steps + stepsOf(answering), answering, onText, toolUpdates, onThinking);
+                answerStopped = answerQuestions(conversation, inbox, ceilings, turns.steps() + stepsOf(answering), answering, onText, toolUpdates, onThinking);
             }
-            for (HiredBrain.Outcome answer : answering) {
-                steps += answer.toolSteps();
-                names.addAll(answer.toolNames());
-                calls.addAll(answer.toolCalls());
-                toolMillis += answer.toolMillis();
-                Optional<TokenUsage> answerTokens = answer.tokens();
-                spentTokens = spentTokens.isPresent() && answerTokens.isPresent() ? Optional.of(spentTokens.get().plus(answerTokens.get())) : Optional.empty();
-            }
+            answering.forEach(turns::add);
+            int steps = turns.steps();
             Optional<String> stoppedBy = last.stoppedBy().isPresent() ? last.stoppedBy() : answerStopped;
             java.util.OptionalInt exit = last.exitCode();
             if (stoppedBy.isEmpty() && conversation.lost() && (inbox.outstanding() > 0 || inbox.hasUndelivered())) {
@@ -557,9 +635,7 @@ public final class AcpBrainSession {
             if (stoppedBy.isPresent() && !stillRunning.isEmpty()) {
                 stoppedBy = Optional.of(stoppedBy.get() + "; its hires still running, now yours: " + String.join(", ", stillRunning));
             }
-            return new HiredBrain.Outcome(last.text(), last.costUsd(), steps, last.unreadableLines(), last.sawTerminalCost(), last.timedOut(),
-                exit, last.stderrTail(), stoppedBy, List.copyOf(names), Optional.empty(), spentTokens, List.copyOf(calls),
-                last.brainSessionId(), toolMillis);
+            return turns.asOne(last, stoppedBy, exit);
         } finally {
             try {
                 if (conversation != null) {

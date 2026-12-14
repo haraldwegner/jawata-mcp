@@ -98,6 +98,57 @@ class AcpBrainSessionTest {
         assertFalse(seen.text().contains("saw the end"), "CONTROL: an end the hire had already read was given again: " + seen.text());
     }
 
+    /** A hire that is asked to be half done, run with the question of what its turn leaves open. */
+    private HiredBrain.Outcome halfDone(HiredBrain.Ceilings ceilings,
+            java.util.function.Function<HiredBrain.Outcome, Optional<AcpBrainSession.StillOpen>> stillOpen) throws Exception {
+        return AcpBrainSession.run(host, agent, HireSite.in(dir), "HALFDONE", null, tool -> false, Optional.empty(), ceilings, null, null,
+            update -> { }, null, null, AcpBrainSession.OwnTools.KEPT, stillOpen);
+    }
+
+    @Test
+    @DisplayName("2e W11: a hire whose turn leaves something open is told of it in its own session, once; the run's outcome holds the calls of both turns and the last turn's answer")
+    void aHireIsToldOnceOfWhatItsTurnLeavesOpenAndItsRunSumsItsTurns() throws Exception {
+        List<Integer> stepsWhenAsked = new java.util.ArrayList<>();
+        HiredBrain.Outcome mended = halfDone(HiredBrain.Ceilings.of(Duration.ofSeconds(60)), soFar -> {
+            stepsWhenAsked.add(soFar.toolSteps());
+            return Optional.of(new AcpBrainSession.StillOpen("the cost", "[jawata] Your hire is not finished: name the cost"));
+        });
+        List<String> told = Files.readAllLines(dir.resolve("sent-back.txt"));
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(1, told.size(), "a thing that stayed open was told more than once: " + told),
+            () -> assertTrue(told.get(0).startsWith(mended.brainSessionId().orElse("no session") + "|"), "told in another session: " + told),
+            () -> assertEquals(List.of(1, 2), stepsWhenAsked, "the question was not asked after each turn, with the run so far"),
+            () -> assertEquals(2, mended.toolSteps(), "the run's tool steps are not those of both turns"),
+            () -> assertEquals(2, mended.toolCalls().size(), "the run's calls are not those of both turns: " + mended.toolCalls()),
+            () -> assertTrue(mended.text().contains("**Cost:**"), "the run's answer is not the last turn's: " + mended.text()),
+            () -> assertTrue(mended.clean(), "a run that ended with something open is not a stopped run: " + mended.stoppedBy()));
+    }
+
+    @Test
+    @DisplayName("2e W11: a hire is sent back again for another thing its next turn leaves open, and no more once a thing it was told of is still open; a hire whose tool steps are used up is not asked")
+    void aHireIsSentBackForEachOtherOpenThingAndNotForOneAlreadyTold() throws Exception {
+        List<String> open = List.of("first", "second", "second", "third");
+        int[] asked = {0};
+        halfDone(HiredBrain.Ceilings.of(Duration.ofSeconds(60)), soFar -> {
+            String what = open.get(Math.min(asked[0]++, open.size() - 1));
+            return Optional.of(new AcpBrainSession.StillOpen(what, "[jawata] Your hire is not finished: " + what));
+        });
+        int toldInAll = Files.readAllLines(dir.resolve("sent-back.txt")).size();
+        Files.delete(dir.resolve("sent-back.txt"));
+        int[] askedWhenUsedUp = {0};
+        halfDone(new HiredBrain.Ceilings(Duration.ofSeconds(60), 1, null), soFar -> {
+            askedWhenUsedUp[0]++;
+            return Optional.of(new AcpBrainSession.StillOpen("anything", "[jawata] Your hire is not finished: anything"));
+        });
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(2, toldInAll, "told of the first and of the second thing, and not of the second again"),
+            () -> assertEquals(3, asked[0], "asked after each of the three turns, and no fourth turn came"),
+            () -> assertEquals(0, askedWhenUsedUp[0], "a hire that had used up its tool steps was asked what it leaves open"),
+            () -> assertFalse(Files.exists(dir.resolve("sent-back.txt")), "a hire that had used up its tool steps was sent back"));
+    }
+
     @Test
     @DisplayName("28h D57 (j): a brain whose own tools are withheld is asked, when its session opens, to disallow its editors and its shell")
     void aWithheldBrainIsAskedToDisallowItsOwnWriters() throws Exception {

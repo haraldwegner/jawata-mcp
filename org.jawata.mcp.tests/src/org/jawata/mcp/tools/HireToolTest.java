@@ -2721,7 +2721,7 @@ class HireToolTest {
     }
 
     @Test
-    @DisplayName("28h design step 9: a lead whose declared check fails gets another turn and the check is asked again before the hire ends; a worker gets no such turn")
+    @DisplayName("28h design step 9: a lead whose declared check fails gets another turn and the check is asked again before the hire ends; 2e W11: a hire that is no lead is sent back for it in the same way")
     void aLeadHireWithAFailingCheckGetsAnotherTurn() throws Exception {
         String brains = JSON.writeValueAsString(Map.of("claude-code", theStandInAcpProgram()));
         int[] asked = {0};
@@ -2755,8 +2755,9 @@ class HireToolTest {
         assertAll(
             () -> assertEquals(Boolean.TRUE, led.get("complete"), "the lead was not asked to finish what its check left open: " + led.get("gates")),
             () -> assertEquals(2, askedForTheLead, "asked once between its turns and once more after the second"),
-            () -> assertEquals(Boolean.FALSE, worked.get("complete"), "CONTROL: a worker's failed check was asked again"),
-            () -> assertEquals(1, asked[0]));
+            // 2e W11 (D13 item 6): until then a hire that is no lead got no such turn, and this line held that as the control
+            () -> assertEquals(Boolean.TRUE, worked.get("complete"), "a hire that is no lead was not sent back for the check its turn left open: " + worked.get("gates")),
+            () -> assertEquals(2, asked[0], "asked when its turn ended and once more after the turn it was sent back for"));
     }
 
     @Test

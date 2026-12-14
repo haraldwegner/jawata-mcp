@@ -99,10 +99,23 @@ public final class TestFirst {
             violations.add(heldWrite);
         }
         if (lastProduction >= 0 && !greenSinceLastProduction) {
-            violations.add("no passing run of the tests came after the last production change (call " + (lastProduction + 1) + " on "
-                + lastProductionFile + ")");
+            violations.add(NO_PASSING_RUN + " (call " + (lastProduction + 1) + " on " + lastProductionFile + ")");
         }
         return List.copyOf(violations);
+    }
+
+    /** How the one violation opens that a run of the tests still mends: the order is right so far, and only the passing run is missing. */
+    static final String NO_PASSING_RUN = "no passing run of the tests came after the last production change";
+
+    /**
+     * Whether the one thing wrong with a worker's order is that no passing run came after its last production change (28h-bugfixes 2e W11):
+     * that is mended by running the tests, so a worker is sent back for it. Every other violation is about calls already made, in an order no
+     * later call changes.
+     *
+     * @param violations what {@link #violations} found
+     */
+    public static boolean lacksOnlyAPassingRun(List<String> violations) {
+        return violations.size() == 1 && violations.get(0).startsWith(NO_PASSING_RUN);
     }
 
     /**

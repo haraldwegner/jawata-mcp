@@ -141,6 +141,21 @@ class TestFirstTest {
     }
 
     @Test
+    @DisplayName("2e W11: only a missing passing run after the last production change is what a run of the tests still mends; a write before the red, alone or beside it, is not")
+    void onlyTheMissingPassingRunIsMendedByARun() {
+        List<String> onlyTheRun = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION)), List.of(Run.RED), null, path -> java.util.Optional.empty(), command -> false);
+        List<String> beforeTheRed = TestFirst.violations(List.of(edit(PRODUCTION), write(TEST), runTests(), runTests()), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);
+        List<String> both = TestFirst.violations(List.of(edit(PRODUCTION)), List.of(), null, path -> java.util.Optional.empty(), command -> false);
+
+        assertAll(
+            () -> assertTrue(TestFirst.lacksOnlyAPassingRun(onlyTheRun), "the missing passing run alone was not read as mendable: " + onlyTheRun),
+            () -> assertFalse(TestFirst.lacksOnlyAPassingRun(beforeTheRed), "a write before the red was read as mendable by a run: " + beforeTheRed),
+            () -> assertEquals(2, both.size(), "CONTROL: a lone production write breaks the order twice: " + both),
+            () -> assertFalse(TestFirst.lacksOnlyAPassingRun(both), "a write before the red beside the missing run was read as mendable: " + both),
+            () -> assertFalse(TestFirst.lacksOnlyAPassingRun(List.of()), "a right order was read as lacking a run"));
+    }
+
+    @Test
     @DisplayName("a passing run that came before the last production change does not count for it")
     void aGreenBeforeTheLastChangeDoesNotCount() {
         List<String> violations = TestFirst.violations(List.of(write(TEST), runTests(), edit(PRODUCTION), runTests(), edit(PRODUCTION)), List.of(Run.RED, Run.GREEN), null, path -> java.util.Optional.empty(), command -> false);

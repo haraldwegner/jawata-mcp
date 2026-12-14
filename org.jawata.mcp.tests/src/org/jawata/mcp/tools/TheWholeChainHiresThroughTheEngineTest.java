@@ -104,8 +104,10 @@ class TheWholeChainHiresThroughTheEngineTest {
                 "command", List.of(java, dir.resolve("FakeAcpAgent.java").toString()),
                 // 2e W8: the last of the chain asks the engine for the whole source of this type of the loaded fixture project
                 // 2e W10: the lead that reads a developer's report corrects that developer's work once, through team instruct
+                // 2e W11: that lead's second developer is given one check, the compile of the project "second", which fails until it has mended
                 "env", Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_CHAIN_READ", "com.example.SearchPatterns",
-                    "FAKE_ACP_CHAIN_CORRECTS", "developer"))));
+                    "FAKE_ACP_CHAIN_CORRECTS", "developer", "FAKE_ACP_CHAIN_SECOND_CHECK", "second"))));
+            java.util.concurrent.atomic.AtomicInteger askedOfTheSecond = new java.util.concurrent.atomic.AtomicInteger();
             String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5";
             EngineSettings settings = key -> HireTool.BRAINS_SETTING.equals(key) ? Optional.of(brains)
                 : SettingKeys.SEATS_BRAINS.name().equals(key) ? Optional.of(choices) : Optional.empty();
@@ -121,7 +123,7 @@ class TheWholeChainHiresThroughTheEngineTest {
 
                 @Override
                 public String getDescription() {
-                    return "the one check each hire of the chain declares; it answers clean";
+                    return "the one check each hire of the chain declares; it answers clean, but for the project \"second\" only once the hire has mended";
                 }
 
                 @Override
@@ -131,6 +133,11 @@ class TheWholeChainHiresThroughTheEngineTest {
 
                 @Override
                 public ToolResponse execute(JsonNode arguments) {
+                    // 2e W11: the second developer's check is red until that developer, sent back for it, has dropped its marker
+                    if (arguments != null && "second".equals(arguments.path("projectKey").asText())) {
+                        askedOfTheSecond.incrementAndGet();
+                        return ToolResponse.success(Map.of("errorCount", Files.exists(dir.resolve("mended.marker")) ? 0 : 1));
+                    }
                     return ToolResponse.success(Map.of("errorCount", 0));
                 }
             });
@@ -218,6 +225,8 @@ class TheWholeChainHiresThroughTheEngineTest {
                 () -> assertNotNull(developer, "no developer's hire finished; " + seen),
                 () -> assertNotNull(second, "the chief engineer's second developer did not finish; " + seen),
                 () -> assertNotNull(correction, "THE CLAIM (2e W10): the chief engineer's correction started no run that continues the developer; " + seen));
+            // 2e W11: what the stand-ins were told when the engine sent one of them back, a line each, opened by the session it was told in
+            List<String> sentBack = Files.exists(dir.resolve("sent-back.txt")) ? Files.readAllLines(dir.resolve("sent-back.txt")) : List.of();
             List<String> ledger = plans.view().stream().map(plan -> plan.id().value()).toList();
             List<String> chain = List.of("developer", "developer", "developer", "chief-engineer", "pm");
             List<String> endedInOrder = finished.stream().map(HireRegistry.Event::seat).filter(chain::contains).toList();
@@ -261,6 +270,19 @@ class TheWholeChainHiresThroughTheEngineTest {
                     "CONTROL: the second developer ran in the first one's session, so the seat's last session and the corrected one are the same "
                         + "and this test cannot tell them apart; " + seen),
                 () -> assertEquals(developer.planId(), correction.answer().path("continues").asText(), "the correction's answer does not name the hire it continues; " + seen),
+                // 2e W11: a failed check sends the same hire back before it ends. The second developer's one check failed when its first turn
+                // ended; the engine told that same session which check, it mended, and its hire ended passed with the answer it then gave
+                () -> assertEquals(1, sentBack.size(), "THE CLAIM (2e W11): the second developer, whose check failed at the end of its turn, was not "
+                    + "sent back once: " + sentBack + "; " + seen),
+                () -> assertTrue(String.join("\n", sentBack).startsWith(second.answer().path("brainSessionId").asText("no session") + "|"),
+                    "the hire sent back is not the second developer in its own session: " + sentBack + "; " + seen),
+                () -> assertTrue(String.join("\n", sentBack).contains("check 1 of 1 (compile_workspace)"),
+                    "the second developer was not told which check did not pass: " + sentBack),
+                () -> assertTrue(second.answer().path("complete").asBoolean(false), "the second developer's hire did not end passed after it mended; " + seen),
+                () -> assertTrue(second.answer().path("answer").asText().contains("CHAIN-LEAF done")
+                    && second.answer().path("answer").asText().contains("CHAIN-MENDED"),
+                    "the second developer's report is not the whole answer it gave after it was sent back; " + seen),
+                () -> assertEquals(2, askedOfTheSecond.get(), "the second developer's check is asked when its first turn ends and once after it mended"),
                 // the chief engineer's last turn reads the report of the correction, which it got only by reading the first report and correcting it
                 () -> assertTrue(chief.answer().path("answer").asText().contains("report read: Hire: " + correction.name() + " · developer ("
                     + correction.planId() + ")"), "the report of the corrected developer did not arrive at the chief engineer; " + seen),

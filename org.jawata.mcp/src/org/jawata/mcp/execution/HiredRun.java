@@ -642,23 +642,136 @@ public final class HiredRun {
             if (step.index() <= done) {
                 continue;
             }
-            GateOutcome gate = UpwardMessageGate.STEP.equals(step.tool())
-                ? new GateOutcome(step.tool(), step.gateArguments(), UpwardMessageGate.refusals(answer).size(), true)
-                : FiguresFromFileGate.STEP.equals(step.tool())
-                ? new GateOutcome(step.tool(), step.gateArguments(), FiguresFromFileGate.refusals(answer).size(), true)
-                : declaredGates.run(step);
+            List<String> refused = new ArrayList<>();
+            GateOutcome gate = asked(step, answer, declaredGates, refused);
             PlanLedger.Advance advance = plans.advanceIfGatePassed(plan, gate);
             // C1b round 2: the lead's facts say how its last declared check came out while it still works
             HireRegistry.shared().noteCheck(plan.value(), step.index() + 1, planned.size(), step.tool(), advance.advanced(),
                 advance.advanced() ? "" : advance.refusedBecause());
             if (!advance.advanced()) {
+                // 2e W11: the hire is told what an answer check refused, and the failing tests a test check named, so it can mend them
+                String named = !refused.isEmpty() ? ": " + String.join("; ", refused)
+                    : gate.failures() == null || gate.failures().isBlank() ? "" : ": " + gate.failures().strip().replace("\n", "; ");
                 return Optional.of(new AcpBrainSession.OpenCheck(advance.currentStep() + 1, "[jawata] Your hire is not finished: its declared check "
-                    + (step.index() + 1) + " of " + planned.size() + " (" + step.tool() + ") did not pass: " + advance.refusedBecause()
-                    + ". Finish that work, hiring for it as your seat says, and answer again."));
+                    + (step.index() + 1) + " of " + planned.size() + " (" + step.tool() + ") did not pass: " + advance.refusedBecause() + named
+                    + (lead ? ". Finish that work, hiring for it as your seat says, and answer again." : ". Finish that work" + ANSWER_AGAIN)));
             }
         }
         // every declared check has passed: what is left open is the plan the lead entered, which the lead's own plan id owns (28h Stage 28 (i), M3)
-        return PlanStandingSendBack.of(plans, HireRegistry.shared(), plan.value());
+        return lead ? PlanStandingSendBack.of(plans, HireRegistry.shared(), plan.value()) : Optional.empty();
+    }
+
+    /** How a hire that is no lead is told to end the turn it is sent back for (2e W11): its last turn's answer is its report, so it gives it whole. */
+    private static final String ANSWER_AGAIN = ", then give your whole answer again: it replaces the one before.";
+
+    /**
+     * One open step's check, asked now (28h-bugfixes 2e W11: the end of a turn and the end of a hire ask it here, so they cannot differ): an
+     * answer check reads the seat's answer and adds what it refuses to {@code refused}; any other is the hirer's declared check, run.
+     */
+    private static GateOutcome asked(GatedStep step, String answer, GateRunner declaredGates, List<String> refused) {
+        boolean upward = UpwardMessageGate.STEP.equals(step.tool());
+        if (upward || FiguresFromFileGate.STEP.equals(step.tool())) {
+            List<String> refusals = upward ? UpwardMessageGate.refusals(answer) : FiguresFromFileGate.refusals(answer);
+            refused.addAll(refusals);
+            return new GateOutcome(step.tool(), step.gateArguments(), refusals.size(), true);
+        }
+        return declaredGates.run(step);
+    }
+
+    /**
+     * What stands against a run's work whatever its checks say (28h-bugfixes 2e W11).
+     *
+     * @param reason why no check run afterwards proves the step, as the hire's record says it
+     * @param what   the rule, by a name that stays the same while it stands, so the hire is told of it once
+     * @param told   what the hire is told when a further turn of its session can mend it; null when none can, because the record of its calls
+     *               already decides it or there is no brain left to tell
+     */
+    private record Against(String reason, String what, String told) {
+    }
+
+    /**
+     * The first rule that stands against a run's work, in the order they are asked: the brain was stopped, a worker changed nothing although
+     * asked, a worker wrote outside its claims, a worker did not build test first. While one stands, no check run over the tree proves a step:
+     * the first step still open fails, and no check is asked for it. Empty when none stands. The end of a turn and the end of a hire both ask
+     * here (28h-bugfixes 2e W11), so a check asked at the end of a turn cannot pass a step one of these rules is there to fail.
+     *
+     * @param folder   the folder the hire runs in, from which a relative path in its calls is read
+     * @param outcome  the run so far, or the whole run once it has ended
+     * @param changed  what the census sees of the tree now
+     * @param testRuns what the worker's test runs showed so far
+     */
+    private Optional<Against> againstTheWork(PlanId plan, String brief, Path folder, HiredBrain.Outcome outcome, TreeAttribution.Attribution changed,
+            List<TestFirst.Run> testRuns) {
+        if (outcome.timedOut() || outcome.stoppedBy().isPresent()) {
+            // D57 (l): a brain a ceiling stopped did not finish its work, so no check run over what it left proves the step: the first
+            // step still open fails here, and the plan stops. Seen live 2026-11-16: a run stopped at $3.70 over a $2.00 ceiling, having
+            // changed nothing, was closed "3 of 3 passed" because its checks ran over the unchanged tree.
+            return Optional.of(new Against("the brain was stopped before it finished ("
+                + outcome.stoppedBy().orElse("its wall-clock ceiling") + "), so no check run afterwards proves this step", "stopped", null));
+        }
+        if (!worker) {
+            return Optional.empty();
+        }
+        if (asksForAChange(plan, brief)
+                && nothingDoneAlthoughAsked(changed, writtenByPlan.apply(plan.value()), claimsOfPlan.apply(plan.value()), brief)) {
+            // 28h Stage 27 (l): a worker whose brief carries instructions and whose tree is unchanged when it ends has not done its work, so
+            // no check run over that tree proves the step: the first step still open fails here, and the plan stops. A tree the census could
+            // not see (no repository) is not this case. 2e W11: the worker can still do the work, so at the end of a turn it is told.
+            int instructions = Instructions.parse(brief).size();
+            return Optional.of(new Against("the worker finished and changed nothing in its tree although its brief carries "
+                + instructions + " instruction(s), so no check run afterwards proves this step", "nothing changed",
+                "you ended your turn and changed nothing in your tree although your brief carries " + instructions
+                    + " instruction(s). Do what they ask"));
+        }
+        // 28h-bugfixes H27 (d): a worker writes only inside its claims. A brain may write with its own editor without asking (Claude's adapter
+        // does), so the permission check cannot be the only one: the editor calls it made are read here and held to its claims.
+        List<String> outsideClaims = writesOutsideTheClaims(plan.value(), outcome.toolCalls(), folder);
+        if (!outsideClaims.isEmpty()) {
+            return Optional.of(new Against("the worker wrote outside the files it claimed (" + String.join("; ", outsideClaims)
+                + "), so no check run afterwards proves this step", "outside its claims", null));
+        }
+        List<String> notTestFirst = notBuiltTestFirst(plan, brief, folder, outcome, changed, testRuns);
+        if (!notTestFirst.isEmpty()) {
+            // 28h Stage 27 (z5): new behaviour is built test first. A worker whose own record shows production code before a test was seen
+            // failing, or no passing run after it, has not built what its BUILD instruction asked for the way it asked, so no check run
+            // afterwards proves this step: the first step still open fails here, and the plan stops. 2e W11: only the missing passing run
+            // is mended by a further turn; the rest is the order of calls already made.
+            return Optional.of(new Against("the worker did not build the new behaviour test first (" + String.join("; ", notTestFirst)
+                + "), so no check run afterwards proves this step", "no passing run",
+                TestFirst.lacksOnlyAPassingRun(notTestFirst) ? notTestFirst.get(0) + ". Run the tests of what you changed" : null));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * What is wrong with the order in which a worker built new behaviour (28h Stage 27 (z5)): what its own calls and its test runs show, and
+     * the files it changed by a write that order cannot read (28h-C27-22). Empty for a hire that is no worker, for a brief with no BUILD
+     * instruction, and for a worker that built test first.
+     */
+    private List<String> notBuiltTestFirst(PlanId plan, String brief, Path folder, HiredBrain.Outcome outcome, TreeAttribution.Attribution changed,
+            List<TestFirst.Run> testRuns) {
+        if (!worker || Instructions.builds(brief).isEmpty()) {
+            return List.of();
+        }
+        List<String> found = new ArrayList<>(TestFirst.violations(outcome.toolCalls(), testRuns, folder, testByModel, testCommandRecognizer));
+        found.addAll(unseenWritesOf(plan.value(), outcome.toolCalls(), changed.changed(), folder, changesCodeOf, testByModel));
+        return found;
+    }
+
+    /**
+     * 28h-bugfixes 2e W11 (D13 item 6): what a hire that is no lead still leaves open at the end of a turn, asked while its session can mend
+     * it. The rules that stand against the work come first, as at the end of the hire, and the hire is told of one only when a further turn can
+     * mend it. Otherwise its open checks are asked in order, and the first that does not pass is what it is told.
+     */
+    private Optional<AcpBrainSession.StillOpen> stillOpen(PlanId plan, GateRunner declaredGates, List<GatedStep> planned, String brief, Path folder,
+            HiredBrain.Outcome soFar, TreeAttribution.Attribution changed, List<TestFirst.Run> testRuns) {
+        Optional<Against> against = againstTheWork(plan, brief, folder, soFar, changed, testRuns);
+        if (against.isPresent()) {
+            return against.filter(rule -> rule.told() != null)
+                .map(rule -> new AcpBrainSession.StillOpen(rule.what(), "[jawata] Your hire is not finished: " + rule.told() + ANSWER_AGAIN));
+        }
+        return openCheck(plan, declaredGates, planned, soFar.text())
+            .map(open -> new AcpBrainSession.StillOpen("check " + (open.passed() + 1), open.told()));
     }
 
     private Proposal conduct(BrainDialect dialect, HireSite base, String brief, List<String> tools,
@@ -680,6 +793,17 @@ public final class HiredRun {
         // ACL4 as amended 2026-11-20 (his rulings): while the brain works its session sees the whole workspace, the union of the editor
         // windows' folders and the Java projects' folders, whatever folder it was hired in, so no binding to that folder is kept.
         final long brainStartedMs = System.currentTimeMillis();
+        // What the census sees of the tree, asked at the end of each turn of a hire that is no lead (2e W11) and once more when the brain ended
+        java.util.function.Supplier<TreeAttribution.Attribution> treeNow = () -> census == null
+            ? new TreeAttribution.Attribution(java.util.Optional.empty(),
+                "NOT ATTRIBUTABLE: this hire named no working directory, so there was no tree to"
+                    + " census. A hire issued through the `hire` tool always names one.")
+            : census.after();
+        // 28h Stage 27 (z5): what the worker's test runs showed is taken whatever the brief, so the store never keeps a hire's runs; a worker
+        // briefed with a BUILD instruction is held to writing the test first and seeing it fail. 2e W11: taken at the end of each turn too,
+        // and kept here in their order, since taking them empties the store.
+        List<TestFirst.Run> testRuns = new ArrayList<>();
+        Path folder = base.workingDirectory();
         HiredBrain.Outcome outcome = acp.isEmpty()
             ? HiredBrain.hire(host, dialect, base, brief, tools, ceilings)
             : lead
@@ -688,20 +812,22 @@ public final class HiredRun {
                     answer -> openCheck(plan, declaredGates, planned, answer), effort)
                 // the permission answer asks the plan's allowance, the one answer the tool list and the call check also read (28hb B2); an ended
                 // plan has none, and then nothing is listed
+                // 2e W11: what a turn leaves open is asked when the turn ends, and the same session is sent back to mend it
                 : AcpBrainSession.run(host, acp.get(), base, brief, self == null ? null : self.forSession(plan.value()),
                     answeredByTheAllowanceOf(plans, plan.value()),
-                    resume, ceilings, null, live, update -> { }, model, effort, ownToolsFor(editsCode));
+                    resume, ceilings, null, live, update -> { }, model, effort, ownToolsFor(editsCode),
+                    soFar -> {
+                        testRuns.addAll(testRunsOf.apply(plan.value()));
+                        return stillOpen(plan, declaredGates, planned, brief, folder, soFar, treeNow.get(), testRuns);
+                    });
 
         final long brainRanMs = System.currentTimeMillis() - brainStartedMs;
 
         // Taken immediately, before the gates run. A gate is a jawata tool and may legitimately
         // rewrite files itself, and folding its edits into the BRAIN's attribution would blame the
-        // brain for a cleanup the plan asked for.
-        TreeAttribution.Attribution changed = census == null
-            ? new TreeAttribution.Attribution(java.util.Optional.empty(),
-                "NOT ATTRIBUTABLE: this hire named no working directory, so there was no tree to"
-                    + " census. A hire issued through the `hire` tool always names one.")
-            : census.after();
+        // brain for a cleanup the plan asked for. (A check asked while the brain worked, S12, or at the end of one of its turns, 2e W11,
+        // ran before this, so what such a check rewrote is counted to the brain.)
+        TreeAttribution.Attribution changed = treeNow.get();
 
         // THE GATES RUN, and the LEDGER rules on each. Stopping at the first
         // refusal is deliberate: a plan's steps are ordered, so a step whose gate
@@ -711,17 +837,13 @@ public final class HiredRun {
         // holds how far the plan got: the loop resumes after that step, so none runs twice.
         List<GateOutcome> ran = new ArrayList<>(plans.passedOutcomes(plan));
         List<String> answerRefusals = new ArrayList<>();
-        // 28h Stage 27 (z5): what the worker's test runs showed is taken whatever the brief, so the store never keeps a hire's runs; a worker
-        // briefed with a BUILD instruction is held to writing the test first and seeing it fail.
-        List<TestFirst.Run> testRuns = testRunsOf.apply(plan.value());
-        List<String> notTestFirst = new ArrayList<>();
-        if (worker && !Instructions.builds(brief).isEmpty()) {
-            notTestFirst.addAll(TestFirst.violations(outcome.toolCalls(), testRuns, base.workingDirectory(), testByModel, testCommandRecognizer));
-            notTestFirst.addAll(unseenWritesOf(plan.value(), outcome.toolCalls(), changed.changed(), base.workingDirectory(), changesCodeOf, testByModel));
-        }
-        // 28h-bugfixes H27 (d): a worker writes only inside its claims. A brain may write with its own editor without asking (Claude's adapter
-        // does), so the permission check cannot be the only one: the editor calls it made are read here and held to its claims.
-        List<String> outsideClaims = worker ? writesOutsideTheClaims(plan.value(), outcome.toolCalls(), base.workingDirectory()) : List.of();
+        testRuns.addAll(testRunsOf.apply(plan.value()));
+        // What stands against the work whatever its checks say (the brain was stopped, a worker changed nothing, wrote outside its claims, or
+        // did not build test first) fails the first step still open, and no check is asked for it. 2e W11: asked by the one method the end
+        // of a turn asks too, over the whole run.
+        Optional<Against> against = againstTheWork(plan, brief, folder, outcome, changed, testRuns);
+        // what the proposal carries of the order, whichever rule failed the step
+        List<String> notTestFirst = notBuiltTestFirst(plan, brief, folder, outcome, changed, testRuns);
         int alreadyPassed = plans.currentStep(plan).orElse(-1);
         PlanLedger.Advance last = alreadyPassed >= 0 ? new PlanLedger.Advance(true, alreadyPassed, null) : null;
         for (GatedStep step : planned) {
@@ -729,46 +851,11 @@ public final class HiredRun {
                 continue;
             }
             GateOutcome gate;
-            if (outcome.timedOut() || outcome.stoppedBy().isPresent()) {
-                // D57 (l): a brain a ceiling stopped did not finish its work, so no check run over what it left proves the step: the first
-                // step still open fails here, and the plan stops. Seen live 2026-11-16: a run stopped at $3.70 over a $2.00 ceiling, having
-                // changed nothing, was closed "3 of 3 passed" because its checks ran over the unchanged tree.
-                String stopped = "the brain was stopped before it finished ("
-                    + outcome.stoppedBy().orElse("its wall-clock ceiling") + "), so no check run afterwards proves this step";
-                answerRefusals.add(stopped);
-                gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, stopped);
-            } else if (worker && asksForAChange(plan, brief)
-                    && nothingDoneAlthoughAsked(changed, writtenByPlan.apply(plan.value()), claimsOfPlan.apply(plan.value()), brief)) {
-                // 28h Stage 27 (l): a worker whose brief carries instructions and whose tree is unchanged when it ends has not done its work, so
-                // no check run over that tree proves the step: the first step still open fails here, and the plan stops. A tree the census could
-                // not see (no repository) is not this case.
-                String nothing = "the worker finished and changed nothing in its tree although its brief carries "
-                    + Instructions.parse(brief).size() + " instruction(s), so no check run afterwards proves this step";
-                answerRefusals.add(nothing);
-                gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, nothing);
-            } else if (!outsideClaims.isEmpty()) {
-                String outside = "the worker wrote outside the files it claimed (" + String.join("; ", outsideClaims)
-                    + "), so no check run afterwards proves this step";
-                answerRefusals.add(outside);
-                gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, outside);
-            } else if (!notTestFirst.isEmpty()) {
-                // 28h Stage 27 (z5): new behaviour is built test first. A worker whose own record shows production code before a test was seen
-                // failing, or no passing run after it, has not built what its BUILD instruction asked for the way it asked, so no check run
-                // afterwards proves this step: the first step still open fails here, and the plan stops.
-                String order = "the worker did not build the new behaviour test first (" + String.join("; ", notTestFirst)
-                    + "), so no check run afterwards proves this step";
-                answerRefusals.add(order);
-                gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, order);
-            } else if (UpwardMessageGate.STEP.equals(step.tool())) {
-                List<String> refusals = UpwardMessageGate.refusals(outcome.text());
-                answerRefusals.addAll(refusals);
-                gate = new GateOutcome(step.tool(), step.gateArguments(), refusals.size(), true);
-            } else if (FiguresFromFileGate.STEP.equals(step.tool())) {
-                List<String> refusals = FiguresFromFileGate.refusals(outcome.text());
-                answerRefusals.addAll(refusals);
-                gate = new GateOutcome(step.tool(), step.gateArguments(), refusals.size(), true);
+            if (against.isPresent()) {
+                answerRefusals.add(against.get().reason());
+                gate = new GateOutcome(step.tool(), step.gateArguments(), 0, false, against.get().reason());
             } else {
-                gate = declaredGates.run(step);
+                gate = asked(step, outcome.text(), declaredGates, answerRefusals);
             }
             ran.add(gate);
             last = plans.advanceIfGatePassed(plan, gate);
