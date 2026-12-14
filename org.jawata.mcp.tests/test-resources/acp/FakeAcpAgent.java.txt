@@ -674,6 +674,20 @@ public class FakeAcpAgent {
                 String brief = "CHAINHIRE[" + rest + "|" + chain.group(2) + "|" + chain.group(3) + "]"
                     + (rest.isEmpty() && System.getenv("FAKE_ACP_CHAIN_JOB") != null ? " CHAINJOB" : "")
                     + (worker ? "\\n\\nINSTRUCTION 1\\nBUILD: the last answer of the chain\\nTESTS: none; the stand-in writes nothing\\n" : "");
+                // 2e W14: where the harness says so (FAKE_ACP_CHAIN_BAD_BRIEFS), the lead that hires the last of the chain first tries three
+                // hires whose brief names what is not there: a file that does not exist, a member the named type does not have, and a
+                // test command that is no row of the folder's command table. What the engine answered each is kept and said again in the
+                // turn that reads a report, which is the answer the engine keeps of a lead.
+                if (worker && rest.isEmpty() && System.getenv("FAKE_ACP_CHAIN_BAD_BRIEFS") != null) {
+                    String folder = chain.group(3);
+                    badBriefs.put(session, "file=" + badBrief(session, seats[0], chain.group(2), folder, "no-such-file.txt",
+                            "INSTRUCTION 1\\nTOOL: Edit\\nARGUMENTS: {\\\"file_path\\\": \\\"" + folder + "/no-such-file.txt\\\", \\\"old_string\\\": \\\"a\\\", \\\"new_string\\\": \\\"b\\\"}\\n")
+                        + " member=" + badBrief(session, seats[0], chain.group(2), folder, "noSuchMember",
+                            "INSTRUCTION 1\\nTOOL: rename_symbol\\nARGUMENTS: {\\\"symbol\\\": \\\"" + System.getenv("FAKE_ACP_CHAIN_BAD_BRIEFS")
+                            + "#noSuchMember\\\", \\\"newName\\\": \\\"renamed\\\"}\\n")
+                        + " command=" + badBrief(session, seats[0], chain.group(2), folder, "mvn test",
+                            "INSTRUCTION 1\\nTOOL: shell\\nARGUMENTS: {\\\"command\\\": \\\"mvn test\\\", \\\"folder\\\": \\\"" + folder + "\\\"}\\n"));
+                }
                 String arguments = "{\"seat\":\"" + seats[0] + "\",\"seatFile\":\"" + chain.group(2) + "\",\"task\":\"chain step " + seats[0]
                     + "\",\"brief\":\"" + brief + "\",\"workingDirectory\":\"" + chain.group(3)
                     + "\",\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}";
@@ -691,6 +705,10 @@ public class FakeAcpAgent {
             if (chained.contains(session)) {
                 // 2e W6: and the mark of a hire its own process carries, by which the studio's hooks tell a hire's session from the person's
                 chunk(session, " CHAIN-CUT[" + cut.get(session) + "] CHAIN-MARK[" + System.getenv("JAWATA_HIRE_PLAN") + "]");
+                // 2e W14: and what the engine answered the three hires whose brief named what is not there
+                if (badBriefs.containsKey(session)) {
+                    chunk(session, " CHAIN-BRIEFS[" + badBriefs.get(session) + "]");
+                }
             }
             // 2e W10: where the harness names a seat (FAKE_ACP_CHAIN_CORRECTS), the lead that reads the report of its first hire of that seat
             // hires a second one with a clean session, and at the second one's report corrects the FIRST one's work through team instruct, as a
@@ -772,6 +790,24 @@ public class FakeAcpAgent {
 
     /** The answer each session of this brain gave as the last of the chain (28h-bugfixes 2e W11), which it gives again when it is sent back. */
     static final Map<String, String> leafAnswers = new HashMap<>();
+
+    /** What the engine answered a lead's three hires whose brief named what is not there (28h-bugfixes 2e W14), by the lead's session. */
+    static final Map<String, String> badBriefs = new HashMap<>();
+
+    /**
+     * One hire of {@code seat} with a brief that names what is not there (28h-bugfixes 2e W14). Answers the engine's error code and whether its
+     * message names the missing thing, as {@code CODE:named}; {@code STARTED} when the engine started the hire all the same.
+     */
+    static String badBrief(String session, String seat, String seatFile, String folder, String missing, String brief) throws Exception {
+        String answered = callEngine(session, "hire", "{\"seat\":\"" + seat + "\",\"seatFile\":\"" + seatFile
+            + "\",\"task\":\"a brief that names what is not there\",\"brief\":\"" + brief + "\",\"workingDirectory\":\"" + folder
+            + "\",\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}");
+        Matcher code = Pattern.compile("\\\\?\"code\\\\?\"\\s*:\\s*\\\\?\"([A-Z_]+)").matcher(answered);
+        if (!code.find()) {
+            return answered.contains("hireId") ? "STARTED" : "NO-CODE";
+        }
+        return code.group(1) + ":" + (answered.contains(missing) ? "named" : "unnamed");
+    }
 
     /** The upward message of a hire that is half done (28h-bugfixes 2e W11): its fact and its cause, and no cost. */
     static final String HALF_UPWARD = "**Upward.**\n**Fact.** the build is red.\n**Cause:** the class does not compile.";

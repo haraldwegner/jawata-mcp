@@ -11,8 +11,13 @@ import java.util.function.Predicate;
  */
 public final class TestCommands {
 
-    /** Words in front of a program that only change how it runs. */
-    private static final List<String> WRAPPERS = List.of("timeout", "nice", "nohup", "env", "time", "stdbuf", "command", "exec", "xargs");
+    /**
+     * Words in front of a program that only change how it runs. {@code with-node.sh} is the script jawata-studio's and jawata-chat's command
+     * tables put in front of every command that needs Node (28h-bugfixes 2e W13): what it runs is the command after it. {@code flock} is in
+     * front of the engine's build row; it names the file it locks before the command it runs ({@link #programAt}).
+     */
+    private static final List<String> WRAPPERS = List.of("timeout", "nice", "nohup", "env", "time", "stdbuf", "command", "exec", "xargs", "with-node.sh",
+        "flock");
 
     private static final List<String> MAVEN_GOALS = List.of("test", "verify", "install", "package", "integration-test", "deploy");
 
@@ -90,7 +95,15 @@ public final class TestCommands {
         int at = 0;
         while (at < words.size() && (words.get(at).matches("[A-Za-z_][A-Za-z0-9_]*=.*") || WRAPPERS.contains(name(words.get(at)))
                 || words.get(at).startsWith("-") || words.get(at).matches("\\d+[smhd]?"))) {
+            boolean locks = name(words.get(at)).equals("flock");
             at++;
+            if (locks) {
+                // flock [options] <the file it locks> <the command>: the file is no program (2e W14)
+                while (at < words.size() && words.get(at).startsWith("-")) {
+                    at++;
+                }
+                at++;
+            }
         }
         return at;
     }
@@ -133,5 +146,34 @@ public final class TestCommands {
     /** Whether the command line runs any test, a single one or more. */
     public static boolean runsTests(String command) {
         return Shell.commands(command).stream().anyMatch(words -> wider(words) || single(words));
+    }
+
+    /** The programs that build a project or run its tests whatever they are told to do (28h-bugfixes 2e W14). */
+    private static final List<String> BUILD_TOOLS = List.of("mvn", "mvnw", "mvnd", "gradle", "gradlew", "cargo", "npm", "yarn", "pnpm", "pytest", "go");
+
+    /**
+     * Whether the command line builds or runs tests (28h-bugfixes 2e W14, D13 item 6): one of its commands starts a build tool, or runs tests
+     * in any way this class knows. Such a command comes from the repository's table of commands ({@link CommandTable}); a line that only
+     * reads, lists or uses git is not one. As everything here it reads what is written: a script it does not know by name is not judged.
+     */
+    public static boolean buildsOrRunsTests(String command) {
+        return runsTests(command) || Shell.commands(command).stream().anyMatch(TestCommands::startsABuildTool);
+    }
+
+    private static boolean startsABuildTool(List<String> words) {
+        int at = programAt(words);
+        if (at >= words.size()) {
+            return false;
+        }
+        String program = name(words.get(at));
+        List<String> rest = words.subList(at + 1, words.size());
+        if (program.startsWith("jawata-hook-guard")) {
+            int split = rest.indexOf("--");
+            return split >= 0 && startsABuildTool(rest.subList(split + 1, rest.size()));
+        }
+        if (List.of("bash", "sh", "zsh", "cmd", "cmd.exe", "powershell", "pwsh").contains(program)) {
+            return shellRuns(rest, TestCommands::startsABuildTool);
+        }
+        return BUILD_TOOLS.contains(program);
     }
 }

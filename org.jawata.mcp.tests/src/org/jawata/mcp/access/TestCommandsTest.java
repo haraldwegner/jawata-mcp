@@ -81,4 +81,34 @@ class TestCommandsTest {
         assertEquals(false, TestCommands.runsMoreThanOneTest("mvn -Dtest=FooTest test"));
         assertEquals(true, TestCommands.runsMoreThanOneTest("mvn test"));
     }
+
+    @Test
+    @DisplayName("2e W14: a command that starts a build tool builds or runs tests, also a build that skips the tests, also inside a shell; a listing, git and a script not known by name do not")
+    void aCommandThatStartsABuildToolBuildsOrRunsTests() {
+        List<String> missed = new ArrayList<>();
+        for (String command : List.of("mvn -q -f build/pom.xml clean package -DskipTests", "./mvnw compile", "cargo build -p jawata-hook",
+                "cargo test --lib hire", "npm run build", "npm ci", "bash -c \"cargo check\"", "flock /tmp/x.lock ./mvnw -q package -DskipTests",
+                "node --test test/shape.test.mjs", "gradle assemble")) {
+            if (!TestCommands.buildsOrRunsTests(command)) {
+                missed.add(command);
+            }
+        }
+        List<String> wronglyTaken = new ArrayList<>();
+        for (String command : List.of("ls -la", "git status", "cat pom.xml", "echo mvn test", "bash build/run-class.sh org.x.FooTest", "tail -n 5 out.txt")) {
+            if (TestCommands.buildsOrRunsTests(command)) {
+                wronglyTaken.add(command);
+            }
+        }
+        assertEquals(List.of(), missed, "a build or test command was not read as one");
+        assertEquals(List.of(), wronglyTaken, "a command that builds nothing and runs no test was read as one that does");
+    }
+
+    @Test
+    @DisplayName("2e W13: a command behind the tables' Node wrapper is read as the command it runs, so a test run through it is still a test run")
+    void aCommandBehindTheNodeWrapperIsReadAsTheCommandItRuns() {
+        assertEquals(true, TestCommands.runsTests("bash build/with-node.sh npm test --workspace packages/chat-core"));
+        assertEquals(true, TestCommands.runsMoreThanOneTest("bash build/with-node.sh npm test"));
+        assertEquals(true, TestCommands.runsTests("bash build/with-node.sh node --test packages/acp-contract/test/shape.test.mjs"));
+        assertEquals(false, TestCommands.runsTests("bash build/with-node.sh npm run typecheck"), "CONTROL: a type check is no test run");
+    }
 }

@@ -464,6 +464,16 @@ public class HireTool extends NeutralTool {
         return failed.getData() instanceof Map<?, ?> data && data.get("changedFileCount") instanceof Number count ? count.intValue() : 0;
     }
 
+    /** The folder a hire call names for the hire to run in (2e W14: a relative path of its brief is read against it); null when it names none. */
+    private static java.nio.file.Path folderNamedBy(JsonNode arguments) {
+        String folder = arguments == null ? "" : arguments.path("workingDirectory").asText("");
+        try {
+            return folder.isBlank() ? null : java.nio.file.Path.of(folder.strip());
+        } catch (java.nio.file.InvalidPathException notAPath) {
+            return null;
+        }
+    }
+
     /** The keys of the projects the gates' registry has loaded, as its project tool lists them; empty when it cannot say, which refuses nothing. */
     private static Set<String> loadedProjectKeys(ToolRegistry known) {
         ToolResponse listed;
@@ -1094,6 +1104,21 @@ public class HireTool extends NeutralTool {
                         + " the worker makes as written, or 'BUILD: <what is built and where>' and 'TESTS:' with one line per behaviour for new"
                         + " behaviour; number them 1, 2, 3");
             }
+        }
+
+        // 28h-bugfixes 2e W14 (D13 item 6): a brief is checked before the hire starts. What an instruction's own arguments name must be
+        // there: the file a tool reads or edits, the full name an engine tool acts on (asked of the compiler), and a build or test command,
+        // which is a row of the repository's table (W13). A hire whose brief names what is not there is refused here, before any brain
+        // starts, with each missing thing named.
+        org.jawata.mcp.execution.BriefCheck.Found inTheBrief = org.jawata.mcp.execution.BriefCheck.of(getStringParam(call.getArguments(), "brief"),
+            folderNamedBy(call.getArguments()), tool -> known != null && known.getTool(tool).map(Tool::changesCode).orElse(false),
+            CompilerNames.missingBy(known, call.getServing()));
+        if (!inTheBrief.missing().isEmpty()) {
+            return ToolResponse.error("BRIEF_NAMES_WHAT_IS_NOT_THERE",
+                "refused: the brief names what is not there, so the hire was not started. " + String.join("; ", inTheBrief.missing()),
+                "correct the instruction and hire again; a build or test command is taken word for word from the repository's "
+                    + org.jawata.mcp.access.CommandTable.FILE
+                    + (inTheBrief.notJudged().isEmpty() ? "" : ". Not judged: " + String.join("; ", inTheBrief.notJudged())));
         }
 
         List<GatedStep> steps;

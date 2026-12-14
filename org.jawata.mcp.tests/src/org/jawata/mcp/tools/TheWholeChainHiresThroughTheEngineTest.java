@@ -106,8 +106,15 @@ class TheWholeChainHiresThroughTheEngineTest {
                 // 2e W10: the lead that reads a developer's report corrects that developer's work once, through team instruct
                 // 2e W11: that lead's second developer is given one check, the compile of the project "second", which fails until it has mended
                 // 2e W12: the first developer starts a command in the background through the engine's shell tool and ends its turn
+                // 2e W14: before it hires the developer, the chief engineer tries three hires whose brief names what is not there: a file,
+                // a member of this type of the loaded fixture project, and a test command that is no row of the folder's command table
                 "env", Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_CHAIN_READ", "com.example.SearchPatterns",
-                    "FAKE_ACP_CHAIN_CORRECTS", "developer", "FAKE_ACP_CHAIN_SECOND_CHECK", "second", "FAKE_ACP_CHAIN_JOB", "yes"))));
+                    "FAKE_ACP_CHAIN_CORRECTS", "developer", "FAKE_ACP_CHAIN_SECOND_CHECK", "second", "FAKE_ACP_CHAIN_JOB", "yes",
+                    "FAKE_ACP_CHAIN_BAD_BRIEFS", "com.example.SearchPatterns"))));
+            // 2e W14: the folder the chain works in has a table of its build and test commands, as a repository has (W13)
+            Files.writeString(dir.resolve("jawata-commands.md"), "# The commands of the chain's folder\n\n"
+                + "| name | where | command | who | what it is for |\n|---|---|---|---|---|\n"
+                + "| one-test | . | `cargo test --lib <test name>` | worker | One test. |\n");
             java.util.concurrent.atomic.AtomicInteger askedOfTheSecond = new java.util.concurrent.atomic.AtomicInteger();
             String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5";
             EngineSettings settings = key -> HireTool.BRAINS_SETTING.equals(key) ? Optional.of(brains)
@@ -212,7 +219,10 @@ class TheWholeChainHiresThroughTheEngineTest {
             // main takes the pm's report as a client without the chat does
             JsonNode taken = asMain.apply("hire_wait", JSON.createObjectNode().put("hireId", pmPlan).put("waitSeconds", 5));
 
-            List<HireRegistry.Event> finished = events.stream().filter(event -> "finished".equals(event.kind())).toList();
+            // 2e W14: a hire the engine refused is told as ended too, with no plan and the refusal as its error; the chain's own hires are
+            // the ones that have a plan
+            List<HireRegistry.Event> refusedHires = events.stream().filter(event -> "finished".equals(event.kind()) && event.planId().isEmpty()).toList();
+            List<HireRegistry.Event> finished = events.stream().filter(event -> "finished".equals(event.kind()) && !event.planId().isEmpty()).toList();
             HireRegistry.Event pm = finished.stream().filter(event -> "pm".equals(event.seat())).findFirst().orElse(null);
             HireRegistry.Event chief = finished.stream().filter(event -> "chief-engineer".equals(event.seat())).findFirst().orElse(null);
             HireRegistry.Event developer = finished.stream().filter(event -> "developer".equals(event.seat())).findFirst().orElse(null);
@@ -273,6 +283,20 @@ class TheWholeChainHiresThroughTheEngineTest {
                     "CONTROL: the second developer ran in the first one's session, so the seat's last session and the corrected one are the same "
                         + "and this test cannot tell them apart; " + seen),
                 () -> assertEquals(developer.planId(), correction.answer().path("continues").asText(), "the correction's answer does not name the hire it continues; " + seen),
+                // 2e W14: a brief is checked before the hire starts. The chief engineer's three hires whose brief named a file that does not
+                // exist, a member the type does not have, and a test command that is no row of the folder's table were each refused, with
+                // the missing thing named, and none of them was started
+                () -> assertTrue(chief.answer().path("answer").asText().contains("CHAIN-BRIEFS[file=BRIEF_NAMES_WHAT_IS_NOT_THERE:named "
+                    + "member=BRIEF_NAMES_WHAT_IS_NOT_THERE:named command=BRIEF_NAMES_WHAT_IS_NOT_THERE:named]"),
+                    "THE CLAIM (2e W14): a hire whose brief names a missing file, a missing member or an unknown test command was not refused "
+                        + "naming it; the chief engineer's answer says: "
+                        + chief.answer().path("answer").asText().replaceAll("(?s).*(CHAIN-BRIEFS\\[[^\\]]*\\]).*", "$1") + "; " + seen),
+                () -> assertEquals(List.of("developer", "developer", "developer"), refusedHires.stream().map(HireRegistry.Event::seat).toList(),
+                    "the three refused hires, and no other, are told as ended without a plan: " + refusedHires.stream().map(event -> event.seat()
+                        + ": " + event.answer().path("error").asText()).toList()),
+                () -> assertTrue(refusedHires.stream().allMatch(event -> event.answer().path("error").asText().contains("the brief names what is not there")),
+                    "a hire told as ended without a plan is not one of the three refused for its brief: "
+                        + refusedHires.stream().map(event -> event.answer().path("error").asText()).toList()),
                 // 2e W12: a worker does not stop after one step. The first developer started a command in the background through the engine's
                 // shell tool and ended its turn; the engine gave it the command's end as its next turn, and that turn told it to go on
                 () -> assertTrue(developer.answer().path("answer").asText().contains("CHAIN-JOB[started]"),
