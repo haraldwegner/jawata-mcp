@@ -103,7 +103,9 @@ class TheWholeChainHiresThroughTheEngineTest {
             String brains = JSON.writeValueAsString(Map.of("claude-code", Map.of(
                 "command", List.of(java, dir.resolve("FakeAcpAgent.java").toString()),
                 // 2e W8: the last of the chain asks the engine for the whole source of this type of the loaded fixture project
-                "env", Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_CHAIN_READ", "com.example.SearchPatterns"))));
+                // 2e W10: the lead that reads a developer's report corrects that developer's work once, through team instruct
+                "env", Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_CHAIN_READ", "com.example.SearchPatterns",
+                    "FAKE_ACP_CHAIN_CORRECTS", "developer"))));
             String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5";
             EngineSettings settings = key -> HireTool.BRAINS_SETTING.equals(key) ? Optional.of(brains)
                 : SettingKeys.SEATS_BRAINS.name().equals(key) ? Optional.of(choices) : Optional.empty();
@@ -133,6 +135,8 @@ class TheWholeChainHiresThroughTheEngineTest {
                 }
             });
             registry.register(new HireWaitTool(HireRegistry.shared()));
+            // 2e W10: the real team tool, which asks the hire tool of this registry to continue a worker whose run has ended
+            registry.register(new TeamTool(() -> registry));
             // 2e W8: the real inspect tool over a loaded fixture project, so the worker's read of a whole type is answered as the engine answers it
             org.jawata.resident.workspace.JdtServiceImpl loaded = fixtures.loadProject("simple-maven");
             registry.register(new InspectTool(() -> loaded));
@@ -202,14 +206,20 @@ class TheWholeChainHiresThroughTheEngineTest {
             HireRegistry.Event pm = finished.stream().filter(event -> "pm".equals(event.seat())).findFirst().orElse(null);
             HireRegistry.Event chief = finished.stream().filter(event -> "chief-engineer".equals(event.seat())).findFirst().orElse(null);
             HireRegistry.Event developer = finished.stream().filter(event -> "developer".equals(event.seat())).findFirst().orElse(null);
+            // 2e W10: the chief engineer hires a second developer with a clean session after the first one's report, and at the second one's
+            // report corrects the FIRST one's work; so the third developer run is the correction, and the seat's last session is not the first's
+            HireRegistry.Event second = finished.stream().filter(event -> "developer".equals(event.seat())).skip(1).findFirst().orElse(null);
+            HireRegistry.Event correction = finished.stream().filter(event -> "developer".equals(event.seat())).skip(2).findFirst().orElse(null);
             String seen = "finished, in the order they ended: " + finished.stream().map(event -> event.seat() + " " + event.planId() + " led by "
                 + event.leadId() + ": " + event.answer()).toList() + "; the endpoint: " + endpointEnded;
             assertAll(
                 () -> assertNotNull(pm, "the pm's hire did not finish; " + seen),
                 () -> assertNotNull(chief, "no chief engineer's hire finished; " + seen),
-                () -> assertNotNull(developer, "no developer's hire finished; " + seen));
+                () -> assertNotNull(developer, "no developer's hire finished; " + seen),
+                () -> assertNotNull(second, "the chief engineer's second developer did not finish; " + seen),
+                () -> assertNotNull(correction, "THE CLAIM (2e W10): the chief engineer's correction started no run that continues the developer; " + seen));
             List<String> ledger = plans.view().stream().map(plan -> plan.id().value()).toList();
-            List<String> chain = List.of("developer", "chief-engineer", "pm");
+            List<String> chain = List.of("developer", "developer", "developer", "chief-engineer", "pm");
             List<String> endedInOrder = finished.stream().map(HireRegistry.Event::seat).filter(chain::contains).toList();
             List<Map<String, Object>> endedCards = HireRegistry.shared().endedOf(main);
             List<String> endedPlans = endedCards.stream().map(card -> String.valueOf(card.get("planId"))).toList();
@@ -237,8 +247,23 @@ class TheWholeChainHiresThroughTheEngineTest {
                     List.of(pm, chief, developer).stream().map(event -> event.answer().path("answer").asText().replaceAll("(?s).*CHAIN-MARK\\[([^\\]]*)\\].*", "$1")).toList(),
                     "the process of a hire of the chain (pm, chief engineer, developer in this order) does not carry the mark of a hire "
                         + "(JAWATA_HIRE_PLAN) with its own plan id; " + seen),
-                () -> assertTrue(chief.answer().path("answer").asText().contains("report read: Hire: " + developer.name() + " · developer ("
-                    + developer.planId() + ")"), "the developer's report did not arrive at the chief engineer; " + seen),
+                // 2e W10: a correction continues the worker who did the work. The run the correction started is led by the chief engineer, is
+                // the same agent by name, runs in the developer's own brain session (it gives back the word the first run kept there, and names
+                // the same session), and says which hire it continues
+                () -> assertEquals(chief.planId(), correction.leadId(), "the run that continues the developer is not led by the chief engineer; " + seen),
+                () -> assertEquals(developer.name(), correction.name(), "the run that continues the developer is not the same agent by name; " + seen),
+                () -> assertEquals("the-word-of-" + developer.planId(), correction.answer().path("answer").asText(),
+                    "the correction did not run in the first developer's own session: it does not give back the word that developer's run kept "
+                        + "there (the second developer's word would be the-word-of-" + second.planId() + "); " + seen),
+                () -> assertEquals(developer.answer().path("brainSessionId").asText("none of the first"), correction.answer().path("brainSessionId").asText("none"),
+                    "the correction ran in another brain session than the first developer's; " + seen),
+                () -> assertTrue(!developer.answer().path("brainSessionId").asText("first").equals(second.answer().path("brainSessionId").asText("second")),
+                    "CONTROL: the second developer ran in the first one's session, so the seat's last session and the corrected one are the same "
+                        + "and this test cannot tell them apart; " + seen),
+                () -> assertEquals(developer.planId(), correction.answer().path("continues").asText(), "the correction's answer does not name the hire it continues; " + seen),
+                // the chief engineer's last turn reads the report of the correction, which it got only by reading the first report and correcting it
+                () -> assertTrue(chief.answer().path("answer").asText().contains("report read: Hire: " + correction.name() + " · developer ("
+                    + correction.planId() + ")"), "the report of the corrected developer did not arrive at the chief engineer; " + seen),
                 () -> assertTrue(pm.answer().path("answer").asText().contains("report read: Hire: " + chief.name() + " · chief-engineer ("
                     + chief.planId() + ")"), "the chief engineer's report did not arrive at the pm; " + seen),
                 () -> assertEquals("finished", taken.path("data").path("state").asText(), "main was not given the pm's report by hire_wait: " + taken),
@@ -248,12 +273,16 @@ class TheWholeChainHiresThroughTheEngineTest {
                 () -> assertEquals(pm.planId(), parentOnCard.get(chief.planId()), "the chief engineer's card while it ran is not under the pm's: " + parentOnCard),
                 () -> assertEquals(chief.planId(), parentOnCard.get(developer.planId()),
                     "the developer's card while it ran is not under the chief engineer's: " + parentOnCard),
-                () -> assertTrue(endedPlans.containsAll(List.of(pm.planId(), chief.planId(), developer.planId())),
-                    "the engine's list of ended hires under main's session does not hold the three: " + endedCards + "; " + seen),
+                () -> assertTrue(endedPlans.containsAll(List.of(pm.planId(), chief.planId(), second.planId(), correction.planId())),
+                    "the engine's list of ended hires under main's session does not hold the pm, the chief engineer, the second developer and the "
+                        + "corrected developer: " + endedCards + "; " + seen),
+                // 2e W10: the corrected developer is one agent: its card is the run that continued it, and its first run is no second card
+                () -> assertTrue(!endedPlans.contains(developer.planId()),
+                    "the developer and the run that continues it are two cards after the end: " + endedCards + "; " + seen),
                 () -> assertTrue(endedCards.stream().noneMatch(card -> String.valueOf(card.get("state")).isBlank()),
                     "an ended card says no state: " + endedCards),
-                () -> assertTrue(ledger.containsAll(List.of(pm.planId(), chief.planId(), developer.planId())),
-                    "the plan ledger does not hold the three plans: " + ledger + "; " + seen));
+                () -> assertTrue(ledger.containsAll(List.of(pm.planId(), chief.planId(), developer.planId(), second.planId(), correction.planId())),
+                    "the plan ledger does not hold the five plans: " + ledger + "; " + seen));
         } finally {
             unsubscribe.run();
             long until = System.currentTimeMillis() + 20_000;

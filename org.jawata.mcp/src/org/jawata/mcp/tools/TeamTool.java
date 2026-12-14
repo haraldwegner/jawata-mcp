@@ -21,6 +21,22 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public final class TeamTool implements Tool {
 
+    /**
+     * The registry that holds the hire tool, asked when an instruction is a correction for a worker whose run has ended (28h-bugfixes 2e
+     * W10); it answers null where this tool was made to start nothing.
+     */
+    private final java.util.function.Supplier<ToolRegistry> registry;
+
+    /** A team tool that starts nothing: an instruction reaches a running lead, and a worker whose run has ended cannot be continued. */
+    public TeamTool() {
+        this(() -> null);
+    }
+
+    /** @param registry the registry that holds the hire tool, through which a correction continues an ended worker */
+    public TeamTool(java.util.function.Supplier<ToolRegistry> registry) {
+        this.registry = registry;
+    }
+
     @Override
     public String getName() {
         return "team";
@@ -28,7 +44,8 @@ public final class TeamTool implements Tool {
 
     @Override
     public String getDescription() {
-        return "The team under you: ask what every hire is doing, widen or narrow the claims of one hire, or instruct a lead.\n\n"
+        return "The team under you: ask what every hire is doing, widen or narrow the claims of one hire, instruct a lead or correct an"
+            + " ended hire's work, or replace a lead at its context limit (handover).\n\n"
             + "USAGE:\n"
             + "- team(action=\"ask\", question=\"...\") asks every hire under you what it is doing: a waiting lead answers in its own words,"
             + " a working hire is answered from what ran; it starts no hire. ask is answer-only: the lead does no work for it.\n"
@@ -39,7 +56,9 @@ public final class TeamTool implements Tool {
             + " that would be dropped, and for a path the hire does not hold now (use widen to add one).\n"
             + "- team(action=\"instruct\", hireId=\"...\", text=\"...\") hands a lead you hired, or one below you, an instruction that opens a"
             + " working turn: the lead does it with its own tools and hires if it needs hires. A waiting lead takes it at once, one inside a turn"
-            + " after that turn; refused when you are not above that lead, when the hire is no lead, or when its run has ended.\n"
+            + " after that turn; refused when you are not above that lead or when a running hire is no lead. For a hire whose run has ended"
+            + " the text is a correction of its work: a run is started that continues that same worker in its own session, and the answer"
+            + " names its hireId; refused when nothing is kept of that hire to continue (then hire the seat with fixes).\n"
             + "- team(action=\"handover\", hireId=\"...\", successorHireId=\"...\") replaces a lead that is at its context limit while its hires run:"
             + " the hires it started become the successor's (their reports come to it), the reports waiting for the old lead move to the successor,"
             + " and the old lead's plan is held by the successor. The answer lists the hires moved and which had already ended. Refused, moving"
@@ -58,9 +77,10 @@ public final class TeamTool implements Tool {
         properties.put("question", Map.of("type", "string",
             "description", "ask: what to ask the team, e.g. what are you doing?"));
         properties.put("hireId", Map.of("type", "string",
-            "description", "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the lead to instruct."));
+            "description", "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the lead to instruct,"
+                + " or of an ended hire whose work is corrected."));
         properties.put("text", Map.of("type", "string",
-            "description", "instruct: what the lead is to do."));
+            "description", "instruct: what the lead is to do, or the correction for an ended hire."));
         properties.put("claims", Map.of("type", "array", "items", Map.of("type", "string"),
             "description", "widen: paths of the files or folders the hire may now change; narrow: the paths it keeps, all it may change from now on."));
         properties.put("workingDirectory", Map.of("type", "string",
@@ -83,12 +103,58 @@ public final class TeamTool implements Tool {
             return narrowTheClaim(arguments, serving.map(CallerIdentity::id).orElse(""));
         }
         if ("instruct".equals(action)) {
-            return instructTheLead(arguments, serving.map(CallerIdentity::id).orElse(""));
+            return instructOrCorrect(arguments, serving);
         }
         if ("handover".equals(action)) {
             return handOverTheLead(arguments, serving.map(CallerIdentity::id).orElse(""));
         }
         return ToolResponse.invalidParameter("action", "action must be ask, widen, narrow, instruct or handover");
+    }
+
+    /**
+     * 28h-bugfixes 2e W10 (D13 item 6: a correction continues the worker who did the work). An instruction for a running hire goes to
+     * its inbox as before. An instruction for a hire whose run has ended is a correction of its work: no turn can be opened in a program that
+     * has ended, so the hire tool is asked, as the caller, to start a run that continues that worker's own session with the text as its
+     * brief. Refused, naming the other way (a new agent, hired with {@code fixes}), when nothing is kept of the hire to continue, when the
+     * caller is not above its lead, and when this tool was made to start nothing.
+     */
+    private ToolResponse instructOrCorrect(JsonNode arguments, Optional<CallerIdentity> serving) {
+        String callerId = serving.map(CallerIdentity::id).orElse("");
+        String hireId = arguments.path("hireId").asText("");
+        String text = arguments.path("text").asText("");
+        if (hireId.isBlank() || text.isBlank() || HireRegistry.shared().isRunningPlan(hireId)) {
+            return instructTheLead(arguments, callerId);
+        }
+        String otherWay = "to give the correction to a new agent, hire the seat again with fixes=\"" + hireId + "\"";
+        Optional<HireRegistry.Continuable> kept = HireRegistry.shared().continuableOf(hireId);
+        ToolRegistry tools = registry.get();
+        if (kept.isEmpty() || tools == null) {
+            return ToolResponse.error("INSTRUCTION_REFUSED", "refused: hire " + hireId + " is not running, and nothing is kept of it that a correction"
+                + " could continue (this engine did not run it, or it ended at its context limit, was stopped, or did not end clean)", otherWay);
+        }
+        if (!HireRegistry.shared().leadsOrIsAbove(callerId, kept.get().leadId())) {
+            return ToolResponse.error("INSTRUCTION_REFUSED", "refused: only the lead of hire " + hireId + " ("
+                + (kept.get().leadId().isEmpty() ? "nobody" : kept.get().leadId()) + ") or one above it corrects its work",
+                "correct the work of a hire you hired, or one below you");
+        }
+        ToolResponse started;
+        try {
+            started = tools.callTool("hire", com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("continues", hireId).put("brief", text), serving.orElse(CallerIdentity.IN_PROCESS));
+        } catch (Exception failed) {
+            return ToolResponse.error("INSTRUCTION_REFUSED", "refused: the run that continues hire " + hireId + " could not be started: " + failed,
+                otherWay);
+        }
+        if (started == null || !started.isSuccess()) {
+            return started == null ? ToolResponse.error("INSTRUCTION_REFUSED", "refused: the hire tool gave no answer", otherWay) : started;
+        }
+        Map<String, Object> answer = new LinkedHashMap<>();
+        if (started.getData() instanceof Map<?, ?> data) {
+            data.forEach((key, value) -> answer.put(String.valueOf(key), value));
+        }
+        answer.put("continues", hireId);
+        answer.put("delivered", true);
+        return ToolResponse.success(answer);
     }
 
     /**

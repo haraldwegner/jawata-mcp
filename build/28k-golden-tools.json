@@ -3097,6 +3097,10 @@
      },
      "type": "array"
     },
+    "continues": {
+     "description": "Plan id of an ended hire of yours: the same worker goes on in its own session with brief as a correction; seat, folder, claims and checks are taken from that hire. team(action=instruct) on an ended worker does this.",
+     "type": "string"
+    },
     "fixes": {
      "description": "Plan id of an earlier hire this one corrects; this hire is a new agent with a clean session.",
      "type": "string"
@@ -3987,7 +3991,7 @@
      "type": "array"
     },
     "hireId": {
-     "description": "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the lead to instruct.",
+     "description": "widen, narrow: the hireId of your hire whose claims grow or shrink; instruct: the hireId of the lead to instruct, or of an ended hire whose work is corrected.",
      "type": "string"
     },
     "precedentOverride": {
@@ -4003,7 +4007,7 @@
      "type": "string"
     },
     "text": {
-     "description": "instruct: what the lead is to do.",
+     "description": "instruct: what the lead is to do, or the correction for an ended hire.",
      "type": "string"
     },
     "workingDirectory": {

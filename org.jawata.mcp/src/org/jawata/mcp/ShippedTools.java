@@ -221,7 +221,8 @@ public final class ShippedTools {
         // turn, since there jawata is not the principal (28h Stage 27, z30).
         tools.add(new HireWaitTool(org.jawata.mcp.execution.HireRegistry.shared()));
         // team is what a lead says to the hires under it: ask what they do, widen a claim (Phase 2b_1 item 6; it was two actions of hire).
-        tools.add(new org.jawata.mcp.tools.TeamTool());
+        // 2e W10: it is given the registry, so an instruction for a worker whose run has ended asks the hire tool to continue that worker
+        tools.add(new org.jawata.mcp.tools.TeamTool(w.registry()));
         // plan_board draws the same ledger into the sprint's plan file, so the file a person reads is the ledger's word (S10, D18).
         tools.add(new PlanBoardTool(planLedger, w.record()));
         // files reads and searches any file and writes a document: what the principal, whose brain's own editors and shell are withheld,

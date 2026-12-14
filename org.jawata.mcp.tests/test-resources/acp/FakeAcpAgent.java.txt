@@ -60,6 +60,12 @@ public class FakeAcpAgent {
     static final Map<String, String> cut = new HashMap<>();
     /** The sessions that hired the next of the chain harness's chain (prompt CHAINHIRE); each says its cut again when it reads that hire's report. */
     static final Set<String> chained = new HashSet<>();
+    /** The sessions that corrected a hire's work once already (2e W10, FAKE_ACP_CHAIN_CORRECTS), so each lead corrects once. */
+    static final Set<String> corrected = new HashSet<>();
+    /** Per lead of the chain harness: the seat file and the working folder its own CHAINHIRE named, for the second worker it hires (2e W10). */
+    static final Map<String, String[]> chainPlaces = new HashMap<>();
+    /** Per lead of the chain harness: the plan id of the first worker of the corrected seat that reported to it (2e W10). */
+    static final Map<String, String> firstWorker = new HashMap<>();
 
     static String cutIn(String line) {
         return (line.contains("\"skills\":[]") ? "no skills" : "skills as the program has them") + "; "
@@ -338,7 +344,8 @@ public class FakeAcpAgent {
             String after = text.substring(text.indexOf("HIREREMEMBER:") + "HIREREMEMBER:".length()).trim();
             Files.writeString(memory, after.split("\\s|\\\\n")[0]);
             chunk(session, "noted");
-        } else if (text.contains("HIRERECALL")) {
+        } else if (text.contains("HIRERECALL") && !text.contains("A hire you started has ended")) {
+            // (a lead reading the report of a hire whose brief held the word is not asked for its own memory: 2e W10)
             chunk(session, Files.exists(memory) ? Files.readString(memory) : "nothing");
         } else if (text.contains("Summarise this earlier part of a conversation")) {
             // the summary of the left-out turns that the principal asks its program for (28h-bugfixes K3)
@@ -612,9 +619,13 @@ public class FakeAcpAgent {
                     read = " CHAIN-READ[" + (Pattern.compile("\\\\?\"methods\\\\?\"\\s*:").matcher(answered).find() ? "members" : "no members")
                         + (Pattern.compile("\\\\?\"source\\\\?\"\\s*:").matcher(answered).find() ? ", source" : ", no source") + "]";
                 }
+                // 2e W10: the last of the chain keeps a word in its session, as HIREREMEMBER does, so a correction that continues this session can
+                // give it back (HIRERECALL) and one that started a new session cannot
+                Files.writeString(memory, "the-word-of-" + System.getenv("JAWATA_HIRE_PLAN"));
                 chunk(session, "CHAIN-LEAF done CHAIN-CUT[" + cut.get(session) + "] CHAIN-MARK[" + System.getenv("JAWATA_HIRE_PLAN") + "]" + read);
             } else {
                 chained.add(session);
+                chainPlaces.put(session, new String[] {chain.group(2), chain.group(3)});
                 String[] seats = chain.group(1).split(",");
                 String rest = String.join(",", Arrays.copyOfRange(seats, 1, seats.length));
                 boolean worker = Set.of("developer", "senior-developer", "tester", "javadoc-writer", "test-writer").contains(seats[0]);
@@ -637,6 +648,25 @@ public class FakeAcpAgent {
             if (chained.contains(session)) {
                 // 2e W6: and the mark of a hire its own process carries, by which the studio's hooks tell a hire's session from the person's
                 chunk(session, " CHAIN-CUT[" + cut.get(session) + "] CHAIN-MARK[" + System.getenv("JAWATA_HIRE_PLAN") + "]");
+            }
+            // 2e W10: where the harness names a seat (FAKE_ACP_CHAIN_CORRECTS), the lead that reads the report of its first hire of that seat
+            // hires a second one with a clean session, and at the second one's report corrects the FIRST one's work through team instruct, as a
+            // lead does that found a defect in a worker's result. So the seat's last session is the second worker's when the correction comes,
+            // and only a correction that continues the worker who did the work runs in the first one's. Its report comes back to this lead.
+            String corrects = System.getenv("FAKE_ACP_CHAIN_CORRECTS");
+            Matcher reported = Pattern.compile("Hire: [^\\n]* · ([a-z-]+) \\((plan-[^)\\s]+)\\)").matcher(text);
+            if (corrects != null && chained.contains(session) && reported.find() && corrects.equals(reported.group(1))) {
+                String[] place = chainPlaces.get(session);
+                String instruction = "\\n\\nINSTRUCTION 1\\nBUILD: the last answer of the chain\\nTESTS: none; the stand-in writes nothing\\n";
+                if (!firstWorker.containsKey(session) && place != null) {
+                    firstWorker.put(session, reported.group(2));
+                    chunk(session, " CHAIN-SECOND " + callEngine(session, "hire", "{\"seat\":\"" + corrects + "\",\"seatFile\":\"" + place[0]
+                        + "\",\"task\":\"a second " + corrects + "\",\"brief\":\"CHAINHIRE[|" + place[0] + "|" + place[1] + "]" + instruction
+                        + "\",\"workingDirectory\":\"" + place[1] + "\",\"fresh\":true,\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}"));
+                } else if (firstWorker.containsKey(session) && corrected.add(session)) {
+                    chunk(session, " CHAIN-CORRECTED " + callEngine(session, "team", "{\"action\":\"instruct\",\"hireId\":\"" + firstWorker.get(session)
+                        + "\",\"text\":\"HIRERECALL" + instruction + "\"}"));
+                }
             }
             if (text.contains("Report: SPEND")) {
                 spend(session);

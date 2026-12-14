@@ -35,7 +35,7 @@ public final class HireReport {
     private static final String NO_FIGURE = "no figure";
 
     /** The keys of a hire's answer a lead is told as they are (28h z52); every other key stays with the record. */
-    private static final List<String> SENT_UP = List.of("hirer", "hired", "name", "fixes", "plan", "brain", "complete", "cleanExit",
+    private static final List<String> SENT_UP = List.of("hirer", "hired", "name", "fixes", "continues", "plan", "brain", "complete", "cleanExit",
         "stoppedBy", "timedOut", "exitCode", "stepsPassed", "stepsDeclared", "gates", "changedFileCount", "changedFiles", "changedOutside", "verdict", "judgement", "fullRunReasons",
         "instructionScore", "ownWrites", "ownCodePutBack", "attempt", "escalatesTo", "record", "error", "below", "orphanOf", "progressLines",
         "replacement", "warnings", "planStanding");
@@ -165,6 +165,11 @@ public final class HireReport {
             String fixes = textOf(event.answer().path("fixes"));
             if (!fixes.isBlank()) {
                 corrected.add(fixes);
+            }
+            // 28h-bugfixes 2e W10: a run that continues a worker corrects that worker's earlier run as a hire with fixes corrects another's
+            String continues = textOf(event.answer().path("continues"));
+            if (!continues.isBlank()) {
+                corrected.add(continues);
             }
         }
         return events.stream().filter(event -> !corrected.contains(event.planId())).toList();

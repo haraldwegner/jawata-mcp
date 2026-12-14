@@ -449,4 +449,67 @@ class TeamToolTest {
             () -> assertEquals(registry.map(org.jawata.mcp.execution.HireTotals::costUsd).orElse(-1.0), ((Number) below.getOrDefault("costUsd", -2.0)).doubleValue(), 1e-9,
                 "the answer's cost is not the registry's: " + leadRow));
     }
+
+    @Test
+    @DisplayName("28h-bugfixes 2e W10 (D13 item 6): an instruction for a worker whose run has ended, given by its lead, starts a run through the hire "
+        + "tool that continues that worker (the hire tool is called as the lead, with continues and the text as the brief); a caller that is not "
+        + "above the lead, a worker of which nothing is kept, and a team tool that can start nothing are refused, the refusal naming a hire with fixes")
+    @SuppressWarnings("unchecked")
+    void anInstructionForAnEndedWorkerContinuesItThroughTheHireTool() throws Exception {
+        org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
+        String worker = "w10-worker-" + System.nanoTime();
+        String lead = "w10-lead-" + System.nanoTime();
+        hires.keepForACorrection(worker, new org.jawata.mcp.execution.HireRegistry.Continuable(
+            JSON.createObjectNode().put("seat", "developer").put("brief", "the first brief"), "brain-session-1", "Tim", "developer", lead));
+        java.util.List<String> hireCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new Tool() {
+            @Override
+            public String getName() {
+                return "hire";
+            }
+
+            @Override
+            public String getDescription() {
+                return "stands in for the hire tool: it keeps who called it and with what, and answers as a hire that started";
+            }
+
+            @Override
+            public Map<String, Object> getInputSchema() {
+                return Map.of("type", "object", "properties", Map.of());
+            }
+
+            @Override
+            public ToolResponse execute(com.fasterxml.jackson.databind.JsonNode arguments) {
+                hireCalls.add(org.jawata.mcp.models.CallerIdentity.serving().map(org.jawata.mcp.models.CallerIdentity::id).orElse("nobody") + " " + arguments);
+                return ToolResponse.success(Map.of("hireId", "plan-of-the-correction", "state", "running"));
+            }
+        });
+        TeamTool team = new TeamTool(() -> registry);
+        com.fasterxml.jackson.databind.node.ObjectNode correction = JSON.createObjectNode().put("action", "instruct").put("hireId", worker)
+            .put("text", "the null check is missing in parse");
+
+        ToolResponse byAnother = org.jawata.mcp.models.CallerIdentity.supplied("w10-somebody-else").speaking(() -> team.execute(correction));
+        int startedForAnother = hireCalls.size();
+        ToolResponse byTheLead = org.jawata.mcp.models.CallerIdentity.supplied(lead).speaking(() -> team.execute(correction));
+        ToolResponse nothingKept = org.jawata.mcp.models.CallerIdentity.supplied(lead).speaking(() -> team.execute(
+            JSON.createObjectNode().put("action", "instruct").put("hireId", "w10-never-hired").put("text", "do it again")));
+        ToolResponse startsNothing = org.jawata.mcp.models.CallerIdentity.supplied(lead).speaking(() -> new TeamTool().execute(correction));
+
+        Map<String, Object> data = byTheLead.isSuccess() ? (Map<String, Object>) byTheLead.getData() : Map.of();
+        assertAll(
+            () -> assertTrue(byTheLead.isSuccess(), "THE CLAIM: the lead's correction for its ended worker was refused: " + byTheLead.getError()),
+            () -> assertEquals("plan-of-the-correction", data.get("hireId"), "the answer does not name the hire that was started: " + data),
+            () -> assertEquals(worker, data.get("continues"), "the answer does not name the hire it continues: " + data),
+            () -> assertEquals(1, hireCalls.size(), "the hire tool was not called once: " + hireCalls),
+            () -> assertTrue(hireCalls.stream().anyMatch(call -> call.startsWith(lead + " ") && call.contains("\"continues\":\"" + worker + "\"")
+                && call.contains("\"brief\":\"the null check is missing in parse\"")), "the hire tool was not called as the lead with continues and the text: " + hireCalls),
+            () -> assertFalse(byAnother.isSuccess(), "a caller that is not above the worker's lead corrected its work"),
+            () -> assertEquals(0, startedForAnother, "a hire was started for a caller that is not above the worker's lead: " + hireCalls),
+            () -> assertFalse(nothingKept.isSuccess(), "a hire of which nothing is kept was continued"),
+            () -> assertEquals("INSTRUCTION_REFUSED", nothingKept.getError().getCode()),
+            () -> assertTrue((nothingKept.getError().getMessage() + " " + nothingKept.getError().getHint()).contains("fixes"),
+                "the refusal does not name the other way, a hire with fixes: " + nothingKept.getError()),
+            () -> assertFalse(startsNothing.isSuccess(), "a team tool that can start nothing answered that it continued the worker"));
+    }
 }

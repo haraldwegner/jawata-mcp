@@ -309,6 +309,9 @@ public class HireTool extends NeutralTool {
             "description", "Plan id of an earlier hire this one corrects; this hire is a new agent with a clean session."));
         properties.put("fresh", Map.of("type", "boolean",
             "description", "Start a clean session, not the seat's earlier one (default false)."));
+        properties.put("continues", Map.of("type", "string",
+            "description", "Plan id of an ended hire of yours: the same worker goes on in its own session with brief as a correction; seat, folder,"
+                + " claims and checks are taken from that hire. team(action=instruct) on an ended worker does this."));
         properties.put("observerSeatFile", Map.of("type", "string",
             "description", "With instructionsFrom: observer seat file that judges steps not run as written."));
         properties.put("boardFile", Map.of("type", "string",
@@ -382,6 +385,15 @@ public class HireTool extends NeutralTool {
      */
     @Override
     public ToolResponse execute(JsonNode arguments) {
+        // 28h-bugfixes 2e W10: a hire that continues an ended worker is that worker's own call again, with the correction as its brief
+        if (arguments != null && !arguments.path("continues").asText("").isBlank()) {
+            Object continued = theCallContinued(arguments, org.jawata.mcp.models.CallerIdentity.serving());
+            if (continued instanceof ToolResponse refused) {
+                return withNoFilesChanged(refused);
+            }
+            JsonNode itsOwnCall = (JsonNode) continued;
+            return withNoFilesChanged(startInBackground(itsOwnCall, new HireCall(itsOwnCall, org.jawata.mcp.models.CallerIdentity.serving())));
+        }
         // The caller is read here, on the thread the call arrived on: a hire started on an engine thread would find no caller there.
         HireCall call = new HireCall(arguments, org.jawata.mcp.models.CallerIdentity.serving());
         String action = arguments == null ? "hire" : arguments.path("action").asText("hire");
@@ -390,6 +402,40 @@ public class HireTool extends NeutralTool {
                 + "or team(action=\"widen\", hireId=..., claims=[...])"));
         }
         return withNoFilesChanged(startInBackground(arguments, call));
+    }
+
+    /**
+     * The call that continues an ended worker (28h-bugfixes 2e W10, D13 item 6: a correction continues the worker who did the work): that
+     * worker's own call, so its seat, folder, claims and checks, with the brief of this call as the correction and without the words that
+     * ask for a new agent. Answers a refusal, as a {@link ToolResponse}, when the call names no correction, when the worker is still
+     * running, when nothing is kept of it, or when the caller is not its lead or above it.
+     */
+    private static Object theCallContinued(JsonNode arguments, Optional<org.jawata.mcp.models.CallerIdentity> serving) {
+        String plan = arguments.path("continues").asText("").strip();
+        String correction = arguments.path("brief").asText("");
+        String otherWay = "to give the correction to a new agent, hire the seat again with fixes=\"" + plan + "\"";
+        if (correction.isBlank()) {
+            return ToolResponse.invalidParameter("brief", "a hire that continues another names the correction as its brief");
+        }
+        if (HireRegistry.shared().isRunningPlan(plan)) {
+            return ToolResponse.error("PRECONDITION_NOT_MET", "refused: hire " + plan + " is still running; its work is corrected when it has reported",
+                "wait for its report, or ask what it is doing with team(action=\"ask\")");
+        }
+        Optional<HireRegistry.Continuable> kept = HireRegistry.shared().continuableOf(plan);
+        if (kept.isEmpty()) {
+            return ToolResponse.error("PRECONDITION_NOT_MET", "refused: nothing is kept of hire " + plan + " that a correction could continue (this"
+                + " engine did not run it, or it ended at its context limit, was stopped, or did not end clean)", otherWay);
+        }
+        if (!HireRegistry.shared().leadsOrIsAbove(serving.map(org.jawata.mcp.models.CallerIdentity::id).orElse(""), kept.get().leadId())) {
+            return ToolResponse.error("PRECONDITION_NOT_MET", "refused: only the lead of hire " + plan + " or one above it corrects its work",
+                "correct the work of a hire you hired, or one below you");
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode call = kept.get().call().deepCopy();
+        call.remove(List.of("fixes", "fresh"));
+        call.put("brief", correction);
+        call.put("task", arguments.path("task").asText("").isBlank() ? "a correction of " + kept.get().name() + "'s work" : arguments.path("task").asText());
+        call.put("continues", plan);
+        return call;
     }
 
     /**
@@ -1159,6 +1205,15 @@ public class HireTool extends NeutralTool {
         // 28h-bugfixes H12: the hirer may also ask for a clean session outright
         boolean fresh = call.getArguments() != null && call.getArguments().path("fresh").asBoolean(false);
         Optional<String> continuable = (corrects == null || corrects.isBlank()) && !fresh ? principalSession : Optional.empty();
+        // 28h-bugfixes 2e W10 (D13 item 6): a hire that continues an ended worker goes on in that worker's own brain session and under its
+        // name, whatever the seat's last session is; any other hire continues the seat's last session as before, or none
+        String continuedPlan = getStringParam(call.getArguments(), "continues");
+        Optional<HireRegistry.Continuable> continued = continuedPlan == null || continuedPlan.isBlank() ? Optional.empty()
+            : HireRegistry.shared().continuableOf(continuedPlan.strip());
+        Optional<String> earlierSession = continued.map(HireRegistry.Continuable::session)
+            .or(() -> continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)));
+        Optional<String> earlierName = continued.map(HireRegistry.Continuable::name)
+            .or(() -> continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().nameOf(principal, hired)));
         // 28h Stage 27 (z26): a pm runs one sprint plan, so a pm hire names it. Without a plan file there is nothing to hold a second pm to, and a pm
         // would start for a few fixes outside any sprint, which is the slicing the chief engineer does.
         String namedPlanFile = getStringParam(call.getArguments(), "boardFile");
@@ -1173,15 +1228,21 @@ public class HireTool extends NeutralTool {
             HireRegistry.shared().judge(corrects.strip(), new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.LEAD,
                 org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX, Optional.empty(), Optional.empty()));
         }
+        // 2e W10: a correction that continues the worker is the lead's same word on the result it corrects: accepted, with a fix to come
+        if (continued.isPresent()
+            && HireRegistry.shared().judgementOf(continuedPlan.strip()).filter(kept -> org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX.equals(kept.word())).isEmpty()) {
+            HireRegistry.shared().judge(continuedPlan.strip(), new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.LEAD,
+                org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX, Optional.empty(), Optional.empty()));
+        }
         // While the brain runs this hire can be stopped from the Agent Control panel (S9): the panel's stop interrupts this thread, which ends the
         // run the way any interruption does, and the answer says the person stopped it. The hire is registered before the run is built because
         // registering gives it its first name (Stage 24, D55), which the run writes into its journal row.
         // 28h-bugfixes D4: the task its card shows, and a hire that continues the seat's earlier session keeps that hire's name: one agent, a new task.
         HireRegistry.Registration running = HireRegistry.shared().begin(hired, brief, getStringParam(call.getArguments(), "task"),
             call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""),
-            continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().nameOf(principal, hired)));
+            earlierName);
         // 28h-bugfixes H24: its facts say whether it carries on the seat's earlier session or starts a new one
-        running.continuing(continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)).isPresent());
+        running.continuing(earlierSession.isPresent());
         // 28h D58 (c): the context size at which this hire is told to finish and report, from its seat.
         running.replaceAt(seat.replaceAtTokens());
         // 28h-bugfixes: its card names the program and model from the start, not only once it has answered
@@ -1217,7 +1278,7 @@ public class HireTool extends NeutralTool {
             }
         }
         HiredRun run = new HiredRun(host, artifacts, plans, landsIn, endpoint, rules, area)
-            .resuming(continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)))
+            .resuming(earlierSession)
             // The plan this hire opens belongs to the session that issued it, whoever it is: only that session's turn waits on its step (S10).
             .ownedBy(call.getServing().map(org.jawata.mcp.models.CallerIdentity::id))
             .labelled(hired, hirer, running.name())
@@ -1251,7 +1312,7 @@ public class HireTool extends NeutralTool {
             : org.jawata.mcp.execution.TreeAttribution.before(host, base.workingDirectory());
         // 28h-bugfixes H15: a hire that does not continue its seat's session because the earlier one reached its compaction size is handed that
         // one's report, so it does not start blank; taken here, after every refusal, so a refused hire does not use it up
-        Optional<String> handover = continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired))
+        Optional<String> handover = earlierSession
             .isPresent() ? Optional.empty()
             : principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().takeHandover(principal, hired));
         running.fromHandover(handover.isPresent());
@@ -1397,6 +1458,12 @@ public class HireTool extends NeutralTool {
             // 28h z137: which attempt at the same task this is, so the lead sees the second useless return.
             data.put("attempt", HireRegistry.shared().attemptOf(corrects.strip()) + 1);
         }
+        // 28h-bugfixes 2e W10: a run that continues a worker names the hire it continues, and the lead's word on that hire's result
+        String continuedPlan = getStringParam(ran.call.getArguments(), "continues");
+        if (continuedPlan != null && !continuedPlan.isBlank()) {
+            data.put("continues", continuedPlan.strip());
+            HireRegistry.shared().judgementOf(continuedPlan.strip()).ifPresent(judged -> data.put("judgement", judged.asAnswer()));
+        }
         // WHICH BRAIN ANSWERED (D11, D48): its name, the vendor and model the registry setting names for it, and the model the run used.
         Map<String, Object> brainRow = new LinkedHashMap<>();
         brainRow.put("brain", ran.dialect.name());
@@ -1502,6 +1569,14 @@ public class HireTool extends NeutralTool {
         boolean pastItsSize = reachedAt.isPresent() || cut.isPresent();
         ran.principalSession.ifPresent(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().afterAHire(principal, ran.hire.getHired(),
             ran.hire.getProposal().outcome().brainSessionId(), ran.hire.getRunning().name(), ran.hire.getProposal().outcome().clean(), pastItsSize));
+        // 28h-bugfixes 2e W10 (D13 item 6): what a correction of this hire's work would continue, its own call and the session it ended in,
+        // kept only where that session can take another turn: it ended clean and within its context size
+        if (ran.hire.getProposal().outcome().clean() && !pastItsSize && ran.call.getArguments() != null) {
+            ran.hire.getProposal().outcome().brainSessionId().ifPresent(session -> HireRegistry.shared().keepForACorrection(
+                ran.hire.getProposal().plan().value(), new HireRegistry.Continuable(ran.call.getArguments().deepCopy(), session,
+                    ran.hire.getRunning().name(), ran.hire.getHired(),
+                    ran.call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""))));
+        }
         if (pastItsSize) {
             // 28h-bugfixes H15: the next hire of the seat starts clean, from this one's report
             ran.principalSession.ifPresent(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().handOver(principal, ran.hire.getHired(),

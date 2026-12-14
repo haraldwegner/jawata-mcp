@@ -3271,6 +3271,49 @@ public final class HireRegistry {
     }
 
     /**
+     * What is kept of an ended hire so that a correction can continue it (28h-bugfixes 2e W10, D13 item 6): the call that hired it, the
+     * brain session it ended in, its name, its seat and its lead. Kept for the engine's run, and only for a hire that ended clean and
+     * within its context size, since only such a session can take another turn.
+     */
+    public record Continuable(com.fasterxml.jackson.databind.JsonNode call, String session, String name, String seat, String leadId) {
+    }
+
+    /** How many ended hires are kept for a correction; the oldest goes first. */
+    private static final int CONTINUABLES_KEPT = 500;
+
+    private final java.util.Map<String, Continuable> continuables = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, Continuable> eldest) {
+            return size() > CONTINUABLES_KEPT;
+        }
+    });
+
+    /** Keeps what a correction needs to continue the ended hire with this plan id. */
+    public void keepForACorrection(String planId, Continuable kept) {
+        continuables.put(planId, kept);
+    }
+
+    /** What is kept of the ended hire with this plan id for a correction; empty when nothing is. */
+    public Optional<Continuable> continuableOf(String planId) {
+        return Optional.ofNullable(planId == null ? null : continuables.get(planId));
+    }
+
+    /**
+     * Whether a caller may correct the work of a hire this lead led: the lead itself, or a hire or principal above it, found by walking
+     * up who issued whom from the lead, as {@link #instruct} does for a running hire.
+     */
+    public synchronized boolean leadsOrIsAbove(String callerId, String leadId) {
+        String issuer = leadId == null ? "" : leadId;
+        for (int steps = 0; steps < 16 && !issuer.isEmpty(); steps++) {
+            if (issuer.equals(callerId)) {
+                return true;
+            }
+            issuer = issuedBy.getOrDefault(issuer, "");
+        }
+        return false;
+    }
+
+    /**
      * Keeps what one update of a call the hire on the current thread opened says of it (28h-C26-25): its status when it is {@code completed},
      * {@code failed} or {@code in_progress}, the diff content block, and the output text ({@code rawOutput} when it is text, else the text
      * of the content blocks). A part an earlier update gave stays when this one gives none. The call's line is not touched; a call never kept
