@@ -212,6 +212,13 @@ public class ProjectTool implements Tool {
         for (int i = 0; i < 2; i++) {
             String file = i == 0 ? spec : plan;
             try {
+                // Checkpoint C2e, the architect's finding B1: the tool opens these two files itself, whether the call names them or the
+                // record holds them, and "spec" and "plan" are not argument names the access check reads as places; so each is put to the
+                // policy here, before it is read (28h z70: a file a tool finds by itself is put to the same policy)
+                if (!org.jawata.mcp.access.AccessCheck.openable().test(Path.of(file).toAbsolutePath().normalize())) {
+                    return ToolResponse.preconditionNotMet("The " + (i == 0 ? "spec " : "plan ") + file + " lies in a place this session may not open"
+                        + " (the access policy), so it was not read and no decision was checked", "FILE_NOT_READ");
+                }
                 texts[i] = java.nio.file.Files.readString(Path.of(file));
             } catch (java.io.IOException | RuntimeException unread) {
                 return ToolResponse.preconditionNotMet("The " + (i == 0 ? "spec " : "plan ") + file + " could not be read (" + unread

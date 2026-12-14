@@ -143,4 +143,33 @@ class ProjectToolUnownedDecisionsTest {
             () -> assertFalse(read.get(1).owned(), "D2 was read as named by XD2"),
             () -> assertTrue(read.get(3).owned() && read.get(3).title().startsWith("Stage 2e"), "D13: " + read.get(3)));
     }
+
+    @Test
+    @DisplayName("2e C2e (the architect's finding B1): the spec and the plan are put to the access policy before they are read, whether the call names them or the record holds them; one outside what the session may open is refused and not read")
+    void aFileOutsideWhatTheSessionMayOpenIsNotRead() throws Exception {
+        Path root = folder.toRealPath();
+        Path allowed = Files.createDirectories(root.resolve("workspace"));
+        Path outside = Files.createDirectories(root.resolve("outside"));
+        Files.writeString(allowed.resolve("spec.md"), SPEC);
+        Files.writeString(allowed.resolve("plan.md"), PLAN);
+        Files.writeString(outside.resolve("spec.md"), SPEC);
+        Path policy = root.resolve("access-policy.json");
+        Files.writeString(policy, "{\"allow\":[\"${workspace}\"],\"deny\":[]}");
+        org.jawata.mcp.access.AccessCheck access =
+            new org.jawata.mcp.access.AccessCheck(policy, session -> List.of(allowed), root.resolve("home"), root.resolve("scratch"));
+        ProjectTool withARecord = new ProjectTool(() -> null, null, ProjectRecord.inMemory());
+        withARecord.execute(JSON.createObjectNode().put("action", "sprint_found").put("name", "its-spec-lies-outside")
+            .set("documents", JSON.createObjectNode().put("spec", outside.resolve("spec.md").toString()).put("plan", allowed.resolve("plan.md").toString())));
+
+        ToolResponse named = access.whileServing("a-session", () -> asked(outside.resolve("spec.md").toString(), allowed.resolve("plan.md").toString()));
+        ToolResponse fromTheRecord = access.whileServing("a-session",
+            () -> withARecord.execute(JSON.createObjectNode().put("action", "unowned_decisions").put("sprint", "its-spec-lies-outside")));
+        ToolResponse inside = access.whileServing("a-session", () -> asked(allowed.resolve("spec.md").toString(), allowed.resolve("plan.md").toString()));
+
+        assertAll(
+            () -> assertFalse(named.isSuccess(), "a spec outside what the session may open was read"),
+            () -> assertTrue(String.valueOf(named.getError()).contains("may not open"), "the refusal does not say the place is not allowed: " + named.getError()),
+            () -> assertFalse(fromTheRecord.isSuccess(), "a spec the record holds, outside what the session may open, was read"),
+            () -> assertTrue(inside.isSuccess(), "CONTROL: a spec and a plan inside the allowed folder were refused: " + inside.getError()));
+    }
 }
