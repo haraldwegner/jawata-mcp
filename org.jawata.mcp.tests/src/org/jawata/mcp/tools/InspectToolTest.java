@@ -244,4 +244,95 @@ class InspectToolTest {
             "98K characters was refused by the client; a default near the engine's 120K "
                 + "ceiling would ship that failure to every caller");
     }
+
+    // ---- 28h-bugfixes 2e W8 (D13 item 4): a whole type answers with its members first ----
+    //
+    // 2e.2a: code read whole was among what the chief engineers and their workers paid for on every later turn. A type's source is
+    // asked for to change or check one member of it, so the first answer is the list of members with their lines; one member is read
+    // by its name, and the whole type only when the call says so.
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> sourceAsked(String typeName, Boolean whole) {
+        ObjectNode a = mapper.createObjectNode();
+        a.put("kind", "source");
+        a.put("typeName", typeName);
+        if (whole != null) a.put("whole", whole.booleanValue());
+        ToolResponse r = tool.execute(a);
+        assertTrue(r.isSuccess(), "kind=source must answer for " + typeName + ": " + r.getError());
+        return (Map<String, Object>) r.getData();
+    }
+
+    @Test
+    @DisplayName("2e W8: a whole type answers first with its members and their lines, not its source, and says how to ask for one member or the whole type")
+    @SuppressWarnings("unchecked")
+    void a_whole_type_answers_with_its_members_and_their_lines_first() throws Exception {
+        Map<String, Object> first = sourceAsked("com.example.SearchPatterns", null);
+
+        assertFalse(first.containsKey("source"), "THE CLAIM: a whole type was answered with its source on the first ask: " + first.keySet());
+        // the members are listed as kind=type_members lists them, each with its first and last line (0-based, as files read counts)
+        List<Map<String, Object>> methods = (List<Map<String, Object>>) first.get("methods");
+        assertTrue(methods != null && !methods.isEmpty(), "no methods were listed: " + first);
+        Map<String, Object> casts = methods.stream().filter(m -> "performCasts".equals(m.get("name"))).findFirst().orElseThrow();
+        List<String> lines = java.nio.file.Files.readAllLines(
+            helper.getFixturePath("simple-maven").resolve("src/main/java/com/example/SearchPatterns.java"));
+        int from = (Integer) casts.get("line");
+        int to = (Integer) casts.get("endLine");
+        String ranged = String.join("\n", lines.subList(from, to + 1));
+        assertTrue(ranged.contains("public void performCasts(Object obj)") && ranged.strip().endsWith("}"),
+            "the lines named for performCasts are not its source: " + from + " to " + to + ": " + ranged);
+        assertFalse(ranged.contains("checkTypes("), "the lines named for performCasts reach into the next method: " + ranged);
+        List<Map<String, Object>> nested = (List<Map<String, Object>>) first.get("nestedTypes");
+        assertTrue(nested != null && nested.stream().anyMatch(m -> "InnerClass".equals(m.get("name")) && m.get("endLine") instanceof Integer),
+            "the nested type is not listed with its lines: " + nested);
+        assertTrue((Integer) first.get("sourceLength") > 2_000, "the answer does not say how long the whole source is: " + first.keySet());
+        String hint = String.valueOf(first.get("hint"));
+        assertTrue(hint.contains("whole=true") && hint.contains("com.example.SearchPatterns#"),
+            "the answer does not say how to ask for the whole type or for one member: " + hint);
+    }
+
+    @Test
+    @DisplayName("2e W8: the whole type is read when the call says so, and a page of it names the next call with the same word")
+    void the_whole_type_is_read_when_the_call_says_so() {
+        Map<String, Object> whole = sourceAsked("com.example.SearchPatterns", true);
+        String source = (String) whole.get("source");
+        assertTrue(source != null && source.contains("public class SearchPatterns") && source.contains("createCalculator"),
+            "whole=true did not answer the type's source: " + whole.keySet());
+        assertFalse(whole.containsKey("methods"), "the whole source came with the member list as well");
+
+        ObjectNode paged = mapper.createObjectNode();
+        paged.put("kind", "source");
+        paged.put("typeName", "com.example.SearchPatterns");
+        paged.put("whole", true);
+        paged.put("maxChars", 40);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> page = (Map<String, Object>) tool.execute(paged).getData();
+        String hint = String.valueOf(page.get("hint"));
+        assertTrue(hint.contains("offset=40") && hint.contains("whole=true"),
+            "the next page's call, as the hint names it, would answer the member list again: " + hint);
+    }
+
+    @Test
+    @DisplayName("2e W8: a type named with one of its members answers with that member's source alone; a member it does not have is said, with the ones it has")
+    void a_named_member_answers_with_that_members_source_alone() {
+        Map<String, Object> one = sourceAsked("com.example.SearchPatterns#performCasts", null);
+        String source = (String) one.get("source");
+        assertTrue(source != null && source.contains("public void performCasts(Object obj)"), "the member's source is not in the answer: " + one);
+        assertFalse(source.contains("checkTypes(") || source.contains("createObjects("), "other members' source came with it: " + source);
+
+        ObjectNode unknown = mapper.createObjectNode();
+        unknown.put("kind", "source");
+        unknown.put("typeName", "com.example.SearchPatterns#noSuchMember");
+        ToolResponse refused = tool.execute(unknown);
+        assertFalse(refused.isSuccess(), "a member the type does not have was answered");
+        assertEquals("SYMBOL_NOT_FOUND", refused.getError().getCode());
+        assertTrue(refused.getError().getMessage().contains("performCasts"), "the refusal does not name the members the type has: " + refused.getError());
+    }
+
+    @Test
+    @DisplayName("2e W8: a small type is answered whole on the first ask, since its member list would save nothing")
+    void a_small_type_is_answered_whole_without_asking() {
+        Map<String, Object> small = sourceAsked("com.example.Calculator", null);
+        assertTrue(String.valueOf(small.get("source")).contains("class Calculator"), "a small type was not answered with its source: " + small.keySet());
+        assertTrue((Integer) small.get("sourceLength") <= 2_000, "the fixture's small type is no longer small: " + small.get("sourceLength"));
+    }
 }

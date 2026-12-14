@@ -287,6 +287,8 @@ public class GetTypeMembersTool extends AbstractTool {
             if (cu != null) {
                 int offset = method.getSourceRange().getOffset();
                 info.put("line", service.getLineNumber(cu, offset));
+                // 28h-bugfixes 2e W8: the last line too, so a member's source is read by its line range instead of the whole type's
+                info.put("endLine", service.getLineNumber(cu, offset + Math.max(0, method.getSourceRange().getLength() - 1)));
             }
 
             return info;
@@ -322,6 +324,7 @@ public class GetTypeMembersTool extends AbstractTool {
             if (cu != null) {
                 int offset = field.getSourceRange().getOffset();
                 info.put("line", service.getLineNumber(cu, offset));
+                info.put("endLine", service.getLineNumber(cu, offset + Math.max(0, field.getSourceRange().getLength() - 1)));
             }
 
             return info;
@@ -359,6 +362,7 @@ public class GetTypeMembersTool extends AbstractTool {
             if (cu != null) {
                 int offset = type.getSourceRange().getOffset();
                 info.put("line", service.getLineNumber(cu, offset));
+                info.put("endLine", service.getLineNumber(cu, offset + Math.max(0, type.getSourceRange().getLength() - 1)));
             }
 
             return info;

@@ -80,7 +80,9 @@ public class InspectTool extends AbstractTool {
             - dependency_graph: scope, name.
             - landmarks: most-referenced types; limit (default 20). CHECK `ready`: false means
               still ranking (not empty) - ask again.
-            - source: source of any type, JDK and jars too: typeName; paged by maxChars/offset.
+            - source: typeName. A workspace type answers with its members and their lines first; typeName
+              "pkg.Type#member" gives that member's source; whole=true pages the whole type (maxChars/offset).
+              JDK and jar types are paged.
             - suite_policy: accepted test aborts from build/expected-aborts.<os>.
             - impacted_tests: tests a change reaches; symbols[] or diff/range, forScope. Needs coverage
               recorded with attribution=true.
@@ -107,6 +109,7 @@ public class InspectTool extends AbstractTool {
         properties.put("maxChars", Map.of("type", "integer", "description",
             "source: page size (default " + org.jawata.mcp.tools.shared.LibrarySource.DEFAULT_MAX_CHARS + ")."));
         properties.put("offset", Map.of("type", "integer", "description", "source: character offset of the page."));
+        properties.put("whole", Map.of("type", "boolean", "description", "source: true reads the whole type, not its member list."));
         properties.put("symbols", Map.of("type", "array", "items", Map.of("type", "string"),
             "description", "impacted_tests: changed symbols (default: from git diff)."));
         properties.put("diff", Map.of("type", "string", "enum", List.of("worktree", "staged", "range"),
@@ -269,13 +272,24 @@ public class InspectTool extends AbstractTool {
         return ToolResponse.success(data);
     }
 
-    /** Sprint 23 (D8) — source by FQN, origin always declared. */
+    /**
+     * Sprint 23 (D8) — source by FQN, origin always declared.
+     *
+     * <p>28h-bugfixes 2e W8 (D13 item 4): a type's source is asked for to change or check one member of it, and whole types read
+     * this way were paid for on every later turn. So a type of the workspace answers first with its members and their lines, as
+     * {@code kind=type_members} lists them; named with one of its members ({@code pkg.Type#member}) it answers with that member's
+     * source alone; and its whole source is paged only when the call says {@code whole=true}, or when it is so short that the list
+     * would save nothing. A type of the JDK or of a jar is paged as before.</p>
+     */
     private ToolResponse libSource(IJdtService service, JsonNode arguments) {
-        String typeName = getStringParam(arguments, "typeName");
-        if (typeName == null || typeName.isBlank()) {
+        String named = getStringParam(arguments, "typeName");
+        if (named == null || named.isBlank()) {
             return ToolResponse.invalidParameter("typeName",
                 "kind=source needs typeName (a fully-qualified type name).");
         }
+        int hash = named.indexOf('#');
+        String typeName = hash < 0 ? named : named.substring(0, hash);
+        String member = hash < 0 ? "" : named.substring(hash + 1).replaceFirst("\\(.*$", "").strip();
         try {
             // mcp#23: the reply is PAGED. A whole JDK type can be ~100K
             // characters, which the clients refuse outright — a correct answer
@@ -284,16 +298,89 @@ public class InspectTool extends AbstractTool {
             int maxChars = getIntParam(arguments, "maxChars",
                 org.jawata.mcp.tools.shared.LibrarySource.DEFAULT_MAX_CHARS);
             int offset = getIntParam(arguments, "offset", 0);
-            Map<String, Object> result = org.jawata.mcp.tools.shared.LibrarySource
-                .sourceOf(service, typeName, maxChars, offset);
+            boolean whole = arguments.path("whole").asBoolean(false);
+            Map<String, Object> result = org.jawata.mcp.tools.shared.LibrarySource.sourceOf(service, typeName, maxChars, offset, whole);
             if (result == null) {
                 return ToolResponse.symbolNotFound(
                     "Type '" + typeName + "' resolves in no loaded project.");
+            }
+            boolean ofTheWorkspace = "workspace-source".equals(result.get("origin"));
+            if (!member.isEmpty() && ofTheWorkspace) {
+                // the member is cut out of the whole source, which is asked for here and never leaves the engine
+                Map<String, Object> all = org.jawata.mcp.tools.shared.LibrarySource.sourceOf(service, typeName, Integer.MAX_VALUE, 0, true);
+                return memberAlone(service, typeName, member, maxChars, all);
+            }
+            if (!member.isEmpty()) {
+                result.put("note", "One member is read alone only for a type of the workspace; this is the type's source, paged.");
+            }
+            if (Boolean.TRUE.equals(result.remove(org.jawata.mcp.tools.shared.LibrarySource.MEMBERS_FIRST))) {
+                result.putAll(membersListed(service, typeName));
+                result.put("hint", "These are the type's members with their lines (line and endLine, 0-based), not its source. One member:"
+                    + " inspect(kind=source, typeName=\"" + typeName + "#<member>\"). Lines of the file: files(action=read, path, offset=<line>,"
+                    + " limit=<endLine minus line plus 1>). The whole type: inspect(kind=source, typeName=…, whole=true).");
             }
             return ToolResponse.success(result,
                 org.jawata.mcp.models.ResponseMeta.builder().build());
         } catch (Exception e) {
             return ToolResponse.internalError(e);
         }
+    }
+
+    /**
+     * The lists {@code kind=type_members} answers for a type (methods, fields, nestedTypes), each member with its first and last line;
+     * empty where that kind cannot answer for the type.
+     */
+    private Map<String, Object> membersListed(IJdtService service, String typeName) {
+        ToolResponse listed = typeMembers.executeWithService(service,
+            com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("typeName", typeName));
+        Map<String, Object> lists = new LinkedHashMap<>();
+        if (listed.isSuccess() && listed.getData() instanceof Map<?, ?> data) {
+            for (String key : List.of("methods", "fields", "nestedTypes")) {
+                if (data.get(key) != null) {
+                    lists.put(key, data.get(key));
+                }
+            }
+        }
+        return lists;
+    }
+
+    /**
+     * The answer for a workspace type named with one of its members: the whole lines of every member of that name (overloads together)
+     * cut out of {@code all}, the type's whole source; or, where the type declares none of that name, a refusal naming what it declares.
+     */
+    private ToolResponse memberAlone(IJdtService service, String typeName, String member, int maxChars, Map<String, Object> all) {
+        String source = String.valueOf(all.remove("source"));
+        List.of("offset", "returnedChars", "truncated", "hint").forEach(all::remove);
+        List<Map<?, ?>> declared = new java.util.ArrayList<>();
+        for (Object list : membersListed(service, typeName).values()) {
+            if (list instanceof List<?> entries) {
+                entries.stream().filter(Map.class::isInstance).forEach(entry -> declared.add((Map<?, ?>) entry));
+            }
+        }
+        List<Map<?, ?>> wanted = declared.stream()
+            .filter(one -> member.equals(one.get("name")) && one.get("line") instanceof Integer && one.get("endLine") instanceof Integer).toList();
+        if (wanted.isEmpty()) {
+            return ToolResponse.symbolNotFound("Type '" + typeName + "' declares no member named '" + member + "'. It declares: "
+                + String.join(", ", declared.stream().map(one -> String.valueOf(one.get("name"))).distinct().toList()));
+        }
+        List<String> lines = List.of(source.split("\n", -1));
+        StringBuilder text = new StringBuilder();
+        for (Map<?, ?> one : wanted) {
+            int from = (Integer) one.get("line");
+            int to = Math.min((Integer) one.get("endLine") + 1, lines.size());
+            if (from < to) {
+                text.append(text.length() == 0 ? "" : "\n\n").append(String.join("\n", lines.subList(from, to)));
+            }
+        }
+        all.put("members", wanted);
+        if (text.length() > maxChars) {
+            all.put("truncated", true);
+            all.put("hint", "This member is " + text.length() + " characters, longer than maxChars; read its lines with files(action=read,"
+                + " path, offset=<line>, limit=<endLine minus line plus 1>), or raise maxChars.");
+            text.setLength(maxChars);
+        }
+        all.put("returnedChars", text.length());
+        all.put("source", text.toString());
+        return ToolResponse.success(all, org.jawata.mcp.models.ResponseMeta.builder().build());
     }
 }

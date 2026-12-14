@@ -69,7 +69,26 @@ public final class LibrarySource {
     public static Map<String, Object> sourceOf(IJdtService service, String typeName,
                                               int maxChars, int offset) throws Exception {
         return sourceOfPaged(service, typeName,
-            Math.min(Math.max(maxChars, 1), MAX_SOURCE_CHARS), Math.max(offset, 0));
+            Math.min(Math.max(maxChars, 1), MAX_SOURCE_CHARS), Math.max(offset, 0), true);
+    }
+
+    /**
+     * The longest source of a workspace type that is answered whole without being asked for: below it the list of the type's members
+     * would be about as long as the source, and a second call for the source would cost more than it saves.
+     */
+    public static final int WHOLE_WITHOUT_ASKING_CHARS = 2_000;
+
+    /** The key an answer carries, with true, where the type's source was not given because its members come first. */
+    public static final String MEMBERS_FIRST = "membersFirst";
+
+    /**
+     * One page of a type's source, or, for a type of the workspace whose whole source was not asked for, the word that its members come
+     * first (28h-bugfixes 2e W8, D13 item 4): such an answer holds {@link #MEMBERS_FIRST} and the source's length, and no source. The
+     * whole source is paged as in {@link #sourceOf(IJdtService, String, int, int)} when {@code whole} says so, and for a source no
+     * longer than {@link #WHOLE_WITHOUT_ASKING_CHARS}. A type of the JDK or of a jar is paged as before, whatever {@code whole} says.
+     */
+    public static Map<String, Object> sourceOf(IJdtService service, String typeName, int maxChars, int offset, boolean whole) throws Exception {
+        return sourceOfPaged(service, typeName, Math.min(Math.max(maxChars, 1), MAX_SOURCE_CHARS), Math.max(offset, 0), whole);
     }
 
     /**
@@ -84,7 +103,7 @@ public final class LibrarySource {
     }
 
     private static Map<String, Object> sourceOfPaged(IJdtService service, String typeName,
-                                                     int maxChars, int offset)
+                                                     int maxChars, int offset, boolean whole)
             throws Exception {
         // Stage 27, finding 28h-C27-16: the projects that hold the type's SOURCE are asked before the ones that hold only a class file of it.
         List<LoadedProject> asked = sourceFirst(List.copyOf(service.allProjects()), project -> {
@@ -132,7 +151,20 @@ public final class LibrarySource {
                         type.getCompilationUnit().getResource().getLocation().toOSString()));
                 }
                 result.put("origin", "workspace-source");
-                result.put("source", page(type.getCompilationUnit().getSource(), result, maxChars, offset));
+                String source = type.getCompilationUnit().getSource();
+                // 28h-bugfixes 2e W8 (D13 item 4): the whole source of a workspace type is paged only when the call says so, or when it
+                // is so short that the list of its members would save nothing; otherwise the answer says how long the source is and
+                // that the members come first, and the caller (the inspect tool) puts the type's members with their lines beside it
+                if (!whole && source != null && source.length() > WHOLE_WITHOUT_ASKING_CHARS) {
+                    result.put("sourceLength", source.length());
+                    result.put(MEMBERS_FIRST, true);
+                    return result;
+                }
+                result.put("source", page(source, result, maxChars, offset));
+                if (result.containsKey("hint") && source != null && source.length() > WHOLE_WITHOUT_ASKING_CHARS) {
+                    // the next page is asked with the same word, or it would answer the member list
+                    result.put("hint", String.valueOf(result.get("hint")).replace("typeName=…, offset=", "typeName=…, whole=true, offset="));
+                }
                 return result;
             }
 

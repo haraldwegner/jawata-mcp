@@ -235,6 +235,10 @@
     "typeName": {
      "description": "Type name.",
      "type": "string"
+    },
+    "whole": {
+     "description": "source: true reads the whole type, not its member list.",
+     "type": "boolean"
     }
    },
    "required": [

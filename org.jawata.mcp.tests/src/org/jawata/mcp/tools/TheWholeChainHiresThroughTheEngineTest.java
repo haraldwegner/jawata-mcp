@@ -77,6 +77,10 @@ class TheWholeChainHiresThroughTheEngineTest {
         You are a seat of the chain harness.
         """;
 
+    /** The fixture project the chain's worker reads a type of (2e W8); loaded into its own temporary workspace and disposed after the test. */
+    @org.junit.jupiter.api.extension.RegisterExtension
+    org.jawata.mcp.fixtures.TestProjectHelper fixtures = new org.jawata.mcp.fixtures.TestProjectHelper();
+
     @Test
     @DisplayName("2e W1: main hires a pm, the pm a chief engineer, the chief engineer a developer, each through the hire tool over the engine's "
         + "own endpoint; every report arrives at the lead that hired, and the ledger holds the three plans")
@@ -98,7 +102,8 @@ class TheWholeChainHiresThroughTheEngineTest {
             String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
             String brains = JSON.writeValueAsString(Map.of("claude-code", Map.of(
                 "command", List.of(java, dir.resolve("FakeAcpAgent.java").toString()),
-                "env", Map.of("FAKE_ACP_STATE", dir.toString()))));
+                // 2e W8: the last of the chain asks the engine for the whole source of this type of the loaded fixture project
+                "env", Map.of("FAKE_ACP_STATE", dir.toString(), "FAKE_ACP_CHAIN_READ", "com.example.SearchPatterns"))));
             String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5";
             EngineSettings settings = key -> HireTool.BRAINS_SETTING.equals(key) ? Optional.of(brains)
                 : SettingKeys.SEATS_BRAINS.name().equals(key) ? Optional.of(choices) : Optional.empty();
@@ -128,6 +133,9 @@ class TheWholeChainHiresThroughTheEngineTest {
                 }
             });
             registry.register(new HireWaitTool(HireRegistry.shared()));
+            // 2e W8: the real inspect tool over a loaded fixture project, so the worker's read of a whole type is answered as the engine answers it
+            org.jawata.resident.workspace.JdtServiceImpl loaded = fixtures.loadProject("simple-maven");
+            registry.register(new InspectTool(() -> loaded));
             McpProtocolHandler protocol = new McpProtocolHandler(registry);
             serving = new Thread(() -> {
                 try {
@@ -220,6 +228,9 @@ class TheWholeChainHiresThroughTheEngineTest {
                     List.of(pm, chief, developer).stream().map(event -> event.answer().path("answer").asText().replaceAll("(?s).*CHAIN-CUT\\[([^\\]]*)\\].*", "$1")).toList(),
                     "a hire of the chain (pm, chief engineer, developer in this order) was not started without the skill listing, the CLAUDE.md "
                         + "files and the memory file; " + seen),
+                // 2e W8: the worker asked the engine for a whole type's source and was given the type's members first, and no source
+                () -> assertTrue(developer.answer().path("answer").asText().contains("CHAIN-READ[members, no source]"),
+                    "the worker's read of a whole type was not answered with the type's members first; " + seen),
                 // 2e W6: each hire's own process carries the mark of a hire with that hire's plan id; the studio's prompt hook tells a hire's
                 // session by it and puts no mode line of the person's chat into it
                 () -> assertEquals(List.of(pm.planId(), chief.planId(), developer.planId()),
