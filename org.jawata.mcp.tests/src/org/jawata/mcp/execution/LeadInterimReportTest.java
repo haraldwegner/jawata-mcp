@@ -241,6 +241,64 @@ class LeadInterimReportTest {
     }
 
     @Test
+    @DisplayName("2e W20 (row 28hb-215 (b)): a hire that stays quiet wakes its lead less and less often: after an interim report the next comes only after twenty quiet minutes, the one after that after forty, and every later one after forty; the report says when the next comes; a report from a hire brings it back to ten")
+    void aQuietHireWakesItsLeadLessAndLessOften() throws Exception {
+        String lead = "2e-w20-lead";
+        HireRegistry.Inbox inbox = HireRegistry.shared().inboxFor(lead);
+        CountDownLatch otherMayReport = new CountDownLatch(1);
+        hireWorkingUntil(lead, "2e-w20-quiet", new CountDownLatch(1));
+        hireWorkingUntil(lead, "2e-w20-other", otherMayReport);
+        LeadWaitingPhase phase = aPhaseOf(lead, inbox, this::readClock);
+
+        // the first report after ten quiet minutes, as before
+        CompletableFuture<LeadWaitingPhase.Result> waitOne = waitBegun(phase);
+        time.set(START + 10 * MINUTE);
+        LeadWaitingPhase.Result one = waitOne.get(30, TimeUnit.SECONDS);
+        // the second wait begins at minute 10: ten more quiet minutes do not wake the lead, twenty do
+        CompletableFuture<LeadWaitingPhase.Result> waitTwo = waitBegun(phase);
+        int readsBefore = reads.get();
+        time.set(START + 20 * MINUTE);
+        untilPolledAfter(readsBefore);
+        boolean wokenAfterTenMore = waitTwo.isDone();
+        time.set(START + 30 * MINUTE);
+        LeadWaitingPhase.Result two = waitTwo.get(30, TimeUnit.SECONDS);
+        // the third begins at minute 30: twenty more do not wake it, forty do
+        CompletableFuture<LeadWaitingPhase.Result> waitThree = waitBegun(phase);
+        readsBefore = reads.get();
+        time.set(START + 50 * MINUTE);
+        untilPolledAfter(readsBefore);
+        boolean wokenAfterTwentyMore = waitThree.isDone();
+        time.set(START + 70 * MINUTE);
+        LeadWaitingPhase.Result three = waitThree.get(30, TimeUnit.SECONDS);
+        // the fourth begins at minute 70: it is forty again, not eighty
+        CompletableFuture<LeadWaitingPhase.Result> waitFour = waitBegun(phase);
+        time.set(START + 110 * MINUTE);
+        LeadWaitingPhase.Result four = waitFour.get(30, TimeUnit.SECONDS);
+        // a hire reports: the lead has news, and the hire that stays quiet is told of after ten minutes again
+        CompletableFuture<LeadWaitingPhase.Result> waitFive = waitBegun(phase);
+        otherMayReport.countDown();
+        LeadWaitingPhase.Result five = waitFive.get(30, TimeUnit.SECONDS);
+        CompletableFuture<LeadWaitingPhase.Result> waitSix = waitBegun(phase);
+        time.set(START + 120 * MINUTE);
+        LeadWaitingPhase.Result six = waitSix.get(30, TimeUnit.SECONDS);
+
+        assertAll(
+            () -> assertTrue(one.interim().contains("for 10 minutes"), "the first interim report did not come after ten quiet minutes: " + one.interim()),
+            () -> assertTrue(one.interim().contains("after 20 more minutes"), "the first interim report does not say when the next comes: " + one.interim()),
+            () -> assertFalse(wokenAfterTenMore, "THE CLAIM: the lead was woken again after ten more quiet minutes"),
+            () -> assertTrue(two.interim().contains("for 20 minutes") && two.interim().contains("after 40 more minutes"),
+                "the second interim report did not come after twenty quiet minutes, or does not say the next comes after forty: " + two.interim()),
+            () -> assertFalse(wokenAfterTwentyMore, "the lead was woken a third time after twenty more quiet minutes"),
+            () -> assertTrue(three.interim().contains("for 40 minutes") && three.interim().contains("after 40 more minutes"),
+                "the third interim report did not come after forty quiet minutes: " + three.interim()),
+            () -> assertTrue(four.interim().contains("for 40 minutes"), "the fourth interim report did not come after forty quiet minutes: " + four.interim()),
+            () -> assertEquals(1, five.reports().size(), "the report of the other hire did not come"),
+            () -> assertEquals("", five.interim(), "an interim report came with a report"),
+            () -> assertTrue(six.interim().contains("for 10 minutes") && six.interim().contains("2e-w20-quiet"),
+                "after a hire's report the quiet hire is not told of after ten minutes again: " + six.interim()));
+    }
+
+    @Test
     @DisplayName("a report that has come gives no interim report even after eleven quiet minutes and with another hire still working")
     void aReportThatHasComeGivesNoInterimReportAfterElevenMinutes() throws Exception {
         String lead = "2b-B-4-lead-d";

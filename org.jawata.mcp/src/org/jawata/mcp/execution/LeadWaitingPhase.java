@@ -21,6 +21,14 @@ final class LeadWaitingPhase {
     /** 28h-bugfixes Stage 2b, piece B, row 4 (28hb-15): how long a lead may wait with a hire still working and nothing sent before it is given an interim report; fixed, no setting. */
     static final long INTERIM_AFTER_MILLIS = 600_000L;
 
+    /**
+     * 28h-bugfixes 2e W20 (row 28hb-215 (b)): how often the quiet time before an interim report doubles. Each interim report is a whole turn
+     * of the lead, which reads its whole context again, and a lead that waited on one long quiet hire was given one every ten minutes without
+     * end (2e.2a: 240 such turns). So the first comes after ten quiet minutes, the next after twenty, then after forty and no longer; a
+     * report from a hire is news, and brings it back to ten.
+     */
+    static final int INTERIM_DOUBLINGS = 2;
+
     /** The answer-only turns a waiting lead gives the questions put to it (Phase 1b H4), as the lead's run gives them. */
     @FunctionalInterface
     interface Answering {
@@ -48,6 +56,8 @@ final class LeadWaitingPhase {
     private Optional<HireRegistry.Question> upward = Optional.empty();
     /** The last upward message that went up: the same one again is not sent, so two leads do not trade one question and its answer. */
     private String sentUpward = "";
+    /** How many interim reports this lead was given since a hire of it last reported (2e W20); the next one waits longer for each. */
+    private int interimsSinceAReport;
 
     LeadWaitingPhase(HireRegistry registry, HireRegistry.Inbox inbox, String leadId, Answering answering, BooleanSupplier brainLost, long sliceMillis,
             LongSupplier clock) {
@@ -114,6 +124,8 @@ final class LeadWaitingPhase {
         Optional<HireRegistry.Question> open = upward;
         // row 4: the quiet time counts from the moment this wait begins, so it starts afresh after each turn the lead is given, an interim report included
         long waitStart = clock.getAsLong();
+        // 2e W20: how long this wait stays quiet before the lead is told: longer for each interim report no hire's report followed
+        long quietLimit = quietMillisBeforeInterim(interimsSinceAReport);
         List<HireRegistry.Event> reports = List.of();
         Optional<String> answerStopped;
         registry.nowWaiting();
@@ -128,7 +140,7 @@ final class LeadWaitingPhase {
                 }
                 reports = inbox.awaitWhileOut(sliceMillis,
                     () -> !brainLost.getAsBoolean() && !registry.runningNamesFor(leadId).isEmpty() && !inbox.hasQuestion()
-                        && open.map(question -> !question.settled()).orElse(true) && clock.getAsLong() - waitStart < INTERIM_AFTER_MILLIS);
+                        && open.map(question -> !question.settled()).orElse(true) && clock.getAsLong() - waitStart < quietLimit);
                 if (!reports.isEmpty() || brainLost.getAsBoolean() || !inbox.hasQuestion()) {
                     break;
                 }
@@ -143,17 +155,36 @@ final class LeadWaitingPhase {
             upward = Optional.empty();
         }
         boolean nothingCame = reports.isEmpty() && fromAbove.isEmpty() && answerStopped.isEmpty() && !brainLost.getAsBoolean();
-        return new Result(reports, fromAbove, answerStopped, nothingCame ? interimSince(waitStart) : "");
+        String interim = nothingCame ? interimSince(waitStart, quietLimit) : "";
+        // 2e W20: a report from a hire is news, so the next quiet stretch is told of after ten minutes again; an interim report that no
+        // report followed makes the next one wait longer
+        if (!reports.isEmpty()) {
+            interimsSinceAReport = 0;
+        } else if (!interim.isEmpty()) {
+            interimsSinceAReport++;
+        }
+        return new Result(reports, fromAbove, answerStopped, interim);
     }
 
     /**
-     * The interim report for a wait that began at {@code waitStart} and brought nothing: empty before ten quiet minutes have passed and when no hire of
-     * this lead still runs, otherwise one line for each running hire with the facts the engine holds of it.
+     * How long a lead waits in quiet before it is given an interim report (2e W20): ten minutes, twenty after one interim report that no
+     * hire's report followed, forty after two, and forty from then on.
+     *
+     * @param interimsSinceAReport how many interim reports the lead was given since a hire of it last reported
      */
-    private String interimSince(long waitStart) {
+    static long quietMillisBeforeInterim(int interimsSinceAReport) {
+        return INTERIM_AFTER_MILLIS << Math.min(Math.max(0, interimsSinceAReport), INTERIM_DOUBLINGS);
+    }
+
+    /**
+     * The interim report for a wait that began at {@code waitStart} and brought nothing: empty before the quiet time of this wait has passed and
+     * when no hire of this lead still runs, otherwise one line for each running hire with the facts the engine holds of it, and when the next
+     * one comes.
+     */
+    private String interimSince(long waitStart, long quietLimit) {
         long quietMillis = clock.getAsLong() - waitStart;
         List<HireRegistry.RunningHire> running = registry.runningHiresOf(leadId);
-        if (quietMillis < INTERIM_AFTER_MILLIS || running.isEmpty()) {
+        if (quietMillis < quietLimit || running.isEmpty()) {
             return "";
         }
         List<String> lines = new java.util.ArrayList<>();
@@ -163,7 +194,9 @@ final class LeadWaitingPhase {
             registry.factsOf(hire.planId()).ifPresent(held -> held.forEach((key, value) -> facts.add(key + ": " + value)));
             lines.add(hire.line() + " — " + facts);
         }
-        return interimText(lines, quietMillis / 60_000L);
+        // the lead is told when it hears next, so it does not ask in between what it will be told anyway
+        return interimText(lines, quietMillis / 60_000L) + "\nIf they stay quiet, your next interim report comes after "
+            + quietMillisBeforeInterim(interimsSinceAReport + 1) / 60_000L + " more minutes; a report from a hire comes at once.";
     }
 
     /** The interim report: how long the hires have been quiet, and one line of facts for each. */
