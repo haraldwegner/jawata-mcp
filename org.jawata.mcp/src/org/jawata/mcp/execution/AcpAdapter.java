@@ -74,6 +74,28 @@ public interface AcpAdapter {
     }
 
     /**
+     * Adds, after {@link #sessionOptions}, what the session of the engine's ONE-WORD TEST of a model is asked (28h-bugfixes 2e W20c, row
+     * 28hb-100): the test goes the way a hire goes, through the program's agent session, and is asked to carry as little as the program
+     * allows, so that it costs about what a test on the program's command line cost. A program that takes no such option gets none, and its
+     * test then carries what any session of it carries.
+     *
+     * @param params the parameters of {@code session/new}
+     * @param prompt the one sentence the test sends, for a program whose own instructions can be replaced by it
+     */
+    default void modelTestOptions(ObjectNode params, String prompt) {
+    }
+
+    /**
+     * The models the program says a turn ran on, read from the answer to {@code session/prompt} (28h-bugfixes 2e W20c): what the test of a
+     * seat's model compares with the model the seat names. Empty for a program that names none, which a reader must not take for a match.
+     *
+     * @param answer the answer to the prompt, or null when the program gave none
+     */
+    default java.util.List<String> modelsOfTurn(JsonNode answer) {
+        return java.util.List.of();
+    }
+
+    /**
      * The name this program gives a call it opens, read from the {@code tool_call} update.
      *
      * @param update the update

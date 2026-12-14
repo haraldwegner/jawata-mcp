@@ -233,11 +233,33 @@ public final class SeatSettingsService implements SeatSettings {
 
     @Override
     public Probe probe(String brain, String model) {
-        BrainRoster.Probe run = BrainRoster.onThisMachine().probe(brain, commandLineModel(brain, model));
+        // 2e W20c (row 28hb-100): the test goes the way a hire goes, through the agent program the registry names for the brain, because that
+        // program and the command line read a model's short value each in their own way; only a brain the registry names no program for is
+        // still tested on its command line
+        BrainRoster.Probe run = AcpBrainSession.programFor(settings.get(Hirer.BRAINS_SETTING).orElse(""), brain)
+            .map(program -> TimedProbe.modelTest(program, brain, model))
+            .orElseGet(() -> BrainRoster.onThisMachine().probe(brain, commandLineModel(brain, model)));
         // 2b_0 S6: a run on another model than the chosen one is not a passed test of the seat
         Optional<String> other = modelMismatch(model, commandLineModel(brain, model), run.modelsUsed());
-        return new Probe(run.brain(), run.ok() && other.isEmpty(), run.answer(), run.modelsUsed(), run.costUsd(), run.seconds(),
+        return new Probe(run.brain(), run.ok() && other.isEmpty(), run.answer(), chosenFirst(model, run.modelsUsed()), run.costUsd(), run.seconds(),
             other.isPresent() ? other.map(why -> run.error().map(said -> why + " " + said).orElse(why)) : run.error(), run.loginCommand());
+    }
+
+    /**
+     * The models of a test run in the order a reader is shown them (28h-bugfixes 2e W20c): the ones the chosen name matches first, the others
+     * after them, each group in the order the program gave. A session names the small model its program uses for itself beside the chosen
+     * one, and before it; the Seats page shows the first of the list as the model that answered.
+     *
+     * @param chosen the model the seat names, null or blank for the brain's own
+     * @param used   the models the run reported
+     */
+    static List<String> chosenFirst(String chosen, List<String> used) {
+        List<String> wanted = words(chosen);
+        if (wanted.isEmpty()) {
+            return used;
+        }
+        return java.util.stream.Stream.concat(used.stream().filter(one -> holdsInOrder(words(one), wanted)),
+            used.stream().filter(one -> !holdsInOrder(words(one), wanted))).toList();
     }
 
     /**

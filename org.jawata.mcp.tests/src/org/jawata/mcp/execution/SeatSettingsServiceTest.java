@@ -95,6 +95,31 @@ class SeatSettingsServiceTest {
             "CONTROL: his case, a seat set to Fable 5.2 on a run that reported claude-fable-5-1, passed");
     }
 
+    /**
+     * 28h-bugfixes 2e W20c (28hb-100): the test of a seat's model goes through the agent program the registry names for the brain, the way a
+     * hire goes, and no longer through a command line. The brain here has no command line at all, so an answer can only have come from its
+     * session; the model it is moved to is the one the seat names, by its name.
+     */
+    @Test
+    void theTestOfASeatsModelGoesThroughTheProgramTheRegistryNames(@TempDir Path agentDir) throws IOException {
+        stored.put("jawata.agent.hireBrains", fakeAgent(agentDir, "a=Model A,b=Model B"));
+
+        SeatSettings.Probe byName = door().probe("fake", "Model B");
+        SeatSettings.Probe notOffered = door().probe("fake", "Model Z");
+
+        assertTrue(byName.ok(), "the test of a seat's model did not go through the agent program the registry names: " + byName.error());
+        assertTrue(byName.answer().isPresent(), "the session's answer was not brought back");
+        assertTrue(!notOffered.ok() && notOffered.error().orElse("").contains("offers no model \"Model Z\""),
+            "CONTROL: a model the session does not offer was not refused by name: " + notOffered.error());
+        // the page shows the first model of the list: a session names its program's small helper model before the chosen one
+        assertEquals(List.of("claude-fable-5-2", "claude-haiku-5-5"), SeatSettingsService.chosenFirst("Fable 5.2", List.of("claude-haiku-5-5", "claude-fable-5-2")),
+            "the model the seat names is not shown first");
+        assertEquals(List.of("claude-haiku-5-5", "claude-fable-5-1"), SeatSettingsService.chosenFirst("Fable 5.2", List.of("claude-haiku-5-5", "claude-fable-5-1")),
+            "CONTROL: a run on another model was reordered as if it were the chosen one");
+        assertEquals(List.of("claude-haiku-5-5", "claude-opus-5-5"), SeatSettingsService.chosenFirst(null, List.of("claude-haiku-5-5", "claude-opus-5-5")),
+            "CONTROL: with no model chosen the order of the program was changed");
+    }
+
     /** Stage 25m: the models a conversation brain offers come from its own session, opened once; the answer is kept, so asking again starts nothing. */
     @Test
     void aConversationBrainsModelsAreReadFromItsOwnSessionOnceAndKept(@TempDir Path agentDir) throws IOException {

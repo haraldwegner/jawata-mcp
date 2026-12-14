@@ -117,6 +117,39 @@ final class ClaudeCodeAcpAdapter implements AcpAdapter {
     }
 
     /**
+     * The test of a model is one sentence in and one word out: the session is given that sentence in place of the program's own instructions,
+     * none of the program's tools, and none of the person's settings, so the person's hooks do not run on a test prompt (28h-bugfixes 2e
+     * W20c). Measured 2026-12-14 with claude-agent-acp 0.106.0: a one-word turn on Sonnet 5.5 is 544 tokens with these options and 17,931
+     * without, and names the same model.
+     */
+    @Override
+    public void modelTestOptions(ObjectNode params, String prompt) {
+        ObjectNode options = params.with("_meta").with("claudeCode").with("options");
+        options.put("systemPrompt", prompt);
+        options.putArray("tools");
+        options.putArray("settingSources");
+    }
+
+    /**
+     * Claude's adapter names the models of a turn in its answer to the prompt, at {@code _meta.quota.model_usage}, one entry per model with
+     * the model's own id (measured 2026-12-14 with claude-agent-acp 0.106.0: a session on the value {@code fable} named
+     * {@code claude-fable-5-2}, beside the small model the program uses for itself).
+     */
+    @Override
+    public java.util.List<String> modelsOfTurn(JsonNode answer) {
+        java.util.List<String> named = new java.util.ArrayList<>();
+        if (answer != null) {
+            for (JsonNode one : answer.path("_meta").path("quota").path("model_usage")) {
+                String model = one.path("model").asText("");
+                if (!model.isEmpty() && !named.contains(model)) {
+                    named.add(model);
+                }
+            }
+        }
+        return java.util.List.copyOf(named);
+    }
+
+    /**
      * Claude's adapter names its editor, its shell and its reader only in {@code _meta.claudeCode.toolName}. It opens the write of a new file
      * as "Preparing file…" and never renames it (28h Stage 27 (z5), live), opens a shell call under the call's own description (28h Stage 27
      * (z24)), and titles a read or search by what it shows, "Read File" (28h z129).

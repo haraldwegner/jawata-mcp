@@ -151,6 +151,12 @@ public class FakeAcpAgent {
                     sources.put(session, between(line, "\"settingSources\":"));
                     bypass.put(session, line.contains("\"allowDangerouslySkipPermissions\":false") ? "bypass refused" : "bypass left to the settings");
                     cut.put(session, cutIn(line));
+                    // 28h-bugfixes 2e W20c: a session opened with instructions of the client's own is the engine's test of a model; what it was
+                    // asked is kept in the state folder for the test to read
+                    if (line.contains("\"systemPrompt\":")) {
+                        Files.writeString(state.resolve("model-test-asked"), "systemPrompt=" + field(line, "systemPrompt")
+                            + " tools=" + between(line, "\"tools\":") + " settingSources=" + between(line, "\"settingSources\":"));
+                    }
                     reply(id, "{\"sessionId\":\"" + session + "\""
                         + (offeredModels.length == 0 ? "" : ",\"configOptions\":[" + modelOption() + "]")
                         + (offeredModes.length == 0 ? "" : ",\"modes\":" + modes()) + "}");
@@ -811,6 +817,9 @@ public class FakeAcpAgent {
             Thread.sleep(60_000);
         } else if (text.startsWith("DIE")) {
             System.exit(3);
+        } else if (text.contains("Reply with the single word OK")) {
+            // 28h-bugfixes 2e W20c: the engine's one-word test of a model is answered as a program answers it
+            chunk(session, "OK");
         } else if (text.contains("FAILERROR")) {
             // 28h-bugfixes 2e W18: the prompt is answered with an error, in the words Cursor's agent gave for a request its provider refused
             send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":-32603,\"message\":\"RetriableError: [resource_exhausted] Error\"}}");
@@ -832,7 +841,12 @@ public class FakeAcpAgent {
         }
         // With a file "usage" in the state folder, each ordinary turn's answer carries it, as Claude's adapter answers a prompt (28h z142).
         Path usage = state.resolve("usage");
-        reply(id, Files.exists(usage) ? "{\"stopReason\":\"end_turn\",\"usage\":" + Files.readString(usage).strip() + "}" : "{\"stopReason\":\"end_turn\"}");
+        // 28h-bugfixes 2e W20c: with FAKE_ACP_MODEL_IDS set to value=id,value=id the answer names the models of the turn as Claude's adapter does:
+        // the small model the program uses for itself, then the model the session's value stands for in THIS program
+        String ran = java.util.Arrays.stream(System.getenv().getOrDefault("FAKE_ACP_MODEL_IDS", "").split(","))
+            .filter(one -> one.startsWith(modelNow + "=")).map(one -> one.substring(modelNow.length() + 1)).findFirst().orElse("");
+        String models = ran.isEmpty() ? "" : ",\"_meta\":{\"quota\":{\"model_usage\":[{\"model\":\"claude-haiku-5-5\"},{\"model\":\"" + ran + "\"}]}}";
+        reply(id, "{\"stopReason\":\"end_turn\"" + (Files.exists(usage) ? ",\"usage\":" + Files.readString(usage).strip() : "") + models + "}");
     }
 
     /** Whether this brain was asked to be half done (28h-bugfixes 2e W11), so only such a brain mends when the engine sends it back. */

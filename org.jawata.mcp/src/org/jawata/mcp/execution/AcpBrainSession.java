@@ -387,7 +387,7 @@ public final class AcpBrainSession {
         Conversation conversation;
         try {
             // 28h-bugfixes 2e W5: this is a hire's session, so it is asked what a hire's is (no skill listing, no instruction files)
-            conversation = Conversation.open(host, program, base, mcp, allowed, resume, ceilings, ownTools, true);
+            conversation = Conversation.open(host, program, base, mcp, allowed, resume, ceilings, ownTools, true, null);
         } catch (IOException e) {
             throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
         }
@@ -563,7 +563,7 @@ public final class AcpBrainSession {
         try {
             try {
                 // 28h-bugfixes 2e W5: a hired lead is a hire too
-                conversation = Conversation.open(host, program, base, mcp, listing(allowedTools), resume, ceilings, OwnTools.WITHHELD, true);
+                conversation = Conversation.open(host, program, base, mcp, listing(allowedTools), resume, ceilings, OwnTools.WITHHELD, true, null);
             } catch (IOException e) {
                 throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
             }
@@ -807,6 +807,13 @@ public final class AcpBrainSession {
          * {@link AcpAdapter#hireOptions} adds, the principal's never. Set by {@link #open} before the session is opened.
          */
         private boolean hired;
+        /**
+         * The one sentence of the engine's test of a model when this session is such a test, else null (28h-bugfixes 2e W20c): a test's
+         * session is asked what {@link AcpAdapter#modelTestOptions} adds. Set by {@link #open} before the session is opened.
+         */
+        private String modelTest;
+        /** The models the program said the last turn ran on (2e W20c); empty for a program that names none and before the first turn. */
+        private List<String> modelsOfTurn = List.of();
         /** The latest name the program gave its own session (28hb-228); kept across the conversation's turns, unlike what a turn said. */
         private Optional<String> sessionName = Optional.empty();
         /** The program this conversation runs, as a seat names it (28h-bugfixes 2e W18): a failure of its turn is told with it; empty for a program of no known brain. */
@@ -829,9 +836,28 @@ public final class AcpBrainSession {
          */
         public static Conversation start(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, List<String> allowedTools,
                 Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools) throws IOException {
-            Conversation conversation = open(host, program, base, mcp, listing(allowedTools), resume, ceilings, ownTools, false);
+            Conversation conversation = open(host, program, base, mcp, listing(allowedTools), resume, ceilings, ownTools, false, null);
             conversation.disarm();
             return conversation;
+        }
+
+        /**
+         * Starts the brain for the engine's one-word test of a model (28h-bugfixes 2e W20c, row 28hb-100): a new session the way a hire's is
+         * opened, by the program's agent protocol, given none of the resident's tools and none of its own, and asked what
+         * {@link AcpAdapter#modelTestOptions} adds. The test is no hire: it has no plan, no claims and no report.
+         *
+         * @param prompt the one sentence the test sends
+         */
+        static Conversation startForAModelTest(HostProcesses host, Program program, HireSite base, HiredBrain.Ceilings ceilings, String prompt)
+                throws IOException {
+            Conversation conversation = open(host, program, base, null, listing(List.of()), Optional.empty(), ceilings, OwnTools.WITHHELD, false, prompt);
+            conversation.disarm();
+            return conversation;
+        }
+
+        /** The models the program said the last turn ran on (2e W20c); empty for a program that names none, and before the first turn. */
+        List<String> modelsOfTurn() {
+            return modelsOfTurn;
         }
 
         /** The variable every brain the engine starts is given; the studio's hook reads it and writes such a session under a machine client name. */
@@ -879,7 +905,7 @@ public final class AcpBrainSession {
             return base.cleanEnvironment() ? "NOT SET" : java.util.Optional.ofNullable(System.getenv("PATH")).orElse("NOT SET");
         }
 
-        private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools, boolean hired) throws IOException {
+        private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools, boolean hired, String modelTest) throws IOException {
             Map<String, String> environment = environmentOf(base, program);
             // 28h-bugfixes 2e W7 (row 28hb-260): a hire's program is started with the switches its adapter names for a hire and its own
             // help lists; the principal's with its own command
@@ -894,6 +920,7 @@ public final class AcpBrainSession {
             conversation.adapter = program.adapter();
             conversation.wire.adapter = conversation.adapter;
             conversation.hired = hired;
+            conversation.modelTest = modelTest;
             conversation.program = program.brain();
             conversation.arm(ceilings);
             try {
@@ -1001,6 +1028,9 @@ public final class AcpBrainSession {
             adapter.sessionOptions(params, ownTools);
             if (hired) {
                 adapter.hireOptions(params);
+            }
+            if (modelTest != null) {
+                adapter.modelTestOptions(params, modelTest);
             }
         }
 
@@ -1255,6 +1285,8 @@ public final class AcpBrainSession {
             // 28h z142: the prompt answer carries the turn's own usage; cached input is outside inputTokens, as the recorded Claude sessions show.
             // A brain that died or was stopped answered no prompt, so it reported nothing.
             tokens = TokenUsage.read(stop == null ? null : stop.path("usage"), "inputTokens", false, "cachedReadTokens", new String[] {"cachedWriteTokens"}, "outputTokens", null, adapter.usageNote());
+            // 2e W20c: the models the program says this turn ran on, in its own part of the answer, which its adapter reads
+            modelsOfTurn = adapter.modelsOfTurn(stop);
             Map<String, Integer> callAt = new HashMap<>();
             java.util.Set<Integer> edits = new java.util.HashSet<>();
             // 28h-bugfixes 2b-B row 3 (z210): chunks that follow each other directly are one message; a chunk after a tool call, a tool
