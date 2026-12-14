@@ -150,4 +150,32 @@ class ToolRegistryRecordsHireFailuresTest {
         assertEquals(Map.of("src/Renamed.java", kept, "src/Formatted.java", kept, "src/Staged.java", Set.of(), "src/DryRun.java", Set.of(), "plan.md", kept,
             "read.md", Set.of(), "board-plan.md", kept, "src/Others.java", Set.of()), writers, "THE CLAIM: what the hire wrote was not kept, or what it did not write was");
     }
+
+    @Test
+    @DisplayName("2e W19: what a running hire read through the engine is kept under its plan id, by kind and with its size: a compiler tool's answer, a document read whole and a section of it; a failed call, a tool that reads no code and a caller that is no hire are not kept")
+    void whatARunningHireReadIsKept() throws Exception {
+        aHireIsRunning("plan-reads-1");
+        JsonNode read = OM.readTree("{\"action\":\"read\",\"path\":\"/repo/plan.md\"}");
+        CallerIdentity hired = CallerIdentity.supplied("plan-reads-1");
+        ToolResponse found = ToolResponse.success(Map.of("results", List.of("Foo")));
+        registryWith("search_symbols", found).callTool("search_symbols", OM.readTree("{\"query\":\"Foo\"}"), hired);
+        registryWith("files", ToolResponse.success(Map.of("path", "/repo/plan.md", "content", "all of it", "truncated", false))).callTool("files", read, hired);
+        registryWith("files", ToolResponse.success(Map.of("path", "/repo/plan.md", "content", "a part", "truncated", true))).callTool("files", read, hired);
+        registryWith("experience", ToolResponse.success(Map.of("rows", List.of()))).callTool("experience", OM.readTree("{\"kind\":\"recall\"}"), hired);
+        registryWith("find_references", ToolResponse.error("SYMBOL_NOT_FOUND", "no", "hint")).callTool("find_references", OM.readTree("{}"), hired);
+        registryWith("search_symbols", found).callTool("search_symbols", OM.readTree("{\"query\":\"Foo\"}"), CallerIdentity.supplied("not-a-hire-session"));
+
+        Map<String, Object> kept = org.jawata.mcp.execution.ReadRecord.shared().of("plan-reads-1", org.jawata.mcp.execution.ReadRecord.FIRST);
+        int sizeOfTheSearch = OM.valueToTree(found.getData()).toString().length();
+        assertAll(
+            () -> assertEquals(3, kept.get("reads"), "THE CLAIM: the hire's three reads were not kept, or a call that read nothing was: " + kept),
+            () -> assertEquals("{reads=1, chars=" + sizeOfTheSearch + "}", String.valueOf(((Map<?, ?>) kept.get("byKind")).get("compilerAnswer")),
+                "the compiler tool's answer is not kept as one, with its size: " + kept),
+            () -> assertEquals(Set.of("compilerAnswer", "documentWhole", "documentSection"), ((Map<?, ?>) kept.get("byKind")).keySet(),
+                "the document read whole and the section of it are not told apart: " + kept),
+            () -> assertEquals("[/repo/plan.md]", ((List<?>) kept.get("readMoreThanOnce")).stream().map(row -> ((Map<?, ?>) row).get("item")).toList().toString(),
+                "the document read twice is not named as read more than once: " + kept),
+            () -> assertEquals(0, org.jawata.mcp.execution.ReadRecord.shared().of("not-a-hire-session", org.jawata.mcp.execution.ReadRecord.FIRST).get("reads"),
+                "CONTROL: a session that is no running hire was kept"));
+    }
 }

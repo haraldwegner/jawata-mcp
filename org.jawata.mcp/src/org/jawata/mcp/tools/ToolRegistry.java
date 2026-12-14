@@ -726,6 +726,10 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         // 28h-bugfixes 1b H5: what the engine answered a running hire's jawata call is kept short on its record, so its card unfolds the call with it
         if (org.jawata.mcp.execution.HireRegistry.shared().isRunningPlan(caller.id())) {
             org.jawata.mcp.execution.HireRegistry.shared().noteAnswer(caller.id(), name, arguments, response);
+            // 28h-bugfixes 2e W19 (D13 item 9): what a running hire read is kept under its plan id, by kind and by item, with the size of the
+            // answer. This is the one place every call's answer passes, so the figure is written down here and not worked out of transcripts.
+            org.jawata.mcp.execution.ReadRecord.readOf(name, arguments, response, isReadOnly(name) && !"health_check".equals(name))
+                .ifPresent(read -> org.jawata.mcp.execution.ReadRecord.shared().record(caller.id(), read));
         }
         // 28h z120: what a running hire's call changed on disk is kept as written by it, so a commit for one hire leaves another's files out.
         java.util.List<String> written = org.jawata.mcp.learn.ResponseFacts.filesWritten(name, arguments, response);

@@ -650,6 +650,18 @@ public class FakeAcpAgent {
                     read = " CHAIN-READ[" + (Pattern.compile("\\\\?\"methods\\\\?\"\\s*:").matcher(answered).find() ? "members" : "no members")
                         + (Pattern.compile("\\\\?\"source\\\\?\"\\s*:").matcher(answered).find() ? ", source" : ", no source") + "]";
                 }
+                // 2e W19: where the harness names a document and a code file (FAKE_ACP_CHAIN_READS, "document|file"), the last of the chain
+                // reads each in every way the engine tells apart: the document whole and a section of it, the file whole and a line range
+                // of it, and it asks a compiler tool one more question. What the engine kept of these is read from the hire's record.
+                String reads = System.getenv("FAKE_ACP_CHAIN_READS");
+                if (reads != null && asked != null) {
+                    String[] both = reads.split("\\|");
+                    callEngine(session, "files", "{\"action\":\"read\",\"path\":\"" + both[0] + "\"}");
+                    callEngine(session, "files", "{\"action\":\"read\",\"path\":\"" + both[0] + "\",\"offset\":0,\"limit\":1}");
+                    callEngine(session, "files", "{\"action\":\"read\",\"path\":\"" + both[1] + "\"}");
+                    callEngine(session, "files", "{\"action\":\"read\",\"path\":\"" + both[1] + "\",\"offset\":0,\"limit\":1}");
+                    callEngine(session, "inspect", "{\"kind\":\"type_members\",\"typeName\":\"" + asked + "\"}");
+                }
                 // 2e W12: where its brief says so (CHAINJOB), the last of the chain starts a command in the background through the engine's own
                 // shell tool, as a worker starts a build, and ends its turn; the engine gives it the command's end as its next turn
                 if (text.contains("CHAINJOB")) {

@@ -67,7 +67,7 @@ class TheWholeChainHiresThroughTheEngineTest {
         model: claude-sonnet-5
         kind: code
         effort: medium
-        tools: [hire, hire_wait, team, inspect, shell]
+        tools: [hire, hire_wait, team, inspect, shell, files]
         gates: []
         ttl_secs: 900
         max_iterations: 1
@@ -114,7 +114,11 @@ class TheWholeChainHiresThroughTheEngineTest {
                     "FAKE_ACP_CHAIN_BAD_BRIEFS", "com.example.SearchPatterns", "FAKE_ACP_CHAIN_SECOND_REPO", "second-repo",
                     // 2e W18: before it hires the developer, the chief engineer hires a senior developer whose program answers its prompt
                     // with an error, in the words Cursor's agent gave for a request its provider refused
-                    "FAKE_ACP_CHAIN_FAILS", "senior-developer"))));
+                    "FAKE_ACP_CHAIN_FAILS", "senior-developer",
+                    // 2e W19: each developer that is the last of the chain reads this document whole and a section of it, this code file
+                    // whole and a line range of it, and asks a compiler tool one more question
+                    "FAKE_ACP_CHAIN_READS", dir.resolve("chain-plan.md") + "|" + dir.resolve("build.gradle")))));
+            Files.writeString(dir.resolve("build.gradle"), "// the build file of the chain's folder\n// two lines, so one line of it is a range\n");
             // 2e W16: that folder, a repository with one committed file, so the engine can see what changes in it while the hire runs
             Path secondRepo = Files.createDirectory(dir.resolve("second-repo"));
             Files.writeString(secondRepo.resolve("README.md"), "the second developer's folder\n");
@@ -170,6 +174,8 @@ class TheWholeChainHiresThroughTheEngineTest {
                 }
             });
             registry.register(new HireWaitTool(HireRegistry.shared()));
+            // 2e W19: the real files tool, so a worker's read of a document and of a code file is answered, and kept, as the engine does it
+            registry.register(new FilesTool());
             // 2e W12: the real shell tool, so the worker's background command is started, owned and ended as the engine does it
             registry.register(new ShellTool());
             // 2e W10: the real team tool, which asks the hire tool of this registry to continue a worker whose run has ended
@@ -265,6 +271,9 @@ class TheWholeChainHiresThroughTheEngineTest {
             String reportOfTheFailed = org.jawata.mcp.execution.HireReport.of(failedWorker, List.of());
             String cardOfTheFailed = String.join("; ", org.jawata.mcp.execution.HireOutcome.reasons(failedWorker.answer()));
             String whoFailed = org.jawata.mcp.execution.BrainRoster.labelOf("claude-code") + " did not answer: its provider turned the request away";
+            // 2e W19: the rows of the chief engineer's record that name what more than one agent under it read
+            List<JsonNode> readByBoth = new CopyOnWriteArrayList<>();
+            chief.answer().path("read").path("readByMoreThanOne").forEach(readByBoth::add);
             // 2e W16: the report of the second developer as its lead reads it
             String reportOfTheSecond = second == null ? "the second developer did not finish" : org.jawata.mcp.execution.HireReport.of(second, List.of());
             // 2e W11: what the stand-ins were told when the engine sent one of them back, a line each, opened by the session it was told in
@@ -354,6 +363,28 @@ class TheWholeChainHiresThroughTheEngineTest {
                     "the report a lead reads of a hire whose program failed does not carry the sentence with the ways out: " + reportOfTheFailed),
                 () -> assertTrue(cardOfTheFailed.contains(whoFailed) && cardOfTheFailed.contains("choose another agent for this role on the Seats page"),
                     "the reasons the card of a hire whose program failed shows do not carry the sentence with the ways out: " + cardOfTheFailed),
+                // 2e W19: what was read is recorded. The first developer read a document whole and a section of it, a code file whole and
+                // a line range of it, and asked the compiler two questions (the whole type of W8, answered with its members, and the type's
+                // members). Its record holds one read of each of the four kinds and two compiler answers, each with a size; its start is a
+                // first arrival, and the run that corrects it is a correction
+                () -> assertEquals("documentWhole=1 documentSection=1 wholeFile=1 lineRange=1 compilerAnswer=2",
+                    String.join(" ", List.of("documentWhole", "documentSection", "wholeFile", "lineRange", "compilerAnswer").stream()
+                        .map(kind -> kind + "=" + developer.answer().path("read").path("byKind").path(kind).path("reads").asInt(0)).toList()),
+                    "THE CLAIM (2e W19): the first developer's record does not hold what it read by kind: " + developer.answer().path("read")),
+                () -> assertTrue(developer.answer().path("read").path("byKind").path("documentWhole").path("chars").asInt(0) > "# The chain harness's plan".length(),
+                    "the document read whole is recorded with no size: " + developer.answer().path("read")),
+                () -> assertEquals("first", developer.answer().path("read").path("arrivals").path(0).path("kind").asText(),
+                    "the first developer's start is not recorded as a first arrival: " + developer.answer().path("read")),
+                () -> assertEquals("correction", correction.answer().path("read").path("arrivals").path(0).path("kind").asText(),
+                    "the run that corrects the first developer's work is not recorded as a correction: " + correction.answer().path("read")),
+                // and the second developer read the same things: the chief engineer's record names the document as read by more than one
+                // agent, with both of them
+                () -> assertTrue(readByBoth.stream()
+                        .anyMatch(row -> row.path("item").asText().endsWith("chain-plan.md") && row.path("readBy").size() == 2
+                            && row.path("readBy").toString().contains(developer.name() + " · developer")
+                            && row.path("readBy").toString().contains(second.name() + " · developer") && row.path("reads").asInt() == 4),
+                    "THE CLAIM (2e W19): the chief engineer's record does not name the document its two developers both read, with who read it "
+                        + "and how often: " + chief.answer().path("read")),
                 // 2e W12: a worker does not stop after one step. The first developer started a command in the background through the engine's
                 // shell tool and ended its turn; the engine gave it the command's end as its next turn, and that turn told it to go on
                 () -> assertTrue(developer.answer().path("answer").asText().contains("CHAIN-JOB[started]"),

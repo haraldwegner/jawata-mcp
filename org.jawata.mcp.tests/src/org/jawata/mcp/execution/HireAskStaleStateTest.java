@@ -179,6 +179,30 @@ class HireAskStaleStateTest {
     }
 
     @Test
+    @DisplayName("2e W19: Ask the team says for each hire what it read so far, by kind and by arrival, and names the items more than one of the hires read with who read them")
+    @SuppressWarnings("unchecked")
+    void askTheTeamSaysWhatEachHireReadAndWhatMoreThanOneRead() throws Exception {
+        heldHire("developer", "plan-w19-one", "w19-key-1", () -> { });
+        heldHire("developer", "plan-w19-two", "w19-key-1", () -> { });
+        ReadRecord.shared().record("plan-w19-one", new ReadRecord.Read(ReadRecord.Kind.DOCUMENT_WHOLE, "/repo/the-plan.md", 4_000));
+        ReadRecord.shared().record("plan-w19-one", new ReadRecord.Read(ReadRecord.Kind.COMPILER_ANSWER, "inspect {}", 300));
+        ReadRecord.shared().record("plan-w19-two", new ReadRecord.Read(ReadRecord.Kind.DOCUMENT_SECTION, "/repo/the-plan.md", 500));
+
+        Map<String, Object> answer = HireRegistry.shared().askTeam("w19-key-1", "main", "what are you doing?", 100);
+        Map<String, Object> read = (Map<String, Object>) rowOf(answer, "plan-w19-one").get("read");
+        List<Map<String, Object>> shared = (List<Map<String, Object>>) answer.getOrDefault("readByMoreThanOne", List.of());
+
+        assertAll(
+            () -> assertEquals(2, read == null ? -1 : read.get("reads"), "THE CLAIM: the row of a hire does not say what it read: " + rowOf(answer, "plan-w19-one")),
+            () -> assertEquals("{compilerAnswer={reads=1, chars=300}, documentWhole={reads=1, chars=4000}}", String.valueOf(read == null ? null : read.get("byKind"))),
+            () -> assertEquals("[{kind=first, reads=2, chars=4300}]", String.valueOf(read == null ? null : read.get("arrivals"))),
+            () -> assertEquals(1, shared.size(), "THE CLAIM: the answer does not name the one item both hires read: " + answer.get("readByMoreThanOne")),
+            () -> assertEquals("/repo/the-plan.md", shared.isEmpty() ? "" : shared.get(0).get("item")),
+            () -> assertEquals(2, shared.isEmpty() ? 0 : ((List<?>) shared.get(0).get("readBy")).size(), "who read it: " + shared),
+            () -> assertEquals(4_500L, shared.isEmpty() ? 0L : shared.get(0).get("chars"), "how much in all: " + shared));
+    }
+
+    @Test
     @DisplayName("28hb-153 (1): a hire that works and is asked has the state working, read at the ask, and nothing stale")
     void aWorkingHireIsWorkingAndNothingIsStale() throws Exception {
         heldHire("developer", "plan-q6-work", "q6-key-1", () -> { });

@@ -1268,6 +1268,12 @@ public class HireTool extends NeutralTool {
             earlierName);
         // 28h-bugfixes H24: its facts say whether it carries on the seat's earlier session or starts a new one
         running.continuing(earlierSession.isPresent());
+        // 28h-bugfixes 2e W19 (D13 item 9): what kind of arrival of its seat's agent this start is. A hire with fixes, and a run that
+        // continues a worker whose result is corrected, is a correction; one that carries on the seat's session is a new task; any other is
+        // the first. The record of what the hire read carries it.
+        String correctsAHire = getStringParam(call.getArguments(), "fixes");
+        running.arrivingAs(continued.isPresent() || correctsAHire != null && !correctsAHire.isBlank() ? org.jawata.mcp.execution.ReadRecord.CORRECTION
+            : earlierSession.isPresent() ? org.jawata.mcp.execution.ReadRecord.NEW_TASK : org.jawata.mcp.execution.ReadRecord.FIRST);
         // 28h D58 (c): the context size at which this hire is told to finish and report, from its seat.
         running.replaceAt(seat.replaceAtTokens());
         // 28h-bugfixes: its card names the program and model from the start, not only once it has answered
@@ -1760,6 +1766,26 @@ public class HireTool extends NeutralTool {
             toolUse.put("ownAgentsUnheld", ran.seat.brain().label());
         }
         data.put("toolUse", toolUse);
+        // 28h-bugfixes 2e W19 (D13 item 9): what the hire read, by kind, by item and by arrival. The engine kept what it answered while the
+        // hire ran; its reads with the program's own reader are in its stream and are added here, with no size. A lead's record also names
+        // the items more than one agent read: itself and the hires that ended under it while it ran.
+        String planOfTheRun = ran.hire.getProposal().plan().value();
+        org.jawata.mcp.execution.ReadRecord reads = org.jawata.mcp.execution.ReadRecord.shared();
+        ran.hire.getProposal().outcome().toolCalls()
+            .forEach(call -> org.jawata.mcp.execution.ReadRecord.ownRead(call).ifPresent(read -> reads.record(planOfTheRun, read)));
+        Map<String, Object> read = reads.of(planOfTheRun, ran.hire.getRunning().arrival());
+        Map<String, String> agentsOfTheRun = new LinkedHashMap<>();
+        agentsOfTheRun.put(planOfTheRun, ran.hire.getRunning().name() + " · " + ran.hire.getHired());
+        for (HireRegistry.Event ended : ran.hiresThatEnded) {
+            if (!ended.planId().isEmpty() && HireRegistry.shared().leadsOrIsAbove(planOfTheRun, ended.leadId())) {
+                agentsOfTheRun.put(ended.planId(), ended.name() + " · " + ended.seat());
+            }
+        }
+        List<Map<String, Object>> readByMoreThanOne = reads.byMoreThanOne(agentsOfTheRun);
+        if (!readByMoreThanOne.isEmpty()) {
+            read.put("readByMoreThanOne", readByMoreThanOne);
+        }
+        data.put("read", read);
         data.put("unclassifiedCalls", effects.unknown());
         data.put("unnamedToolSteps", effects.unnamed());
         data.put("performedNoCodeChangingOperation", effects.performedNoCodeChangingOperation());

@@ -91,6 +91,8 @@ public final class HireRegistry {
         final HireFacts facts = new HireFacts(System.currentTimeMillis(), "", "", new java.util.concurrent.ConcurrentLinkedDeque<>());
         /** Whether this hire continues its seat's earlier session (28h-bugfixes H24); its facts say continued or new. */
         volatile boolean continued;
+        /** The kind of this hire's start as an arrival of its seat's agent (2e W19): first, a new task, or a correction; its record of what it read says it. */
+        volatile String arrival = ReadRecord.FIRST;
         /** Whether this hire started clean from the report of an earlier hire of its seat that reached its size (28h-bugfixes H15). */
         volatile boolean fromHandover;
         /** The packages this hire has claimed to work in (Stage 24, M13); empty when it claimed none, and emptied when the hire ends. */
@@ -177,6 +179,20 @@ public final class HireRegistry {
         /** Says whether this hire continues its seat's earlier session, which its facts show as continued or new (28h-bugfixes H24). */
         public void continuing(boolean earlierSession) {
             hire.continued = earlierSession;
+        }
+
+        /**
+         * Says what kind of arrival this hire's start is (28h-bugfixes 2e W19, D13 item 9): {@link ReadRecord#FIRST} for a new session,
+         * {@link ReadRecord#NEW_TASK} for one that continues its seat's session, {@link ReadRecord#CORRECTION} for a hire that corrects a
+         * result. The record of what the hire read carries it, in its answer and in its row of Ask the team.
+         */
+        public void arrivingAs(String kind) {
+            hire.arrival = kind;
+        }
+
+        /** The kind of arrival this hire's start is, as {@link #arrivingAs} said; first when nothing was said. */
+        public String arrival() {
+            return hire.arrival;
         }
 
         /** Says that this hire started clean from an earlier hire's report, which its facts show (28h-bugfixes H15). */
@@ -2673,6 +2689,10 @@ public final class HireRegistry {
             row.put("state", stateAsked);
             row.put("askedAtMillis", askedAt);
             row.put("facts", factsThen.get(hire));
+            // 2e W19 (D13 item 9): what this hire read so far, by kind and by arrival, as the engine kept it while it answered the hire's calls
+            if (!hire.planId.isEmpty()) {
+                row.put("read", ReadRecord.shared().of(hire.planId, hire.arrival));
+            }
             Delivery delivery = delivered.get(hire);
             boolean gone = endedThen.get(hire) || delivery == Delivery.REFUSED;
             Optional<int[]> steps = stepsOf(hire.planId);
@@ -2731,6 +2751,17 @@ public final class HireRegistry {
         answer.put("question", question == null ? "" : question.strip());
         answer.put("counts", counts);
         answer.put("team", top);
+        // 2e W19 (D13 item 9): the items more than one agent of this team read, each with who read it, how often and how much in all
+        java.util.Map<String, String> agents = new java.util.LinkedHashMap<>();
+        for (Running hire : team) {
+            if (!hire.planId.isEmpty()) {
+                agents.put(hire.planId, labelOfHire(hire));
+            }
+        }
+        List<java.util.Map<String, Object>> readByMoreThanOne = ReadRecord.shared().byMoreThanOne(agents);
+        if (!readByMoreThanOne.isEmpty()) {
+            answer.put("readByMoreThanOne", readByMoreThanOne);
+        }
         return answer;
     }
 
@@ -3309,7 +3340,11 @@ public final class HireRegistry {
     /** The next instruction that waits for this hire, as the turn it is given, taken out (2e W12); empty when none waits. */
     public synchronized Optional<String> takeInstruction(String planId) {
         java.util.Deque<String> waiting = workerInstructions.get(planId);
-        return waiting == null ? Optional.empty() : Optional.ofNullable(waiting.poll());
+        Optional<String> taken = waiting == null ? Optional.empty() : Optional.ofNullable(waiting.poll());
+        // 2e W19 (D13 item 9): an instruction its lead gives a worker while it runs is a new arrival of that agent, a correction; what it
+        // reads from here on is counted under it
+        taken.ifPresent(instruction -> ReadRecord.shared().instructed(planId));
+        return taken;
     }
 
     /**
