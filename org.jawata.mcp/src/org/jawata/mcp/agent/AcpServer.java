@@ -1461,6 +1461,9 @@ public final class AcpServer {
             // 28h-bugfixes 2a_2 P1: which program answered this turn, and its session for the conversation, so a reopen can reload that session
             MainSessions.installed().ifPresent(kept -> brain.currentBrain().ifPresent(program -> brain.programSession()
                 .ifPresent(programSession -> kept.answered(session.id(), messageId, program, programSession))));
+            // Row 28hb-254: and the model that session was on when the turn ended, so the conversation opened again is put back on it
+            MainSessions.installed().ifPresent(kept -> brain.currentBrain().ifPresent(program -> brain.currentModelValue()
+                .ifPresent(model -> kept.ranOn(session.id(), program, model))));
         }
         return stopReason;
     }
@@ -1656,6 +1659,21 @@ public final class AcpServer {
         String cwd = textField(params, "cwd");
         PrincipalSession session = sessions.computeIfAbsent(sessionId, key -> new PrincipalSession(key, cwd == null ? "" : cwd, false));
         brain.workIn(session.cwd());
+        // Row 28hb-254: a conversation opened again goes back onto the agent and the model its last turn was answered on (28h z79). The engine
+        // keeps both itself: the chat remembers only the last conversation of a window, and an agent's own answer to a load does not name
+        // what ran last (measured 2026-12-14). Main's stored choice is left as it is. An agent the registry no longer offers cannot be gone
+        // back to, and the conversation then stays on the agent main is on, as before.
+        MainSessions.installed().ifPresent(kept -> {
+            List<MainSessions.Answered> answered = kept.turns(sessionId);
+            if (answered.isEmpty()) {
+                return;
+            }
+            String program = answered.get(answered.size() - 1).program();
+            boolean on = brain.currentBrain().filter(program::equals).isPresent();
+            if (on || Hirer.brainsIn(brainRegistry.get()).containsKey(program) && brain.useBrain(brainRegistry.get(), program)) {
+                kept.modelOf(sessionId, program).ifPresent(brain::useModel);
+            }
+        });
         // 28h-bugfixes 2a_2 P2: the brain comes into this conversation at its first turn (comeIntoTheConversationOf), where it reloads its
         // program's own session of it or is given its most recent turns; the window is shown the turns here, as before
         // 28h-bugfixes H14: loading a conversation no longer tells the shared brain its grant; its next turn does (conductTurn)

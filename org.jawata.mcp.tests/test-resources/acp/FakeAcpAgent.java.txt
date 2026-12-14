@@ -11,6 +11,7 @@
 //   STREAM           says "first", waits one and a half seconds, then says "second" (arrival before the turn ends)
 //   HANG             sleeps for a minute without answering
 //   DIE              exits with status 3 without answering
+//   SWITCHMODEL:<value>  moves to that model inside its own session and says so in a config_option_update (row 28hb-254)
 //   CHAINHIRE[seat,seat,...|seat file|working folder]
 //                    hires the first seat through the real hire tool, on the MCP server the session was given and with the token and
 //                    session id the engine gave it, and hands the rest of the list down in that hire's brief; with no seat left it
@@ -318,6 +319,13 @@ public class FakeAcpAgent {
             chunk(session, "THE REAL SUMMARY K3");
         } else if (text.contains("ASKTRANSCRIPT")) {
             chunk(session, text.contains("EARLIERWORD") ? "knows" : "does not know");
+        } else if (text.contains("SWITCHMODEL:")) {
+            // 28hb-254: the model is changed inside the agent's own session, as when the person types /model into Claude: the agent moves, says so
+            // on its own in a config_option_update, and answers (measured with claude-agent-acp 0.106.0 on 2026-12-14)
+            modelNow = text.substring(text.indexOf("SWITCHMODEL:") + "SWITCHMODEL:".length()).split("\\s")[0];
+            send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                + "\",\"update\":{\"sessionUpdate\":\"config_option_update\",\"configOptions\":[" + modelOption() + "]}}}");
+            chunk(session, "switched to " + modelNow);
         } else if (text.contains("WHICHMODE") && !text.contains("WHICHMODEL")) {
             chunk(session, modeNow.isEmpty() ? "no modes" : modeNow);
         } else if (text.contains("ONLYOURSERVERS")) {

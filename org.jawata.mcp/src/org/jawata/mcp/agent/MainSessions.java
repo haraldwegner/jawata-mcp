@@ -81,6 +81,25 @@ public final class MainSessions {
         write(conversation, file);
     }
 
+    /**
+     * Keeps the model {@code program}'s session of the conversation was on when a turn ended (row 28hb-254): a conversation opened again goes
+     * back onto that model, and the program's own answer to a load does not name it (measured 2026-12-14: the Claude adapter answered its
+     * default for a session that had last run on another model). A turn that names no model leaves the one kept for the program.
+     */
+    public synchronized void ranOn(String conversation, String program, String model) {
+        if (blank(conversation) || blank(program) || blank(model)) {
+            return;
+        }
+        ObjectNode file = read(conversation);
+        ((ObjectNode) file.with("models")).put(program, model);
+        write(conversation, file);
+    }
+
+    /** The model {@code program}'s session of the conversation was last on; none when no turn of it named one. */
+    public synchronized Optional<String> modelOf(String conversation, String program) {
+        return Optional.ofNullable(read(conversation).path("models").path(program).textValue()).filter(model -> !model.isBlank());
+    }
+
     /** The session id {@code program} has for the conversation; none when it never answered a turn of it. */
     public synchronized Optional<String> sessionOf(String conversation, String program) {
         return Optional.ofNullable(read(conversation).path("programs").path(program).textValue()).filter(id -> !id.isBlank());

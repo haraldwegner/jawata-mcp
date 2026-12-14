@@ -52,6 +52,27 @@ class MainSessionsTest {
     }
 
     @Test
+    @DisplayName("28hb-254: the model a program's session of a conversation was last on is kept per program and read by a new engine; a turn that "
+        + "names no model leaves the one kept, and a conversation kept before models were kept reads as none")
+    void theModelAProgramWasLastOnIsKept(@TempDir Path folder) {
+        MainSessions sessions = MainSessions.install(folder);
+        sessions.answered("conv-1", "t1", "claude-code", "claude-sid");
+        sessions.ranOn("conv-1", "claude-code", "sonnet");
+        sessions.ranOn("conv-1", "claude-code", "haiku");
+        sessions.ranOn("conv-1", "claude-code", "");
+        sessions.ranOn("conv-1", "cursor", "grok");
+        sessions.answered("conv-old", "t1", "claude-code", "claude-sid-old");
+
+        MainSessions afterARestart = MainSessions.install(folder);
+        assertAll(
+            () -> assertEquals(Optional.of("haiku"), afterARestart.modelOf("conv-1", "claude-code"), "the last model named, not an earlier one and not the blank"),
+            () -> assertEquals(Optional.of("grok"), afterARestart.modelOf("conv-1", "cursor"), "each program has its own"),
+            () -> assertEquals(Optional.of("claude-sid"), afterARestart.sessionOf("conv-1", "claude-code"), "keeping the model left the session as it was"),
+            () -> assertEquals(Optional.empty(), afterARestart.modelOf("conv-old", "claude-code"), "a conversation with no model kept names none"),
+            () -> assertEquals(Optional.empty(), afterARestart.modelOf("conv-none", "claude-code"), "a conversation never kept names none"));
+    }
+
+    @Test
     @DisplayName("2a_2 P1: a conversation id that is no plain name is kept inside the folder")
     void anIdNeverReachesOutsideTheFolder(@TempDir Path folder) throws Exception {
         MainSessions.install(folder.resolve("kept")).answered("../../outside", "t1", "claude-code", "sid");

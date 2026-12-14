@@ -105,6 +105,29 @@ public final class PrincipalBrain implements AgentBrain {
      * chose on the row. A model the brain does not offer is left alone, and the session stays on the brain's own default.
      */
     private Optional<String> preferredModel = Optional.empty();
+
+    /**
+     * The model the session of the program main is on was last on, with that program (row 28hb-254). The menu is given it, and the models the
+     * program offered ({@link AcpBrainSession#offeredBy}), while that program is between two sessions, as at the first message of a conversation
+     * opened again, when the session started ahead is closed and the conversation's own is loaded. Before, the menu was given nothing in that
+     * time, and an options update sent then (another agent's models arriving from the background read) showed the bare agent until the turn ended.
+     */
+    private record LastOn(AcpBrainSession.Program program, Optional<AcpBrainSession.Model> model) {
+    }
+
+    private volatile LastOn lastOn;
+
+    /** Keeps the model an open session of the program main is on is on, for the time between two sessions of that program. */
+    private void noteLastOn(AcpBrainSession.Conversation open) {
+        program.ifPresent(running -> lastOn = new LastOn(running, open.currentModel()));
+    }
+
+    /** What the session of the program main is on was last on, while that program has no session and no other has been picked; none otherwise. */
+    private Optional<LastOn> betweenSessions() {
+        LastOn last = lastOn;
+        return last != null && !brainChanged && program.filter(last.program()::equals).isPresent() ? Optional.of(last) : Optional.empty();
+    }
+
     /** The agent program this conversation runs on, when it is one the engine describes; it says whether a compaction size can take effect. */
     private volatile Optional<org.jawata.mcp.execution.SeatHire.Brain> kind = Optional.empty();
     /** The compaction size chosen for this conversation's seat, in tokens, zero for none (28h-bugfixes D3); its brain is started with it. */
@@ -527,6 +550,7 @@ public final class PrincipalBrain implements AgentBrain {
             });
             census = censusBeforeTurn();
             atTurnStart = org.jawata.mcp.execution.HireRegistry.shared().workMark();
+            Optional<String> onBefore = brain.currentModel().map(AcpBrainSession.Model::value);
             turnRunning = true;
             try {
                 String owed = owedCorrection;
@@ -539,6 +563,14 @@ public final class PrincipalBrain implements AgentBrain {
             } finally {
                 turnRunning = false;
             }
+            // Row 28hb-254: a model the agent's own session moved to during the turn (the person typed /model into it) is the conversation's
+            // model from here on, so a later session of the conversation is put on it and not back on the one chosen before. A pick made in
+            // the menu during the turn still waits, and wins.
+            Optional<String> onAfter = brain.currentModel().map(AcpBrainSession.Model::value);
+            if (onAfter.isPresent() && !onAfter.equals(onBefore) && pendingModel.isEmpty()) {
+                preferredModel = onAfter;
+            }
+            noteLastOn(brain);
             refusal = brain.refusal();
         } catch (IOException e) {
             sessionFailure = brainLabel() + ": jawata's agent could not reach its brain: " + e.getMessage();
@@ -686,6 +718,7 @@ public final class PrincipalBrain implements AgentBrain {
                     noteOnOwnSession = false;
                 }
                 // Published only now: the model lookups read this field without the lock (28h z48), and must never see a session half set up.
+                noteLastOn(started);
                 conversation = started;
             }
             return conversation;
@@ -780,7 +813,10 @@ public final class PrincipalBrain implements AgentBrain {
             return liveConversation().flatMap(open -> open.models().stream().filter(model -> model.value().equals(pending.get())).findFirst())
                 .map(AcpBrainSession.Model::name);
         }
-        return liveConversation().flatMap(AcpBrainSession.Conversation::currentModel).map(AcpBrainSession.Model::name);
+        // row 28hb-254: between two sessions of one program, the model its last session was on, which that program confirmed
+        Optional<AcpBrainSession.Conversation> open = liveConversation();
+        return (open.isPresent() ? open.flatMap(AcpBrainSession.Conversation::currentModel) : betweenSessions().flatMap(LastOn::model))
+            .map(AcpBrainSession.Model::name);
     }
 
     @Override
@@ -789,12 +825,19 @@ public final class PrincipalBrain implements AgentBrain {
         if (pending.isPresent()) {
             return pending;
         }
-        return liveConversation().flatMap(AcpBrainSession.Conversation::currentModel).map(AcpBrainSession.Model::value);
+        Optional<AcpBrainSession.Conversation> open = liveConversation();
+        return (open.isPresent() ? open.flatMap(AcpBrainSession.Conversation::currentModel) : betweenSessions().flatMap(LastOn::model))
+            .map(AcpBrainSession.Model::value);
     }
 
     @Override
     public List<AcpBrainSession.Model> models() {
-        return liveConversation().map(AcpBrainSession.Conversation::models).orElse(List.of());
+        Optional<AcpBrainSession.Conversation> open = liveConversation();
+        if (open.isPresent()) {
+            return open.get().models();
+        }
+        // row 28hb-254: between two sessions of one program the menu keeps the models that program offered
+        return betweenSessions().flatMap(last -> AcpBrainSession.offeredBy(last.program())).orElse(List.of());
     }
 
     /**
@@ -819,6 +862,9 @@ public final class PrincipalBrain implements AgentBrain {
             }
             pendingModel = Optional.empty();
             boolean moved = open.isPresent() && open.get().selectModel(model);
+            if (moved) {
+                noteLastOn(open.get());
+            }
             if (moved || open.isEmpty()) {
                 modelFailure = "";
                 preferredModel = Optional.ofNullable(model).filter(name -> !name.isBlank());

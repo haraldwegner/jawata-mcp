@@ -1183,6 +1183,10 @@ public final class AcpBrainSession {
                     }
                     case "agent_thought_chunk", "plan" -> startsMessage = true;
                     case "session_info_update" -> adapter.sessionTitleIn(update).ifPresent(title -> sessionName = Optional.of(title));
+                    // Row 28hb-254: the program says on its own that its options changed, as Claude's adapter does when the person types /model
+                    // into it (measured 2026-12-14 with claude-agent-acp 0.106.0). The session is on the model it names from here on; before,
+                    // only the answer that opened the session and the engine's own selection were read, and the menu named the model it had left.
+                    case "config_option_update" -> readModels(update, modelsAnswered);
                     default -> { }
                 }
             }
