@@ -220,6 +220,12 @@ class TheWholeChainHiresThroughTheEngineTest {
                     List.of(pm, chief, developer).stream().map(event -> event.answer().path("answer").asText().replaceAll("(?s).*CHAIN-CUT\\[([^\\]]*)\\].*", "$1")).toList(),
                     "a hire of the chain (pm, chief engineer, developer in this order) was not started without the skill listing, the CLAUDE.md "
                         + "files and the memory file; " + seen),
+                // 2e W6: each hire's own process carries the mark of a hire with that hire's plan id; the studio's prompt hook tells a hire's
+                // session by it and puts no mode line of the person's chat into it
+                () -> assertEquals(List.of(pm.planId(), chief.planId(), developer.planId()),
+                    List.of(pm, chief, developer).stream().map(event -> event.answer().path("answer").asText().replaceAll("(?s).*CHAIN-MARK\\[([^\\]]*)\\].*", "$1")).toList(),
+                    "the process of a hire of the chain (pm, chief engineer, developer in this order) does not carry the mark of a hire "
+                        + "(JAWATA_HIRE_PLAN) with its own plan id; " + seen),
                 () -> assertTrue(chief.answer().path("answer").asText().contains("report read: Hire: " + developer.name() + " · developer ("
                     + developer.planId() + ")"), "the developer's report did not arrive at the chief engineer; " + seen),
                 () -> assertTrue(pm.answer().path("answer").asText().contains("report read: Hire: " + chief.name() + " · chief-engineer ("

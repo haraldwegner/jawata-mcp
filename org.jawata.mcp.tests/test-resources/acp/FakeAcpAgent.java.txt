@@ -590,7 +590,7 @@ public class FakeAcpAgent {
             if (!chain.find() || chain.group(1).isBlank()) {
                 // 2e W5: every hire of the chain says what its session was started without, so the harness reads it for each of the three; the
                 // last of the chain says it here, a lead in the turn that reads its hire's report, which is the answer the engine keeps of it
-                chunk(session, "CHAIN-LEAF done CHAIN-CUT[" + cut.get(session) + "]");
+                chunk(session, "CHAIN-LEAF done CHAIN-CUT[" + cut.get(session) + "] CHAIN-MARK[" + System.getenv("JAWATA_HIRE_PLAN") + "]");
             } else {
                 chained.add(session);
                 String[] seats = chain.group(1).split(",");
@@ -613,7 +613,8 @@ public class FakeAcpAgent {
             // a report from a hire this brain started (Stage 24): it says which hire, and a report whose summary is SPEND makes the five tool calls again
             chunk(session, "report read: " + text.substring(text.indexOf("Hire: ")).split("\n")[0]);
             if (chained.contains(session)) {
-                chunk(session, " CHAIN-CUT[" + cut.get(session) + "]");
+                // 2e W6: and the mark of a hire its own process carries, by which the studio's hooks tell a hire's session from the person's
+                chunk(session, " CHAIN-CUT[" + cut.get(session) + "] CHAIN-MARK[" + System.getenv("JAWATA_HIRE_PLAN") + "]");
             }
             if (text.contains("Report: SPEND")) {
                 spend(session);
