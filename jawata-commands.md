@@ -1,0 +1,21 @@
+# The commands of jawata-mcp
+
+One table: the build and test commands of this repository. An instruction that has someone build or run a test here names
+a row's command word for word, with the text in `<angle brackets>` filled in, and the folder it runs in. A command that is
+not in the table is not this repository's way of doing it.
+
+`where` is the folder the command runs in, from the repository's root. `who` is who runs it: a worker runs the small
+ones; a run of more than one class is the tester's; the release gate is the release manager's.
+
+| name | where | command | who | what it is for |
+|---|---|---|---|---|
+| build | . | `flock /tmp/jawata-mcp-build.lock ./mvnw -q -f build/pom.xml clean package -DskipTests` | worker | Builds the dist every test run uses, about a minute. Under the build lock, so a second build in this checkout waits and two never write the same dist. Do not change source files while it runs. |
+| one-class | . | `bash build/run-class.sh <fully qualified test class>` | worker | One test class on the built dist. It refuses a dist that is older than the source: build first. The smallest run here is one class; there is no run of one method. |
+| impacted | . | `bash build/run-suite.sh` | tester | The classes the coverage record says the change reaches. |
+| suite | . | `bash build/run-suite.sh 4 --full` | tester | Every class, in four parts side by side. At a checkpoint or a release, not per step. |
+| clean-worktree | . | `git worktree add --detach <folder> main` | worker | A clean checkout of main beside this one. Remove it with `git worktree remove --force <folder>`. |
+| worktree-build | `<folder>` | `./mvnw -q -f build/pom.xml clean package -DskipTests -Djawata.studio=<the jawata-studio checkout>` | worker | The build in a worktree. The build reads the seat files from the jawata-studio checkout beside the repository; a worktree has none beside it, so it is named. |
+| release-gate | . | `bash build/release-gate.sh` | release manager | The whole local gate before a release: the version being released installed clean, the end-to-end gate, the whole suite twice. |
+
+Not in the table on purpose: `mvn test` and `./mvnw test`. The tests run inside the built product (`-runTests`), not in
+Maven's test phase.
