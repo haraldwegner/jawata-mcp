@@ -51,7 +51,8 @@ public final class ToolHowTo {
         Map.entry("analyze",
             "analyze(kind=symbol) answers definition + type + references in ONE call"),
         Map.entry("inspect",
-            "inspect(kind=type_members|type_hierarchy) for shape; kind=source reads ANY type by FQN"),
+            "inspect(kind=type_members|type_hierarchy) for shape; kind=source: typeName 'Type#member' reads one member,"
+                + " a type alone lists its members and lines, whole=true reads all of it"),
         // THE OUTCOME GATE.
         Map.entry("compile_workspace",
             "compile_workspace + get_diagnostics is the outcome gate — run it after every edit"),

@@ -217,8 +217,8 @@ public final class SiblingPeek {
     /**
      * Ask ONE sibling, and report both whether it spoke and what it said.
      *
-     * <p>The question is {@code inspect(kind=source)} with {@code maxChars=1}: it is the only
-     * published call that answers WHICH PROJECT declares a type, and the existing paging makes
+     * <p>The question is {@code inspect(kind=source)} with {@code maxChars=1} and {@code whole=true}: it is the
+     * only published call that answers WHICH PROJECT declares a type, and the existing paging makes
      * it cheap to ask without hauling the file back over the wire.</p>
      *
      * @param limit how long this ask may take, waited for HERE rather than left to the client's
@@ -250,10 +250,13 @@ public final class SiblingPeek {
                 "method", "tools/call",
                 "params", java.util.Map.of(
                     "name", "inspect",
+                    // 2e W8: whole=true keeps this a page of one character; without it a sibling of this version would list the
+                    // type's members, which a question about who declares the type does not need. An older sibling ignores the word.
                     "arguments", java.util.Map.of(
                         "kind", "source",
                         "typeName", fqn,
-                        "maxChars", 1))));
+                        "maxChars", 1,
+                        "whole", true))));
 
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create("http://127.0.0.1:" + sibling.port() + "/mcp"))
