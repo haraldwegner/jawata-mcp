@@ -92,8 +92,19 @@ public class FakeAcpAgent {
     /** Set once an ANSWERTHENCLOSE prompt is answered: the next prompt closes the output and the process lives on a while. */
     static boolean closeOnNextPrompt;
 
+    /** The arguments this program was started with after its own file (28h-bugfixes 2e W7); a prompt WHICHARGS answers them, or "none". */
+    static String startedWith = "none";
+
     public static void main(String[] args) throws Exception {
         Path state = Path.of(System.getenv().getOrDefault("FAKE_ACP_STATE", System.getProperty("java.io.tmpdir")));
+        // 2e W7: asked for its help, a program prints its switches and ends. FAKE_ACP_HELP is what this stand-in's help lists, and the
+        // file "help-asked" in the state folder says that it was asked at all.
+        if (Arrays.asList(args).contains("--help")) {
+            Files.writeString(state.resolve("help-asked"), String.join(" ", args));
+            System.out.println("Usage: the stand-in agent [options]\n" + System.getenv().getOrDefault("FAKE_ACP_HELP", "  --version   print the version"));
+            return;
+        }
+        startedWith = args.length == 0 ? "none" : String.join(" ", args);
         for (String line = in.readLine(); line != null; line = in.readLine()) {
             if (line.isBlank()) {
                 continue;
@@ -351,6 +362,8 @@ public class FakeAcpAgent {
             chunk(session, bypass.getOrDefault(session, "unknown"));
         } else if (text.contains("WHICHCUT")) {
             chunk(session, cut.getOrDefault(session, "unknown"));
+        } else if (text.contains("WHICHARGS")) {
+            chunk(session, startedWith);
         } else if (text.contains("WITHHELD")) {
             chunk(session, withheld.getOrDefault(session, "none"));
         } else if (text.contains("WHICHMODEL")) {

@@ -64,6 +64,16 @@ public interface AcpAdapter {
     }
 
     /**
+     * The switches of the program's own start that a HIRE's process is started with, for a program that takes no session option for what
+     * {@link #hireOptions} asks (28h-bugfixes 2e W7, row 28hb-260). A switch is used only where the program's own help lists it
+     * ({@link HireSwitches}), since a switch a version of the program does not know stops its start. The principal's process is never
+     * started with these. None by default.
+     */
+    default java.util.List<String> hireSwitches() {
+        return java.util.List.of();
+    }
+
+    /**
      * The name this program gives a call it opens, read from the {@code tool_call} update.
      *
      * @param update the update

@@ -14,6 +14,17 @@ final class CopilotAcpAdapter implements AcpAdapter {
         return false;
     }
 
+    /**
+     * Copilot's program takes no session option that leaves out the instruction files it loads for a person (AGENTS.md and related
+     * files); its own start has a switch for it. Read from the help of GitHub Copilot CLI 1.0.121 on 2026-12-14: "--no-custom-instructions
+     * Disable loading of custom instructions from AGENTS.md and related files", listed also when the program is asked for its help
+     * together with {@code --acp}. What it saves a hire is not measured (D13 item 3).
+     */
+    @Override
+    public java.util.List<String> hireSwitches() {
+        return java.util.List.of("--no-custom-instructions");
+    }
+
     /** Whatever the seat, Copilot's hire is started read-only: its dialect is built with the read-only default. */
     @Override
     public Writes writesOf(boolean editsFiles, boolean planMode, java.util.List<String> readers) {

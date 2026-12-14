@@ -105,6 +105,19 @@ class AcpAdapterTest {
     }
 
     @Test
+    @DisplayName("28h-bugfixes 2e W7 (row 28hb-260): Copilot's adapter names its program's switch against instruction files for a hire's start; "
+        + "Claude's, which has session options for it, and the other programs' adapters name none")
+    void copilotsAdapterNamesItsSwitchForAHire() {
+        assertEquals(List.of("--no-custom-instructions"), adapterOf("copilot").hireSwitches(), "Copilot's adapter names no switch for a hire");
+        for (String brain : List.of("claude-code", "cursor", "codex", "antigravity", "a-brain-nobody-knows")) {
+            assertEquals(List.of(), adapterOf(brain).hireSwitches(), brain + " names a start switch for a hire");
+        }
+        assertTrue(HireSwitches.lists("      --no-custom-instructions\n          Disable loading", "--no-custom-instructions"));
+        assertFalse(HireSwitches.lists("  --no-custom-instructions-file <path>", "--no-custom-instructions"), "a longer switch that begins like it");
+        assertFalse(HireSwitches.lists("", "--no-custom-instructions"), "a program that printed no help");
+    }
+
+    @Test
     @DisplayName("a Claude call is named by _meta.claudeCode.toolName for its editor, its shell and its reader, and the other programs keep the name they were given")
     void aClaudeCallIsNamedByItsMeta() throws Exception {
         JsonNode editor = json("{\"sessionUpdate\":\"tool_call\",\"kind\":\"edit\",\"title\":\"Preparing file\",\"_meta\":{\"claudeCode\":{\"toolName\":\"Write\"}}}");

@@ -759,8 +759,10 @@ public final class AcpBrainSession {
 
         private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools, boolean hired) throws IOException {
             Map<String, String> environment = environmentOf(base, program);
-            Process child = host.start(new HostCommand(program.command(), base.workingDirectory(), environment,
-                ceilings.wallClock(), false, base.cleanEnvironment()));
+            // 28h-bugfixes 2e W7 (row 28hb-260): a hire's program is started with the switches its adapter names for a hire and its own
+            // help lists; the principal's with its own command
+            Process child = host.start(new HostCommand(hired ? HireSwitches.commandFor(host, program, base, environment) : program.command(),
+                base.workingDirectory(), environment, ceilings.wallClock(), false, base.cleanEnvironment()));
             // A stop from the Agent Control panel kills this process: the read of its output is blocked and a thread interrupt cannot end it.
             HireRegistry.shared().onStop(() -> HostProcesses.reap(child));
             Conversation conversation = new Conversation(child, allowed, ceilings, ownTools);
