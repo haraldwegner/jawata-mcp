@@ -1,0 +1,252 @@
+package org.jawata.mcp.tools;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiFunction;
+
+import org.jawata.core.host.HostProcesses;
+import org.jawata.mcp.engine.SettingKeys;
+import org.jawata.mcp.execution.HireRegistry;
+import org.jawata.mcp.execution.SelfEndpoint;
+import org.jawata.mcp.fixtures.TransportFixtures;
+import org.jawata.mcp.knowledge.H2ExperienceStore;
+import org.jawata.mcp.knowledge.LearnerEventStore;
+import org.jawata.mcp.learn.PlanLedger;
+import org.jawata.mcp.models.ToolResponse;
+import org.jawata.mcp.protocol.McpProtocolHandler;
+import org.jawata.mcp.runtime.RuntimeArtifactStore;
+import org.jawata.mcp.transport.HttpTransport;
+import org.jawata.spi.host.EngineSettings;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * 28h-bugfixes Stage 2e, W1 (D13 item 2): the whole chain of hires runs with stand-in agents that hire each other through the real hire tool.
+ * Main is this test, calling the engine's MCP endpoint over HTTP with a session of its own; the pm, the chief engineer and the developer are
+ * the stand-in agent of the ACP tests ({@code FakeAcpAgent.java.txt}), started by the engine as it starts a brain. Each stand-in that leads
+ * calls {@code hire} on the MCP server its session was given, with the token and the session id the engine gave it, so the call arrives at
+ * {@link HireTool#execute} as that hire's own. What is read is what the engine holds afterwards: who led whom, each report as the lead above
+ * read it, and the plan ledger.
+ */
+class TheWholeChainHiresThroughTheEngineTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private static final String TOKEN = "chain-harness-token";
+
+    /** One seat text for every seat of the chain: the engine takes the role from the seat's name and the text only says what the brain is. */
+    private static final String SEAT = """
+        ---
+        name: chain
+        brain: claude-code
+        model: claude-sonnet-5
+        kind: code
+        effort: medium
+        tools: [hire, hire_wait, team, inspect]
+        gates: []
+        ttl_secs: 900
+        max_iterations: 1
+        cost_budget_usd: 2.0
+        max_tool_steps: 80
+        ---
+        You are a seat of the chain harness.
+        """;
+
+    @Test
+    @DisplayName("2e W1: main hires a pm, the pm a chief engineer, the chief engineer a developer, each through the hire tool over the engine's "
+        + "own endpoint; every report arrives at the lead that hired, and the ledger holds the three plans")
+    void theChainHiresDownAndReportsUp() throws Exception {
+        Path dir = Files.createTempDirectory("jawata-chain-harness-");
+        H2ExperienceStore store = H2ExperienceStore.openMemory();
+        HttpTransport transport = new HttpTransport(TransportFixtures.plainEndpoint(0, "127.0.0.1", TOKEN), new TransportFixtures.RecordingLifecycle());
+        List<HireRegistry.Event> events = new CopyOnWriteArrayList<>();
+        Runnable unsubscribe = HireRegistry.shared().subscribe(events::add);
+        List<String> endpointEnded = new CopyOnWriteArrayList<>();
+        HttpClient client = HttpClient.newHttpClient();
+        Thread serving = null;
+        try {
+            try (InputStream in = TheWholeChainHiresThroughTheEngineTest.class.getResourceAsStream("/test-resources/acp/FakeAcpAgent.java.txt")) {
+                assertNotNull(in, "the stand-in agent is not among the test resources");
+                Files.write(dir.resolve("FakeAcpAgent.java"), in.readAllBytes());
+            }
+            Path seat = Files.writeString(dir.resolve("chain-seat.md"), SEAT);
+            String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+            String brains = JSON.writeValueAsString(Map.of("claude-code", Map.of(
+                "command", List.of(java, dir.resolve("FakeAcpAgent.java").toString()),
+                "env", Map.of("FAKE_ACP_STATE", dir.toString()))));
+            String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5";
+            EngineSettings settings = key -> HireTool.BRAINS_SETTING.equals(key) ? Optional.of(brains)
+                : SettingKeys.SEATS_BRAINS.name().equals(key) ? Optional.of(choices) : Optional.empty();
+
+            PlanLedger plans = new PlanLedger();
+            LearnerEventStore journal = new LearnerEventStore(store);
+            ToolRegistry registry = new ToolRegistry();
+            registry.register(new Tool() {
+                @Override
+                public String getName() {
+                    return "compile_workspace";
+                }
+
+                @Override
+                public String getDescription() {
+                    return "the one check each hire of the chain declares; it answers clean";
+                }
+
+                @Override
+                public Map<String, Object> getInputSchema() {
+                    return Map.of("type", "object", "properties", Map.of());
+                }
+
+                @Override
+                public ToolResponse execute(JsonNode arguments) {
+                    return ToolResponse.success(Map.of("errorCount", 0));
+                }
+            });
+            registry.register(new HireWaitTool(HireRegistry.shared()));
+            McpProtocolHandler protocol = new McpProtocolHandler(registry);
+            serving = new Thread(() -> {
+                try {
+                    transport.run(protocol::processMessage);
+                } catch (Exception closed) {
+                    // the run ends when the test closes the transport; an end before that is said with what the test saw
+                    endpointEnded.add(closed.toString());
+                }
+            }, "chain-harness-endpoint");
+            serving.setDaemon(true);
+            serving.start();
+            String url = "http://127.0.0.1:" + transport.getActualPort() + "/mcp";
+            registry.register(new HireTool(HostProcesses.system(), new RuntimeArtifactStore(dir.resolve("artifacts")), plans, () -> journal,
+                () -> registry, () -> new SelfEndpoint(url, TOKEN), () -> null, () -> settings, null, () -> null, null));
+
+            // main: a client with a session of its own that is no hire's. The engine completes the hirer only for a caller it knows (a running
+            // hire, or the chat's principal), so this one names itself, and a session that is no hire's may hire as main.
+            String main = "chain-main-" + Long.toHexString(System.nanoTime());
+            // a pm runs one sprint plan and is refused without one, so the chain has a plan file of its own
+            Path sprintPlan = Files.writeString(dir.resolve("chain-plan.md"), "# The chain harness's plan\n\nOne stage: the chain hires down and reports up.\n");
+            ObjectNode hire = JSON.createObjectNode().put("hirer", "main").put("seat", "pm").put("seatFile", seat.toString()).put("task", "leading the chain")
+                .put("brief", "CHAINHIRE[chief-engineer,developer|" + seat + "|" + dir + "]").put("workingDirectory", dir.toString())
+                .put("boardFile", sprintPlan.toString());
+            hire.putArray("steps").addObject().put("tool", "compile_workspace").putObject("arguments");
+            // main's calls: a tools/call on the engine's endpoint under main's own session id; what comes back is the tool's own answer
+            BiFunction<String, ObjectNode, JsonNode> asMain = (tool, arguments) -> {
+                ObjectNode call = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call");
+                call.putObject("params").put("name", tool).set("arguments", arguments);
+                try {
+                    HttpResponse<String> answered = client.send(HttpRequest.newBuilder(URI.create(url))
+                        .header("Authorization", "Bearer " + TOKEN).header(SelfEndpoint.SESSION_HEADER, main).header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(call))).build(), HttpResponse.BodyHandlers.ofString());
+                    return JSON.readTree(JSON.readTree(answered.body()).path("result").path("content").path(0).path("text").asText(answered.body()));
+                } catch (IOException failed) {
+                    throw new UncheckedIOException("main's call of " + tool + " did not come back", failed);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("main's call of " + tool + " was interrupted", interrupted);
+                }
+            };
+            JsonNode started = asMain.apply("hire", hire);
+            assertTrue(started.path("success").asBoolean(false), "main's hire of the pm was not started: " + started);
+            String pmPlan = started.path("data").path("hireId").asText();
+
+            // the cards while the chain runs: the engine's list of the hires under main's session, as the panel reads it, with the hire above each
+            Map<String, String> parentOnCard = new LinkedHashMap<>();
+            long until = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < until
+                && events.stream().noneMatch(event -> "finished".equals(event.kind()) && pmPlan.equals(event.planId()))) {
+                for (Map<String, Object> card : HireRegistry.shared().teamOf(main)) {
+                    parentOnCard.put(String.valueOf(card.get("planId")), String.valueOf(card.get("parentPlanId")));
+                }
+                Thread.sleep(50);
+            }
+            // every hire of the chain has ended before anything is read, so a hire its lead did not wait for is seen as that and not as missing
+            long settled = System.currentTimeMillis() + 20_000;
+            while (System.currentTimeMillis() < settled && events.stream().map(HireRegistry.Event::planId).anyMatch(HireRegistry.shared()::isRunningPlan)) {
+                Thread.sleep(100);
+            }
+            // main takes the pm's report as a client without the chat does
+            JsonNode taken = asMain.apply("hire_wait", JSON.createObjectNode().put("hireId", pmPlan).put("waitSeconds", 5));
+
+            List<HireRegistry.Event> finished = events.stream().filter(event -> "finished".equals(event.kind())).toList();
+            HireRegistry.Event pm = finished.stream().filter(event -> "pm".equals(event.seat())).findFirst().orElse(null);
+            HireRegistry.Event chief = finished.stream().filter(event -> "chief-engineer".equals(event.seat())).findFirst().orElse(null);
+            HireRegistry.Event developer = finished.stream().filter(event -> "developer".equals(event.seat())).findFirst().orElse(null);
+            String seen = "finished, in the order they ended: " + finished.stream().map(event -> event.seat() + " " + event.planId() + " led by "
+                + event.leadId() + ": " + event.answer()).toList() + "; the endpoint: " + endpointEnded;
+            assertAll(
+                () -> assertNotNull(pm, "the pm's hire did not finish; " + seen),
+                () -> assertNotNull(chief, "no chief engineer's hire finished; " + seen),
+                () -> assertNotNull(developer, "no developer's hire finished; " + seen));
+            List<String> ledger = plans.view().stream().map(plan -> plan.id().value()).toList();
+            List<String> chain = List.of("developer", "chief-engineer", "pm");
+            List<String> endedInOrder = finished.stream().map(HireRegistry.Event::seat).filter(chain::contains).toList();
+            List<Map<String, Object>> endedCards = HireRegistry.shared().endedOf(main);
+            List<String> endedPlans = endedCards.stream().map(card -> String.valueOf(card.get("planId"))).toList();
+            System.out.println("CHAIN-HARNESS ended in order " + endedInOrder + "; cards while running (plan=parent) " + parentOnCard
+                + "; cards after the end " + endedCards + "; main took " + taken.path("data").path("state").asText() + " newToYou="
+                + taken.path("data").path("newToYou").asText());
+            assertAll(
+                () -> assertEquals(pmPlan, pm.planId(), "the pm that finished is not the hire main started"),
+                () -> assertEquals(chain, endedInOrder, "a lead ended before its hire did, so it did not wait for that hire's report; " + seen),
+                () -> assertEquals(main, pm.leadId(), "the pm is not led by main's session; " + seen),
+                () -> assertEquals(pm.planId(), chief.leadId(), "the chief engineer is not led by the pm; " + seen),
+                () -> assertEquals(chief.planId(), developer.leadId(), "the developer is not led by the chief engineer; " + seen),
+                () -> assertTrue(developer.answer().path("answer").asText().contains("CHAIN-LEAF done"), "the developer did not answer; " + seen),
+                () -> assertTrue(chief.answer().path("answer").asText().contains("report read: Hire: " + developer.name() + " · developer ("
+                    + developer.planId() + ")"), "the developer's report did not arrive at the chief engineer; " + seen),
+                () -> assertTrue(pm.answer().path("answer").asText().contains("report read: Hire: " + chief.name() + " · chief-engineer ("
+                    + chief.planId() + ")"), "the chief engineer's report did not arrive at the pm; " + seen),
+                () -> assertEquals("finished", taken.path("data").path("state").asText(), "main was not given the pm's report by hire_wait: " + taken),
+                () -> assertEquals(pmPlan, taken.path("data").path("report").path("plan").asText(), "the report main took is not the pm's: " + taken),
+                () -> assertTrue(taken.path("data").path("newToYou").asBoolean(false), "the pm's report was not new to main when it took it: " + taken),
+                () -> assertEquals("", parentOnCard.get(pm.planId()), "the pm's card while it ran names a hire above it, and main is none: " + parentOnCard),
+                () -> assertEquals(pm.planId(), parentOnCard.get(chief.planId()), "the chief engineer's card while it ran is not under the pm's: " + parentOnCard),
+                () -> assertEquals(chief.planId(), parentOnCard.get(developer.planId()),
+                    "the developer's card while it ran is not under the chief engineer's: " + parentOnCard),
+                () -> assertTrue(endedPlans.containsAll(List.of(pm.planId(), chief.planId(), developer.planId())),
+                    "the engine's list of ended hires under main's session does not hold the three: " + endedCards + "; " + seen),
+                () -> assertTrue(endedCards.stream().noneMatch(card -> String.valueOf(card.get("state")).isBlank()),
+                    "an ended card says no state: " + endedCards),
+                () -> assertTrue(ledger.containsAll(List.of(pm.planId(), chief.planId(), developer.planId())),
+                    "the plan ledger does not hold the three plans: " + ledger + "; " + seen));
+        } finally {
+            unsubscribe.run();
+            long until = System.currentTimeMillis() + 20_000;
+            while (System.currentTimeMillis() < until && events.stream().map(HireRegistry.Event::planId).anyMatch(HireRegistry.shared()::isRunningPlan)) {
+                Thread.sleep(100);
+            }
+            client.close();
+            transport.close();
+            if (serving != null) {
+                serving.join(5_000);
+            }
+            store.close();
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            }
+        }
+        // whoever creates it removes it: no hire of this test may stay registered as running for the class that runs next in this JVM
+        assertEquals(List.of(), events.stream().map(HireRegistry.Event::planId).distinct().filter(HireRegistry.shared()::isRunningPlan).toList(),
+            "a hire of the chain is still registered as running after the test ended");
+    }
+}

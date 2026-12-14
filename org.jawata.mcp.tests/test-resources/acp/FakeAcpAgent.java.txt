@@ -11,6 +11,11 @@
 //   STREAM           says "first", waits one and a half seconds, then says "second" (arrival before the turn ends)
 //   HANG             sleeps for a minute without answering
 //   DIE              exits with status 3 without answering
+//   CHAINHIRE[seat,seat,...|seat file|working folder]
+//                    hires the first seat through the real hire tool, on the MCP server the session was given and with the token and
+//                    session id the engine gave it, and hands the rest of the list down in that hire's brief; with no seat left it
+//                    answers "CHAIN-LEAF done". The report of the hire arrives as the next prompt ("A hire you started has ended") and
+//                    is answered "report read: ..." (28h-bugfixes 2e W1, the chain harness)
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -551,6 +556,31 @@ public class FakeAcpAgent {
         } else if (text.startsWith("SPEND")) {
             spend(session);
             chunk(session, "spent");
+        } else if (text.contains("CHAINHIRE[")) {
+            // 28h-bugfixes 2e W1, the chain harness: a brain that hires through the engine's own MCP endpoint, the server it was given for its
+            // session, as a real agent does. The marker is CHAINHIRE[seat,seat,...|seat file|working folder]: the first seat is hired with a brief
+            // that carries the rest of the list, so pm > chief-engineer > developer hire each other; an empty list is the last of the chain, which
+            // only answers. The hire call's own answer is streamed as the tool call's output, as an agent's adapter streams it.
+            Matcher chain = Pattern.compile("CHAINHIRE\\[([^\\]|]*)\\|([^\\]|]*)\\|([^\\]|]*)\\]").matcher(text);
+            if (!chain.find() || chain.group(1).isBlank()) {
+                chunk(session, "CHAIN-LEAF done");
+            } else {
+                String[] seats = chain.group(1).split(",");
+                String rest = String.join(",", Arrays.copyOfRange(seats, 1, seats.length));
+                boolean worker = Set.of("developer", "senior-developer", "tester", "javadoc-writer", "test-writer").contains(seats[0]);
+                String brief = "CHAINHIRE[" + rest + "|" + chain.group(2) + "|" + chain.group(3) + "]"
+                    + (worker ? "\\n\\nINSTRUCTION 1\\nBUILD: the last answer of the chain\\nTESTS: none; the stand-in writes nothing\\n" : "");
+                String arguments = "{\"seat\":\"" + seats[0] + "\",\"seatFile\":\"" + chain.group(2) + "\",\"task\":\"chain step " + seats[0]
+                    + "\",\"brief\":\"" + brief + "\",\"workingDirectory\":\"" + chain.group(3)
+                    + "\",\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}";
+                send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                    + "\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c1\",\"title\":\"mcp__jawata__hire\",\"kind\":\"other\",\"status\":\"pending\",\"rawInput\":"
+                    + arguments + "}}}");
+                String answered = callEngine(session, "hire", arguments);
+                send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
+                    + "\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c1\",\"status\":\"completed\",\"rawOutput\":" + answered + "}}}");
+                chunk(session, "CHAIN-HIRED " + seats[0] + " " + answered);
+            }
         } else if (text.contains("A hire you started has ended")) {
             // a report from a hire this brain started (Stage 24): it says which hire, and a report whose summary is SPEND makes the five tool calls again
             chunk(session, "report read: " + text.substring(text.indexOf("Hire: ")).split("\n")[0]);
@@ -617,6 +647,32 @@ public class FakeAcpAgent {
                 + (i * 0.25) + ",\"currency\":\"USD\"}}}}");
             Thread.sleep(50);
         }
+    }
+
+    /**
+     * One tools/call on the MCP server this session was given at session/new, sent to its url with its headers exactly as the engine gave them
+     * (the bearer token and the session id), so the engine sees the call as this hire's own. Answers the tool's own answer, a JSON object.
+     */
+    static String callEngine(String session, String tool, String arguments) throws Exception {
+        String given = servers.getOrDefault(session, "");
+        Matcher url = Pattern.compile("\"url\"\\s*:\\s*\"([^\"]+)\"").matcher(given);
+        if (!url.find()) {
+            return "{\"success\":false,\"error\":{\"code\":\"NO_SERVER\",\"message\":\"this session was given no http MCP server\"}}";
+        }
+        java.net.http.HttpRequest.Builder request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url.group(1)))
+            .header("Content-Type", "application/json")
+            .POST(java.net.http.HttpRequest.BodyPublishers.ofString(
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}}"));
+        Matcher header = Pattern.compile("\\{\"name\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"value\"\\s*:\\s*\"([^\"]*)\"\\}").matcher(given);
+        while (header.find()) {
+            request.header(header.group(1), header.group(2));
+        }
+        java.net.http.HttpResponse<String> answered = java.net.http.HttpClient.newHttpClient()
+            .send(request.build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+        // the MCP answer carries the tool's own answer as one text block
+        String inner = field(answered.body(), "text");
+        return inner != null ? inner
+            : "{\"success\":false,\"error\":{\"code\":\"NO_TOOL_ANSWER\",\"message\":\"http " + answered.statusCode() + "\"}}";
     }
 
     static void chunk(String session, String text) {
