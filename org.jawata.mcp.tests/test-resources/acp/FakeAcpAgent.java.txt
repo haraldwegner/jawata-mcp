@@ -960,8 +960,10 @@ public class FakeAcpAgent {
     }
 
     static String field(String line, String name) {
-        Matcher m = Pattern.compile("\"" + name + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(line);
-        return m.find() ? m.group(1).replace("\\\"", "\"").replace("\\\\", "\\") : null;
+        // Release gate of 4.6.41, 2026-12-15: this read the value with a pattern that recurses once per character, "((?:[^"\\]|\\.)*)", and
+        // the text of a long prompt ended this program with a StackOverflowError in some runs (the chain harness's developer). The scanner
+        // below reads a value of any length and unescapes it the same way.
+        return longField(line, name);
     }
 
     /** The JSON string value of the key {@code name}, unescaped as {@link #field} unescapes it, whatever its length; null when there is none. */
