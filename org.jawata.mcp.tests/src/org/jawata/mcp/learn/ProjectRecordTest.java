@@ -12,9 +12,9 @@ import java.util.List;
 import java.util.Optional;
 
 import org.jawata.mcp.agent.Channel;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseEntry;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepEntry;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.ReleaseStage;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.step.PlanId;
@@ -178,17 +178,17 @@ class ProjectRecordTest {
 
     @Test
     @DisplayName("a sprint holds the six phases in order, not started and without a document until one is set")
-    void aSprintHoldsItsPhases() {
+    void aSprintHoldsItsDocumentSteps() {
         Sprint sprint = record.addSprint("28i");
 
-        for (Phase phase : Phase.values()) {
-            assertEquals(new PhaseEntry("", PhaseState.NOT_STARTED), sprint.phase(phase));
+        for (DocumentStep phase : DocumentStep.values()) {
+            assertEquals(new DocumentStepEntry("", DocumentStepState.NOT_STARTED), sprint.documentStep(phase));
         }
-        assertEquals(List.of(Phase.BRAINSTORM, Phase.SPEC, Phase.AUDIT, Phase.SIGN_OFF, Phase.DESIGN, Phase.PLAN), List.of(Phase.values()));
+        assertEquals(List.of(DocumentStep.BRAINSTORM, DocumentStep.SPEC, DocumentStep.AUDIT, DocumentStep.SIGN_OFF, DocumentStep.DESIGN, DocumentStep.PLAN), List.of(DocumentStep.values()));
 
-        sprint.setPhase(Phase.SPEC, "sprint-28i.md", PhaseState.DONE);
+        sprint.setDocumentStep(DocumentStep.SPEC, "sprint-28i.md", DocumentStepState.DONE);
 
-        assertEquals(new PhaseEntry("sprint-28i.md", PhaseState.DONE), sprint.phase(Phase.SPEC));
-        assertEquals(new PhaseEntry("", PhaseState.NOT_STARTED), sprint.phase(Phase.AUDIT));
+        assertEquals(new DocumentStepEntry("sprint-28i.md", DocumentStepState.DONE), sprint.documentStep(DocumentStep.SPEC));
+        assertEquals(new DocumentStepEntry("", DocumentStepState.NOT_STARTED), sprint.documentStep(DocumentStep.AUDIT));
     }
 }

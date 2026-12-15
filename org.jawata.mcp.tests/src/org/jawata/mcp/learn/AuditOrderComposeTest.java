@@ -14,7 +14,7 @@ import java.util.List;
 
 import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.Audit.Gate;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,7 +46,7 @@ class AuditOrderComposeTest {
     /** The spec of the sprint, signed by him through the lock: a hired audit of the raw to spec gate on its version, then sign_off. */
     private void signTheSpec(ProjectRecord held, Sprint sprint) {
         AuditFixtures.signOffRawSpec(sprint);
-        assertTrue(held.signOff(Channel.HOST, sprint.name(), Phase.SPEC).applied(), "the spec is signed");
+        assertTrue(held.signOff(Channel.HOST, sprint.name(), DocumentStep.SPEC).applied(), "the spec is signed");
     }
 
     /** The SHA-256 of a file's bytes, computed here and not through the production helper. */
@@ -98,7 +98,7 @@ class AuditOrderComposeTest {
     void specPlanComposesTheSignedSpecAsTheBaselineEvenWhenTheSpecWasEditedAfterTheSignature() throws Exception {
         Sprint sprint = cutSprint(record);
         signTheSpec(record, sprint);
-        ProjectRecord.PhaseEntry.Signed signed = sprint.phase(Phase.SPEC).signed();
+        ProjectRecord.DocumentStepEntry.Signed signed = sprint.documentStep(DocumentStep.SPEC).signed();
         String signedSha = shaOf(sprint.documents().spec());
         Files.writeString(Path.of(sprint.documents().spec()), "the spec of 28k, edited after the signature");
 
@@ -136,8 +136,8 @@ class AuditOrderComposeTest {
             () -> assertEquals(StageHeads.versionOf(repositories), order.auditedSha()),
             () -> assertEquals(64, order.auditedSha().length(), "the sha of two heads"),
             () -> assertEquals(sprint.documents().spec(), order.baselinePath()),
-            () -> assertEquals(sprint.phase(Phase.SPEC).signed().sha256(), order.baselineSha()),
-            () -> assertEquals(sprint.phase(Phase.SPEC).signed().at(), order.baselineSignedAt()),
+            () -> assertEquals(sprint.documentStep(DocumentStep.SPEC).signed().sha256(), order.baselineSha()),
+            () -> assertEquals(sprint.documentStep(DocumentStep.SPEC).signed().at(), order.baselineSignedAt()),
             () -> assertEquals("C1", order.checkpoint()),
             () -> assertEquals(Gate.CHECKPOINT, order.gate()),
             () -> assertTrue(order.composed()));

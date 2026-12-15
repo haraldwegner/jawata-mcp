@@ -132,7 +132,7 @@ public class ProjectTool implements Tool {
                 "required", List.of("gate", "file"))));
         properties.put("signOffs", Map.of("type", "array", "description", "sprint_found: the sign-off files found; held until his sign_import.",
             "items", Map.of("type", "object", "properties", Map.of(
-                "phase", Map.of("type", "string", "enum", java.util.stream.Stream.of(ProjectRecord.Phase.values()).map(Enum::name).toList(), "description", "the phase the file signs off."),
+                "phase", Map.of("type", "string", "enum", java.util.stream.Stream.of(ProjectRecord.DocumentStep.values()).map(Enum::name).toList(), "description", "the phase the file signs off."),
                 "file", Map.of("type", "string", "description", "path of the sign-off file.")),
                 "required", List.of("phase", "file"))));
         properties.put("unread", Map.of("type", "array", "items", Map.of("type", "string"), "description", "sprint_found: names of files in the sprint's folder that could not be read."));
@@ -376,12 +376,12 @@ public class ProjectTool implements Tool {
         }
         List<ProjectRecord.FoundSignOff> signOffs = new ArrayList<>();
         for (JsonNode node : arguments.path("signOffs")) {
-            ProjectRecord.Phase phase;
+            ProjectRecord.DocumentStep phase;
             try {
-                phase = ProjectRecord.Phase.valueOf(text(node, "phase"));
+                phase = ProjectRecord.DocumentStep.valueOf(text(node, "phase"));
             } catch (IllegalArgumentException unknown) {
                 return ToolResponse.invalidParameter("signOffs", "Unknown phase '" + text(node, "phase") + "'. One of "
-                    + java.util.Arrays.toString(ProjectRecord.Phase.values()));
+                    + java.util.Arrays.toString(ProjectRecord.DocumentStep.values()));
             }
             if (text(node, "file").isEmpty()) {
                 return ToolResponse.invalidParameter("signOffs", "file is required for each sign-off of sprint_found");
@@ -414,8 +414,8 @@ public class ProjectTool implements Tool {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("name", sprint.name());
             Map<String, Object> phases = new LinkedHashMap<>();
-            for (ProjectRecord.Phase phase : ProjectRecord.Phase.values()) {
-                ProjectRecord.PhaseEntry entry = sprint.phase(phase);
+            for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
+                ProjectRecord.DocumentStepEntry entry = sprint.documentStep(phase);
                 phases.put(phase.name(), Map.of("document", entry.document(), "state", entry.state().name()));
             }
             row.put("phases", phases);

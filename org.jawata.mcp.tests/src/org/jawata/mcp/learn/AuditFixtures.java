@@ -4,7 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 
-import org.jawata.mcp.learn.ProjectRecord.Phase;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 
 /**
@@ -20,12 +20,12 @@ final class AuditFixtures {
 
     /** Records on {@code sprint} a hired SIGN_OFF audit of the raw-to-spec gate whose audited sha is the SHA-256 of the SPEC phase's document now. */
     static void signOffRawSpec(Sprint sprint) {
-        record(sprint, Audit.Gate.RAW_SPEC, "", Audit.Verdict.SIGN_OFF, shaOf(sprint.phase(Phase.SPEC).document()), new Audit.Hired("fixture"));
+        record(sprint, Audit.Gate.RAW_SPEC, "", Audit.Verdict.SIGN_OFF, shaOf(sprint.documentStep(DocumentStep.SPEC).document()), new Audit.Hired("fixture"));
     }
 
     /** Records on {@code sprint} a hired SIGN_OFF audit of the spec-to-plan gate whose audited sha is the SHA-256 of the PLAN phase's document now. */
     static void signOffSpecPlan(Sprint sprint) {
-        record(sprint, Audit.Gate.SPEC_PLAN, "", Audit.Verdict.SIGN_OFF, shaOf(sprint.phase(Phase.PLAN).document()), new Audit.Hired("fixture"));
+        record(sprint, Audit.Gate.SPEC_PLAN, "", Audit.Verdict.SIGN_OFF, shaOf(sprint.documentStep(DocumentStep.PLAN).document()), new Audit.Hired("fixture"));
     }
 
     /** Records on {@code sprint} a hired SIGN_OFF audit of the checkpoint gate for the checkpoint of that name, with the empty audited sha (28i R1.1 P104). */

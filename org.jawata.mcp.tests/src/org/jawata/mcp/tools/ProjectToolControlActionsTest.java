@@ -59,7 +59,7 @@ class ProjectToolControlActionsTest {
         assertTrue(Files.isDirectory(plans().resolve("28j/evidence")));
         assertTrue(Files.readString(plans().resolve("28j/brainstorm.md")).contains("/plans/startup-28j.md"));
         assertTrue(record.sprint("28j").isPresent());
-        assertEquals(plans().resolve("28j/plan.md").toString(), record.sprint("28j").orElseThrow().phase(ProjectRecord.Phase.PLAN).document());
+        assertEquals(plans().resolve("28j/plan.md").toString(), record.sprint("28j").orElseThrow().documentStep(ProjectRecord.DocumentStep.PLAN).document());
         assertEquals(plans().resolve("28j").toString(), JSON.valueToTree(answer.getData()).path("folder").asText());
     }
 

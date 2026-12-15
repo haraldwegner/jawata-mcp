@@ -18,9 +18,9 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 import org.jawata.mcp.agent.Channel;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseEntry;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepEntry;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -91,7 +91,7 @@ class SignedVersionHeldTest {
     /** A sprint "s" in {@code record} whose SPEC phase has the document at {@code document}. */
     private static Sprint sprintWithSpec(ProjectRecord record, String document) {
         Sprint sprint = record.addSprint("s");
-        sprint.setPhase(Phase.SPEC, document, PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, document, DocumentStepState.NOT_STARTED);
         return sprint;
     }
 
@@ -114,13 +114,13 @@ class SignedVersionHeldTest {
         Sprint sprint = sprintWithSpec(record, spec("as signed"));
 
         AuditFixtures.signOffRawSpec(sprint);
-        assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
+        assertTrue(record.signOff(Channel.HOST, "s", DocumentStep.SPEC).applied());
         Files.writeString(folder.resolve("spec.md"), "edited after the signing");
 
-        PhaseEntry entry = sprint.phase(Phase.SPEC);
+        DocumentStepEntry entry = sprint.documentStep(DocumentStep.SPEC);
         assertNotNull(entry.signed(), "the signed phase carries its signed version");
         assertAll(
-            () -> assertEquals(PhaseState.DONE, entry.state()),
+            () -> assertEquals(DocumentStepState.DONE, entry.state()),
             () -> assertEquals(shaOf("as signed"), entry.signed().sha256(), "the bytes at the signing"),
             () -> assertNotEquals(shaOf("edited after the signing"), entry.signed().sha256(), "not the file as it is now"),
             () -> assertEquals(SIGNED_AT, entry.signed().at()));
@@ -132,14 +132,14 @@ class SignedVersionHeldTest {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         Sprint sprint = sprintWithSpec(record, spec("as signed"));
         AuditFixtures.signOffRawSpec(sprint);
-        assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
+        assertTrue(record.signOff(Channel.HOST, "s", DocumentStep.SPEC).applied());
         assertTrue(record.history().stream().anyMatch(entry -> entry.name().equals("sign_off")), "the sign_off is in the history first");
 
         for (int command = 0; command < 201; command++) {
             assertTrue(record.run(Channel.HOST).applied());
         }
 
-        PhaseEntry entry = sprint.phase(Phase.SPEC);
+        DocumentStepEntry entry = sprint.documentStep(DocumentStep.SPEC);
         assertAll(
             () -> assertEquals(200, record.history().size()),
             () -> assertFalse(record.history().stream().anyMatch(held -> held.name().equals("sign_off")), "the history dropped the sign_off"),
@@ -154,18 +154,18 @@ class SignedVersionHeldTest {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         Sprint sprint = sprintWithSpec(record, spec("as signed"));
         AuditFixtures.signOffRawSpec(sprint);
-        assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
-        PhaseEntry before = sprint.phase(Phase.SPEC);
+        assertTrue(record.signOff(Channel.HOST, "s", DocumentStep.SPEC).applied());
+        DocumentStepEntry before = sprint.documentStep(DocumentStep.SPEC);
 
         JsonNode stored = new ObjectMapper().readTree(Files.readAllBytes(controlFile())).path("sprints").get(0).path("phases").path("SPEC");
-        PhaseEntry back = ProjectRecord.keptInFile(controlFile(), null).sprint("s").orElseThrow().phase(Phase.SPEC);
+        DocumentStepEntry back = ProjectRecord.keptInFile(controlFile(), null).sprint("s").orElseThrow().documentStep(DocumentStep.SPEC);
 
         assertAll(
             () -> assertTrue(stored.path("signed").isObject(), "the phase object holds a signed object"),
             () -> assertEquals(shaOf("as signed"), stored.path("signed").path("sha256").asText()),
             () -> assertEquals(SIGNED_AT.toString(), stored.path("signed").path("at").asText()),
             () -> assertEquals(2, stored.path("signed").size(), "only sha256 and at"),
-            () -> assertEquals(PhaseState.DONE, back.state()),
+            () -> assertEquals(DocumentStepState.DONE, back.state()),
             () -> assertEquals(before.document(), back.document()),
             () -> assertEquals(before.signed(), back.signed()));
     }
@@ -177,15 +177,15 @@ class SignedVersionHeldTest {
         ProjectRecord record = kept(controlFile(), clock);
         Sprint sprint = sprintWithSpec(record, spec("first version"));
         AuditFixtures.signOffRawSpec(sprint);
-        assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
+        assertTrue(record.signOff(Channel.HOST, "s", DocumentStep.SPEC).applied());
         Instant later = SIGNED_AT.plusSeconds(3600);
         clock.moveTo(later);
         Files.writeString(folder.resolve("spec.md"), "second version");
         AuditFixtures.signOffRawSpec(sprint);
 
-        assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
+        assertTrue(record.signOff(Channel.HOST, "s", DocumentStep.SPEC).applied());
 
-        PhaseEntry entry = sprint.phase(Phase.SPEC);
+        DocumentStepEntry entry = sprint.documentStep(DocumentStep.SPEC);
         assertAll(
             () -> assertEquals(shaOf("second version"), entry.signed().sha256()),
             () -> assertEquals(later, entry.signed().at()));
@@ -193,22 +193,22 @@ class SignedVersionHeldTest {
 
     @Test
     @DisplayName("P102: a phase never signed off has no signed version; P103: a plan approved with approve_plan holds the plan document's SHA-256 and the clock's instant as its signed version")
-    void aPhaseNotSignedOffHasNoSignedVersionAndAnApprovedPlanHoldsItsOwn() throws IOException {
+    void aDocumentStepNotSignedOffHasNoSignedVersionAndAnApprovedPlanHoldsItsOwn() throws IOException {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         Sprint sprint = sprintWithSpec(record, spec("as signed"));
         Files.writeString(folder.resolve("plan.md"), "the plan as approved");
-        sprint.setPhase(Phase.PLAN, folder.resolve("plan.md").toString(), PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.PLAN, folder.resolve("plan.md").toString(), DocumentStepState.NOT_STARTED);
         AuditFixtures.signOffSpecPlan(sprint);
 
         assertTrue(record.approvePlan(Channel.HOST, "s").applied());
 
         assertAll(
-            () -> assertNull(sprint.phase(Phase.SPEC).signed(), "never signed"),
-            () -> assertNull(sprint.phase(Phase.BRAINSTORM).signed(), "never set"),
-            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.PLAN).state()),
-            () -> assertNotNull(sprint.phase(Phase.PLAN).signed(), "approve_plan holds the plan's own version"),
-            () -> assertEquals(shaOf("the plan as approved"), sprint.phase(Phase.PLAN).signed().sha256(), "the plan document's SHA-256"),
-            () -> assertEquals(SIGNED_AT, sprint.phase(Phase.PLAN).signed().at(), "the clock's instant"));
+            () -> assertNull(sprint.documentStep(DocumentStep.SPEC).signed(), "never signed"),
+            () -> assertNull(sprint.documentStep(DocumentStep.BRAINSTORM).signed(), "never set"),
+            () -> assertEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.PLAN).state()),
+            () -> assertNotNull(sprint.documentStep(DocumentStep.PLAN).signed(), "approve_plan holds the plan's own version"),
+            () -> assertEquals(shaOf("the plan as approved"), sprint.documentStep(DocumentStep.PLAN).signed().sha256(), "the plan document's SHA-256"),
+            () -> assertEquals(SIGNED_AT, sprint.documentStep(DocumentStep.PLAN).signed().at(), "the clock's instant"));
     }
 
     @Test
@@ -220,10 +220,10 @@ class SignedVersionHeldTest {
             ]}
             """);
 
-        PhaseEntry entry = ProjectRecord.keptInFile(controlFile(), null).sprint("old").orElseThrow().phase(Phase.SPEC);
+        DocumentStepEntry entry = ProjectRecord.keptInFile(controlFile(), null).sprint("old").orElseThrow().documentStep(DocumentStep.SPEC);
 
         assertAll(
-            () -> assertEquals(PhaseState.DONE, entry.state()),
+            () -> assertEquals(DocumentStepState.DONE, entry.state()),
             () -> assertEquals("spec.md", entry.document()),
             () -> assertNull(entry.signed()),
             () -> assertFalse(Files.exists(folder.resolve("project-control.json.corrupt")), "the file was not moved aside"));
@@ -234,29 +234,29 @@ class SignedVersionHeldTest {
     void anUnreadableSignedInstantMovesTheFileAside() throws IOException {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         AuditFixtures.signOffRawSpec(sprintWithSpec(record, spec("as signed")));
-        assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
+        assertTrue(record.signOff(Channel.HOST, "s", DocumentStep.SPEC).applied());
         editStoredSpec(spec -> ((ObjectNode) spec.path("signed")).put("at", "not an instant"));
 
         ProjectRecord restored = ProjectRecord.keptInFile(controlFile(), null);
 
         assertAll(
             () -> assertTrue(Files.exists(folder.resolve("project-control.json.corrupt")), "the file was moved aside"),
-            () -> assertTrue(restored.sprint("s").map(sprint -> sprint.phase(Phase.SPEC).signed() == null).orElse(true),
+            () -> assertTrue(restored.sprint("s").map(sprint -> sprint.documentStep(DocumentStep.SPEC).signed() == null).orElse(true),
                 "the record starts as far as it got: no signed version of the bad stored object is held"));
     }
 
     @Test
     @DisplayName("P102: a phase whose stored state is not DONE ignores a signed object in the file")
-    void aPhaseNotDoneIgnoresASignedObject() throws IOException {
+    void aDocumentStepNotDoneIgnoresASignedObject() throws IOException {
         ProjectRecord record = kept(controlFile(), Clock.fixed(SIGNED_AT, ZoneOffset.UTC));
         AuditFixtures.signOffRawSpec(sprintWithSpec(record, spec("as signed")));
-        assertTrue(record.signOff(Channel.HOST, "s", Phase.SPEC).applied());
-        editStoredSpec(spec -> spec.put("state", PhaseState.IN_PROGRESS.name()));
+        assertTrue(record.signOff(Channel.HOST, "s", DocumentStep.SPEC).applied());
+        editStoredSpec(spec -> spec.put("state", DocumentStepState.IN_PROGRESS.name()));
 
-        PhaseEntry entry = ProjectRecord.keptInFile(controlFile(), null).sprint("s").orElseThrow().phase(Phase.SPEC);
+        DocumentStepEntry entry = ProjectRecord.keptInFile(controlFile(), null).sprint("s").orElseThrow().documentStep(DocumentStep.SPEC);
 
         assertAll(
-            () -> assertNotEquals(PhaseState.DONE, entry.state()),
+            () -> assertNotEquals(DocumentStepState.DONE, entry.state()),
             () -> assertNull(entry.signed()),
             () -> assertFalse(Files.exists(folder.resolve("project-control.json.corrupt")), "the file was not moved aside"));
     }

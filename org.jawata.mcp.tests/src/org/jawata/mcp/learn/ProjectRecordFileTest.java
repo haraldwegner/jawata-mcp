@@ -11,8 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.jawata.mcp.agent.Channel;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.learn.ProjectRecord.Stage;
 import org.jawata.mcp.step.PlanId;
@@ -37,8 +37,8 @@ class ProjectRecordFileTest {
         StringBuilder text = new StringBuilder();
         for (Sprint sprint : record.sprints()) {
             text.append("sprint ").append(sprint.name()).append('\n');
-            for (Phase phase : Phase.values()) {
-                text.append(" phase ").append(phase).append(' ').append(sprint.phase(phase)).append('\n');
+            for (DocumentStep phase : DocumentStep.values()) {
+                text.append(" phase ").append(phase).append(' ').append(sprint.documentStep(phase)).append('\n');
             }
             for (Stage stage : sprint.stages()) {
                 text.append(" stage ").append(stage.id()).append('|').append(stage.title()).append('|').append(stage.origin()).append('|')
@@ -57,7 +57,7 @@ class ProjectRecordFileTest {
         Path file = folder.resolve("plans").resolve("project-control.json");
         ProjectRecord first = ProjectRecord.keptInFile(file, null);
         Sprint sprint = first.addSprint("28i");
-        sprint.setPhase(Phase.SPEC, "spec.md", PhaseState.DONE);
+        sprint.setDocumentStep(DocumentStep.SPEC, "spec.md", DocumentStepState.DONE);
         sprint.addStage("1.1", "", "First", "from the plan", "cp1", true, "");
         sprint.addStage("1.3", "1.1", "Third", "his words", "", false, "");
         sprint.addStage("1.2", "1.1", "Second", "F-1,F-2", "", false, "");
@@ -90,7 +90,7 @@ class ProjectRecordFileTest {
         record.ledger().openSprint("plan", "b", List.of(checked("A")));
         byte[] once = Files.readAllBytes(file);
 
-        sprint.setPhase(Phase.SPEC, "", PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, "", DocumentStepState.NOT_STARTED);
         byte[] twice = Files.readAllBytes(file);
         sprint.mark(Channel.HOST, "b");
         com.fasterxml.jackson.databind.ObjectMapper reader = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -281,7 +281,7 @@ class ProjectRecordFileTest {
         ProjectRecord record = ProjectRecord.keptInFile(file, null);
         Sprint sprint = record.addSprint("28j", folder.resolve("plans"), null);
         Files.writeString(Path.of(sprint.documents().plan()), "# Sprint 28j - plan\nthe stages\n");
-        boolean signed = record.signOff(Channel.HOST, "28j", Phase.BRAINSTORM).applied();
+        boolean signed = record.signOff(Channel.HOST, "28j", DocumentStep.BRAINSTORM).applied();
         ObjectMapper json = new ObjectMapper();
         com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
         com.fasterxml.jackson.databind.node.ObjectNode phases = (com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0).path("phases");
@@ -295,10 +295,10 @@ class ProjectRecordFileTest {
         org.junit.jupiter.api.Assertions.assertAll(
             () -> assertTrue(signed, "CONTROL: the brainstorm was not signed off"),
             () -> assertTrue(Files.readString(file).contains("IN_PROGRESS"), "CONTROL: the file does not hold IN_PROGRESS"),
-            () -> assertEquals(PhaseState.NOT_STARTED, back.phase(Phase.SPEC).state(), "a template spec stored IN_PROGRESS"),
-            () -> assertEquals(PhaseState.IN_PROGRESS, back.phase(Phase.PLAN).state(), "an edited plan"),
-            () -> assertEquals(PhaseState.DONE, back.phase(Phase.BRAINSTORM).state(), "a stored DONE"),
-            () -> assertEquals(PhaseState.NOT_STARTED, back.phase(Phase.AUDIT).state(), "a stored IN_PROGRESS of the AUDIT phase is ignored on reading"));
+            () -> assertEquals(DocumentStepState.NOT_STARTED, back.documentStep(DocumentStep.SPEC).state(), "a template spec stored IN_PROGRESS"),
+            () -> assertEquals(DocumentStepState.IN_PROGRESS, back.documentStep(DocumentStep.PLAN).state(), "an edited plan"),
+            () -> assertEquals(DocumentStepState.DONE, back.documentStep(DocumentStep.BRAINSTORM).state(), "a stored DONE"),
+            () -> assertEquals(DocumentStepState.NOT_STARTED, back.documentStep(DocumentStep.AUDIT).state(), "a stored IN_PROGRESS of the AUDIT phase is ignored on reading"));
     }
 
     @Test
@@ -367,7 +367,7 @@ class ProjectRecordFileTest {
             new Audit.Imported("audits/one.md", "sha-one", null)));
         sprint.recordAudit(new Audit("RAW_SPEC#2", Audit.Gate.RAW_SPEC, "", 2, Audit.Verdict.SIGN_OFF, "b2", "a2", at,
             new Audit.Imported("audits/two.md", "sha-two", signed)));
-        sprint.setPhase(Phase.BRAINSTORM, "", PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.BRAINSTORM, "", DocumentStepState.NOT_STARTED);
 
         List<Audit> read = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow().audits();
 
@@ -390,7 +390,7 @@ class ProjectRecordFileTest {
         sprint.recordAudit(new Audit("RAW_SPEC#2", Audit.Gate.RAW_SPEC, "", 2, Audit.Verdict.SIGN_OFF, "b3", "a3", at.plusSeconds(2),
             new Audit.Imported("audits/raw.md", "sha-raw", at.plusSeconds(3))));
         sprint.recordAudit(new Audit("SPEC_PLAN#2", Audit.Gate.SPEC_PLAN, "", 2, Audit.Verdict.SIGN_OFF, "b4", "a4", at.plusSeconds(4), new Audit.Hired("h4")));
-        sprint.setPhase(Phase.BRAINSTORM, "", PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.BRAINSTORM, "", DocumentStepState.NOT_STARTED);
 
         Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
 
@@ -427,17 +427,17 @@ class ProjectRecordFileTest {
 
     @Test
     @DisplayName("P4b: the AUDIT phase worked out as done before the save is done after the reload, the spec file unchanged")
-    void aDoneAuditPhaseIsDoneAfterTheReload() throws IOException {
+    void aDoneAuditStepIsDoneAfterTheReload() throws IOException {
         Path file = folder.resolve("project-control.json");
         ProjectRecord first = ProjectRecord.keptInFile(file, null);
         Sprint sprint = first.addSprint("28k", Files.createDirectory(folder.resolve("plans")), null);
         Files.writeString(Path.of(sprint.documents().spec()), "the spec");
         first.auditHireEnded("hire-7", "spec-auditor", new AuditOrder("28k", Audit.Gate.RAW_SPEC, ""), "VERDICT: SIGN-OFF\n");
-        assertEquals(PhaseState.DONE, sprint.phase(Phase.AUDIT).state(), "done before the save");
+        assertEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.AUDIT).state(), "done before the save");
 
         Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
 
-        assertEquals(PhaseState.DONE, back.phase(Phase.AUDIT).state());
+        assertEquals(DocumentStepState.DONE, back.documentStep(DocumentStep.AUDIT).state());
     }
 
     @Test
@@ -445,7 +445,7 @@ class ProjectRecordFileTest {
     void aStoredDoneOfAuditWithNoAuditsIsNotStarted() throws IOException {
         Path file = folder.resolve("project-control.json");
         ProjectRecord first = ProjectRecord.keptInFile(file, null);
-        first.addSprint("28k").setPhase(Phase.AUDIT, "audit.md", PhaseState.NOT_STARTED);
+        first.addSprint("28k").setDocumentStep(DocumentStep.AUDIT, "audit.md", DocumentStepState.NOT_STARTED);
         ObjectMapper json = new ObjectMapper();
         com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
         ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0).path("phases").path("AUDIT")).put("state", "DONE");
@@ -453,7 +453,7 @@ class ProjectRecordFileTest {
 
         Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
 
-        assertEquals(new ProjectRecord.PhaseEntry("audit.md", PhaseState.NOT_STARTED), back.phase(Phase.AUDIT));
+        assertEquals(new ProjectRecord.DocumentStepEntry("audit.md", DocumentStepState.NOT_STARTED), back.documentStep(DocumentStep.AUDIT));
     }
 
     // ---- P5b: the unread names and the imported sign-offs of a found or imported sprint are kept in the file
@@ -473,7 +473,7 @@ class ProjectRecordFileTest {
         ProjectRecord.Answer answer = record.found("28k", ProjectRecord.Documents.none(),
             List.of(new ProjectRecord.FoundStage("1.1", "", "title 1.1", "found", "", false, "", List.of())),
             List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)),
-            List.of(new ProjectRecord.FoundSignOff(Phase.SPEC, signoff)), List.of("notes.txt", "scratch.md"));
+            List.of(new ProjectRecord.FoundSignOff(DocumentStep.SPEC, signoff)), List.of("notes.txt", "scratch.md"));
         assertTrue(answer.applied(), answer.reason());
         return record;
     }
@@ -484,7 +484,7 @@ class ProjectRecordFileTest {
         Path file = folder.resolve("project-control.json");
         Sprint held = keptWithAFoundSprint(file).sprint("28k").orElseThrow();
         assertEquals(1, held.importedSignOffs().size(), "the sprint held a sign-off before the save");
-        assertEquals(Phase.SPEC, held.importedSignOffs().get(0).phase());
+        assertEquals(DocumentStep.SPEC, held.importedSignOffs().get(0).step());
 
         Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
 
@@ -513,7 +513,7 @@ class ProjectRecordFileTest {
             () -> assertEquals(Sprint.Standing.OPEN, back.standing()),
             () -> assertEquals(1, back.audits().size()),
             () -> assertTrue(back.audits().get(0).counts(), "the imported audit is signed and counts"),
-            () -> assertEquals(PhaseState.DONE, back.phase(Phase.SPEC).state()),
+            () -> assertEquals(DocumentStepState.DONE, back.documentStep(DocumentStep.SPEC).state()),
             () -> assertEquals(1, signOffs.size()),
             () -> assertEquals(signOffs, back.importedSignOffs()),
             () -> assertEquals(List.of("notes.txt", "scratch.md"), back.unread()));
@@ -547,7 +547,7 @@ class ProjectRecordFileTest {
 
     @Test
     @DisplayName("P5b: a stored sign-off row with an unknown phase name fails the read strictly: the file is moved aside and the new record is empty")
-    void aSignOffRowWithAnUnknownPhaseMovesTheFileAside() throws IOException {
+    void aSignOffRowWithAnUnknownDocumentStepMovesTheFileAside() throws IOException {
         Path file = folder.resolve("project-control.json");
         keptWithAFoundSprint(file);
         ObjectMapper json = new ObjectMapper();

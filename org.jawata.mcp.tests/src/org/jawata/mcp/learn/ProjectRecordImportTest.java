@@ -30,8 +30,8 @@ import org.jawata.mcp.learn.ProjectRecord.FoundAudit;
 import org.jawata.mcp.learn.ProjectRecord.FoundSignOff;
 import org.jawata.mcp.learn.ProjectRecord.FoundStage;
 import org.jawata.mcp.learn.ProjectRecord.ImportedSignOff;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.learn.ProjectRecord.Sprint.Standing;
 import org.junit.jupiter.api.BeforeEach;
@@ -98,8 +98,8 @@ class ProjectRecordImportTest {
             state.append(" | ").append(sprint.name()).append(' ').append(sprint.standing()).append(" stages=").append(sprint.stages().size())
                 .append(" audits=").append(sprint.audits()).append(" signoffs=").append(sprint.importedSignOffs())
                 .append(" unread=").append(sprint.unread()).append(" phases=");
-            for (Phase phase : Phase.values()) {
-                state.append(sprint.phase(phase));
+            for (DocumentStep phase : DocumentStep.values()) {
+                state.append(sprint.documentStep(phase));
             }
         }
         return state.toString();
@@ -180,7 +180,7 @@ class ProjectRecordImportTest {
     void aSignOffFileThatDoesNotExistRefusesTheWholeFoundAndEntersNothing() {
         String missing = scratch.resolve("no-such-signoff.md").toString();
 
-        Answer answer = foundWith("28k", List.of(), List.of(new FoundSignOff(Phase.SPEC, missing)));
+        Answer answer = foundWith("28k", List.of(), List.of(new FoundSignOff(DocumentStep.SPEC, missing)));
 
         assertFalse(answer.applied());
         assertEquals("the sign-off file " + missing + " does not exist or cannot be read", answer.reason());
@@ -199,10 +199,10 @@ class ProjectRecordImportTest {
     }
 
     @Test
-    void aSignOffOfThePhaseAuditRefusesTheWholeFoundAndEntersNothing() throws IOException {
+    void aSignOffOfTheStepAuditRefusesTheWholeFoundAndEntersNothing() throws IOException {
         String file = written("signoff.md", "signed");
 
-        Answer answer = foundWith("28k", List.of(), List.of(new FoundSignOff(Phase.AUDIT, file)));
+        Answer answer = foundWith("28k", List.of(), List.of(new FoundSignOff(DocumentStep.AUDIT, file)));
 
         assertFalse(answer.applied());
         assertEquals("the AUDIT phase is worked out from the audits and has no sign-off file", answer.reason());
@@ -267,23 +267,23 @@ class ProjectRecordImportTest {
     }
 
     @Test
-    void foundHoldsTheSignOffsAndTheUnreadNamesAndMarksNoPhaseDone() throws IOException {
+    void foundHoldsTheSignOffsAndTheUnreadNamesAndMarksNoDocumentStepDone() throws IOException {
         String spec = written("spec.md", "the spec");
         String signoff = written("spec-signoff.md", "signed by him");
         String design = written("design-signoff.md", "design signed");
         Documents documents = new Documents("", "", spec, "", "");
 
         Answer answer = record.found("28k", documents, List.of(stage("1.1")), List.of(),
-            List.of(new FoundSignOff(Phase.SPEC, signoff), new FoundSignOff(Phase.DESIGN, design)), List.of("notes.txt", "x.bin"));
+            List.of(new FoundSignOff(DocumentStep.SPEC, signoff), new FoundSignOff(DocumentStep.DESIGN, design)), List.of("notes.txt", "x.bin"));
 
         assertTrue(answer.applied(), answer.reason());
         Sprint sprint = record.sprint("28k").orElseThrow();
-        assertEquals(List.of(new ImportedSignOff(Phase.SPEC, signoff, sha256(signoff)), new ImportedSignOff(Phase.DESIGN, design, sha256(design))),
+        assertEquals(List.of(new ImportedSignOff(DocumentStep.SPEC, signoff, sha256(signoff)), new ImportedSignOff(DocumentStep.DESIGN, design, sha256(design))),
             sprint.importedSignOffs());
         assertEquals(List.of("notes.txt", "x.bin"), sprint.unread());
-        assertNotEquals(PhaseState.DONE, sprint.phase(Phase.SPEC).state());
-        assertNotEquals(PhaseState.DONE, sprint.phase(Phase.AUDIT).state());
-        assertNotEquals(PhaseState.DONE, sprint.phase(Phase.DESIGN).state());
+        assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.SPEC).state());
+        assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.AUDIT).state());
+        assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.DESIGN).state());
     }
 
     @Test
@@ -375,7 +375,7 @@ class ProjectRecordImportTest {
     // ---- sign_import
 
     @Test
-    void signImportSignsEveryUnsignedImportedAuditMarksTheSignOffPhasesDoneAndOpensTheSprint() throws IOException {
+    void signImportSignsEveryUnsignedImportedAuditMarksTheSignOffDocumentStepsDoneAndOpensTheSprint() throws IOException {
         String spec = written("spec.md", "the spec");
         String signoff = written("spec-signoff.md", "signed");
         String signOffAudit = written("a1.md", "VERDICT: SIGN-OFF");
@@ -384,7 +384,7 @@ class ProjectRecordImportTest {
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
             List.of(new FoundAudit(Gate.RAW_SPEC, "", signOffAudit, 0), new FoundAudit(Gate.RAW_SPEC, "", refuseAudit, 0),
                 new FoundAudit(Gate.SPEC_PLAN, "", noneAudit, 0)),
-            List.of(new FoundSignOff(Phase.SPEC, signoff)), List.of());
+            List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of());
         Sprint sprint = record.sprint("28k").orElseThrow();
         Audit hired = new Audit("CHECKPOINT:C1#1", Gate.CHECKPOINT, "C1", 1, Verdict.SIGN_OFF, "", "", AT.minusSeconds(60), new Hired("h1"));
         sprint.recordAudit(hired);
@@ -409,8 +409,8 @@ class ProjectRecordImportTest {
         assertTrue(after.get(1).counts());
         assertFalse(after.get(2).counts(), "an audit with no verdict still does not count");
         assertEquals(hired, after.get(3), "a hired audit is untouched");
-        assertEquals(PhaseState.DONE, sprint.phase(Phase.SPEC).state());
-        assertEquals(spec, sprint.phase(Phase.SPEC).document(), "the phase keeps its document");
+        assertEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.SPEC).state());
+        assertEquals(spec, sprint.documentStep(DocumentStep.SPEC).document(), "the phase keeps its document");
         assertEquals(Standing.OPEN, sprint.standing());
     }
 
@@ -435,7 +435,7 @@ class ProjectRecordImportTest {
         String signoff = written("spec-signoff.md", "signed");
         String audit = written("a1.md", "VERDICT: SIGN-OFF");
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
-            List.of(new FoundAudit(Gate.RAW_SPEC, "", audit, 0)), List.of(new FoundSignOff(Phase.SPEC, signoff)), List.of());
+            List.of(new FoundAudit(Gate.RAW_SPEC, "", audit, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of());
         record.importSprint(Channel.HOST, "28k");
         assertTrue(record.signImport(Channel.HOST, "28k").applied());
         Sprint sprint = record.sprint("28k").orElseThrow();
@@ -460,7 +460,7 @@ class ProjectRecordImportTest {
         String first = written("a1.md", "VERDICT: SIGN-OFF");
         String later = written("a2.md", "VERDICT: SIGN-OFF");
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
-            List.of(new FoundAudit(Gate.RAW_SPEC, "", first, 0)), List.of(new FoundSignOff(Phase.SPEC, signoff)), List.of());
+            List.of(new FoundAudit(Gate.RAW_SPEC, "", first, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of());
         record.importSprint(Channel.HOST, "28k");
         assertTrue(record.signImport(Channel.HOST, "28k").applied());
         Sprint sprint = record.sprint("28k").orElseThrow();

@@ -18,8 +18,8 @@ import org.jawata.mcp.learn.Audit.Gate;
 import org.jawata.mcp.learn.Audit.Verdict;
 import org.jawata.mcp.learn.AuditDisplay.State;
 import org.jawata.mcp.learn.ProjectRecord.AuditStep;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
@@ -49,10 +49,10 @@ class ProjectSnapshotAuditRowsTest {
     /** Sprint 28p with a brainstorm, a spec and a plan document on disk, a stage S1 with checkpoint C1 and a stage S2 with none. */
     private Sprint sprint() throws IOException {
         Sprint sprint = record.addSprint("28p");
-        for (Phase phase : new Phase[] {Phase.BRAINSTORM, Phase.SPEC, Phase.PLAN}) {
+        for (DocumentStep phase : new DocumentStep[] {DocumentStep.BRAINSTORM, DocumentStep.SPEC, DocumentStep.PLAN}) {
             Path document = Files.createDirectories(folder.resolve("28p")).resolve(phase.name().toLowerCase() + ".md");
             Files.writeString(document, "the " + phase + " of 28p");
-            sprint.setPhase(phase, document.toString(), PhaseState.NOT_STARTED);
+            sprint.setDocumentStep(phase, document.toString(), DocumentStepState.NOT_STARTED);
         }
         sprint.addStage("S1", "", "first", "from the plan", "C1", false, "");
         sprint.addStage("S2", "S1", "second", "from the plan", "", false, "");
@@ -63,12 +63,12 @@ class ProjectSnapshotAuditRowsTest {
         return sha.substring(0, 12);
     }
 
-    private static String versionOf(Sprint sprint, Phase phase) {
-        return AuditFixtures.shaOf(sprint.phase(phase).document());
+    private static String versionOf(Sprint sprint, DocumentStep phase) {
+        return AuditFixtures.shaOf(sprint.documentStep(phase).document());
     }
 
-    private AuditDisplay phaseAudit(Phase phase) {
-        return record.phaseAudit("28p", phase).orElseThrow();
+    private AuditDisplay documentStepAudit(DocumentStep phase) {
+        return record.documentStepAudit("28p", phase).orElseThrow();
     }
 
     /** The kinds of audit a step can hold, as the page tells them apart. */
@@ -92,8 +92,8 @@ class ProjectSnapshotAuditRowsTest {
     @DisplayName("P106 T1: a SPEC row of a sprint with no audit reads missing, not audited, no file, hire or round, overridable, and its lock is lockOn's reason")
     void aSpecRowWithNoAuditReadsMissing() throws IOException {
         Sprint sprint = sprint();
-        AuditDisplay shown = phaseAudit(Phase.SPEC);
-        Optional<String> oracle = sprint.lockOn(AuditStep.spec(), versionOf(sprint, Phase.SPEC));
+        AuditDisplay shown = documentStepAudit(DocumentStep.SPEC);
+        Optional<String> oracle = sprint.lockOn(AuditStep.spec(), versionOf(sprint, DocumentStep.SPEC));
 
         assertAll(
             () -> assertEquals(State.missing, shown.state()),
@@ -104,66 +104,66 @@ class ProjectSnapshotAuditRowsTest {
             () -> assertNull(shown.round()),
             () -> assertTrue(shown.overridable()),
             () -> assertTrue(oracle.isPresent(), "lockOn locks it"),
-            () -> assertEquals(oracle, record.phaseLock("28p", Phase.SPEC)));
+            () -> assertEquals(oracle, record.documentStepLock("28p", DocumentStep.SPEC)));
     }
 
     @Test
     @DisplayName("P106 T2: a hire SIGN_OFF on the version now reads signed with its round, hire and baseline, is not overridable and has no lock")
     void aHireSignOffReadsSigned() throws IOException {
         Sprint sprint = sprint();
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.HIRED_SIGN_OFF);
-        AuditDisplay shown = phaseAudit(Phase.SPEC);
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.HIRED_SIGN_OFF);
+        AuditDisplay shown = documentStepAudit(DocumentStep.SPEC);
 
         assertAll(
             () -> assertEquals(State.signed, shown.state()),
             () -> assertEquals("audited, SIGN-OFF, round 1", shown.text()),
-            () -> assertEquals(sprint.phase(Phase.BRAINSTORM).document() + " at " + sha12(BASELINE), shown.against()),
+            () -> assertEquals(sprint.documentStep(DocumentStep.BRAINSTORM).document() + " at " + sha12(BASELINE), shown.against()),
             () -> assertNull(shown.file()),
             () -> assertEquals("hire-7", shown.hireId()),
             () -> assertEquals(1, shown.round()),
             () -> assertFalse(shown.overridable()),
-            () -> assertEquals(Optional.empty(), record.phaseLock("28p", Phase.SPEC)));
+            () -> assertEquals(Optional.empty(), record.documentStepLock("28p", DocumentStep.SPEC)));
     }
 
     @Test
     @DisplayName("P106 T3: a hire REFUSE reads refused with its round, is overridable and its lock is present")
     void aHireRefuseReadsRefused() throws IOException {
         Sprint sprint = sprint();
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.HIRED_REFUSE);
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.HIRED_REFUSE);
-        AuditDisplay shown = phaseAudit(Phase.SPEC);
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.HIRED_REFUSE);
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.HIRED_REFUSE);
+        AuditDisplay shown = documentStepAudit(DocumentStep.SPEC);
 
         assertAll(
             () -> assertEquals(State.refused, shown.state()),
             () -> assertEquals("REFUSE, round 2", shown.text()),
             () -> assertEquals(2, shown.round()),
             () -> assertTrue(shown.overridable()),
-            () -> assertEquals(sprint.lockOn(AuditStep.spec(), versionOf(sprint, Phase.SPEC)), record.phaseLock("28p", Phase.SPEC)),
-            () -> assertTrue(record.phaseLock("28p", Phase.SPEC).isPresent()));
+            () -> assertEquals(sprint.lockOn(AuditStep.spec(), versionOf(sprint, DocumentStep.SPEC)), record.documentStepLock("28p", DocumentStep.SPEC)),
+            () -> assertTrue(record.documentStepLock("28p", DocumentStep.SPEC).isPresent()));
     }
 
     @Test
     @DisplayName("P106 T4: a hire SIGN_OFF on another version reads otherVersion with both shas cut to 12 characters, is overridable and its lock is lockOn's")
     void aSignOffOnAnotherVersionReadsOtherVersion() throws IOException {
         Sprint sprint = sprint();
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.OTHER_VERSION);
-        AuditDisplay shown = phaseAudit(Phase.SPEC);
-        String now = versionOf(sprint, Phase.SPEC);
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.OTHER_VERSION);
+        AuditDisplay shown = documentStepAudit(DocumentStep.SPEC);
+        String now = versionOf(sprint, DocumentStep.SPEC);
 
         assertAll(
             () -> assertEquals(State.otherVersion, shown.state()),
             () -> assertEquals("audited on another version (" + sha12(OTHER) + "), the document is now " + sha12(now), shown.text()),
             () -> assertTrue(shown.overridable()),
-            () -> assertEquals(sprint.lockOn(AuditStep.spec(), now), record.phaseLock("28p", Phase.SPEC)),
-            () -> assertTrue(record.phaseLock("28p", Phase.SPEC).isPresent()));
+            () -> assertEquals(sprint.lockOn(AuditStep.spec(), now), record.documentStepLock("28p", DocumentStep.SPEC)),
+            () -> assertTrue(record.documentStepLock("28p", DocumentStep.SPEC).isPresent()));
     }
 
     @Test
     @DisplayName("P106 T5: an audit with the verdict NONE reads missing, not audited, and is overridable")
     void aVerdictNoneReadsMissing() throws IOException {
         Sprint sprint = sprint();
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.VERDICT_NONE);
-        AuditDisplay shown = phaseAudit(Phase.SPEC);
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.VERDICT_NONE);
+        AuditDisplay shown = documentStepAudit(DocumentStep.SPEC);
 
         assertAll(
             () -> assertEquals(State.missing, shown.state()),
@@ -171,15 +171,15 @@ class ProjectSnapshotAuditRowsTest {
             () -> assertEquals("hire-7", shown.hireId()),
             () -> assertEquals(1, shown.round()),
             () -> assertTrue(shown.overridable()),
-            () -> assertTrue(record.phaseLock("28p", Phase.SPEC).isPresent()));
+            () -> assertTrue(record.documentStepLock("28p", DocumentStep.SPEC).isPresent()));
     }
 
     @Test
     @DisplayName("P106 T6: an imported audit he has not signed reads importedUnsigned with its file, no hire, and is overridable")
     void anUnsignedImportedAuditReadsImportedUnsigned() throws IOException {
         Sprint sprint = sprint();
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.IMPORTED_UNSIGNED);
-        AuditDisplay shown = phaseAudit(Phase.SPEC);
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.IMPORTED_UNSIGNED);
+        AuditDisplay shown = documentStepAudit(DocumentStep.SPEC);
 
         assertAll(
             () -> assertEquals(State.importedUnsigned, shown.state()),
@@ -187,15 +187,15 @@ class ProjectSnapshotAuditRowsTest {
             () -> assertEquals("audit.md", shown.file()),
             () -> assertNull(shown.hireId()),
             () -> assertTrue(shown.overridable()),
-            () -> assertTrue(record.phaseLock("28p", Phase.SPEC).isPresent()));
+            () -> assertTrue(record.documentStepLock("28p", DocumentStep.SPEC).isPresent()));
     }
 
     @Test
     @DisplayName("P106 T7: an imported audit he signed with SIGN_OFF on the version reads imported, is not overridable and has no lock")
     void aSignedImportedAuditReadsImported() throws IOException {
         Sprint sprint = sprint();
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.IMPORTED_SIGNED);
-        AuditDisplay shown = phaseAudit(Phase.SPEC);
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.IMPORTED_SIGNED);
+        AuditDisplay shown = documentStepAudit(DocumentStep.SPEC);
 
         assertAll(
             () -> assertEquals(State.imported, shown.state()),
@@ -203,18 +203,18 @@ class ProjectSnapshotAuditRowsTest {
             () -> assertEquals("audit.md", shown.file()),
             () -> assertNull(shown.hireId()),
             () -> assertFalse(shown.overridable()),
-            () -> assertEquals(Optional.empty(), record.phaseLock("28p", Phase.SPEC)));
+            () -> assertEquals(Optional.empty(), record.documentStepLock("28p", DocumentStep.SPEC)));
     }
 
     @Test
     @DisplayName("P106 T8: a PLAN row reads the same way against the plan step and the plan document's sha, one signed and one missing")
     void aPlanRowReadsAgainstThePlanStep() throws IOException {
         Sprint sprint = sprint();
-        AuditDisplay none = phaseAudit(Phase.PLAN);
-        Optional<String> noneLock = record.phaseLock("28p", Phase.PLAN);
-        Optional<String> expectedLock = sprint.lockOn(AuditStep.plan(), versionOf(sprint, Phase.PLAN));
-        record(sprint, Gate.SPEC_PLAN, "", versionOf(sprint, Phase.PLAN), Kind.HIRED_SIGN_OFF);
-        AuditDisplay signed = phaseAudit(Phase.PLAN);
+        AuditDisplay none = documentStepAudit(DocumentStep.PLAN);
+        Optional<String> noneLock = record.documentStepLock("28p", DocumentStep.PLAN);
+        Optional<String> expectedLock = sprint.lockOn(AuditStep.plan(), versionOf(sprint, DocumentStep.PLAN));
+        record(sprint, Gate.SPEC_PLAN, "", versionOf(sprint, DocumentStep.PLAN), Kind.HIRED_SIGN_OFF);
+        AuditDisplay signed = documentStepAudit(DocumentStep.PLAN);
 
         assertAll(
             () -> assertEquals(State.missing, none.state()),
@@ -222,10 +222,10 @@ class ProjectSnapshotAuditRowsTest {
             () -> assertTrue(noneLock.isPresent()),
             () -> assertEquals(State.signed, signed.state()),
             () -> assertEquals("audited, SIGN-OFF, round 1", signed.text()),
-            () -> assertEquals(sprint.phase(Phase.SPEC).document() + " at " + sha12(BASELINE), signed.against()),
+            () -> assertEquals(sprint.documentStep(DocumentStep.SPEC).document() + " at " + sha12(BASELINE), signed.against()),
             () -> assertFalse(signed.overridable()),
-            () -> assertEquals(Optional.empty(), record.phaseLock("28p", Phase.PLAN)),
-            () -> assertEquals(State.missing, phaseAudit(Phase.SPEC).state(), "the SPEC row does not read the plan's audit"));
+            () -> assertEquals(Optional.empty(), record.documentStepLock("28p", DocumentStep.PLAN)),
+            () -> assertEquals(State.missing, documentStepAudit(DocumentStep.SPEC).state(), "the SPEC row does not read the plan's audit"));
     }
 
     @Test
@@ -254,31 +254,31 @@ class ProjectSnapshotAuditRowsTest {
             ProjectRecord held = ProjectRecord.inMemory();
             String name = "k" + kind.ordinal();
             Sprint sprint = held.addSprint(name);
-            for (Phase phase : new Phase[] {Phase.BRAINSTORM, Phase.SPEC, Phase.PLAN}) {
+            for (DocumentStep phase : new DocumentStep[] {DocumentStep.BRAINSTORM, DocumentStep.SPEC, DocumentStep.PLAN}) {
                 Path document = Files.createDirectories(folder.resolve(name)).resolve(phase.name().toLowerCase() + ".md");
                 Files.writeString(document, "the " + phase + " of " + name);
-                sprint.setPhase(phase, document.toString(), PhaseState.NOT_STARTED);
+                sprint.setDocumentStep(phase, document.toString(), DocumentStepState.NOT_STARTED);
             }
             sprint.addStage("S1", "", "first", "from the plan", "C1", false, "");
-            String spec = versionOf(sprint, Phase.SPEC);
-            String plan = versionOf(sprint, Phase.PLAN);
+            String spec = versionOf(sprint, DocumentStep.SPEC);
+            String plan = versionOf(sprint, DocumentStep.PLAN);
             record(sprint, Gate.RAW_SPEC, "", spec, kind);
             record(sprint, Gate.SPEC_PLAN, "", plan, kind);
             record(sprint, Gate.CHECKPOINT, "C1", "", kind);
             boolean counts = kind == Kind.HIRED_SIGN_OFF || kind == Kind.IMPORTED_SIGNED;
 
-            AuditDisplay specRow = held.phaseAudit(name, Phase.SPEC).orElseThrow();
-            AuditDisplay planRow = held.phaseAudit(name, Phase.PLAN).orElseThrow();
+            AuditDisplay specRow = held.documentStepAudit(name, DocumentStep.SPEC).orElseThrow();
+            AuditDisplay planRow = held.documentStepAudit(name, DocumentStep.PLAN).orElseThrow();
             AuditDisplay stageRow = held.stageAudit(name, "S1").orElseThrow();
             assertAll(kind.name(),
                 () -> assertEquals(counts, specRow.state() == State.signed || specRow.state() == State.imported, "spec state " + specRow.state()),
                 () -> assertEquals(counts, planRow.state() == State.signed || planRow.state() == State.imported, "plan state " + planRow.state()),
                 () -> assertEquals(counts, stageRow.state() == State.signed || stageRow.state() == State.imported, "stage state " + stageRow.state()),
-                () -> assertEquals(sprint.lockOn(AuditStep.spec(), spec), held.phaseLock(name, Phase.SPEC), "spec lock"),
-                () -> assertEquals(sprint.lockOn(AuditStep.plan(), plan), held.phaseLock(name, Phase.PLAN), "plan lock"),
+                () -> assertEquals(sprint.lockOn(AuditStep.spec(), spec), held.documentStepLock(name, DocumentStep.SPEC), "spec lock"),
+                () -> assertEquals(sprint.lockOn(AuditStep.plan(), plan), held.documentStepLock(name, DocumentStep.PLAN), "plan lock"),
                 () -> assertEquals(counts, sprint.lockOn(AuditStep.checkpoint("C1"), "").isEmpty(), "checkpoint lock"),
-                () -> assertEquals(counts, held.phaseLock(name, Phase.SPEC).isEmpty(), "spec lock empty"),
-                () -> assertEquals(counts, held.phaseLock(name, Phase.PLAN).isEmpty(), "plan lock empty"),
+                () -> assertEquals(counts, held.documentStepLock(name, DocumentStep.SPEC).isEmpty(), "spec lock empty"),
+                () -> assertEquals(counts, held.documentStepLock(name, DocumentStep.PLAN).isEmpty(), "plan lock empty"),
                 () -> assertEquals(!counts, stageRow.overridable(), "stage overridable"));
         }
     }
@@ -287,22 +287,22 @@ class ProjectSnapshotAuditRowsTest {
     @DisplayName("P106 T11: no audit and no lock for BRAINSTORM, AUDIT, SIGN_OFF, DESIGN, an unknown sprint or any phase or stage of a CLOSED sprint")
     void whereThereIsNoAuditRow() throws IOException {
         sprint();
-        List<Phase> others = List.of(Phase.BRAINSTORM, Phase.AUDIT, Phase.SIGN_OFF, Phase.DESIGN);
+        List<DocumentStep> others = List.of(DocumentStep.BRAINSTORM, DocumentStep.AUDIT, DocumentStep.SIGN_OFF, DocumentStep.DESIGN);
         Sprint closed = record.addSprint("28q");
         closed.addStage("S1", "", "first", "from the plan", "C1", false, "");
         closed.restoreStanding(Sprint.Standing.CLOSED, closed.documents(), closed.cutFrom());
 
         assertAll(
-            () -> others.forEach(phase -> assertEquals(Optional.empty(), record.phaseAudit("28p", phase), "audit of " + phase)),
-            () -> others.forEach(phase -> assertEquals(Optional.empty(), record.phaseLock("28p", phase), "lock of " + phase)),
-            () -> assertEquals(Optional.empty(), record.phaseAudit("nope", Phase.SPEC)),
-            () -> assertEquals(Optional.empty(), record.phaseLock("nope", Phase.SPEC)),
+            () -> others.forEach(phase -> assertEquals(Optional.empty(), record.documentStepAudit("28p", phase), "audit of " + phase)),
+            () -> others.forEach(phase -> assertEquals(Optional.empty(), record.documentStepLock("28p", phase), "lock of " + phase)),
+            () -> assertEquals(Optional.empty(), record.documentStepAudit("nope", DocumentStep.SPEC)),
+            () -> assertEquals(Optional.empty(), record.documentStepLock("nope", DocumentStep.SPEC)),
             () -> assertEquals(Optional.empty(), record.stageAudit("nope", "S1")),
             () -> assertEquals(Optional.empty(), record.stageAudit("28p", "nope")),
             () -> {
-                for (Phase phase : Phase.values()) {
-                    assertEquals(Optional.empty(), record.phaseAudit("28q", phase), "closed audit of " + phase);
-                    assertEquals(Optional.empty(), record.phaseLock("28q", phase), "closed lock of " + phase);
+                for (DocumentStep phase : DocumentStep.values()) {
+                    assertEquals(Optional.empty(), record.documentStepAudit("28q", phase), "closed audit of " + phase);
+                    assertEquals(Optional.empty(), record.documentStepLock("28q", phase), "closed lock of " + phase);
                 }
             },
             () -> assertEquals(Optional.empty(), record.stageAudit("28q", "S1"), "closed stage"));
@@ -312,7 +312,7 @@ class ProjectSnapshotAuditRowsTest {
 
     private static final List<String> KEYS = List.of("state", "text", "against", "file", "hireId", "round", "overridable");
 
-    private static JsonNode phaseRow(JsonNode snapshot, String sprint, Phase phase) {
+    private static JsonNode documentStepRow(JsonNode snapshot, String sprint, DocumentStep phase) {
         for (JsonNode shown : snapshot.path("sprints")) {
             if (shown.path("name").asText().equals(sprint)) {
                 for (JsonNode row : shown.path("phases")) {
@@ -349,27 +349,27 @@ class ProjectSnapshotAuditRowsTest {
     void theSnapshotOfASprintWithNoAudits() throws IOException {
         Sprint sprint = sprint();
         JsonNode snapshot = ProjectSnapshot.of(record);
-        JsonNode spec = phaseRow(snapshot, "28p", Phase.SPEC);
-        JsonNode plan = phaseRow(snapshot, "28p", Phase.PLAN);
+        JsonNode spec = documentStepRow(snapshot, "28p", DocumentStep.SPEC);
+        JsonNode plan = documentStepRow(snapshot, "28p", DocumentStep.PLAN);
 
         assertAll(
             () -> assertEquals("missing", spec.path("audit").path("state").asText()),
             () -> assertTrue(spec.path("lock").isTextual(), "spec lock is a string"),
-            () -> assertEquals(sprint.lockOn(AuditStep.spec(), versionOf(sprint, Phase.SPEC)).orElseThrow(), spec.path("lock").asText()),
+            () -> assertEquals(sprint.lockOn(AuditStep.spec(), versionOf(sprint, DocumentStep.SPEC)).orElseThrow(), spec.path("lock").asText()),
             () -> assertEquals("missing", plan.path("audit").path("state").asText()),
             () -> assertTrue(plan.path("lock").isTextual(), "plan lock is a string"),
-            () -> assertEquals(sprint.lockOn(AuditStep.plan(), versionOf(sprint, Phase.PLAN)).orElseThrow(), plan.path("lock").asText()));
+            () -> assertEquals(sprint.lockOn(AuditStep.plan(), versionOf(sprint, DocumentStep.PLAN)).orElseThrow(), plan.path("lock").asText()));
     }
 
     @Test
     @DisplayName("P106 S2: the audit object has exactly the seven keys in order, and JSON null for file, hireId and round where there is none")
     void theAuditObjectHasSevenKeysInOrder() throws IOException {
         Sprint sprint = sprint();
-        JsonNode none = phaseRow(ProjectSnapshot.of(record), "28p", Phase.SPEC).path("audit");
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.HIRED_SIGN_OFF);
-        record(sprint, Gate.SPEC_PLAN, "", versionOf(sprint, Phase.PLAN), Kind.IMPORTED_SIGNED);
-        JsonNode hired = phaseRow(ProjectSnapshot.of(record), "28p", Phase.SPEC).path("audit");
-        JsonNode imported = phaseRow(ProjectSnapshot.of(record), "28p", Phase.PLAN).path("audit");
+        JsonNode none = documentStepRow(ProjectSnapshot.of(record), "28p", DocumentStep.SPEC).path("audit");
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.HIRED_SIGN_OFF);
+        record(sprint, Gate.SPEC_PLAN, "", versionOf(sprint, DocumentStep.PLAN), Kind.IMPORTED_SIGNED);
+        JsonNode hired = documentStepRow(ProjectSnapshot.of(record), "28p", DocumentStep.SPEC).path("audit");
+        JsonNode imported = documentStepRow(ProjectSnapshot.of(record), "28p", DocumentStep.PLAN).path("audit");
 
         assertAll(
             () -> assertEquals(KEYS, keysOf(none), "no audit"),
@@ -393,10 +393,10 @@ class ProjectSnapshotAuditRowsTest {
             Sprint sprint = held.addSprint(name);
             Path document = Files.createDirectories(folder.resolve(name)).resolve("spec.md");
             Files.writeString(document, "the spec of " + name);
-            sprint.setPhase(Phase.SPEC, document.toString(), PhaseState.NOT_STARTED);
-            String version = versionOf(sprint, Phase.SPEC);
+            sprint.setDocumentStep(DocumentStep.SPEC, document.toString(), DocumentStepState.NOT_STARTED);
+            String version = versionOf(sprint, DocumentStep.SPEC);
             record(sprint, Gate.RAW_SPEC, "", version, kind);
-            JsonNode row = phaseRow(ProjectSnapshot.of(held), name, Phase.SPEC);
+            JsonNode row = documentStepRow(ProjectSnapshot.of(held), name, DocumentStep.SPEC);
             JsonNode audit = row.path("audit");
             String text = switch (kind) {
                 case HIRED_SIGN_OFF -> "audited, SIGN-OFF, round 1";
@@ -427,12 +427,12 @@ class ProjectSnapshotAuditRowsTest {
 
     @Test
     @DisplayName("P106 S4: the BRAINSTORM, AUDIT, SIGN_OFF and DESIGN phase entries carry neither audit nor lock")
-    void theOtherPhasesCarryNeither() throws IOException {
+    void theOtherDocumentStepsCarryNeither() throws IOException {
         sprint();
         JsonNode snapshot = ProjectSnapshot.of(record);
 
-        for (Phase phase : List.of(Phase.BRAINSTORM, Phase.AUDIT, Phase.SIGN_OFF, Phase.DESIGN)) {
-            JsonNode row = phaseRow(snapshot, "28p", phase);
+        for (DocumentStep phase : List.of(DocumentStep.BRAINSTORM, DocumentStep.AUDIT, DocumentStep.SIGN_OFF, DocumentStep.DESIGN)) {
+            JsonNode row = documentStepRow(snapshot, "28p", phase);
             assertAll(phase.name(),
                 () -> assertFalse(row.has("audit"), phase + " has audit"),
                 () -> assertFalse(row.has("lock"), phase + " has lock"));
@@ -462,15 +462,15 @@ class ProjectSnapshotAuditRowsTest {
         JsonNode snapshot = ProjectSnapshot.of(record);
 
         assertEquals("closed", snapshot.path("sprints").get(1).path("standing").asText());
-        for (Phase phase : Phase.values()) {
-            JsonNode row = phaseRow(snapshot, "28q", phase);
+        for (DocumentStep phase : DocumentStep.values()) {
+            JsonNode row = documentStepRow(snapshot, "28q", phase);
             assertAll(phase.name(),
                 () -> assertFalse(row.has("audit"), phase + " has audit"),
                 () -> assertFalse(row.has("lock"), phase + " has lock"));
         }
         assertAll(
             () -> assertFalse(stageRow(snapshot, "28q", "S1").has("audit")),
-            () -> assertTrue(phaseRow(snapshot, "28p", Phase.SPEC).has("audit"), "the open sprint beside it still has them"));
+            () -> assertTrue(documentStepRow(snapshot, "28p", DocumentStep.SPEC).has("audit"), "the open sprint beside it still has them"));
     }
 
     @Test
@@ -486,17 +486,17 @@ class ProjectSnapshotAuditRowsTest {
             record.ledger().advanceIfGatePassed(plan, new GateOutcome("compile_workspace", MAPPER.createObjectNode(), 0, true));
         }
         record.attach(plan, "28p", "S1");
-        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, Phase.SPEC), Kind.HIRED_REFUSE);
+        record(sprint, Gate.RAW_SPEC, "", versionOf(sprint, DocumentStep.SPEC), Kind.HIRED_REFUSE);
         JsonNode before = ProjectSnapshot.of(record);
         boolean closedBefore = record.stageClosed("28p", "S1");
         AuditFixtures.signOffCheckpoint(sprint, "C1");
         JsonNode after = ProjectSnapshot.of(record);
 
         assertAll(
-            () -> assertEquals(sprint.lockOn(AuditStep.spec(), versionOf(sprint, Phase.SPEC)).orElseThrow(),
-                phaseRow(before, "28p", Phase.SPEC).path("lock").asText(), "spec lock"),
-            () -> assertEquals(sprint.lockOn(AuditStep.plan(), versionOf(sprint, Phase.PLAN)).orElseThrow(),
-                phaseRow(before, "28p", Phase.PLAN).path("lock").asText(), "plan lock"),
+            () -> assertEquals(sprint.lockOn(AuditStep.spec(), versionOf(sprint, DocumentStep.SPEC)).orElseThrow(),
+                documentStepRow(before, "28p", DocumentStep.SPEC).path("lock").asText(), "spec lock"),
+            () -> assertEquals(sprint.lockOn(AuditStep.plan(), versionOf(sprint, DocumentStep.PLAN)).orElseThrow(),
+                documentStepRow(before, "28p", DocumentStep.PLAN).path("lock").asText(), "plan lock"),
             () -> assertFalse(closedBefore, "plans passed, audit missing: not closed"),
             () -> assertFalse(before.path("closed").findValuesAsText("stage").contains("S1"), "not in closed"),
             () -> assertEquals("missing", stageRow(before, "28p", "S1").path("audit").path("state").asText()),

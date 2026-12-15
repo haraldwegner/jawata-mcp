@@ -82,7 +82,7 @@ class ProjectToolImportTest {
         assertEquals(1, sprint.audits().size());
         assertTrue(sprint.audits().get(0).source() instanceof Audit.Imported imported && imported.signedAt() == null, "the audit is imported and unsigned");
         assertEquals(1, sprint.importedSignOffs().size());
-        assertEquals(ProjectRecord.Phase.SPEC, sprint.importedSignOffs().get(0).phase());
+        assertEquals(ProjectRecord.DocumentStep.SPEC, sprint.importedSignOffs().get(0).step());
     }
 
     @Test
@@ -142,7 +142,7 @@ class ProjectToolImportTest {
 
     @Test
     @DisplayName("a missing name and an unknown gate or phase are invalid-parameter answers and enter nothing")
-    void aMissingNameAndAnUnknownGateOrPhaseEnterNothing() throws IOException {
+    void aMissingNameAndAnUnknownGateOrDocumentStepEnterNothing() throws IOException {
         ProjectRecord record = ProjectRecord.inMemory();
         ToolResponse noName = call(record, JSON.createObjectNode().put("action", "sprint_found"));
         ObjectNode badGate = foundCall("28k");

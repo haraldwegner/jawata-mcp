@@ -12,16 +12,16 @@ import org.jawata.mcp.learn.Audit.Gate;
 import org.jawata.mcp.learn.Audit.Hired;
 import org.jawata.mcp.learn.Audit.Imported;
 import org.jawata.mcp.learn.Audit.Verdict;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseEntry;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepEntry;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** 28i R1.1 stage 2, P4b: the AUDIT phase of a sprint is worked out from its audits, never from the state stored for it. */
-class ProjectRecordAuditPhaseTest {
+class ProjectRecordAuditStepTest {
 
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00Z");
     private static final String SIGN_OFF = "The spec holds.\nVERDICT: SIGN-OFF\n";
@@ -50,8 +50,8 @@ class ProjectRecordAuditPhaseTest {
         return new Audit("RAW_SPEC#" + round, Gate.RAW_SPEC, "", round, verdict, "", auditedSha, AT, new Imported("audit.md", "f" + round, signedAt));
     }
 
-    private static PhaseState auditState(Sprint sprint) {
-        return sprint.phase(Phase.AUDIT).state();
+    private static DocumentStepState auditState(Sprint sprint) {
+        return sprint.documentStep(DocumentStep.AUDIT).state();
     }
 
     @Test
@@ -59,7 +59,7 @@ class ProjectRecordAuditPhaseTest {
     void noAuditsIsNotStarted(@TempDir Path scratch) throws Exception {
         Sprint sprint = sprintWithSpec(scratch);
 
-        assertEquals(PhaseState.NOT_STARTED, auditState(sprint));
+        assertEquals(DocumentStepState.NOT_STARTED, auditState(sprint));
     }
 
     @Test
@@ -69,7 +69,7 @@ class ProjectRecordAuditPhaseTest {
 
         hiredAudit("h1", Gate.RAW_SPEC, SIGN_OFF);
 
-        assertEquals(PhaseState.DONE, auditState(sprint));
+        assertEquals(DocumentStepState.DONE, auditState(sprint));
     }
 
     @Test
@@ -80,7 +80,7 @@ class ProjectRecordAuditPhaseTest {
 
         Files.writeString(Path.of(sprint.documents().spec()), "the spec of 28k, edited after the audit");
 
-        assertEquals(PhaseState.IN_PROGRESS, auditState(sprint));
+        assertEquals(DocumentStepState.IN_PROGRESS, auditState(sprint));
     }
 
     @Test
@@ -90,7 +90,7 @@ class ProjectRecordAuditPhaseTest {
 
         hiredAudit("h1", Gate.RAW_SPEC, REFUSE);
 
-        assertEquals(PhaseState.IN_PROGRESS, auditState(sprint));
+        assertEquals(DocumentStepState.IN_PROGRESS, auditState(sprint));
     }
 
     @Test
@@ -101,7 +101,7 @@ class ProjectRecordAuditPhaseTest {
         hiredAudit("h1", Gate.RAW_SPEC, "I looked at it and have thoughts.");
 
         assertEquals(Verdict.NONE, sprint.audits().get(0).verdict());
-        assertEquals(PhaseState.IN_PROGRESS, auditState(sprint));
+        assertEquals(DocumentStepState.IN_PROGRESS, auditState(sprint));
     }
 
     @Test
@@ -112,7 +112,7 @@ class ProjectRecordAuditPhaseTest {
         hiredAudit("h1", Gate.RAW_SPEC, SIGN_OFF);
         hiredAudit("h2", Gate.RAW_SPEC, REFUSE);
 
-        assertEquals(PhaseState.IN_PROGRESS, auditState(sprint));
+        assertEquals(DocumentStepState.IN_PROGRESS, auditState(sprint));
     }
 
     @Test
@@ -123,7 +123,7 @@ class ProjectRecordAuditPhaseTest {
         hiredAudit("h1", Gate.RAW_SPEC, REFUSE);
         hiredAudit("h2", Gate.RAW_SPEC, SIGN_OFF);
 
-        assertEquals(PhaseState.DONE, auditState(sprint));
+        assertEquals(DocumentStepState.DONE, auditState(sprint));
     }
 
     @Test
@@ -133,25 +133,25 @@ class ProjectRecordAuditPhaseTest {
         String sha = shaOf(sprint);
 
         sprint.recordAudit(importedRaw(1, Verdict.SIGN_OFF, sha, null));
-        assertEquals(PhaseState.IN_PROGRESS, auditState(sprint), "unsigned: it does not count");
+        assertEquals(DocumentStepState.IN_PROGRESS, auditState(sprint), "unsigned: it does not count");
 
         sprint.recordAudit(importedRaw(2, Verdict.SIGN_OFF, sha, AT));
-        assertEquals(PhaseState.DONE, auditState(sprint), "signed, the spec as it was audited");
+        assertEquals(DocumentStepState.DONE, auditState(sprint), "signed, the spec as it was audited");
 
         sprint.recordAudit(importedRaw(3, Verdict.SIGN_OFF, "another-sha", AT));
-        assertEquals(PhaseState.IN_PROGRESS, auditState(sprint), "signed, but of another spec");
+        assertEquals(DocumentStepState.IN_PROGRESS, auditState(sprint), "signed, but of another spec");
     }
 
     @Test
     @DisplayName("a SPEC_PLAN audit and a CHECKPOINT audit do not move the AUDIT phase")
-    void otherGatesDoNotMoveTheAuditPhase(@TempDir Path scratch) throws Exception {
+    void otherGatesDoNotMoveTheAuditStep(@TempDir Path scratch) throws Exception {
         Sprint sprint = sprintWithSpec(scratch);
         String sha = shaOf(sprint);
 
         sprint.recordAudit(new Audit("SPEC_PLAN#1", Gate.SPEC_PLAN, "", 1, Verdict.SIGN_OFF, "", sha, AT, new Hired("h1")));
         sprint.recordAudit(new Audit("CHECKPOINT:C1#1", Gate.CHECKPOINT, "C1", 1, Verdict.SIGN_OFF, "", sha, AT, new Hired("h2")));
 
-        assertEquals(PhaseState.NOT_STARTED, auditState(sprint));
+        assertEquals(DocumentStepState.NOT_STARTED, auditState(sprint));
     }
 
     @Test
@@ -159,9 +159,9 @@ class ProjectRecordAuditPhaseTest {
     void theStoredStateOfAuditIsIgnored(@TempDir Path scratch) throws Exception {
         Sprint sprint = sprintWithSpec(scratch);
 
-        sprint.setPhase(Phase.AUDIT, "the-audit.md", PhaseState.DONE);
+        sprint.setDocumentStep(DocumentStep.AUDIT, "the-audit.md", DocumentStepState.DONE);
 
-        assertEquals(new PhaseEntry("the-audit.md", PhaseState.NOT_STARTED), sprint.phase(Phase.AUDIT));
+        assertEquals(new DocumentStepEntry("the-audit.md", DocumentStepState.NOT_STARTED), sprint.documentStep(DocumentStep.AUDIT));
     }
 
     @Test
@@ -173,6 +173,6 @@ class ProjectRecordAuditPhaseTest {
         hiredAudit("h1", Gate.RAW_SPEC, SIGN_OFF);
 
         assertEquals("", sprint.audits().get(0).auditedSha());
-        assertEquals(PhaseState.IN_PROGRESS, auditState(sprint));
+        assertEquals(DocumentStepState.IN_PROGRESS, auditState(sprint));
     }
 }

@@ -13,7 +13,7 @@ import java.util.List;
 
 import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.Audit.Gate;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
@@ -256,7 +256,7 @@ class ProjectRecordStageClosedLandsTest {
         record.addSprint("28p", documents, null);
         int before = commitsOnTheRemote();
 
-        assertTrue(record.signOff(Channel.HOST, "28p", Phase.BRAINSTORM).applied());
+        assertTrue(record.signOff(Channel.HOST, "28p", DocumentStep.BRAINSTORM).applied());
 
         assertEquals(before + 1, commitsOnTheRemote());
         assertTrue(subjectsOnTheRemote().get(0).contains("phase BRAINSTORM of sprint 28p signed off"), subjectsOnTheRemote().toString());

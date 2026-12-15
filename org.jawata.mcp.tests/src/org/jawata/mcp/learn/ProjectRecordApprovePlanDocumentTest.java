@@ -18,8 +18,8 @@ import org.jawata.mcp.learn.Audit.Gate;
 import org.jawata.mcp.learn.Audit.Verdict;
 import org.jawata.mcp.learn.ProjectRecord.Answer;
 import org.jawata.mcp.learn.ProjectRecord.AuditStep;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -57,7 +57,7 @@ class ProjectRecordApprovePlanDocumentTest {
     /** A sprint of that name whose plan document is the given path text. */
     private static Sprint sprintWithPlanAt(ProjectRecord record, String name, String planDocument) {
         Sprint sprint = record.addSprint(name);
-        sprint.setPhase(Phase.PLAN, planDocument, PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.PLAN, planDocument, DocumentStepState.NOT_STARTED);
         return sprint;
     }
 
@@ -74,7 +74,7 @@ class ProjectRecordApprovePlanDocumentTest {
         assertAll(
             () -> assertFalse(answer.applied(), "the approval is not applied"),
             () -> assertEquals(documentSentence("s"), answer.reason()),
-            () -> assertNotEquals(PhaseState.DONE, sprint.phase(Phase.PLAN).state(), "the plan phase stays not done"),
+            () -> assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.PLAN).state(), "the plan phase stays not done"),
             () -> assertFalse(historyHas(record, "approve_plan")));
     }
 
@@ -133,7 +133,7 @@ class ProjectRecordApprovePlanDocumentTest {
 
         assertAll(
             () -> assertTrue(answer.applied(), answer.reason()),
-            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.PLAN).state()),
+            () -> assertEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.PLAN).state()),
             () -> assertTrue(historyHas(record, "approve_plan")));
     }
 

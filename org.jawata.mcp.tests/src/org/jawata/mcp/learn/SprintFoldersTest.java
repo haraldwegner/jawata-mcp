@@ -99,18 +99,18 @@ class SprintFoldersTest {
 
     @Test
     @DisplayName("a sprint added with a plans folder holds the brainstorm, spec and plan document paths in its phases, not started, and no other phase has one")
-    void theSprintsPhasesHoldTheThreeDocumentPaths() {
+    void theSprintsDocumentStepsHoldTheThreeDocumentPaths() {
         ProjectRecord record = ProjectRecord.inMemory();
 
         ProjectRecord.Sprint sprint = record.addSprint("28j", plans, null);
 
-        assertEquals(new ProjectRecord.PhaseEntry(plans.resolve("28j/brainstorm.md").toString(), ProjectRecord.PhaseState.NOT_STARTED),
-            sprint.phase(ProjectRecord.Phase.BRAINSTORM));
-        assertEquals(new ProjectRecord.PhaseEntry(plans.resolve("28j/spec.md").toString(), ProjectRecord.PhaseState.NOT_STARTED),
-            sprint.phase(ProjectRecord.Phase.SPEC));
-        assertEquals(new ProjectRecord.PhaseEntry(plans.resolve("28j/plan.md").toString(), ProjectRecord.PhaseState.NOT_STARTED),
-            sprint.phase(ProjectRecord.Phase.PLAN));
-        assertEquals("", sprint.phase(ProjectRecord.Phase.AUDIT).document());
+        assertEquals(new ProjectRecord.DocumentStepEntry(plans.resolve("28j/brainstorm.md").toString(), ProjectRecord.DocumentStepState.NOT_STARTED),
+            sprint.documentStep(ProjectRecord.DocumentStep.BRAINSTORM));
+        assertEquals(new ProjectRecord.DocumentStepEntry(plans.resolve("28j/spec.md").toString(), ProjectRecord.DocumentStepState.NOT_STARTED),
+            sprint.documentStep(ProjectRecord.DocumentStep.SPEC));
+        assertEquals(new ProjectRecord.DocumentStepEntry(plans.resolve("28j/plan.md").toString(), ProjectRecord.DocumentStepState.NOT_STARTED),
+            sprint.documentStep(ProjectRecord.DocumentStep.PLAN));
+        assertEquals("", sprint.documentStep(ProjectRecord.DocumentStep.AUDIT).document());
         assertTrue(record.sprint("28j").isPresent());
     }
 
@@ -121,7 +121,7 @@ class SprintFoldersTest {
 
         ProjectRecord.Sprint sprint = record.addSprint("28j", null, null);
 
-        assertEquals("", sprint.phase(ProjectRecord.Phase.BRAINSTORM).document());
+        assertEquals("", sprint.documentStep(ProjectRecord.DocumentStep.BRAINSTORM).document());
         assertEquals(List.of(), everythingUnder(plans));
         assertTrue(record.sprint("28j").isPresent());
     }

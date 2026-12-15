@@ -15,8 +15,8 @@ import java.util.TreeMap;
 import org.jawata.mcp.learn.PlanLedger.Advance;
 import org.jawata.mcp.learn.PlanLedger.Entry;
 import org.jawata.mcp.learn.PlanMarks.Reserved;
-import org.jawata.mcp.learn.ProjectRecord.PhaseEntry;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepEntry;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.ReleaseChoice;
 import org.jawata.mcp.learn.ProjectRecord.ReleaseStage;
 import org.jawata.mcp.learn.ProjectRecord.Removal;
@@ -157,8 +157,8 @@ public class PlanRecordFile {
                 .put("spec", sprint.documents().spec()).put("plan", sprint.documents().plan()).put("design", sprint.documents().design());
             stored.put("cutFrom", sprint.cutFrom());
             ObjectNode phases = stored.putObject("phases");
-            for (ProjectRecord.Phase phase : ProjectRecord.Phase.values()) {
-                PhaseEntry entry = sprint.phase(phase);
+            for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
+                DocumentStepEntry entry = sprint.documentStep(phase);
                 ObjectNode storedPhase = phases.putObject(phase.name());
                 storedPhase.put("document", entry.document()).put("state", entry.state().name());
                 if (entry.signed() != null) {
@@ -224,7 +224,7 @@ public class PlanRecordFile {
             sprint.unread().forEach(unread::add);
             ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
             for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
-                importedSignOffs.addObject().put("phase", signOff.phase().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
+                importedSignOffs.addObject().put("phase", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
             }
             if (!sprint.overrides().isEmpty()) {
                 ArrayNode overrides = stored.putArray("overrides");
@@ -330,7 +330,7 @@ public class PlanRecordFile {
             return signOffs;
         }
         for (JsonNode row : array) {
-            signOffs.add(new ProjectRecord.ImportedSignOff(ProjectRecord.Phase.valueOf(row.path("phase").asText()), row.path("file").asText(""),
+            signOffs.add(new ProjectRecord.ImportedSignOff(ProjectRecord.DocumentStep.valueOf(row.path("phase").asText()), row.path("file").asText(""),
                 row.path("fileSha").asText("")));
         }
         return signOffs;
@@ -340,11 +340,11 @@ public class PlanRecordFile {
      * The signed version of a stored phase; null when the node is absent or no object (an older file that never held it). A signed object whose
      * {@code at} cannot be read fails the read strictly, as an unknown audit gate does: the caller's catch moves the file aside.
      */
-    private static ProjectRecord.PhaseEntry.Signed signedOf(JsonNode object) {
+    private static ProjectRecord.DocumentStepEntry.Signed signedOf(JsonNode object) {
         if (!object.isObject()) {
             return null;
         }
-        return new ProjectRecord.PhaseEntry.Signed(object.path("sha256").asText(""), Instant.parse(object.path("at").asText()));
+        return new ProjectRecord.DocumentStepEntry.Signed(object.path("sha256").asText(""), Instant.parse(object.path("at").asText()));
     }
 
     /** The texts of a stored array, in order; empty when the node is no array (an old file that never held the entry). */
@@ -378,11 +378,11 @@ public class PlanRecordFile {
                     new ProjectRecord.Documents(storedDocuments.path("raw").asText(""), storedDocuments.path("brainstorm").asText(""), storedDocuments.path("spec").asText(""),
                         storedDocuments.path("plan").asText(""), storedDocuments.path("design").asText("")),
                     stored.path("cutFrom").asText(""));
-                for (ProjectRecord.Phase phase : ProjectRecord.Phase.values()) {
+                for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
                     JsonNode entry = stored.path("phases").path(phase.name());
                     if (entry.isObject()) {
-                        boolean signed = PhaseState.DONE.name().equals(entry.path("state").asText());
-                        sprint.setPhase(phase, entry.path("document").asText(), signed ? PhaseState.DONE : PhaseState.NOT_STARTED);
+                        boolean signed = DocumentStepState.DONE.name().equals(entry.path("state").asText());
+                        sprint.setDocumentStep(phase, entry.path("document").asText(), signed ? DocumentStepState.DONE : DocumentStepState.NOT_STARTED);
                         if (signed) {
                             sprint.restoreSigned(phase, signedOf(entry.path("signed")));
                         }

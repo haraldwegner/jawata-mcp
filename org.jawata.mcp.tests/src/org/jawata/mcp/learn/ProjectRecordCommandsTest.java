@@ -21,8 +21,8 @@ import java.util.function.BooleanSupplier;
 import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.ProjectRecord.Answer;
 import org.jawata.mcp.learn.ProjectRecord.CommandEntry;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.step.PlanId;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,10 +61,10 @@ class ProjectRecordCommandsTest {
         sprint = record.addSprint("28i");
         sprint.addStage("1.4", "", "advised", "from the plan", "", true, "the person sees it");
         sprint.addStage("1.5", "1.4", "not advised", "from the plan", "", false, "");
-        sprint.setPhase(Phase.SPEC, spec.toString(), PhaseState.DONE);
+        sprint.setDocumentStep(DocumentStep.SPEC, spec.toString(), DocumentStepState.DONE);
         Path planDocument = scratch.resolve("plan.md");
         Files.writeString(planDocument, "# the plan\n");
-        sprint.setPhase(Phase.PLAN, planDocument.toString(), sprint.phase(Phase.PLAN).state());
+        sprint.setDocumentStep(DocumentStep.PLAN, planDocument.toString(), sprint.documentStep(DocumentStep.PLAN).state());
         plan = record.ledger().openSprint("a plan", "", List.of(new PlannedStep("A", "compile_workspace", JSON.createObjectNode(), null, false, false)));
     }
 
@@ -159,9 +159,9 @@ class ProjectRecordCommandsTest {
     @Test
     @DisplayName("sign off: refused from BRAIN with nothing changed; from HOST applied and recorded")
     void signOffIsHostOnlyAndRecorded() throws IOException {
-        refusedFromBrain(() -> record.signOff(Channel.BRAIN, "28i", Phase.SPEC).applied());
+        refusedFromBrain(() -> record.signOff(Channel.BRAIN, "28i", DocumentStep.SPEC).applied());
         AuditFixtures.signOffRawSpec(sprint);
-        appliedFromHost("sign_off", () -> record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
+        appliedFromHost("sign_off", () -> record.signOff(Channel.HOST, "28i", DocumentStep.SPEC).applied());
     }
 
     @Test
@@ -202,10 +202,10 @@ class ProjectRecordCommandsTest {
     @DisplayName("sign off records the SHA-256 of the document's content, and a changed document gives another hash at the next sign-off")
     void signOffRecordsTheContentHashAndAChangedDocumentGivesAnotherOne() throws IOException {
         AuditFixtures.signOffRawSpec(sprint);
-        assertTrue(record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
+        assertTrue(record.signOff(Channel.HOST, "28i", DocumentStep.SPEC).applied());
         Files.writeString(spec, "# the spec, changed\n");
         AuditFixtures.signOffRawSpec(sprint);
-        assertTrue(record.signOff(Channel.HOST, "28i", Phase.SPEC).applied());
+        assertTrue(record.signOff(Channel.HOST, "28i", DocumentStep.SPEC).applied());
 
         List<CommandEntry> history = record.history();
         CommandEntry first = history.get(0);
@@ -220,9 +220,9 @@ class ProjectRecordCommandsTest {
     @Test
     @DisplayName("sign off is refused for a phase that has no document and for a document whose file does not exist, and records nothing")
     void signOffNeedsADocumentThatExists() {
-        Answer noDocument = record.signOff(Channel.HOST, "28i", Phase.AUDIT);
-        sprint.setPhase(Phase.DESIGN, scratch.resolve("missing.md").toString(), PhaseState.DONE);
-        Answer noFile = record.signOff(Channel.HOST, "28i", Phase.DESIGN);
+        Answer noDocument = record.signOff(Channel.HOST, "28i", DocumentStep.AUDIT);
+        sprint.setDocumentStep(DocumentStep.DESIGN, scratch.resolve("missing.md").toString(), DocumentStepState.DONE);
+        Answer noFile = record.signOff(Channel.HOST, "28i", DocumentStep.DESIGN);
 
         assertFalse(noDocument.applied());
         assertFalse(noFile.applied());
@@ -293,7 +293,7 @@ class ProjectRecordCommandsTest {
     void theHistorySurvivesASaveAndARestore() {
         sprint.mark(Channel.HOST, "1.4");
         AuditFixtures.signOffRawSpec(sprint);
-        record.signOff(Channel.HOST, "28i", Phase.SPEC);
+        record.signOff(Channel.HOST, "28i", DocumentStep.SPEC);
         AuditFixtures.signOffSpecPlan(sprint);
         record.approvePlan(Channel.HOST, "28i");
 

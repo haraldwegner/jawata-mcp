@@ -31,7 +31,7 @@ import org.jawata.mcp.learn.Audit.Gate;
 import org.jawata.mcp.learn.AuditOrder;
 import org.jawata.mcp.learn.PlanLedger;
 import org.jawata.mcp.learn.ProjectRecord;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.runtime.RuntimeArtifactStore;
@@ -139,7 +139,7 @@ class AuditorHireBaselineTest {
     /** Signs the spec of 28k through the lock: a hired SIGN-OFF audit of the raw-to-spec gate on its version, then his sign-off from the host. */
     private static void signTheSpec(Held held) {
         held.record().auditHireEnded("fixture", "spec-auditor", new AuditOrder("28k", Gate.RAW_SPEC, ""), SIGN_OFF);
-        assertTrue(held.record().signOff(Channel.HOST, "28k", Phase.SPEC).applied(), "the fixture signs the spec");
+        assertTrue(held.record().signOff(Channel.HOST, "28k", DocumentStep.SPEC).applied(), "the fixture signs the spec");
     }
 
     private static ObjectNode auditOf(String sprint, String gate, String checkpoint) {
@@ -351,7 +351,7 @@ class AuditorHireBaselineTest {
         signTheSpec(held);
         String signedSha = shaOf(held.sprint().documents().spec());
         Files.writeString(Path.of(held.sprint().documents().spec()), "the spec of 28k, edited after the signature");
-        var signed = held.sprint().phase(Phase.SPEC).signed();
+        var signed = held.sprint().documentStep(DocumentStep.SPEC).signed();
         String engines = "Baseline: " + held.sprint().documents().spec() + " at " + sha12(signedSha) + ", signed " + signed.at()
             + ". Audit: " + held.sprint().documents().plan() + " at " + sha12(shaOf(held.sprint().documents().plan())) + ".";
 

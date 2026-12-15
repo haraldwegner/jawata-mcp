@@ -20,9 +20,9 @@ import org.jawata.mcp.learn.Audit.Gate;
 import org.jawata.mcp.learn.Audit.Verdict;
 import org.jawata.mcp.learn.ProjectRecord.Answer;
 import org.jawata.mcp.learn.ProjectRecord.AuditStep;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseEntry;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepEntry;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,10 +53,10 @@ class AuditLockSignOffTest {
     private Sprint sprintNamed(String name) throws IOException {
         Path home = Files.createDirectories(folder.resolve(name));
         Sprint sprint = record.addSprint(name);
-        for (Phase phase : new Phase[] {Phase.BRAINSTORM, Phase.SPEC, Phase.PLAN}) {
+        for (DocumentStep phase : new DocumentStep[] {DocumentStep.BRAINSTORM, DocumentStep.SPEC, DocumentStep.PLAN}) {
             Path document = home.resolve(phase.name().toLowerCase() + ".md");
             Files.writeString(document, "the " + phase + " of " + name);
-            sprint.setPhase(phase, document.toString(), PhaseState.NOT_STARTED);
+            sprint.setDocumentStep(phase, document.toString(), DocumentStepState.NOT_STARTED);
         }
         sprint.addStage("S1", "", "first", "from the plan", "C1", true, "advised");
         sprint.addStage("S2", "S1", "second", "from the plan", "C1", false, "");
@@ -78,8 +78,8 @@ class AuditLockSignOffTest {
             + "/checkpoint/" + checkpoint + ", or Override… in the view, or /override " + name + " checkpoint " + checkpoint;
     }
 
-    private static String shaOf(Sprint sprint, Phase phase) {
-        return AuditFixtures.shaOf(sprint.phase(phase).document());
+    private static String shaOf(Sprint sprint, DocumentStep phase) {
+        return AuditFixtures.shaOf(sprint.documentStep(phase).document());
     }
 
     private static void audit(Sprint sprint, Gate gate, Verdict verdict, String auditedSha, Audit.Source source) {
@@ -99,7 +99,7 @@ class AuditLockSignOffTest {
     }
 
     private Answer signSpec(String name) {
-        return record.signOff(Channel.HOST, name, Phase.SPEC);
+        return record.signOff(Channel.HOST, name, DocumentStep.SPEC);
     }
 
     private Answer approve(String name) {
@@ -116,8 +116,8 @@ class AuditLockSignOffTest {
         assertAll(
             () -> assertFalse(answer.applied()),
             () -> assertEquals(specSentence("s", "not audited"), answer.reason()),
-            () -> assertNotEquals(PhaseState.DONE, sprint.phase(Phase.SPEC).state()),
-            () -> assertNull(sprint.phase(Phase.SPEC).signed()),
+            () -> assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.SPEC).state()),
+            () -> assertNull(sprint.documentStep(DocumentStep.SPEC).signed()),
             () -> assertFalse(historyHas("sign_off")));
     }
 
@@ -125,8 +125,8 @@ class AuditLockSignOffTest {
     @DisplayName("P103 T2: a spec sign-off whose latest audit is a hired REFUSE of round 2 is refused with REFUSE in round 2")
     void aSpecSignOffAfterARefuseIsRefused() throws IOException {
         Sprint sprint = sprintNamed("s");
-        audit(sprint, Gate.RAW_SPEC, Verdict.REFUSE, shaOf(sprint, Phase.SPEC), HIRED);
-        audit(sprint, Gate.RAW_SPEC, Verdict.REFUSE, shaOf(sprint, Phase.SPEC), HIRED);
+        audit(sprint, Gate.RAW_SPEC, Verdict.REFUSE, shaOf(sprint, DocumentStep.SPEC), HIRED);
+        audit(sprint, Gate.RAW_SPEC, Verdict.REFUSE, shaOf(sprint, DocumentStep.SPEC), HIRED);
 
         Answer answer = signSpec("s");
 
@@ -139,10 +139,10 @@ class AuditLockSignOffTest {
     @DisplayName("P103 T3: a spec sign-off whose audit signed off a version the document no longer has is refused with both short shas")
     void aSpecSignOffOnAnotherVersionIsRefused() throws IOException {
         Sprint sprint = sprintNamed("s");
-        String audited = shaOf(sprint, Phase.SPEC);
+        String audited = shaOf(sprint, DocumentStep.SPEC);
         audit(sprint, Gate.RAW_SPEC, Verdict.SIGN_OFF, audited, HIRED);
-        Files.writeString(Path.of(sprint.phase(Phase.SPEC).document()), "edited after the audit");
-        String now = shaOf(sprint, Phase.SPEC);
+        Files.writeString(Path.of(sprint.documentStep(DocumentStep.SPEC).document()), "edited after the audit");
+        String now = shaOf(sprint, DocumentStep.SPEC);
 
         Answer answer = signSpec("s");
 
@@ -156,7 +156,7 @@ class AuditLockSignOffTest {
     @DisplayName("P103 T4: a spec sign-off whose latest audit is an imported SIGN_OFF he has not signed is refused as imported, not yet signed")
     void aSpecSignOffOnAnUnsignedImportIsRefused() throws IOException {
         Sprint sprint = sprintNamed("s");
-        audit(sprint, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(sprint, Phase.SPEC), importedUnsigned());
+        audit(sprint, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(sprint, DocumentStep.SPEC), importedUnsigned());
 
         Answer answer = signSpec("s");
 
@@ -169,7 +169,7 @@ class AuditLockSignOffTest {
     @DisplayName("P103 T5: a spec sign-off whose latest audit is a hired verdict NONE is refused as not audited, naming the round")
     void aSpecSignOffOnAVerdictNoneIsRefused() throws IOException {
         Sprint sprint = sprintNamed("s");
-        audit(sprint, Gate.RAW_SPEC, Verdict.NONE, shaOf(sprint, Phase.SPEC), HIRED);
+        audit(sprint, Gate.RAW_SPEC, Verdict.NONE, shaOf(sprint, DocumentStep.SPEC), HIRED);
 
         Answer answer = signSpec("s");
 
@@ -182,39 +182,39 @@ class AuditLockSignOffTest {
     @DisplayName("P103 T6: a spec sign-off with a hired SIGN_OFF audited on the current spec is applied and signs the document's sha")
     void aSpecSignOffAfterAHiredSignOffIsApplied() throws IOException {
         Sprint sprint = sprintNamed("s");
-        audit(sprint, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(sprint, Phase.SPEC), HIRED);
+        audit(sprint, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(sprint, DocumentStep.SPEC), HIRED);
 
         Answer answer = signSpec("s");
 
-        PhaseEntry entry = sprint.phase(Phase.SPEC);
+        DocumentStepEntry entry = sprint.documentStep(DocumentStep.SPEC);
         assertAll(
             () -> assertTrue(answer.applied(), answer.reason()),
-            () -> assertEquals(PhaseState.DONE, entry.state()),
-            () -> assertEquals(shaOf(sprint, Phase.SPEC), entry.signed().sha256()));
+            () -> assertEquals(DocumentStepState.DONE, entry.state()),
+            () -> assertEquals(shaOf(sprint, DocumentStep.SPEC), entry.signed().sha256()));
     }
 
     @Test
     @DisplayName("P103 T7: a spec sign-off with an imported SIGN_OFF he has signed, on the current spec, is applied")
     void aSpecSignOffAfterASignedImportIsApplied() throws IOException {
         Sprint sprint = sprintNamed("s");
-        audit(sprint, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(sprint, Phase.SPEC), importedSigned());
+        audit(sprint, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(sprint, DocumentStep.SPEC), importedSigned());
 
         Answer answer = signSpec("s");
 
         assertAll(
             () -> assertTrue(answer.applied(), answer.reason()),
-            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.SPEC).state()));
+            () -> assertEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.SPEC).state()));
     }
 
     @Test
     @DisplayName("P103 T8: the latest audit rules: SIGN_OFF then REFUSE refuses; REFUSE then SIGN_OFF applies")
     void theLatestAuditRules() throws IOException {
         Sprint refused = sprintNamed("s");
-        audit(refused, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(refused, Phase.SPEC), HIRED);
-        audit(refused, Gate.RAW_SPEC, Verdict.REFUSE, shaOf(refused, Phase.SPEC), HIRED);
+        audit(refused, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(refused, DocumentStep.SPEC), HIRED);
+        audit(refused, Gate.RAW_SPEC, Verdict.REFUSE, shaOf(refused, DocumentStep.SPEC), HIRED);
         Sprint opened = sprintNamed("u");
-        audit(opened, Gate.RAW_SPEC, Verdict.REFUSE, shaOf(opened, Phase.SPEC), HIRED);
-        audit(opened, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(opened, Phase.SPEC), HIRED);
+        audit(opened, Gate.RAW_SPEC, Verdict.REFUSE, shaOf(opened, DocumentStep.SPEC), HIRED);
+        audit(opened, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(opened, DocumentStep.SPEC), HIRED);
 
         Answer first = signSpec("s");
         Answer second = signSpec("u");
@@ -229,10 +229,10 @@ class AuditLockSignOffTest {
     @DisplayName("P103 T9: the gates are separate: a spec-to-plan and a checkpoint SIGN_OFF do not open the spec sign-off, a raw-to-spec SIGN_OFF does not open the plan approval")
     void theGatesAreSeparate() throws IOException {
         Sprint spec = sprintNamed("s");
-        audit(spec, Gate.SPEC_PLAN, Verdict.SIGN_OFF, shaOf(spec, Phase.SPEC), HIRED);
-        AuditFixtures.record(spec, Gate.CHECKPOINT, "C1", Verdict.SIGN_OFF, shaOf(spec, Phase.SPEC), HIRED);
+        audit(spec, Gate.SPEC_PLAN, Verdict.SIGN_OFF, shaOf(spec, DocumentStep.SPEC), HIRED);
+        AuditFixtures.record(spec, Gate.CHECKPOINT, "C1", Verdict.SIGN_OFF, shaOf(spec, DocumentStep.SPEC), HIRED);
         Sprint plan = sprintNamed("p");
-        audit(plan, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(plan, Phase.PLAN), HIRED);
+        audit(plan, Gate.RAW_SPEC, Verdict.SIGN_OFF, shaOf(plan, DocumentStep.PLAN), HIRED);
 
         Answer signed = signSpec("s");
         Answer approved = approve("p");
@@ -249,11 +249,11 @@ class AuditLockSignOffTest {
     void theBrainstormSignOffIsNotLocked() throws IOException {
         Sprint sprint = sprintNamed("s");
 
-        Answer answer = record.signOff(Channel.HOST, "s", Phase.BRAINSTORM);
+        Answer answer = record.signOff(Channel.HOST, "s", DocumentStep.BRAINSTORM);
 
         assertAll(
             () -> assertTrue(answer.applied(), answer.reason()),
-            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.BRAINSTORM).state()));
+            () -> assertEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.BRAINSTORM).state()));
     }
 
     @Test
@@ -269,24 +269,24 @@ class AuditLockSignOffTest {
             () -> assertTrue(sprint.stage("S1").orElseThrow().releaseChoice().isEmpty(), "S1 keeps no release choice"),
             () -> assertTrue(sprint.stage("S2").orElseThrow().releaseChoice().isEmpty(), "S2 keeps no release choice"),
             () -> assertFalse(historyHas("approve_plan")),
-            () -> assertNotEquals(PhaseState.DONE, sprint.phase(Phase.PLAN).state()));
+            () -> assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.PLAN).state()));
     }
 
     @Test
     @DisplayName("P103 T12: a plan approval is refused with the state of the audit for a REFUSE, another version, an unsigned import and a verdict NONE")
     void aPlanApprovalIsRefusedInEachState() throws IOException {
         Sprint refused = sprintNamed("a");
-        audit(refused, Gate.SPEC_PLAN, Verdict.REFUSE, shaOf(refused, Phase.PLAN), HIRED);
-        audit(refused, Gate.SPEC_PLAN, Verdict.REFUSE, shaOf(refused, Phase.PLAN), HIRED);
+        audit(refused, Gate.SPEC_PLAN, Verdict.REFUSE, shaOf(refused, DocumentStep.PLAN), HIRED);
+        audit(refused, Gate.SPEC_PLAN, Verdict.REFUSE, shaOf(refused, DocumentStep.PLAN), HIRED);
         Sprint edited = sprintNamed("b");
-        String audited = shaOf(edited, Phase.PLAN);
+        String audited = shaOf(edited, DocumentStep.PLAN);
         audit(edited, Gate.SPEC_PLAN, Verdict.SIGN_OFF, audited, HIRED);
-        Files.writeString(Path.of(edited.phase(Phase.PLAN).document()), "the plan, edited after the audit");
-        String now = shaOf(edited, Phase.PLAN);
+        Files.writeString(Path.of(edited.documentStep(DocumentStep.PLAN).document()), "the plan, edited after the audit");
+        String now = shaOf(edited, DocumentStep.PLAN);
         Sprint imported = sprintNamed("c");
-        audit(imported, Gate.SPEC_PLAN, Verdict.SIGN_OFF, shaOf(imported, Phase.PLAN), importedUnsigned());
+        audit(imported, Gate.SPEC_PLAN, Verdict.SIGN_OFF, shaOf(imported, DocumentStep.PLAN), importedUnsigned());
         Sprint none = sprintNamed("d");
-        audit(none, Gate.SPEC_PLAN, Verdict.NONE, shaOf(none, Phase.PLAN), HIRED);
+        audit(none, Gate.SPEC_PLAN, Verdict.NONE, shaOf(none, DocumentStep.PLAN), HIRED);
 
         assertAll(
             () -> assertEquals(planSentence("a", "REFUSE in round 2"), approve("a").reason()),
@@ -300,15 +300,15 @@ class AuditLockSignOffTest {
     @DisplayName("P103 T13: a plan approval with a hired SIGN_OFF on the current plan is applied: the plan's sha and the clock's instant are held, the release choices are set")
     void aPlanApprovalAfterASignOffIsApplied() throws IOException {
         Sprint sprint = sprintNamed("s");
-        audit(sprint, Gate.SPEC_PLAN, Verdict.SIGN_OFF, shaOf(sprint, Phase.PLAN), HIRED);
+        audit(sprint, Gate.SPEC_PLAN, Verdict.SIGN_OFF, shaOf(sprint, DocumentStep.PLAN), HIRED);
 
         Answer answer = approve("s");
 
-        PhaseEntry entry = sprint.phase(Phase.PLAN);
+        DocumentStepEntry entry = sprint.documentStep(DocumentStep.PLAN);
         assertAll(
             () -> assertTrue(answer.applied(), answer.reason()),
-            () -> assertEquals(PhaseState.DONE, entry.state()),
-            () -> assertEquals(shaOf(sprint, Phase.PLAN), entry.signed().sha256()),
+            () -> assertEquals(DocumentStepState.DONE, entry.state()),
+            () -> assertEquals(shaOf(sprint, DocumentStep.PLAN), entry.signed().sha256()),
             () -> assertEquals(NOW, entry.signed().at()),
             () -> assertTrue(sprint.stage("S1").orElseThrow().releaseChoice().orElseThrow().release(), "S1 takes the plan's advice: a release"),
             () -> assertFalse(sprint.stage("S2").orElseThrow().releaseChoice().orElseThrow().release(), "S2 takes the plan's advice: none"));
@@ -340,13 +340,13 @@ class AuditLockSignOffTest {
     void aPlanSignOffWithNoAuditIsRefused() throws IOException {
         Sprint sprint = sprintNamed("s");
 
-        Answer answer = record.signOff(Channel.HOST, "s", Phase.PLAN);
+        Answer answer = record.signOff(Channel.HOST, "s", DocumentStep.PLAN);
 
         assertAll(
             () -> assertFalse(answer.applied()),
             () -> assertEquals(planSentence("s", "not audited"), answer.reason()),
-            () -> assertNotEquals(PhaseState.DONE, sprint.phase(Phase.PLAN).state()),
-            () -> assertNull(sprint.phase(Phase.PLAN).signed()),
+            () -> assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.PLAN).state()),
+            () -> assertNull(sprint.documentStep(DocumentStep.PLAN).signed()),
             () -> assertFalse(historyHas("sign_off")));
     }
 
@@ -356,12 +356,12 @@ class AuditLockSignOffTest {
         Sprint sprint = sprintNamed("s");
         AuditFixtures.signOffSpecPlan(sprint);
 
-        Answer answer = record.signOff(Channel.HOST, "s", Phase.PLAN);
+        Answer answer = record.signOff(Channel.HOST, "s", DocumentStep.PLAN);
 
-        PhaseEntry entry = sprint.phase(Phase.PLAN);
+        DocumentStepEntry entry = sprint.documentStep(DocumentStep.PLAN);
         assertAll(
             () -> assertTrue(answer.applied(), answer.reason()),
-            () -> assertEquals(PhaseState.DONE, entry.state()),
-            () -> assertEquals(shaOf(sprint, Phase.PLAN), entry.signed().sha256()));
+            () -> assertEquals(DocumentStepState.DONE, entry.state()),
+            () -> assertEquals(shaOf(sprint, DocumentStep.PLAN), entry.signed().sha256()));
     }
 }

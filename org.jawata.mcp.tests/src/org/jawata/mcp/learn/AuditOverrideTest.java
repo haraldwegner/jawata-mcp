@@ -20,8 +20,8 @@ import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.ProjectRecord.Answer;
 import org.jawata.mcp.learn.ProjectRecord.AuditStep;
 import org.jawata.mcp.learn.ProjectRecord.Override;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
@@ -61,10 +61,10 @@ class AuditOverrideTest {
     private Sprint sprintIn(ProjectRecord into, String name) throws IOException {
         Path home = Files.createDirectories(folder.resolve(name));
         Sprint sprint = into.addSprint(name);
-        for (Phase phase : new Phase[] {Phase.BRAINSTORM, Phase.SPEC, Phase.PLAN}) {
+        for (DocumentStep phase : new DocumentStep[] {DocumentStep.BRAINSTORM, DocumentStep.SPEC, DocumentStep.PLAN}) {
             Path document = home.resolve(phase.name().toLowerCase() + ".md");
             Files.writeString(document, "the " + phase + " of " + name);
-            sprint.setPhase(phase, document.toString(), PhaseState.NOT_STARTED);
+            sprint.setDocumentStep(phase, document.toString(), DocumentStepState.NOT_STARTED);
         }
         sprint.addStage("S1", "", "first", "from the plan", "C1", true, "advised");
         sprint.addStage("S2", "S1", "second", "from the plan", "C2", false, "");
@@ -76,8 +76,8 @@ class AuditOverrideTest {
         return sprintIn(record, name);
     }
 
-    private static String shaOf(Sprint sprint, Phase phase) {
-        return AuditFixtures.shaOf(sprint.phase(phase).document());
+    private static String shaOf(Sprint sprint, DocumentStep phase) {
+        return AuditFixtures.shaOf(sprint.documentStep(phase).document());
     }
 
     private static String specSentence(String name) {
@@ -118,18 +118,18 @@ class AuditOverrideTest {
     @DisplayName("P105 T1: an override of the SPEC step from HOST is applied, opens the spec lock and lets the spec sign-off through where it was refused")
     void anOverrideOfTheSpecOpensTheSignOff() throws IOException {
         Sprint sprint = sprintNamed("s");
-        Answer before = record.signOff(Channel.HOST, "s", Phase.SPEC);
+        Answer before = record.signOff(Channel.HOST, "s", DocumentStep.SPEC);
 
         Answer overridden = overrideSpec("s");
-        Optional<String> lock = sprint.lockOn(AuditStep.spec(), shaOf(sprint, Phase.SPEC));
-        Answer after = record.signOff(Channel.HOST, "s", Phase.SPEC);
+        Optional<String> lock = sprint.lockOn(AuditStep.spec(), shaOf(sprint, DocumentStep.SPEC));
+        Answer after = record.signOff(Channel.HOST, "s", DocumentStep.SPEC);
 
         assertAll(
             () -> assertFalse(before.applied(), "refused before"),
             () -> assertTrue(overridden.applied(), overridden.reason()),
             () -> assertEquals(Optional.empty(), lock),
             () -> assertTrue(after.applied(), after.reason()),
-            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.SPEC).state()));
+            () -> assertEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.SPEC).state()));
     }
 
     @Test
@@ -150,7 +150,7 @@ class AuditOverrideTest {
             () -> assertFalse(closedBefore, "stage not closed before"),
             () -> assertTrue(planOverridden.applied(), planOverridden.reason()),
             () -> assertTrue(approvalAfter.applied(), approvalAfter.reason()),
-            () -> assertEquals(PhaseState.DONE, sprint.phase(Phase.PLAN).state()),
+            () -> assertEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.PLAN).state()),
             () -> assertTrue(checkpointOverridden.applied(), checkpointOverridden.reason()),
             () -> assertTrue(closedAfter, "stage closed after"));
     }
@@ -159,7 +159,7 @@ class AuditOverrideTest {
     @DisplayName("P105 T3: from every channel but HOST an override is refused naming the command as his, and the overrides, the lock and the history are as they were")
     void anOverrideFromAnotherChannelIsRefused() throws IOException {
         Sprint sprint = sprintNamed("s");
-        String version = shaOf(sprint, Phase.SPEC);
+        String version = shaOf(sprint, DocumentStep.SPEC);
         Optional<String> lockBefore = sprint.lockOn(AuditStep.spec(), version);
         int historyBefore = record.history().size();
 
@@ -226,27 +226,27 @@ class AuditOverrideTest {
         record.command(Channel.HOST, "override", commandArguments("w", "spec").put("words", "typed by him").put("how", "TYPED_WORD"));
 
         assertAll(
-            () -> assertEquals(List.of(new Override(AuditStep.spec(), shaOf(direct, Phase.SPEC), NOW, TYPED, WORDS)), direct.overrides()),
+            () -> assertEquals(List.of(new Override(AuditStep.spec(), shaOf(direct, DocumentStep.SPEC), NOW, TYPED, WORDS)), direct.overrides()),
             () -> assertEquals(List.of(
-                new Override(AuditStep.spec(), shaOf(routed, Phase.SPEC), NOW, VIEW,
+                new Override(AuditStep.spec(), shaOf(routed, DocumentStep.SPEC), NOW, VIEW,
                     "Override the spec audit of r? It will let the spec sign-off through."),
-                new Override(AuditStep.plan(), shaOf(routed, Phase.PLAN), NOW, VIEW,
+                new Override(AuditStep.plan(), shaOf(routed, DocumentStep.PLAN), NOW, VIEW,
                     "Override the plan audit of r? It will let the plan approval through."),
                 new Override(AuditStep.checkpoint("C2"), "", NOW, VIEW,
                     "Override the checkpoint audit of r? It will let checkpoint C2 through.")), routed.overrides()),
-            () -> assertEquals(List.of(new Override(AuditStep.spec(), shaOf(typed, Phase.SPEC), NOW, TYPED, "typed by him")), typed.overrides()));
+            () -> assertEquals(List.of(new Override(AuditStep.spec(), shaOf(typed, DocumentStep.SPEC), NOW, TYPED, "typed by him")), typed.overrides()));
     }
 
     @Test
     @DisplayName("P105 T6: the override holds for the version it was given on: after the spec's bytes change the lock is back, a second override is applied and both are held")
     void theOverrideIsBoundToItsVersion() throws IOException {
         Sprint sprint = sprintNamed("s");
-        String first = shaOf(sprint, Phase.SPEC);
+        String first = shaOf(sprint, DocumentStep.SPEC);
         overrideSpec("s");
         Override kept = sprint.overrides().get(0);
 
-        Files.writeString(Path.of(sprint.phase(Phase.SPEC).document()), "the spec, edited after the override");
-        String second = shaOf(sprint, Phase.SPEC);
+        Files.writeString(Path.of(sprint.documentStep(DocumentStep.SPEC).document()), "the spec, edited after the override");
+        String second = shaOf(sprint, DocumentStep.SPEC);
         Optional<String> lockAfterEdit = sprint.lockOn(AuditStep.spec(), second);
         Answer again = record.override(Channel.HOST, "s", AuditStep.spec(), "again", VIEW);
 
@@ -319,9 +319,9 @@ class AuditOverrideTest {
         assertAll(
             () -> assertEquals(Optional.empty(), other.lockOn(AuditStep.checkpoint("C1"), "")),
             () -> assertTrue(other.lockOn(AuditStep.checkpoint("C2"), "").isPresent(), "checkpoint C2 lock held though C1, of the same version, was overridden"),
-            () -> assertTrue(other.lockOn(AuditStep.spec(), shaOf(other, Phase.SPEC)).isPresent(), "spec lock held though a checkpoint was overridden"),
-            () -> assertEquals(Optional.empty(), sprint.lockOn(AuditStep.spec(), shaOf(sprint, Phase.SPEC))),
-            () -> assertTrue(sprint.lockOn(AuditStep.plan(), shaOf(sprint, Phase.PLAN)).isPresent(), "plan lock held"),
+            () -> assertTrue(other.lockOn(AuditStep.spec(), shaOf(other, DocumentStep.SPEC)).isPresent(), "spec lock held though a checkpoint was overridden"),
+            () -> assertEquals(Optional.empty(), sprint.lockOn(AuditStep.spec(), shaOf(sprint, DocumentStep.SPEC))),
+            () -> assertTrue(sprint.lockOn(AuditStep.plan(), shaOf(sprint, DocumentStep.PLAN)).isPresent(), "plan lock held"),
             () -> assertTrue(sprint.lockOn(AuditStep.checkpoint("C1"), "").isPresent(), "checkpoint C1 lock held"),
             () -> assertTrue(sprint.lockOn(AuditStep.checkpoint("C2"), "").isPresent(), "checkpoint C2 lock held"));
     }
@@ -348,7 +348,7 @@ class AuditOverrideTest {
                 .put("words", "for the checkpoint").put("how", "TYPED_WORD"), checkpointEntry.arguments()),
             () -> assertFalse(historyHas("override"), "the history trimmed to 200 no longer holds it"),
             () -> assertEquals(2, sprint.overrides().size()),
-            () -> assertEquals(Optional.empty(), sprint.lockOn(AuditStep.spec(), shaOf(sprint, Phase.SPEC))));
+            () -> assertEquals(Optional.empty(), sprint.lockOn(AuditStep.spec(), shaOf(sprint, DocumentStep.SPEC))));
     }
 
     @Test
@@ -360,8 +360,8 @@ class AuditOverrideTest {
         AuditFixtures.signOffRawSpec(sprint);
 
         assertAll(
-            () -> assertEquals(Optional.empty(), sprint.lockOn(AuditStep.spec(), shaOf(sprint, Phase.SPEC))),
-            () -> assertEquals(AuditDisplay.State.overridden, record.phaseAudit("s", Phase.SPEC).orElseThrow().state()));
+            () -> assertEquals(Optional.empty(), sprint.lockOn(AuditStep.spec(), shaOf(sprint, DocumentStep.SPEC))),
+            () -> assertEquals(AuditDisplay.State.overridden, record.documentStepAudit("s", DocumentStep.SPEC).orElseThrow().state()));
     }
 
     @Test
@@ -371,7 +371,7 @@ class AuditOverrideTest {
         overrideSpec("s");
         record.override(Channel.HOST, "s", AuditStep.checkpoint("C1"), WORDS, VIEW);
 
-        AuditDisplay spec = record.phaseAudit("s", Phase.SPEC).orElseThrow();
+        AuditDisplay spec = record.documentStepAudit("s", DocumentStep.SPEC).orElseThrow();
         AuditDisplay stage = record.stageAudit("s", "S1").orElseThrow();
         JsonNode snapshot = ProjectSnapshot.of(record);
         JsonNode specRow = null;
@@ -391,7 +391,7 @@ class AuditOverrideTest {
             () -> assertEquals(AuditDisplay.State.overridden, spec.state()),
             () -> assertEquals("overridden by you, " + NOW, spec.text()),
             () -> assertFalse(spec.overridable()),
-            () -> assertEquals(Optional.empty(), record.phaseLock("s", Phase.SPEC)),
+            () -> assertEquals(Optional.empty(), record.documentStepLock("s", DocumentStep.SPEC)),
             () -> assertEquals(AuditDisplay.State.overridden, stage.state()),
             () -> assertEquals("overridden by you, " + NOW, stage.text()),
             () -> assertFalse(stage.overridable()),
@@ -425,7 +425,7 @@ class AuditOverrideTest {
 
         ProjectRecord second = ProjectRecord.keptInFile(file, null);
         Sprint back = second.sprint("s").orElseThrow();
-        Answer signed = second.signOff(Channel.HOST, "s", Phase.SPEC);
+        Answer signed = second.signOff(Channel.HOST, "s", DocumentStep.SPEC);
         Answer approved = second.approvePlan(Channel.HOST, "s");
 
         assertAll(

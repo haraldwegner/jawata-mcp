@@ -114,7 +114,7 @@ class AuditLockImportedCheckpointRepositoryTest {
         Sprint sprint = record.addSprint("28p", plans, null);
         Files.writeString(Path.of(sprint.documents().spec()), "the spec of 28p");
         AuditFixtures.signOffRawSpec(sprint);
-        boolean specSigned = record.signOff(Channel.HOST, "28p", ProjectRecord.Phase.SPEC).applied();
+        boolean specSigned = record.signOff(Channel.HOST, "28p", ProjectRecord.DocumentStep.SPEC).applied();
         stageNamingTheRepository(sprint, repository);
         AuditOrder order = record.auditOrder(new AuditOrder("28p", Gate.CHECKPOINT, "C1")).order();
         boolean written = record.auditHireEnded("hire-1", "spec-auditor", order, "The audit holds.\nVERDICT: SIGN-OFF\n").applied();

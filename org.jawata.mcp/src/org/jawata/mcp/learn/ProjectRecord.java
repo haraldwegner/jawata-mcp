@@ -27,10 +27,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 public final class ProjectRecord {
 
     /** The phases of a sprint, in the order a sprint goes through them. */
-    public enum Phase { BRAINSTORM, SPEC, AUDIT, SIGN_OFF, DESIGN, PLAN }
+    public enum DocumentStep { BRAINSTORM, SPEC, AUDIT, SIGN_OFF, DESIGN, PLAN }
 
     /** How far a phase has got. */
-    public enum PhaseState { NOT_STARTED, IN_PROGRESS, DONE }
+    public enum DocumentStepState { NOT_STARTED, IN_PROGRESS, DONE }
 
     /**
      * One phase of a sprint: its document, how far it has got and, once he signed it off, the version he signed.
@@ -39,7 +39,7 @@ public final class ProjectRecord {
      * @param state    how far the phase has got
      * @param signed   the version of the document he signed off, or null when the phase was never signed off through {@code sign_off}
      */
-    public record PhaseEntry(String document, PhaseState state, Signed signed) {
+    public record DocumentStepEntry(String document, DocumentStepState state, Signed signed) {
 
         /**
          * The version of a phase's document as he signed it off; it is kept for as long as the sprint lives, where the command history keeps
@@ -52,7 +52,7 @@ public final class ProjectRecord {
         }
 
         /** A phase entry with no signed version: the phase was not signed off through {@code sign_off}. */
-        public PhaseEntry(String document, PhaseState state) {
+        public DocumentStepEntry(String document, DocumentStepState state) {
             this(document, state, null);
         }
     }
@@ -104,20 +104,20 @@ public final class ProjectRecord {
     /**
      * One sign-off file of a phase of a sprint found in the plans folder.
      *
-     * @param phase the phase the file signs off
+     * @param step the phase the file signs off
      * @param file  the path of the sign-off file
      */
-    public record FoundSignOff(Phase phase, String file) {
+    public record FoundSignOff(DocumentStep step, String file) {
     }
 
     /**
      * A sign-off file of a phase that was imported and is held until he signs the import.
      *
-     * @param phase   the phase the file signs off
+     * @param step   the phase the file signs off
      * @param file    the path of the sign-off file
      * @param fileSha the SHA-256 (hex) of the file's bytes as it was when imported
      */
-    public record ImportedSignOff(Phase phase, String file, String fileSha) {
+    public record ImportedSignOff(DocumentStep step, String file, String fileSha) {
     }
 
     /**
@@ -350,9 +350,9 @@ public final class ProjectRecord {
         if (given) {
             sprint.documents = documents;
             sprint.cutFrom = cutFrom;
-            putPhase(sprint, Phase.BRAINSTORM, documents.brainstorm());
-            putPhase(sprint, Phase.SPEC, documents.spec());
-            putPhase(sprint, Phase.PLAN, documents.plan());
+            putDocumentStep(sprint, DocumentStep.BRAINSTORM, documents.brainstorm());
+            putDocumentStep(sprint, DocumentStep.SPEC, documents.spec());
+            putDocumentStep(sprint, DocumentStep.PLAN, documents.plan());
         }
         if (added || given) {
             changed();
@@ -363,9 +363,9 @@ public final class ProjectRecord {
         return sprint;
     }
 
-    private static void putPhase(Sprint sprint, Phase phase, String document) {
+    private static void putDocumentStep(Sprint sprint, DocumentStep phase, String document) {
         if (!document.isEmpty()) {
-            sprint.phases.put(phase, new PhaseEntry(document, PhaseState.NOT_STARTED));
+            sprint.documentSteps.put(phase, new DocumentStepEntry(document, DocumentStepState.NOT_STARTED));
         }
     }
 
@@ -506,7 +506,7 @@ public final class ProjectRecord {
         private Standing standing = Standing.OPEN;
         private Documents documents = Documents.none();
         private String cutFrom = "";
-        private final Map<Phase, PhaseEntry> phases = new EnumMap<>(Phase.class);
+        private final Map<DocumentStep, DocumentStepEntry> documentSteps = new EnumMap<>(DocumentStep.class);
         private final List<Stage> stages = new ArrayList<>();
         private final List<Removal> removals = new ArrayList<>();
         private final List<Audit> audits = new ArrayList<>();
@@ -524,19 +524,19 @@ public final class ProjectRecord {
 
         /**
          * The phase's document and its state, worked out now: DONE when it was signed off (the one state that is stored); for AUDIT the state worked out from
-         * the audits ({@link #auditPhaseState()}), whatever state is stored for it; else IN_PROGRESS when the phase has a document that exists and is no longer the template ({@link SprintFolders#untouched}),
+         * the audits ({@link #auditStepState()}), whatever state is stored for it; else IN_PROGRESS when the phase has a document that exists and is no longer the template ({@link SprintFolders#untouched}),
          * and NOT_STARTED when it has none, it is missing or it is still the template. A phase nobody set is not started and has no document.
          */
-        public PhaseEntry phase(Phase phase) {
+        public DocumentStepEntry documentStep(DocumentStep phase) {
             synchronized (ProjectRecord.this) {
-                PhaseEntry stored = phases.getOrDefault(phase, new PhaseEntry("", PhaseState.NOT_STARTED));
-                if (phase == Phase.AUDIT) {
-                    return new PhaseEntry(stored.document(), auditPhaseState());
+                DocumentStepEntry stored = documentSteps.getOrDefault(phase, new DocumentStepEntry("", DocumentStepState.NOT_STARTED));
+                if (phase == DocumentStep.AUDIT) {
+                    return new DocumentStepEntry(stored.document(), auditStepState());
                 }
-                if (stored.state() == PhaseState.DONE) {
+                if (stored.state() == DocumentStepState.DONE) {
                     return stored;
                 }
-                return new PhaseEntry(stored.document(), hasBeenEdited(stored.document()) ? PhaseState.IN_PROGRESS : PhaseState.NOT_STARTED);
+                return new DocumentStepEntry(stored.document(), hasBeenEdited(stored.document()) ? DocumentStepState.IN_PROGRESS : DocumentStepState.NOT_STARTED);
             }
         }
 
@@ -545,15 +545,15 @@ public final class ProjectRecord {
          * the latest RAW_SPEC audit counts, signs off, and saw the spec as it is now (its audited sha is not empty and equals the sha of the
          * SPEC phase's document now); IN_PROGRESS otherwise.
          */
-        private PhaseState auditPhaseState() {
+        private DocumentStepState auditStepState() {
             Optional<Audit> latest = auditFor(Audit.Gate.RAW_SPEC, "");
             if (latest.isEmpty()) {
-                return PhaseState.NOT_STARTED;
+                return DocumentStepState.NOT_STARTED;
             }
             Audit audit = latest.get();
             boolean signedOffTheCurrentSpec = audit.counts() && audit.verdict() == Audit.Verdict.SIGN_OFF && !audit.auditedSha().isEmpty()
-                && audit.auditedSha().equals(shaOfDocument(phase(Phase.SPEC).document()));
-            return signedOffTheCurrentSpec ? PhaseState.DONE : PhaseState.IN_PROGRESS;
+                && audit.auditedSha().equals(shaOfDocument(documentStep(DocumentStep.SPEC).document()));
+            return signedOffTheCurrentSpec ? DocumentStepState.DONE : DocumentStepState.IN_PROGRESS;
         }
 
         /** Whether the document is a file that exists and holds more than the template; false for no document or an unreadable path. */
@@ -570,9 +570,9 @@ public final class ProjectRecord {
         }
 
         /** Records the document and the state of a phase. */
-        void setPhase(Phase phase, String document, PhaseState state) {
+        void setDocumentStep(DocumentStep phase, String document, DocumentStepState state) {
             synchronized (ProjectRecord.this) {
-                phases.put(phase, new PhaseEntry(document, state));
+                documentSteps.put(phase, new DocumentStepEntry(document, state));
                 changed();
             }
         }
@@ -580,12 +580,12 @@ public final class ProjectRecord {
         /** What of this sprint waits for his sign-off or his approval: the sentence, or empty when nothing does. */
         public Optional<String> waitsForHim() {
             synchronized (ProjectRecord.this) {
-                PhaseEntry spec = phase(Phase.SPEC);
-                if (spec.state() == PhaseState.IN_PROGRESS) {
+                DocumentStepEntry spec = documentStep(DocumentStep.SPEC);
+                if (spec.state() == DocumentStepState.IN_PROGRESS) {
                     return Optional.of("the spec of " + name + " waits for your sign-off");
                 }
-                PhaseEntry plan = phase(Phase.PLAN);
-                if (plan.state() == PhaseState.IN_PROGRESS) {
+                DocumentStepEntry plan = documentStep(DocumentStep.PLAN);
+                if (plan.state() == DocumentStepState.IN_PROGRESS) {
                     return Optional.of("the plan of " + name + " waits for your approval");
                 }
                 return Optional.empty();
@@ -892,27 +892,27 @@ public final class ProjectRecord {
         }
 
         /** Marks the phase DONE and keeps the version he signed: the SHA-256 of the document's bytes and the time of the sign-off. */
-        void signOff(Phase phase, String document, String sha256) {
-            phases.put(phase, new ProjectRecord.PhaseEntry(document, PhaseState.DONE, new ProjectRecord.PhaseEntry.Signed(sha256, clock.instant())));
+        void signOff(DocumentStep phase, String document, String sha256) {
+            documentSteps.put(phase, new ProjectRecord.DocumentStepEntry(document, DocumentStepState.DONE, new ProjectRecord.DocumentStepEntry.Signed(sha256, clock.instant())));
         }
 
         /**
          * Puts the signed version the file held on the stored entry of the phase, leaving its document and state as they are; it saves nothing.
          * The file's reader is the only production caller.
          */
-        void restoreSigned(Phase phase, ProjectRecord.PhaseEntry.Signed signed) {
+        void restoreSigned(DocumentStep phase, ProjectRecord.DocumentStepEntry.Signed signed) {
             synchronized (ProjectRecord.this) {
-                ProjectRecord.PhaseEntry stored = phases.get(phase);
+                ProjectRecord.DocumentStepEntry stored = documentSteps.get(phase);
                 if (stored != null) {
-                    phases.put(phase, new ProjectRecord.PhaseEntry(stored.document(), stored.state(), signed));
+                    documentSteps.put(phase, new ProjectRecord.DocumentStepEntry(stored.document(), stored.state(), signed));
                 }
             }
         }
 
         /** Marks the plan DONE and keeps the version approved: the plan document's SHA-256 and the time; a version that is empty (no readable plan document) keeps none. */
         void approvePlan(String sha256) {
-            ProjectRecord.PhaseEntry.Signed signed = sha256.isEmpty() ? null : new ProjectRecord.PhaseEntry.Signed(sha256, clock.instant());
-            phases.put(Phase.PLAN, new ProjectRecord.PhaseEntry(phase(Phase.PLAN).document(), PhaseState.DONE, signed));
+            ProjectRecord.DocumentStepEntry.Signed signed = sha256.isEmpty() ? null : new ProjectRecord.DocumentStepEntry.Signed(sha256, clock.instant());
+            documentSteps.put(DocumentStep.PLAN, new ProjectRecord.DocumentStepEntry(documentStep(DocumentStep.PLAN).document(), DocumentStepState.DONE, signed));
         }
 
         /**
@@ -1034,7 +1034,7 @@ public final class ProjectRecord {
 
         /** The baseline an audit was held against: the BRAINSTORM document for the raw to spec gate, the SPEC document for the others, then " at " and 12 characters of its sha. */
         private String against(AuditStep step, Audit audit) {
-            String path = phase(step.gate() == Audit.Gate.RAW_SPEC ? Phase.BRAINSTORM : Phase.SPEC).document();
+            String path = documentStep(step.gate() == Audit.Gate.RAW_SPEC ? DocumentStep.BRAINSTORM : DocumentStep.SPEC).document();
             String sha = audit.baselineSha();
             if (sha == null || sha.isEmpty()) {
                 return path;
@@ -1094,7 +1094,7 @@ public final class ProjectRecord {
         if (held == null) {
             return new Answer(false, "no sprint " + sprint);
         }
-        String document = held.phase(Phase.PLAN).document();
+        String document = held.documentStep(DocumentStep.PLAN).document();
         if (bytesOf(document) == null) {
             return new Answer(false, "the plan of " + sprint + " has no readable document to approve");
         }
@@ -1116,7 +1116,7 @@ public final class ProjectRecord {
     }
 
     /** Records his sign-off of a phase of a sprint with the SHA-256 of the phase's document as it is now. Only HOST. Caller arrives in 1.4b-3 (the dispatcher). */
-    public synchronized Answer signOff(Channel from, String sprint, Phase phase) {
+    public synchronized Answer signOff(Channel from, String sprint, DocumentStep phase) {
         if (from != Channel.HOST) {
             return new Answer(false, "sign_off is his command, given on his channel; the " + from + " channel changes nothing");
         }
@@ -1124,7 +1124,7 @@ public final class ProjectRecord {
         if (held == null) {
             return new Answer(false, "no sprint " + sprint);
         }
-        String document = held.phase(phase).document();
+        String document = held.documentStep(phase).document();
         if (document.isEmpty()) {
             return new Answer(false, "phase " + phase + " of sprint " + sprint + " has no document to sign off");
         }
@@ -1135,8 +1135,8 @@ public final class ProjectRecord {
             return new Answer(false, "the document " + document + " of phase " + phase + " of sprint " + sprint + " does not exist or cannot be read");
         }
         String sha256 = PlanRecordFile.sha256Hex(content);
-        if (phase == Phase.SPEC || phase == Phase.PLAN) {
-            Optional<String> locked = held.lockOn(phase == Phase.SPEC ? AuditStep.spec() : AuditStep.plan(), sha256);
+        if (phase == DocumentStep.SPEC || phase == DocumentStep.PLAN) {
+            Optional<String> locked = held.lockOn(phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan(), sha256);
             if (locked.isPresent()) {
                 return new Answer(false, locked.get());
             }
@@ -1216,19 +1216,19 @@ public final class ProjectRecord {
         if (gate == Audit.Gate.RAW_SPEC) {
             return shaOfDocument(rawSpecBaselineDocument(held));
         }
-        return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.phase(Phase.SPEC).document()) : "";
+        return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.documentStep(DocumentStep.SPEC).document()) : "";
     }
 
     private static String rawSpecBaselineDocument(Sprint held) {
-        return held.documents.raw().isEmpty() ? held.phase(Phase.BRAINSTORM).document() : held.documents.raw();
+        return held.documents.raw().isEmpty() ? held.documentStep(DocumentStep.BRAINSTORM).document() : held.documents.raw();
     }
 
     /** The SHA-256 of the document an audit of that gate audits: the spec or the plan; empty for a checkpoint. */
     private static String auditedShaOf(Sprint held, Audit.Gate gate) {
         if (gate == Audit.Gate.RAW_SPEC) {
-            return shaOfDocument(held.phase(Phase.SPEC).document());
+            return shaOfDocument(held.documentStep(DocumentStep.SPEC).document());
         }
-        return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.phase(Phase.PLAN).document()) : "";
+        return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.documentStep(DocumentStep.PLAN).document()) : "";
     }
 
     /**
@@ -1333,7 +1333,7 @@ public final class ProjectRecord {
             auditContents.add(content);
         }
         for (FoundSignOff signOff : foundSignOffs) {
-            if (signOff.phase() == Phase.AUDIT) {
+            if (signOff.step() == DocumentStep.AUDIT) {
                 return new Answer(false, "the AUDIT phase is worked out from the audits and has no sign-off file");
             }
         }
@@ -1343,7 +1343,7 @@ public final class ProjectRecord {
             if (content == null) {
                 return new Answer(false, "the sign-off file " + signOff.file() + " does not exist or cannot be read");
             }
-            held.add(new ImportedSignOff(signOff.phase(), signOff.file(), PlanRecordFile.sha256Hex(content)));
+            held.add(new ImportedSignOff(signOff.step(), signOff.file(), PlanRecordFile.sha256Hex(content)));
         }
         Sprint sprint = enter(name, documents == null ? Documents.none() : documents, Sprint.Standing.FOUND, "");
         for (FoundStage stage : stages == null ? List.<FoundStage>of() : stages) {
@@ -1424,7 +1424,7 @@ public final class ProjectRecord {
             return new Answer(false, "sign_import: sprint " + sprint + " is closed");
         }
         boolean unsigned = held.audits.stream().anyMatch(audit -> audit.source() instanceof Audit.Imported imported && imported.signedAt() == null);
-        boolean everySignOffDone = held.importedSignOffs.stream().allMatch(signOff -> held.phase(signOff.phase()).state() == PhaseState.DONE);
+        boolean everySignOffDone = held.importedSignOffs.stream().allMatch(signOff -> held.documentStep(signOff.step()).state() == DocumentStepState.DONE);
         if (held.standing == Sprint.Standing.OPEN && !unsigned && everySignOffDone) {
             return new Answer(false, "sign_import: sprint " + sprint + " has nothing imported to sign");
         }
@@ -1439,7 +1439,7 @@ public final class ProjectRecord {
         }
         held.restoreAudits(signed);
         for (ImportedSignOff signOff : held.importedSignOffs) {
-            held.setPhase(signOff.phase(), held.phase(signOff.phase()).document(), PhaseState.DONE);
+            held.setDocumentStep(signOff.step(), held.documentStep(signOff.step()).document(), DocumentStepState.DONE);
         }
         held.standing = Sprint.Standing.OPEN;
         save();
@@ -1546,7 +1546,7 @@ public final class ProjectRecord {
             case "override" -> overrideRoute(from, sprint, arguments);
             case "sign_off" -> {
                 try {
-                    yield reasonOf(signOff(from, sprint, Phase.valueOf(arguments.path("phase").asText())));
+                    yield reasonOf(signOff(from, sprint, DocumentStep.valueOf(arguments.path("phase").asText())));
                 } catch (IllegalArgumentException noSuchPhase) {
                     yield "no phase " + arguments.path("phase").asText();
                 }
@@ -2144,13 +2144,13 @@ public final class ProjectRecord {
     private String auditOrderRefusal(Sprint held, AuditOrder asked) {
         String name = asked.sprint();
         Audit.Gate gate = asked.gate();
-        if (gate != Audit.Gate.RAW_SPEC && held.phase(Phase.SPEC).signed() == null) {
+        if (gate != Audit.Gate.RAW_SPEC && held.documentStep(DocumentStep.SPEC).signed() == null) {
             return "the " + (gate == Audit.Gate.SPEC_PLAN ? "plan" : "checkpoint") + " is audited against the signed spec; " + name + "'s spec is not signed";
         }
-        if (gate == Audit.Gate.RAW_SPEC && shaOfDocument(held.phase(Phase.SPEC).document()).isEmpty()) {
+        if (gate == Audit.Gate.RAW_SPEC && shaOfDocument(held.documentStep(DocumentStep.SPEC).document()).isEmpty()) {
             return "the spec of " + name + " has no document to audit";
         }
-        if (gate == Audit.Gate.SPEC_PLAN && shaOfDocument(held.phase(Phase.PLAN).document()).isEmpty()) {
+        if (gate == Audit.Gate.SPEC_PLAN && shaOfDocument(held.documentStep(DocumentStep.PLAN).document()).isEmpty()) {
             return "the plan of " + name + " has no document to audit";
         }
         if (gate == Audit.Gate.CHECKPOINT && checkpointStage(held, asked.checkpoint()) == null) {
@@ -2168,14 +2168,14 @@ public final class ProjectRecord {
     private AuditOrder composedOrder(Sprint held, AuditOrder asked) {
         String name = asked.sprint();
         Audit.Gate gate = asked.gate();
-        String spec = held.phase(Phase.SPEC).document();
+        String spec = held.documentStep(DocumentStep.SPEC).document();
         if (gate == Audit.Gate.RAW_SPEC) {
             String baseline = rawSpecBaselineDocument(held);
             return new AuditOrder(name, gate, "", baseline, shaOfDocument(baseline), null, spec, shaOfDocument(spec), true);
         }
-        PhaseEntry.Signed signed = held.phase(Phase.SPEC).signed();
+        DocumentStepEntry.Signed signed = held.documentStep(DocumentStep.SPEC).signed();
         if (gate == Audit.Gate.SPEC_PLAN) {
-            String plan = held.phase(Phase.PLAN).document();
+            String plan = held.documentStep(DocumentStep.PLAN).document();
             return new AuditOrder(name, gate, "", spec, signed.sha256(), signed.at(), plan, shaOfDocument(plan), true);
         }
         Stage carrier = checkpointStage(held, asked.checkpoint());
@@ -2191,12 +2191,12 @@ public final class ProjectRecord {
      * @param phase  the phase
      * @return the display; empty for an unknown sprint, a CLOSED sprint, or a phase other than SPEC and PLAN
      */
-    public synchronized Optional<AuditDisplay> phaseAudit(String sprint, Phase phase) {
+    public synchronized Optional<AuditDisplay> documentStepAudit(String sprint, DocumentStep phase) {
         Sprint held = sprints.get(sprint);
-        if (held == null || held.standing() == Standing.CLOSED || (phase != Phase.SPEC && phase != Phase.PLAN)) {
+        if (held == null || held.standing() == Standing.CLOSED || (phase != DocumentStep.SPEC && phase != DocumentStep.PLAN)) {
             return Optional.empty();
         }
-        return Optional.of(held.displayOf(phase == Phase.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.phase(phase).document())));
+        return Optional.of(held.displayOf(phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.documentStep(phase).document())));
     }
 
     /**
@@ -2207,12 +2207,12 @@ public final class ProjectRecord {
      * @param phase  the phase
      * @return the lock sentence; empty when nothing locks the step, and wherever {@link #phaseAudit} is empty
      */
-    public synchronized Optional<String> phaseLock(String sprint, Phase phase) {
-        if (phaseAudit(sprint, phase).isEmpty()) {
+    public synchronized Optional<String> documentStepLock(String sprint, DocumentStep phase) {
+        if (documentStepAudit(sprint, phase).isEmpty()) {
             return Optional.empty();
         }
         Sprint held = sprints.get(sprint);
-        return held.lockOn(phase == Phase.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.phase(phase).document()));
+        return held.lockOn(phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.documentStep(phase).document()));
     }
 
     /**
@@ -2293,8 +2293,8 @@ public final class ProjectRecord {
      */
     private String versionNow(Sprint held, AuditStep step, Stage carrier) {
         return switch (step.gate()) {
-            case RAW_SPEC -> shaOfDocument(held.phase(Phase.SPEC).document());
-            case SPEC_PLAN -> shaOfDocument(held.phase(Phase.PLAN).document());
+            case RAW_SPEC -> shaOfDocument(held.documentStep(DocumentStep.SPEC).document());
+            case SPEC_PLAN -> shaOfDocument(held.documentStep(DocumentStep.PLAN).document());
             case CHECKPOINT -> checkpointVersion(carrier);
         };
     }

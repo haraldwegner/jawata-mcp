@@ -118,7 +118,7 @@ class ProjectRecordStandingTest {
         assertEquals(Standing.OPEN, restored.standing());
         assertEquals(Documents.none(), restored.documents());
         assertEquals("", restored.cutFrom());
-        assertEquals("/plans/old/spec.md", restored.phase(ProjectRecord.Phase.SPEC).document(), "CONTROL: the old file was read");
+        assertEquals("/plans/old/spec.md", restored.documentStep(ProjectRecord.DocumentStep.SPEC).document(), "CONTROL: the old file was read");
     }
 
     @Test

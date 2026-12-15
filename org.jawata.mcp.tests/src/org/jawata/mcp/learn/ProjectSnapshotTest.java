@@ -411,7 +411,7 @@ class ProjectSnapshotTest {
 
     @Test
     @DisplayName("P6: the phases of a shown sprint still carry the worked-out state and document of sprint.phase(phase)")
-    void thePhasesCarryTheWorkedOutState() throws IOException {
+    void theDocumentStepsCarryTheWorkedOutState() throws IOException {
         ProjectRecord record = ProjectRecord.inMemory();
         Path plans = Files.createDirectory(scratch.resolve("plans"));
         ProjectRecord.Sprint sprint = record.addSprint("28k", plans, null);
@@ -419,14 +419,14 @@ class ProjectSnapshotTest {
 
         JsonNode phases = sprintNamed(ProjectSnapshot.of(record), "28k").path("phases");
 
-        assertEquals(ProjectRecord.Phase.values().length, phases.size());
+        assertEquals(ProjectRecord.DocumentStep.values().length, phases.size());
         for (int at = 0; at < phases.size(); at++) {
-            ProjectRecord.PhaseEntry entry = sprint.phase(ProjectRecord.Phase.values()[at]);
-            assertEquals(ProjectRecord.Phase.values()[at].name(), phases.get(at).path("phase").asText());
+            ProjectRecord.DocumentStepEntry entry = sprint.documentStep(ProjectRecord.DocumentStep.values()[at]);
+            assertEquals(ProjectRecord.DocumentStep.values()[at].name(), phases.get(at).path("phase").asText());
             assertEquals(entry.state().name(), phases.get(at).path("state").asText());
             assertEquals(entry.document(), phases.get(at).path("document").asText());
         }
-        assertEquals("IN_PROGRESS", phases.get(ProjectRecord.Phase.SPEC.ordinal()).path("state").asText());
+        assertEquals("IN_PROGRESS", phases.get(ProjectRecord.DocumentStep.SPEC.ordinal()).path("state").asText());
     }
 
     @Test

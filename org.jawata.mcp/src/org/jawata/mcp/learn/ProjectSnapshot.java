@@ -6,8 +6,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseEntry;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepEntry;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.learn.ProjectRecord.Stage;
 import org.jawata.mcp.step.PlanId;
@@ -90,21 +90,21 @@ public final class ProjectSnapshot {
                     sprint.audits().forEach(audit -> auditRow(audits.addObject(), audit));
                 }
                 ArrayNode phases = shown.putArray("phases");
-                for (Phase phase : Phase.values()) {
-                    PhaseEntry entry = sprint.phase(phase);
+                for (DocumentStep phase : DocumentStep.values()) {
+                    DocumentStepEntry entry = sprint.documentStep(phase);
                     ObjectNode phaseRow = phases.addObject();
                     phaseRow.put("phase", phase.name()).put("state", entry.state().name()).put("document", entry.document());
                     phaseRow.put("documentMissing", documentMissing(entry.document()));
-                    Optional<AuditDisplay> audit = record.phaseAudit(sprint.name(), phase);
+                    Optional<AuditDisplay> audit = record.documentStepAudit(sprint.name(), phase);
                     if (audit.isPresent()) {
                         writeAudit(phaseRow.putObject("audit"), audit.get());
-                        phaseRow.put("lock", record.phaseLock(sprint.name(), phase).orElse(null));
+                        phaseRow.put("lock", record.documentStepLock(sprint.name(), phase).orElse(null));
                     }
                 }
                 if (sprint.standing() != Sprint.Standing.CLOSED && sprint.waitsForHim().isPresent()) {
-                    boolean spec = sprint.phase(Phase.SPEC).state() == ProjectRecord.PhaseState.IN_PROGRESS;
+                    boolean spec = sprint.documentStep(DocumentStep.SPEC).state() == ProjectRecord.DocumentStepState.IN_PROGRESS;
                     waiting.addObject().put("kind", spec ? "signOff" : "approvePlan").put("sprint", sprint.name())
-                        .put("phase", spec ? Phase.SPEC.name() : Phase.PLAN.name());
+                        .put("phase", spec ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
                 }
                 ArrayNode stages = shown.putArray("stages");
                 for (Stage stage : sprint.stages()) {

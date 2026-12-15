@@ -15,8 +15,8 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import org.jawata.mcp.agent.Channel;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
@@ -90,7 +90,7 @@ class ProjectSnapshotWaitingTest {
         throw new AssertionError("no sprint " + name + " in " + snapshot.path("sprints"));
     }
 
-    private static JsonNode phaseNamed(JsonNode sprint, String phase) {
+    private static JsonNode documentStepNamed(JsonNode sprint, String phase) {
         for (JsonNode row : sprint.path("phases")) {
             if (row.path("phase").asText().equals(phase)) {
                 return row;
@@ -104,7 +104,7 @@ class ProjectSnapshotWaitingTest {
     void aSpecInProgressGivesOneSignOffRow() throws IOException {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
-        sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
 
         JsonNode waiting = ProjectSnapshot.of(record).path("waitingForYou");
 
@@ -122,8 +122,8 @@ class ProjectSnapshotWaitingTest {
     void aPlanInProgressGivesOneApprovePlanRow() throws IOException {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
-        sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.DONE);
-        sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.DONE);
+        sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
 
         JsonNode waiting = ProjectSnapshot.of(record).path("waitingForYou");
 
@@ -186,7 +186,7 @@ class ProjectSnapshotWaitingTest {
     void theRowsAreExactlyTheWaitingSprints() throws IOException {
         ProjectRecord record = record();
         Sprint waits = record.addSprint("28j");
-        waits.setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
+        waits.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
         record.addSprint("28k");
         Set<String> expected = new TreeSet<>();
         for (Sprint sprint : record.sprints()) {
@@ -212,7 +212,7 @@ class ProjectSnapshotWaitingTest {
     @DisplayName("in a sprint that waits for his sign-off and has a ready release row, the signOff row comes before the release row")
     void theSignOffRowComesBeforeTheReleaseRow() throws IOException {
         ProjectRecord record = readyReleaseRecord();
-        record.sprint("28j").orElseThrow().setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
+        record.sprint("28j").orElseThrow().setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
 
         JsonNode waiting = ProjectSnapshot.of(record).path("waitingForYou");
 
@@ -227,16 +227,16 @@ class ProjectSnapshotWaitingTest {
     void documentMissingIsTrueOnlyForAMissingDocument() throws IOException {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
-        sprint.setPhase(Phase.SPEC, scratch.resolve("missing-spec.md").toString(), PhaseState.NOT_STARTED);
-        sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
-        sprint.setPhase(Phase.BRAINSTORM, "", PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, scratch.resolve("missing-spec.md").toString(), DocumentStepState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.BRAINSTORM, "", DocumentStepState.NOT_STARTED);
 
         JsonNode shown = sprintNamed(ProjectSnapshot.of(record), "28j");
 
         assertAll(
-            () -> assertTrue(phaseNamed(shown, "SPEC").path("documentMissing").asBoolean(false), shown.toString()),
-            () -> assertFalse(phaseNamed(shown, "PLAN").path("documentMissing").asBoolean(true), shown.toString()),
-            () -> assertFalse(phaseNamed(shown, "BRAINSTORM").path("documentMissing").asBoolean(true), shown.toString()));
+            () -> assertTrue(documentStepNamed(shown, "SPEC").path("documentMissing").asBoolean(false), shown.toString()),
+            () -> assertFalse(documentStepNamed(shown, "PLAN").path("documentMissing").asBoolean(true), shown.toString()),
+            () -> assertFalse(documentStepNamed(shown, "BRAINSTORM").path("documentMissing").asBoolean(true), shown.toString()));
         for (JsonNode row : shown.path("phases")) {
             assertTrue(row.path("documentMissing").isBoolean(), row.toString());
         }
@@ -247,16 +247,16 @@ class ProjectSnapshotWaitingTest {
     void aDocumentThatIsNotAValidPathCountsAsMissing() throws IOException {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
-        sprint.setPhase(Phase.SPEC, "bad\u0000spec.md", PhaseState.NOT_STARTED);
-        sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, "bad\u0000spec.md", DocumentStepState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
         record.addSprint("28k");
 
         JsonNode snapshot = ProjectSnapshot.of(record);
 
         JsonNode shown = sprintNamed(snapshot, "28j");
         assertAll(
-            () -> assertTrue(phaseNamed(shown, "SPEC").path("documentMissing").asBoolean(false), shown.toString()),
-            () -> assertFalse(phaseNamed(shown, "PLAN").path("documentMissing").asBoolean(true), shown.toString()),
+            () -> assertTrue(documentStepNamed(shown, "SPEC").path("documentMissing").asBoolean(false), shown.toString()),
+            () -> assertFalse(documentStepNamed(shown, "PLAN").path("documentMissing").asBoolean(true), shown.toString()),
             () -> assertEquals("28k", sprintNamed(snapshot, "28k").path("name").asText(), snapshot.toString()));
     }
 }

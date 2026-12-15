@@ -368,7 +368,7 @@ class HireToolAuditRecordTest {
      */
     private static void cutCheckpoints(Held held) {
         held.record().auditHireEnded("fixture", "spec-auditor", new AuditOrder("28k", Gate.RAW_SPEC, ""), SIGN_OFF);
-        assertTrue(held.record().signOff(org.jawata.mcp.agent.Channel.HOST, "28k", ProjectRecord.Phase.SPEC).applied(), "the fixture signs the spec");
+        assertTrue(held.record().signOff(org.jawata.mcp.agent.Channel.HOST, "28k", ProjectRecord.DocumentStep.SPEC).applied(), "the fixture signs the spec");
         assertTrue(held.sprint().addStage("S1", "", "first", "from the plan", "C1", false, "", List.of()), "the fixture cuts stage S1");
         assertTrue(held.sprint().addStage("S2", "S1", "second", "from the plan", "C2", false, "", List.of()), "the fixture cuts stage S2");
     }

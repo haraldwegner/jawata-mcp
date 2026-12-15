@@ -14,8 +14,8 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.jawata.mcp.agent.Channel;
-import org.jawata.mcp.learn.ProjectRecord.Phase;
-import org.jawata.mcp.learn.ProjectRecord.PhaseState;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.learn.ReleaseOrder.How;
 import org.jawata.mcp.learn.ReleaseOrder.State;
@@ -171,8 +171,8 @@ class ProjectRecordWhyTheRunStopsTest {
         Sprint sprint = record.addSprint("28j");
         sprint.addStage("T", "", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
-        sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
-        sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
 
         assertEquals(Optional.of("the spec of 28j waits for your sign-off"), record.whyTheRunStops(new Run(clock)));
     }
@@ -185,10 +185,10 @@ class ProjectRecordWhyTheRunStopsTest {
         Sprint sprint = record.addSprint("28j");
         sprint.addStage("T", "", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
-        sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
-        sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
         AuditFixtures.signOffRawSpec(sprint);
-        record.signOff(Channel.HOST, "28j", Phase.SPEC);
+        record.signOff(Channel.HOST, "28j", DocumentStep.SPEC);
 
         assertEquals(Optional.of("the plan of 28j waits for your approval"), record.whyTheRunStops(new Run(clock)));
     }
@@ -201,10 +201,10 @@ class ProjectRecordWhyTheRunStopsTest {
         Sprint sprint = record.addSprint("28j");
         sprint.addStage("T", "", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
-        sprint.setPhase(Phase.SPEC, document("spec.md"), PhaseState.NOT_STARTED);
-        sprint.setPhase(Phase.PLAN, document("plan.md"), PhaseState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
+        sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
         AuditFixtures.signOffRawSpec(sprint);
-        record.signOff(Channel.HOST, "28j", Phase.SPEC);
+        record.signOff(Channel.HOST, "28j", DocumentStep.SPEC);
         AuditFixtures.signOffSpecPlan(sprint);
         record.approvePlan(Channel.HOST, "28j");
 
@@ -235,10 +235,10 @@ class ProjectRecordWhyTheRunStopsTest {
         Optional<String> before = record.whyTheRunStops(new Run(clock));
 
         AuditFixtures.signOffRawSpec(sprint);
-        boolean applied = record.signOff(Channel.HOST, "28j", Phase.SPEC).applied();
+        boolean applied = record.signOff(Channel.HOST, "28j", DocumentStep.SPEC).applied();
 
-        assertEquals(List.of(Optional.of("the spec of 28j waits for your sign-off"), true, PhaseState.DONE, Optional.empty()),
-            List.of(before, applied, sprint.phase(Phase.SPEC).state(), record.whyTheRunStops(new Run(clock))));
+        assertEquals(List.of(Optional.of("the spec of 28j waits for your sign-off"), true, DocumentStepState.DONE, Optional.empty()),
+            List.of(before, applied, sprint.documentStep(DocumentStep.SPEC).state(), record.whyTheRunStops(new Run(clock))));
     }
 
     @Test
