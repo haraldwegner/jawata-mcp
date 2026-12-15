@@ -136,7 +136,7 @@ class PublishReleaseOrderTest {
     }
 
     @Test
-    @DisplayName("T2: a gate that ended red leaves no green fact, ends the order, and the release after it is refused with nothing pushed")
+    @DisplayName("T2: a gate that ended red leaves no green fact and the order OPEN; the release after it is refused NO_GATE_RUN with nothing pushed; after the fix a green gate under the SAME order lets the release through")
     void aReleaseAfterARedGateIsRefused() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
 
@@ -145,9 +145,18 @@ class PublishReleaseOrderTest {
 
         assertEquals("", record.releaseOrder().orElseThrow().gateGreenAt(), "a red gate left a green fact");
         assertFalse(answer.isSuccess(), "a release after a red gate was accepted");
+        assertEquals("NO_GATE_RUN", answer.getError().getCode(), "a release after a red gate is refused for another reason: " + answer.getError().getMessage());
         assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
         assertFalse(run(repo, "rev-parse", "HEAD").equals(run(upstream, "rev-parse", "main")), "the unpushed commit was pushed");
-        assertEquals(ReleaseOrder.State.ENDED, record.releaseOrder().orElseThrow().state());
+        // 2026-12-15, his rule: one release command covers every fix until the release is out; until that day this asserted ENDED
+        assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state(),
+            "HIS CASE: the red gate ended his release order, so he has to give his command again after the fix");
+
+        // the fix is made (here the gate's stand-in passes), and the release goes on under the SAME order, with no new command of his
+        theGateRunsAndEndsWith(0);
+        ToolResponse released = release("v1.0.1");
+        assertTrue(released.isSuccess(), "after the fix and a green gate under the same order the release was refused: " + released.getError());
+        assertTrue(upstreamHasTag("v1.0.1"), "the tag v1.0.1 did not reach the upstream after the fix");
     }
 
     @Test

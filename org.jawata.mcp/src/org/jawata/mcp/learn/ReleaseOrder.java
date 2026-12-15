@@ -97,8 +97,11 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
     public enum How { VIEW, TYPED_WORD }
 
     /**
-     * How far the order has got: open while it can be used, used once the release has been published in every repository it ships, ended when a
-     * red gate ended it.
+     * How far the order has got: open while it can be used, used once the release has been published in every repository it ships, ended when
+     * something ended it that is not his to wait out, such as a commit that names an AI agent as author. A RED RELEASE GATE DOES NOT END IT
+     * (2026-12-15, after the engine had ended his order at each of three red gates since 28i step 1.9; he had given the release command
+     * once, in his words "AND THIS MEANS THAT YOU FIX UNTIL IT RELEASE"): the failing test is fixed, the gate is started again under the same
+     * order, and until a gate is green on the commit to be released the release is refused NO_GATE_RUN.
      */
     public enum State { OPEN, USED, ENDED }
 
@@ -112,6 +115,18 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
         Map<String, String> kept = new LinkedHashMap<>(gateGreen);
         kept.put(repository, commit);
         return new ReleaseOrder(sprint, stage, releaseStage, given, how, state, commit, published, kept, usedAt);
+    }
+
+    /**
+     * This order with the repository's green gate taken back, because a later gate of that repository ended red: the last gate run is the
+     * one that counts, so a commit that was green and then red is not released. The other repositories' gates are kept, and so is the order's
+     * state: a red gate does not end an order.
+     */
+    public ReleaseOrder withoutGreen(String repository) {
+        Map<String, String> kept = new LinkedHashMap<>(gateGreen);
+        String was = kept.remove(repository);
+        return new ReleaseOrder(sprint, stage, releaseStage, given, how, state, was != null && was.equals(gateGreenAt) ? "" : gateGreenAt, published, kept,
+            usedAt);
     }
 
     /** An order not yet used: {@code usedAt} is null. */

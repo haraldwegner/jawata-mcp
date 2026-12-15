@@ -2017,6 +2017,25 @@ public final class ProjectRecord {
         return true;
     }
 
+    /**
+     * Notes that this order's release gate in the repository ended red on the commit, with the reason: a history entry {@code release gate red},
+     * and the repository's green gate, if it had one, is taken back. THE ORDER STAYS OPEN (his words of 2026-12-15: one release command means
+     * the failures are fixed until it is released): the gate is started again under it once the failing test is fixed, and a release stays
+     * refused until a gate is green on the commit to be released. False, with nothing changed, when no order is open.
+     */
+    public synchronized boolean gateWentRed(String repository, String commit, String reason) {
+        if (!latestOrderIsOpen()) {
+            return false;
+        }
+        int latest = givenOrders.size() - 1;
+        givenOrders.set(latest, givenOrders.get(latest).withoutGreen(repository));
+        save();
+        recorded("release gate red", PlanLedger.JSON.createObjectNode().put("repository", repository).put("commit", commit).put("reason", reason),
+            Channel.HOST);
+        publish("release gate red");
+        return true;
+    }
+
     /** The sentence that says an order is needed and the record holds none. */
     public static final String NONE_HELD = org.jawata.mcp.learn.ReleaseOrder.NEEDED + " and none is held";
 

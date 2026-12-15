@@ -194,3 +194,8 @@ org.jawata.mcp.execution.ProgramRoleTable#render()
 org.jawata.mcp.execution.SeatHire#prompt(String,List<String>,String)
 # v4.6.39, same reading: kept for AcpServerRunPauseTest until its call moves to whyTheRunStops (C1.1-1 F6, R-A4).
 org.jawata.mcp.learn.ProjectRecord#resumable(Run)
+# v4.6.41, 2026-12-15, on his words "AND THIS MEANS THAT YOU FIX UNTIL IT RELEASE": a red release gate no longer ends his release order
+# (PublishTool#gate notes it with gateWentRed and leaves the order open), and that was this function's one production caller. It and the
+# state ENDED are kept for an end that is not his to wait out and is not built yet, his own withdrawal of an order; the tests of an ended
+# order build one with it.
+org.jawata.mcp.learn.ProjectRecord#endReleaseOrder(String)

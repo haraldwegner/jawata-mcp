@@ -106,7 +106,11 @@ public final class PublishTool implements Tool {
     /**
      * The release gate: the repository's build/release-gate.sh, started as a background job of this engine on the chat's open release order,
      * and not while a suite already runs in the job registry. The gate does not use the order; only a release does. A gate that ends with a
-     * non-zero exit (a stopped job included) ends the open order, with the reason in the history; a green gate leaves it open.
+     * non-zero exit (a stopped job included) is written into the history with its reason and takes the repository's green gate back; THE
+     * ORDER STAYS OPEN, as it does after a green gate. From 28i step 1.9 (2026-12-11) until 2026-12-15 a red gate ended the order, and the
+     * person had to give his release command again after every fix: three times on the release of 4.6.41. He had given it once, in his
+     * words "AND THIS MEANS THAT YOU FIX UNTIL IT RELEASE". What keeps a red tree from being released is the release itself,
+     * which is refused NO_GATE_RUN until a gate has ended green on the commit to be released.
      */
     ToolResponse gate(Path folder) {
         String caller = CallerIdentity.serving().map(CallerIdentity::id).orElse("");
@@ -149,8 +153,10 @@ public final class PublishTool implements Tool {
                 orderOf.gateWentGreen(folder.toAbsolutePath().normalize().toString(), gateCommit);
             }
             if (exit != null && exit != 0 && orderOf != null) {
-                orderOf.endReleaseOrder("the release gate went red: " + command + " ended " + status.state() + " with exit code " + exit
-                    + "; its output is in " + status.outputFile());
+                // His order stands until the release is out (2026-12-15): a red gate is written into the history and takes this
+                // repository's green gate back; the order stays open, so the gate can be started again once the failing test is fixed.
+                orderOf.gateWentRed(folder.toAbsolutePath().normalize().toString(), gateCommit, "the release gate went red: " + command + " ended "
+                    + status.state() + " with exit code " + exit + "; its output is in " + status.outputFile());
             }
         });
         ToolResponse started = ShellTool.startedJob(jobs, command, folder, ShellTool.argvOf(command, forbidden), given,
@@ -189,7 +195,8 @@ public final class PublishTool implements Tool {
             gate: starts the repository's build/release-gate.sh (folder/build/release-gate.sh) as a background job of the engine and answers at once
             with the job's id, state, output file and limit, which shell_wait reads. Only on an open release order of the calling conversation (the
             gate does not use the order, only the release does), refused SUITE_RUNNING while another full suite of the engine runs, and refused when
-            the folder holds no build/release-gate.sh.
+            the folder holds no build/release-gate.sh. A gate that ends red leaves the order open: fix the failing test, run it alone, and start
+            the gate again; his release order is given once and stands until the release is published.
             which seat may call it is decided by the seat's tool list.
             """;
     }
