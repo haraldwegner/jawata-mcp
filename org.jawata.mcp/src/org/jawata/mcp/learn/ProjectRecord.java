@@ -842,6 +842,44 @@ public final class ProjectRecord {
             }
         }
 
+        /**
+         * His box on the whole sprint or on one phase of it (PM2): gives every stage of the phase, or with a blank phase every stage of the
+         * sprint, the mark asked for, and records the one command. A stage that already has that mark keeps it with its time. The box itself
+         * is not kept: a phase or a sprint is checked when all its stages are. Only {@link Channel#HOST}.
+         *
+         * @param phase  the phase whose stages are meant; blank for every stage of the sprint
+         * @param marked true to mark the stages, false to take their marks off
+         * @return applied; else refused with the reason: another channel than his, a phase the sprint does not have, or no stage there
+         */
+        public Answer markEveryStage(Channel from, String phase, boolean marked) {
+            synchronized (ProjectRecord.this) {
+                String command = marked ? "mark" : "unmark";
+                String refusal = hisCommandOnly(command, from);
+                if (refusal != null) {
+                    return new Answer(false, refusal);
+                }
+                boolean ofAPhase = phase != null && !phase.isBlank();
+                if (ofAPhase && phaseNamed(phase).isEmpty()) {
+                    return new Answer(false, "sprint " + name + " has no phase " + phase);
+                }
+                String whole = ofAPhase ? "phase " + phase + " of sprint " + name : "sprint " + name;
+                List<Stage> meant = stages.stream().filter(stage -> !ofAPhase || stage.phase().equals(phase)).toList();
+                if (meant.isEmpty()) {
+                    return new Answer(false, whole + " has no stage to " + command);
+                }
+                Instant now = clock.instant();
+                meant.stream().filter(stage -> stage.toDo().marked() != marked).forEach(stage -> stage.toDo = new ToDo(marked, now));
+                save();
+                ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", name);
+                if (ofAPhase) {
+                    arguments.put("phase", phase);
+                }
+                recorded(command, arguments, from);
+                publish(whole + (marked ? " marked" : " unmarked"));
+                return new Answer(true, "");
+            }
+        }
+
         /** Records whether the stage gets a release. Only {@link Channel#HOST}. */
         public Answer chooseRelease(Channel from, String stageId, boolean release) {
             synchronized (ProjectRecord.this) {
@@ -1791,8 +1829,16 @@ public final class ProjectRecord {
         String sprint = arguments.path("sprint").asText();
         String stage = arguments.path("stage").asText();
         return switch (name) {
-            case "mark" -> onStage(sprint, stage, held -> held.answered(from, "mark", stage, held.mark(from, stage)));
-            case "unmark" -> onStage(sprint, stage, held -> held.answered(from, "unmark", stage, held.unmark(from, stage)));
+            case "mark", "unmark" -> {
+                // his box on one stage, on one phase, or with neither on the whole sprint (PM2)
+                boolean marked = name.equals("mark");
+                String phase = arguments.path("phase").asText("");
+                if (!stage.isBlank() && !phase.isBlank()) {
+                    yield name + " names the stage " + stage + " and the phase " + phase + ": a box is on one stage, on one phase or on the whole sprint";
+                }
+                yield onStage(sprint, stage, held -> stage.isBlank() ? held.markEveryStage(from, phase, marked)
+                    : held.answered(from, name, stage, marked ? held.mark(from, stage) : held.unmark(from, stage)));
+            }
             case "release_yes" -> onStage(sprint, stage, held -> held.chooseRelease(from, stage, true));
             case "release_no" -> onStage(sprint, stage, held -> held.chooseRelease(from, stage, false));
             case "remove_stage" -> onStage(sprint, stage, held -> held.removeStage(from, stage));
