@@ -284,7 +284,7 @@ class ProjectRecordFileTest {
         boolean signed = record.signOff(Channel.HOST, "28j", DocumentStep.BRAINSTORM).applied();
         ObjectMapper json = new ObjectMapper();
         com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
-        com.fasterxml.jackson.databind.node.ObjectNode phases = (com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0).path("phases");
+        com.fasterxml.jackson.databind.node.ObjectNode phases = (com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0).path("documentSteps");
         ((com.fasterxml.jackson.databind.node.ObjectNode) phases.path("SPEC")).put("state", "IN_PROGRESS");
         ((com.fasterxml.jackson.databind.node.ObjectNode) phases.path("PLAN")).put("state", "IN_PROGRESS");
         ((com.fasterxml.jackson.databind.node.ObjectNode) phases.path("AUDIT")).put("document", "audit.md").put("state", "IN_PROGRESS");
@@ -448,7 +448,7 @@ class ProjectRecordFileTest {
         first.addSprint("28k").setDocumentStep(DocumentStep.AUDIT, "audit.md", DocumentStepState.NOT_STARTED);
         ObjectMapper json = new ObjectMapper();
         com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
-        ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0).path("phases").path("AUDIT")).put("state", "DONE");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("sprints").get(0).path("documentSteps").path("AUDIT")).put("state", "DONE");
         Files.write(file, json.writeValueAsBytes(root));
 
         Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
@@ -554,7 +554,7 @@ class ProjectRecordFileTest {
         com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
         com.fasterxml.jackson.databind.JsonNode rows = root.path("sprints").get(0).path("importedSignOffs");
         assertEquals(1, rows.size(), "the writer wrote the sign-off row");
-        ((com.fasterxml.jackson.databind.node.ObjectNode) rows.get(0)).put("phase", "NO_SUCH_PHASE");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) rows.get(0)).put("documentStep", "NO_SUCH_STEP");
         Files.write(file, json.writeValueAsBytes(root));
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);

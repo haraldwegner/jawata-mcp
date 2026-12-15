@@ -1141,7 +1141,7 @@ public final class ProjectRecord {
                 return new Answer(false, locked.get());
             }
         }
-        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("phase", phase.name())
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("documentStep", phase.name())
             .put("document", document).put("contentSha256", sha256);
         held.signOff(phase, document, sha256);
         save();
@@ -1510,6 +1510,10 @@ public final class ProjectRecord {
      */
     public ObjectNode command(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
         String refusal = hisCommandOnly(name, from);
+        if (refusal == null) {
+            // a record whose file this engine may not write takes no command: the change could not be kept
+            refusal = file.refusal();
+        }
         if (refusal == null) {
             refusal = route(from, name, arguments == null ? PlanLedger.JSON.createObjectNode() : arguments);
         }

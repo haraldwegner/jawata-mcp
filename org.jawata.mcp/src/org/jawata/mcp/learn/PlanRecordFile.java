@@ -52,6 +52,25 @@ public class PlanRecordFile {
     private ProjectRecord record;
 
     /**
+     * The format of the record's file as this engine writes it; the file says it under {@code format}. A file without that key is of format 1,
+     * the shape engine 4.6.41 and the engines before it wrote, which called a sprint's six document steps {@code phases}.
+     */
+    static final int FORMAT = 2;
+
+    /** Why the record's file is not written to, in words for the person; null while it is written as usual. */
+    private String refusal;
+
+    /**
+     * Why no command changes the record now and nothing is written to its file: the file found was written by a newer engine, whose shape this
+     * one cannot read whole, so a write would lose what it did not read.
+     *
+     * @return the sentence for the person, or null when nothing stands in the way
+     */
+    String refusal() {
+        return refusal;
+    }
+
+    /**
      * Makes {@code file} the one file of {@code kept}: what it holds is restored into the record first, and from then on every change to the
      * record and every save of the ledger's plans writes it whole.
      */
@@ -116,6 +135,9 @@ public class PlanRecordFile {
      * the record locks it, so a plan's save and a record's save cannot wait for each other.
      */
     private void writeRecord(ObjectNode shape, PlanLedger ledger) {
+        if (refusal != null) {
+            return;
+        }
         synchronized (ledger) {
             synchronized (this) {
                 try {
@@ -148,6 +170,7 @@ public class PlanRecordFile {
     /** The sprints of the record as a json tree: phases, stages in order with their decisions and attached plans, release stages, removals. */
     private ObjectNode shapeOf(ProjectRecord shaped) {
         ObjectNode shape = PlanLedger.JSON.createObjectNode();
+        shape.put("format", FORMAT);
         ArrayNode sprints = shape.putArray("sprints");
         for (Sprint sprint : shaped.sprints()) {
             ObjectNode stored = sprints.addObject();
@@ -156,7 +179,7 @@ public class PlanRecordFile {
             stored.putObject("documents").put("raw", sprint.documents().raw()).put("brainstorm", sprint.documents().brainstorm())
                 .put("spec", sprint.documents().spec()).put("plan", sprint.documents().plan()).put("design", sprint.documents().design());
             stored.put("cutFrom", sprint.cutFrom());
-            ObjectNode phases = stored.putObject("phases");
+            ObjectNode phases = stored.putObject("documentSteps");
             for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
                 DocumentStepEntry entry = sprint.documentStep(phase);
                 ObjectNode storedPhase = phases.putObject(phase.name());
@@ -224,7 +247,7 @@ public class PlanRecordFile {
             sprint.unread().forEach(unread::add);
             ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
             for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
-                importedSignOffs.addObject().put("phase", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
+                importedSignOffs.addObject().put("documentStep", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
             }
             if (!sprint.overrides().isEmpty()) {
                 ArrayNode overrides = stored.putArray("overrides");
@@ -330,7 +353,9 @@ public class PlanRecordFile {
             return signOffs;
         }
         for (JsonNode row : array) {
-            signOffs.add(new ProjectRecord.ImportedSignOff(ProjectRecord.DocumentStep.valueOf(row.path("phase").asText()), row.path("file").asText(""),
+            // format 2 names the step documentStep; a file of format 1 named it phase
+            String step = row.has("documentStep") ? row.path("documentStep").asText() : row.path("phase").asText();
+            signOffs.add(new ProjectRecord.ImportedSignOff(ProjectRecord.DocumentStep.valueOf(step), row.path("file").asText(""),
                 row.path("fileSha").asText("")));
         }
         return signOffs;
@@ -367,6 +392,14 @@ public class PlanRecordFile {
         }
         try {
             JsonNode root = PlanLedger.JSON.readTree(Files.readAllBytes(file));
+            int format = root.path("format").asInt(1);
+            if (format > FORMAT) {
+                refusal = file.getFileName() + " was written by a newer jawata (format " + format + ", this jawata reads up to format " + FORMAT
+                    + "): update jawata. Nothing in the file is changed";
+                into.holdFileState(refusal);
+                PlanLedger.LOG.warn("the project record {} is of format {}, newer than this engine's {}: it is not read and not written", file, format, FORMAT);
+                return;
+            }
             restorePlans(into.ledger(), root);
             List<String[]> attachments = new ArrayList<>();
             for (JsonNode stored : root.path("sprints")) {
@@ -379,7 +412,8 @@ public class PlanRecordFile {
                         storedDocuments.path("plan").asText(""), storedDocuments.path("design").asText("")),
                     stored.path("cutFrom").asText(""));
                 for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
-                    JsonNode entry = stored.path("phases").path(phase.name());
+                    // format 2 keeps the steps under documentSteps; a file of format 1 kept them under phases, as an object of the same shape
+                    JsonNode entry = (stored.path("documentSteps").isObject() ? stored.path("documentSteps") : stored.path("phases")).path(phase.name());
                     if (entry.isObject()) {
                         boolean signed = DocumentStepState.DONE.name().equals(entry.path("state").asText());
                         sprint.setDocumentStep(phase, entry.path("document").asText(), signed ? DocumentStepState.DONE : DocumentStepState.NOT_STARTED);

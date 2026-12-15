@@ -214,7 +214,7 @@ class ProjectRecordCommandsTest {
         assertEquals(sha256(Files.readAllBytes(spec)), second.arguments().path("contentSha256").asText());
         assertNotEquals(first.arguments().path("contentSha256").asText(), second.arguments().path("contentSha256").asText());
         assertEquals(spec.toString(), first.arguments().path("document").asText());
-        assertEquals("SPEC", first.arguments().path("phase").asText());
+        assertEquals("SPEC", first.arguments().path("documentStep").asText());
     }
 
     @Test

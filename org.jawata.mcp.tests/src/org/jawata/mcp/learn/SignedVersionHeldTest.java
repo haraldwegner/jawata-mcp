@@ -103,7 +103,7 @@ class SignedVersionHeldTest {
     private void editStoredSpec(java.util.function.Consumer<ObjectNode> change) throws IOException {
         ObjectMapper json = new ObjectMapper();
         JsonNode root = json.readTree(Files.readAllBytes(controlFile()));
-        change.accept((ObjectNode) root.path("sprints").get(0).path("phases").path("SPEC"));
+        change.accept((ObjectNode) root.path("sprints").get(0).path("documentSteps").path("SPEC"));
         Files.write(controlFile(), json.writeValueAsBytes(root));
     }
 
@@ -157,7 +157,7 @@ class SignedVersionHeldTest {
         assertTrue(record.signOff(Channel.HOST, "s", DocumentStep.SPEC).applied());
         DocumentStepEntry before = sprint.documentStep(DocumentStep.SPEC);
 
-        JsonNode stored = new ObjectMapper().readTree(Files.readAllBytes(controlFile())).path("sprints").get(0).path("phases").path("SPEC");
+        JsonNode stored = new ObjectMapper().readTree(Files.readAllBytes(controlFile())).path("sprints").get(0).path("documentSteps").path("SPEC");
         DocumentStepEntry back = ProjectRecord.keptInFile(controlFile(), null).sprint("s").orElseThrow().documentStep(DocumentStep.SPEC);
 
         assertAll(
