@@ -72,7 +72,12 @@ class AnInstructionOpensAWorkingTurnTest {
         assertEquals(0, HireRegistry.shared().runningCount(), "a hire of this test is still registered as running after the test ended");
     }
 
-    /** A hire this lead's brain started in the background: it works for this long on a thread of its own, then keeps its report. */
+    /**
+     * A hire this lead's brain started in the background: it works on a thread of its own until the test says that what it waited for has happened
+     * ({@code finishTheChildren}), at most for this long, then keeps its report. It does not work for a fixed time: the lead's stand-in agent is a
+     * program that starts first, and on a loaded machine a hire that reported after three seconds had reported before the lead was waiting at all, so
+     * the lead read the report and ended and what the test put to the waiting lead reached nobody.
+     */
     private void aHireIsOut(String leadId, String planId, long workMillis) throws InterruptedException {
         CountDownLatch started = new CountDownLatch(1);
         Thread child = new Thread(() -> {
@@ -81,7 +86,7 @@ class AnInstructionOpensAWorkingTurnTest {
                 try (HireRegistry.Registration ignored = HireRegistry.shared().begin("developer", "f2 " + planId, "", leadId, Optional.empty())) {
                     HireRegistry.shared().planOpened(planId);
                     started.countDown();
-                    Thread.sleep(workMillis);
+                    finishTheChildren.await(workMillis, TimeUnit.MILLISECONDS);
                 } catch (InterruptedException ended) {
                     Thread.currentThread().interrupt();
                     return;
@@ -137,12 +142,14 @@ class AnInstructionOpensAWorkingTurnTest {
                 } catch (IOException ignored) {
                     // the folder is removed after the test
                 }
+                // the instruction was given and its tool call seen: the hire may report now
+                finishTheChildren.countDown();
             }
         });
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
-            aHireIsOut(lead, "f2-child-1", 5_000);
+            aHireIsOut(lead, "f2-child-1", 45_000);
             instructor.start();
             runAsLead("REMEMBER:bluebird", lead, watching, streamed::add);
         } finally {
@@ -177,12 +184,15 @@ class AnInstructionOpensAWorkingTurnTest {
                 HireRegistry.shared().factsOf(lead).map(facts -> facts.get("currentCall")).ifPresent(calls::add);
             } catch (InterruptedException ended) {
                 Thread.currentThread().interrupt();
+            } finally {
+                // the ask was answered, or its time ran out: the hire may report now
+                finishTheChildren.countDown();
             }
         });
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
-            aHireIsOut(lead, "f2-child-2", 3_000);
+            aHireIsOut(lead, "f2-child-2", 55_000);
             asker.start();
             runAsLead("REMEMBER:bluebird", lead, watching, streamed::add);
         } finally {
@@ -254,13 +264,17 @@ class AnInstructionOpensAWorkingTurnTest {
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
-            aHireIsOut(lead, "f2-child-5", 4_000);
+            aHireIsOut(lead, "f2-child-5", 45_000);
             // given from the brain's own first text: the lead is inside a turn
             runAsLead("STREAM", lead, watching, text -> {
                 streamed.add(text);
                 if (given.get() == null) {
                     stateWhenGiven.set(HireRegistry.shared().factsOf(lead).map(facts -> facts.get("state")).orElse("unknown"));
                     given.set(HireRegistry.shared().instruct("f2-main-5", lead, "write the failing test first"));
+                }
+                if (String.join("", streamed).contains("instructed: INSTRUCTION.")) {
+                    // the instruction was delivered after the turn: the hire may report now
+                    finishTheChildren.countDown();
                 }
             });
         } finally {
@@ -294,18 +308,33 @@ class AnInstructionOpensAWorkingTurnTest {
         HiredBrain.Outcome outcome;
         try {
             HireRegistry.shared().planOpened(worker);
-            // the worker's own command runs for six seconds, so its first turn ends long before it and the worker waits
+            // the worker's own command ends when the test lets it, and not after a fixed time: the worker's stand-in agent is a program that starts
+            // first, and on a loaded machine a command of six seconds had ended before the worker waited at all, so no instruction found it waiting
+            Path letTheCommandEnd = dir.resolve("let-the-command-end");
             Files.writeString(dir.resolve("Sleep.java"),
-                "class Sleep { public static void main(String[] a) throws Exception { Thread.sleep(6000); System.out.println(\"the-command-ended\"); } }");
+                "class Sleep { public static void main(String[] a) throws Exception { long until = System.currentTimeMillis() + 50000;"
+                    + " while (!new java.io.File(a[0]).exists() && System.currentTimeMillis() < until) { Thread.sleep(50); }"
+                    + " System.out.println(\"the-command-ended\"); } }");
             Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-            org.jawata.mcp.tools.ShellJobs.shared().start(org.jawata.core.host.HostCommand.of(List.of(java.toString(), dir.resolve("Sleep.java").toString()))
-                .in(dir), "java Sleep.java", worker, Duration.ofSeconds(60));
+            org.jawata.mcp.tools.ShellJobs.shared().start(org.jawata.core.host.HostCommand.of(List.of(java.toString(), dir.resolve("Sleep.java").toString(),
+                letTheCommandEnd.toString())).in(dir), "java Sleep.java", worker, Duration.ofSeconds(60));
             Thread instructing = new Thread(() -> {
                 try {
                     untilWaiting(worker);
                     given.set(HireRegistry.shared().instruct(lead, worker, "use the other class"));
+                    // the command may end once the instruction's turn shows in what the worker's brain streams, or after 20 seconds without it
+                    long until = System.currentTimeMillis() + 20_000;
+                    while (streamed.stream().noneMatch(text -> text.contains("instructed: INSTRUCTION.")) && System.currentTimeMillis() < until) {
+                        Thread.sleep(50);
+                    }
                 } catch (InterruptedException ended) {
                     Thread.currentThread().interrupt();
+                } finally {
+                    try {
+                        Files.writeString(letTheCommandEnd, "end");
+                    } catch (IOException ignored) {
+                        // the command then ends at its own limit of 50 seconds
+                    }
                 }
             });
             instructing.setDaemon(true);
