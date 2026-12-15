@@ -173,6 +173,23 @@ public final class ProjectRecord {
         public static AuditStep checkpoint(String checkpoint) {
             return new AuditStep(Audit.Gate.CHECKPOINT, checkpoint == null ? "" : checkpoint);
         }
+
+        /** What opens the subject of a plan step that is of one phase's own plan; this text is built and read only in this record. */
+        private static final String OF_A_PHASE = "phase:";
+
+        /**
+         * The approval of the plan of the phase of that name: that plan's own spec to plan audit. A phase here is the person's, a slice of
+         * several stages. A blank name is the sprint's plan, {@link #plan()}.
+         */
+        public static AuditStep plan(String phase) {
+            return phase == null || phase.isBlank() ? plan() : new AuditStep(Audit.Gate.SPEC_PLAN, OF_A_PHASE + phase);
+        }
+
+        /** The phase whose own plan this step is of; empty for every other step, the sprint's plan among them. */
+        public Optional<String> phase() {
+            boolean ofAPhase = gate == Audit.Gate.SPEC_PLAN && checkpoint != null && checkpoint.startsWith(OF_A_PHASE);
+            return ofAPhase ? Optional.of(checkpoint.substring(OF_A_PHASE.length())) : Optional.empty();
+        }
     }
 
     /**
@@ -727,6 +744,38 @@ public final class ProjectRecord {
         }
 
         /**
+         * The document a step of the plan's gate audits and approves: the sprint's plan for the sprint's step, the phase's own plan for a
+         * step of that phase. The empty string when the phase is unknown or has no plan of its own, and for a step of another gate.
+         */
+        String planDocument(AuditStep step) {
+            synchronized (ProjectRecord.this) {
+                if (step.gate() != Audit.Gate.SPEC_PLAN) {
+                    return "";
+                }
+                Optional<String> ofPhase = step.phase();
+                if (ofPhase.isEmpty()) {
+                    return documentStep(DocumentStep.PLAN).document();
+                }
+                return phaseNamed(ofPhase.get()).map(Phase::planDocument).orElse("");
+            }
+        }
+
+        /**
+         * Holds the plan of the phase of that name as approved in the version given, at the clock's instant. This is the only place that
+         * approves a phase's plan; the record calls it after the plan's lock answered that nothing holds the approval back.
+         */
+        void approvePhase(String phaseName, String sha256) {
+            synchronized (ProjectRecord.this) {
+                for (int at = 0; at < phases.size(); at++) {
+                    Phase cut = phases.get(at);
+                    if (cut.name().equals(phaseName)) {
+                        phases.set(at, new Phase(cut.name(), cut.planDocument(), new DocumentStepEntry.Signed(sha256, clock.instant())));
+                    }
+                }
+            }
+        }
+
+        /**
          * Adds a stage after the stage {@code after} (the empty string puts it at the end); the stage enters UNMARKED and starts no work. It carries the stage's checkpoint, the plan's advice about a release and the reason
          * it gives for that advice (empty when none).
          */
@@ -1060,8 +1109,12 @@ public final class ProjectRecord {
                 return auditState(step, version).map(state -> switch (step.gate()) {
                     case RAW_SPEC -> "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; hire the spec-auditor with audit="
                         + name + "/spec, or Override… in the view, or /override " + name + " spec";
-                    case SPEC_PLAN -> "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit="
-                        + name + "/plan, or Override… in the view, or /override " + name + " plan";
+                    case SPEC_PLAN -> step.phase().isPresent()
+                        ? "the plan of phase " + step.phase().get() + " of " + name + " cannot be approved: its spec → plan audit is " + state
+                            + "; hire the spec-auditor with audit=" + name + "/plan/" + step.phase().get() + ", or Override… in the view, or /override "
+                            + name + " plan " + step.phase().get()
+                        : "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit="
+                            + name + "/plan, or Override… in the view, or /override " + name + " plan";
                     case CHECKPOINT -> "checkpoint " + step.checkpoint() + " of " + name + " waits for its audit: " + state + "; hire the spec-auditor with audit="
                         + name + "/checkpoint/" + step.checkpoint() + ", or Override… in the view, or /override " + name + " checkpoint " + step.checkpoint();
                 });
@@ -1236,7 +1289,8 @@ public final class ProjectRecord {
             return new Answer(false, locked.get());
         }
         for (Stage stage : held.stages) {
-            if (stage.releaseChoice == null) {
+            // a stage that a phase's own plan holds waits for that plan's approval; the sprint's approval is not its plan's
+            if (stage.releaseChoice == null && held.planOf(stage).phase().isEmpty()) {
                 stage.releaseChoice = new ReleaseChoice(stage.releaseAdvice, clock.instant());
             }
         }
@@ -1244,6 +1298,53 @@ public final class ProjectRecord {
         save();
         recorded("approve_plan", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
         publish("plan of sprint " + sprint + " approved");
+        return new Answer(true, "");
+    }
+
+    /**
+     * Approves the plan of one phase of a sprint, in his meaning of phase: a slice of several stages that carries a plan of its own. A blank
+     * phase is the sprint's plan, as {@link #approvePlan(Channel, String)}. Only HOST. The approval is held by the same lock as the sprint's
+     * plan, asked for this phase's plan ({@link AuditStep#plan(String)}): it is refused with the lock's sentence unless the latest spec to plan
+     * audit of this phase's plan counts, signs off and saw this version, or he overrode it. On approval the plan's release advice becomes his
+     * choice for the stages of this phase that have none yet, and for no other stage.
+     */
+    public synchronized Answer approvePlan(Channel from, String sprint, String phase) {
+        if (phase == null || phase.isBlank()) {
+            return approvePlan(from, sprint);
+        }
+        if (from != Channel.HOST) {
+            return new Answer(false, "approve_plan is his command, given on his channel; the " + from + " channel changes nothing");
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        Optional<Phase> cut = held.phaseNamed(phase);
+        if (cut.isEmpty()) {
+            return new Answer(false, "sprint " + sprint + " has no phase " + phase);
+        }
+        AuditStep step = AuditStep.plan(phase);
+        String document = held.planDocument(step);
+        if (document.isEmpty()) {
+            return new Answer(false, "phase " + phase + " of sprint " + sprint + " has no plan of its own: the sprint's plan holds its stages");
+        }
+        if (bytesOf(document) == null) {
+            return new Answer(false, "the plan of phase " + phase + " of sprint " + sprint + " has no readable document to approve");
+        }
+        String version = shaOfDocument(document);
+        Optional<String> locked = held.lockOn(step, version);
+        if (locked.isPresent()) {
+            return new Answer(false, locked.get());
+        }
+        for (Stage stage : held.stages) {
+            if (stage.releaseChoice == null && stage.phase().equals(phase)) {
+                stage.releaseChoice = new ReleaseChoice(stage.releaseAdvice, clock.instant());
+            }
+        }
+        held.approvePhase(phase, version);
+        save();
+        recorded("approve_plan", PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("phase", phase), from);
+        publish("plan of phase " + phase + " of sprint " + sprint + " approved");
         return new Answer(true, "");
     }
 
@@ -1667,7 +1768,7 @@ public final class ProjectRecord {
             case "release_yes" -> onStage(sprint, stage, held -> held.chooseRelease(from, stage, true));
             case "release_no" -> onStage(sprint, stage, held -> held.chooseRelease(from, stage, false));
             case "remove_stage" -> onStage(sprint, stage, held -> held.removeStage(from, stage));
-            case "approve_plan" -> reasonOf(approvePlan(from, sprint));
+            case "approve_plan" -> reasonOf(approvePlan(from, sprint, arguments.path("phase").asText("")));
             case "close_plan" -> reasonOf(closePlan(from, new PlanId(arguments.path("plan").asText())));
             case "run" -> reasonOf(run(from));
             case "import_sprint" -> reasonOf(importSprint(from, sprint));
@@ -1710,8 +1811,20 @@ public final class ProjectRecord {
                 question = "Override the spec audit of " + sprint + "? It will let the spec sign-off through.";
             }
             case "plan" -> {
-                step = AuditStep.plan();
-                question = "Override the plan audit of " + sprint + "? It will let the plan approval through.";
+                String phase = arguments.path("phase").asText("");
+                if (phase.isBlank()) {
+                    step = AuditStep.plan();
+                    question = "Override the plan audit of " + sprint + "? It will let the plan approval through.";
+                } else {
+                    step = AuditStep.plan(phase);
+                    if (held.get().phaseNamed(phase).isEmpty()) {
+                        return "sprint " + sprint + " has no phase " + phase;
+                    }
+                    if (held.get().planDocument(step).isEmpty()) {
+                        return "phase " + phase + " of sprint " + sprint + " has no plan of its own: the sprint's plan holds its stages";
+                    }
+                    question = "Override the plan audit of phase " + phase + " of " + sprint + "? It will let the approval of that phase's plan through.";
+                }
             }
             case "checkpoint" -> {
                 Optional<Stage> found = held.get().stage(stageId);
@@ -2440,7 +2553,7 @@ public final class ProjectRecord {
     private String versionNow(Sprint held, AuditStep step, Stage carrier) {
         return switch (step.gate()) {
             case RAW_SPEC -> shaOfDocument(held.documentStep(DocumentStep.SPEC).document());
-            case SPEC_PLAN -> shaOfDocument(held.documentStep(DocumentStep.PLAN).document());
+            case SPEC_PLAN -> shaOfDocument(held.planDocument(step));
             case CHECKPOINT -> checkpointVersion(carrier);
         };
     }
