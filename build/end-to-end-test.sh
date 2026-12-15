@@ -1024,12 +1024,30 @@ L6_REFS_AFTER="$(git -C "$WS/l6/remote.git" for-each-ref)"
 case "$L6_ORDER" in *'"stopReason"'*) case "$L6_HIRE" in *HIRE-ID:*) L6_ORDER_OK=1 ;; *) L6_ORDER_OK=0 ;; esac ;; *) L6_ORDER_OK=0 ;; esac   # the typed word was answered and the hire, allowed only while an order is open, started
 if grep -q 'publish-gate-answer:.*"jobId":"' "$L6_LOG" 2>/dev/null; then L6_GATE_STARTED=1; else L6_GATE_STARTED=0; fi
 if grep -q 'shell-wait-answer:.*"exitCode":1' "$L6_LOG" 2>/dev/null; then L6_GATE_RED=1; else L6_GATE_RED=0; fi
-if grep 'publish-release-answer:' "$L6_LOG" 2>/dev/null | grep -q 'NO_RELEASE_WORD.*ENDED'; then L6_REFUSED_ENDED=1; else L6_REFUSED_ENDED=0; fi
+# His ruling of 2026-12-15 (ledger row 28hb-274; until then this line asserted that the red gate ENDED the order, 28i R1.1 D1 measure (f)): a red
+# release gate pushes nothing and LEAVES THE ORDER OPEN. The release after it is refused because no gate is green on the commit (NO_GATE_RUN),
+# not because the order is gone. After the fix the release manager is hired again UNDER THE SAME ORDER, with no new word of his (the hire is
+# allowed only while an order is open), and a green gate ends in the published release.
+if grep 'publish-release-answer:' "$L6_LOG" 2>/dev/null | grep -q 'NO_GATE_RUN'; then L6_REFUSED_NO_GATE=1; else L6_REFUSED_NO_GATE=0; fi
+if grep 'publish-release-answer:' "$L6_LOG" 2>/dev/null | grep -q 'ENDED'; then L6_ORDER_ENDED=1; else L6_ORDER_ENDED=0; fi
 if [ -n "$L6_REFS_BEFORE" ] && [ "$L6_REFS_BEFORE" = "$L6_REFS_AFTER" ]; then L6_SAME=1; else L6_SAME=0; fi
-if [ "$L6_ORDER_OK" = "1" ] && [ "$L6_GATE_STARTED" = "1" ] && [ "$L6_GATE_RED" = "1" ] && [ "$L6_REFUSED_ENDED" = "1" ] && [ "$L6_SAME" = "1" ]; then
-    pass "stage1-red-gate-pushes-nothing a red release gate ended the order, the release after it was refused, and the bare remote's ref list is unchanged"
+# the fix: from a new commit on, the repository's gate is green; no release word is given again
+printf '#!/bin/bash\nexit 0\n' > "$WS/l6/repo/build/release-gate.sh"
+git -C "$WS/l6/repo" add build/release-gate.sh
+L6_FIX_TREE="$(git -C "$WS/l6/repo" write-tree)"
+L6_FIX="$(git -C "$WS/l6/repo" commit-tree "$L6_FIX_TREE" -p HEAD -m e2e-fix-of-the-red-gate)"
+git -C "$WS/l6/repo" update-ref refs/heads/main "$L6_FIX"
+L6_LOG_AFTER="$WS/l6/hire-calls-after-the-fix.log"
+L6_HIRE_AFTER="$(l_hire_release_manager "$WS/l6/repo" v9.9.9 "$L6_LOG_AFTER")"
+L6_REMOTE_AFTER_FIX="$(git -C "$WS/l6/remote.git" log --format=%H main 2>/dev/null)"
+case "$L6_HIRE_AFTER" in *HIRE-ID:*) L6_HIRED_AGAIN=1 ;; *) L6_HIRED_AGAIN=0 ;; esac
+if grep -q 'publish-release-answer:.*"pushed":"' "$L6_LOG_AFTER" 2>/dev/null; then L6_RELEASED=1; else L6_RELEASED=0; fi
+case "$L6_REMOTE_AFTER_FIX" in *"$L6_FIX"*) L6_PUBLISHED=1 ;; *) L6_PUBLISHED=0 ;; esac
+if [ "$L6_ORDER_OK" = "1" ] && [ "$L6_GATE_STARTED" = "1" ] && [ "$L6_GATE_RED" = "1" ] && [ "$L6_REFUSED_NO_GATE" = "1" ] && [ "$L6_ORDER_ENDED" = "0" ] \
+        && [ "$L6_SAME" = "1" ] && [ "$L6_HIRED_AGAIN" = "1" ] && [ "$L6_RELEASED" = "1" ] && [ "$L6_PUBLISHED" = "1" ]; then
+    pass "stage1-red-gate-pushes-nothing a red release gate pushed nothing and left the order open (the release after it was refused NO_GATE_RUN, the bare remote's ref list unchanged), and after the fix the release manager, hired again under the same order, published the commit $L6_FIX"
 else
-    fail "stage1-red-gate-pushes-nothing order-ok=$L6_ORDER_OK gate-started=$L6_GATE_STARTED gate-red=$L6_GATE_RED release-refused-ENDED=$L6_REFUSED_ENDED refs-same=$L6_SAME refs-before: $L6_REFS_BEFORE refs-after: $L6_REFS_AFTER hire: $(printf '%s' "$L6_HIRE" | head -c 1500) calls: $(cut -c1-500 "$L6_LOG" 2>/dev/null | head -c 2500)"
+    fail "stage1-red-gate-pushes-nothing order-ok=$L6_ORDER_OK gate-started=$L6_GATE_STARTED gate-red=$L6_GATE_RED release-refused-NO_GATE_RUN=$L6_REFUSED_NO_GATE order-ended=$L6_ORDER_ENDED refs-same=$L6_SAME hired-again-under-the-same-order=$L6_HIRED_AGAIN released-after-the-fix=$L6_RELEASED remote-has-the-fix=$L6_PUBLISHED refs-before: $L6_REFS_BEFORE refs-after: $L6_REFS_AFTER hire: $(printf '%s' "$L6_HIRE" | head -c 1200) calls: $(cut -c1-500 "$L6_LOG" 2>/dev/null | head -c 2000) hire after the fix: $(printf '%s' "$L6_HIRE_AFTER" | head -c 1200) calls after the fix: $(cut -c1-500 "$L6_LOG_AFTER" 2>/dev/null | head -c 2000)"
 fi
 
 stop_resident
