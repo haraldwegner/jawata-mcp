@@ -325,6 +325,7 @@ public class HireTool extends NeutralTool {
             "properties", Map.of(
                 "checkpoint", Map.of("type", "string", "description", "The checkpoint, for gate CHECKPOINT only."),
                 "gate", Map.of("type", "string", "description", "RAW_SPEC, SPEC_PLAN or CHECKPOINT."),
+                "phase", Map.of("type", "string", "description", "With gate SPEC_PLAN only: the phase of the sprint whose own plan is audited; without it the sprint's plan."),
                 "sprint", Map.of("type", "string", "description", "The sprint the audit is of."))));
         // seat, task, brief and workingDirectory are required of a hire too, and it refuses each one missing by name; only steps is listed here
         return Map.of(
@@ -374,7 +375,14 @@ public class HireTool extends NeutralTool {
         if (atCheckpoint && checkpoint.isBlank()) {
             throw new IllegalArgumentException("audit gate CHECKPOINT needs its checkpoint: name it, for example {\"checkpoint\":\"C1\"}");
         }
-        return new org.jawata.mcp.learn.AuditOrder(sprint, gate, atCheckpoint ? checkpoint : "");
+        String phase = audit.path("phase").asText("");
+        if (!phase.isBlank() && gate != org.jawata.mcp.learn.Audit.Gate.SPEC_PLAN) {
+            throw new IllegalArgumentException("audit names the phase '" + phase + "' with gate " + gate
+                + ": only the plan of a phase is audited, so a phase goes with gate SPEC_PLAN");
+        }
+        // the subject of a plan audit of one phase is built by the record's own key, never taken from the checkpoint argument
+        String subject = atCheckpoint ? checkpoint : org.jawata.mcp.learn.ProjectRecord.AuditStep.plan(phase).checkpoint();
+        return new org.jawata.mcp.learn.AuditOrder(sprint, gate, phase.isBlank() && !atCheckpoint ? "" : subject);
     }
 
     /**

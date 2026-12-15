@@ -1432,7 +1432,7 @@ public final class ProjectRecord {
         int round = held.nextRound(gate, checkpoint);
         String id = auditId(gate, checkpoint, round);
         String baselineSha = order.composed() ? order.baselineSha() : baselineShaOf(held, gate);
-        String auditedSha = order.composed() ? order.auditedSha() : auditedShaOf(held, gate);
+        String auditedSha = order.composed() ? order.auditedSha() : auditedShaOf(held, new AuditStep(gate, checkpoint));
         held.recordAudit(new Audit(id, gate, checkpoint, round, Audit.Verdict.readFrom(answer), baselineSha, auditedSha,
             clock.instant(), new Audit.Hired(hireId)));
         changed();
@@ -1441,7 +1441,8 @@ public final class ProjectRecord {
     }
 
     private String auditId(Audit.Gate gate, String checkpoint, int round) {
-        return (gate == Audit.Gate.CHECKPOINT ? gate.name() + ":" + checkpoint : gate.name()) + "#" + round;
+        // a checkpoint's name, or the subject of one phase's plan, is part of the id, so two audits of one sprint never share one
+        return (gate == Audit.Gate.CHECKPOINT || !checkpoint.isEmpty() ? gate.name() + ":" + checkpoint : gate.name()) + "#" + round;
     }
 
     /** The SHA-256 of the document an audit of that gate is measured against: the raw document (else the brainstorm) or the spec; empty for a checkpoint. */
@@ -1465,6 +1466,29 @@ public final class ProjectRecord {
     }
 
     /**
+     * The SHA-256 of the document an audit of that step audits: as {@link #auditedShaOf(Sprint, Audit.Gate)}, and for the plan of one phase that
+     * phase's own plan, so that an audit of a phase's plan is never stamped with the version of the sprint's plan.
+     */
+    private static String auditedShaOf(Sprint held, AuditStep step) {
+        return step.phase().isPresent() ? shaOfDocument(held.planDocument(step)) : auditedShaOf(held, step.gate());
+    }
+
+    /**
+     * Why no audit can be of the plan the step names, for a step of one phase's plan: the sprint has no phase of that name, or the phase has no
+     * plan of its own. Null for every other step and when nothing refuses. Both doors of an audit ask it, the hire's order and the file.
+     */
+    private static String phasePlanRefusal(Sprint held, AuditStep step) {
+        if (step.phase().isEmpty()) {
+            return null;
+        }
+        String phase = step.phase().get();
+        if (held.phaseNamed(phase).isEmpty()) {
+            return "sprint " + held.name() + " has no phase " + phase;
+        }
+        return held.planDocument(step).isEmpty() ? "phase " + phase + " of sprint " + held.name() + " has no plan of its own: the sprint's plan holds its stages" : null;
+    }
+
+    /**
      * The audit an imported file makes: the verdict is read from the file's text, the source is the file with the SHA-256 of its bytes and no sign-off
      * yet; a round of 0 or less takes the next round of the gate and checkpoint.
      */
@@ -1481,7 +1505,7 @@ public final class ProjectRecord {
      */
     private String importedAuditedShaOf(Sprint held, Audit.Gate gate, String checkpoint) {
         Stage carrier = gate == Audit.Gate.CHECKPOINT ? checkpointStage(held, checkpoint) : null;
-        return carrier == null ? auditedShaOf(held, gate) : checkpointVersion(carrier);
+        return carrier == null ? auditedShaOf(held, new AuditStep(gate, checkpoint == null ? "" : checkpoint)) : checkpointVersion(carrier);
     }
 
     /** The bytes of the file, or null when it does not exist or cannot be read. */
@@ -1699,6 +1723,10 @@ public final class ProjectRecord {
         if (fileRefusal != null) {
             return new Answer(false, fileRefusal);
         }
+        String ofAPhase = phasePlanRefusal(held, new AuditStep(gate, checkpoint == null ? "" : checkpoint));
+        if (ofAPhase != null) {
+            return new Answer(false, ofAPhase);
+        }
         Audit added = importedAudit(held, gate, checkpoint, file, bytesOf(file), round);
         held.recordAudit(added);
         ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("gate", gate.name())
@@ -1777,7 +1805,14 @@ public final class ProjectRecord {
             case "add_audit_from_file" -> {
                 String gateName = arguments.path("gate").asText();
                 Audit.Gate gate = gateNamed(gateName);
-                yield gate == null ? "no gate " + gateName : reasonOf(addAuditFromFile(from, sprint, gate, arguments.path("checkpoint").asText(),
+                String ofPhase = arguments.path("phase").asText("");
+                if (gate != null && gate != Audit.Gate.SPEC_PLAN && !ofPhase.isBlank()) {
+                    // a phase given with another gate is refused and never dropped: the audit would be written under a subject he did not name
+                    yield "add_audit_from_file names the phase " + ofPhase + " with gate " + gate
+                        + ": only the plan of a phase is audited, so a phase goes with gate SPEC_PLAN";
+                }
+                String subject = ofPhase.isBlank() ? arguments.path("checkpoint").asText() : AuditStep.plan(ofPhase).checkpoint();
+                yield gate == null ? "no gate " + gateName : reasonOf(addAuditFromFile(from, sprint, gate, subject,
                     arguments.path("file").asText(), arguments.path("round").asInt(0)));
             }
             case "override" -> overrideRoute(from, sprint, arguments);
@@ -2409,8 +2444,13 @@ public final class ProjectRecord {
         if (gate == Audit.Gate.RAW_SPEC && shaOfDocument(held.documentStep(DocumentStep.SPEC).document()).isEmpty()) {
             return "the spec of " + name + " has no document to audit";
         }
-        if (gate == Audit.Gate.SPEC_PLAN && shaOfDocument(held.documentStep(DocumentStep.PLAN).document()).isEmpty()) {
-            return "the plan of " + name + " has no document to audit";
+        AuditStep step = new AuditStep(gate, asked.checkpoint() == null ? "" : asked.checkpoint());
+        String ofAPhase = phasePlanRefusal(held, step);
+        if (ofAPhase != null) {
+            return ofAPhase;
+        }
+        if (gate == Audit.Gate.SPEC_PLAN && shaOfDocument(held.planDocument(step)).isEmpty()) {
+            return "the plan of " + step.phase().map(phase -> "phase " + phase + " of ").orElse("") + name + " has no document to audit";
         }
         if (gate == Audit.Gate.CHECKPOINT && checkpointStage(held, asked.checkpoint()) == null) {
             return name + " has no stage with checkpoint " + (asked.checkpoint() == null ? "" : asked.checkpoint());
@@ -2434,8 +2474,11 @@ public final class ProjectRecord {
         }
         DocumentStepEntry.Signed signed = held.documentStep(DocumentStep.SPEC).signed();
         if (gate == Audit.Gate.SPEC_PLAN) {
-            String plan = held.documentStep(DocumentStep.PLAN).document();
-            return new AuditOrder(name, gate, "", spec, signed.sha256(), signed.at(), plan, shaOfDocument(plan), true);
+            // the sprint's plan, or the plan of the one phase the order names: the order keeps that subject, so the audit row is written under it
+            AuditStep step = new AuditStep(gate, asked.checkpoint() == null ? "" : asked.checkpoint());
+            String subject = step.phase().isPresent() ? step.checkpoint() : "";
+            String plan = held.planDocument(step.phase().isPresent() ? step : AuditStep.plan());
+            return new AuditOrder(name, gate, subject, spec, signed.sha256(), signed.at(), plan, shaOfDocument(plan), true);
         }
         Stage carrier = checkpointStage(held, asked.checkpoint());
         return new AuditOrder(name, gate, asked.checkpoint(), spec, signed.sha256(), signed.at(), String.join(", ", carrier.repositories()),

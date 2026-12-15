@@ -220,7 +220,7 @@ class HireToolAuditRecordTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    @DisplayName("T8: the published input schema names audit, an object with the string properties checkpoint, gate and sprint, and audit is not required")
+    @DisplayName("T8: the published input schema names audit, an object with the string properties checkpoint, gate, phase and sprint, and audit is not required")
     void theSchemaNamesAudit() {
         Map<String, Object> schema = toolOf(new ArrayList<>(), "", chat -> null).getInputSchema();
         Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
@@ -231,8 +231,9 @@ class HireToolAuditRecordTest {
         assertAll(
             () -> assertEquals("object", audit.get("type")),
             () -> assertNotNull(inner, "audit names no properties"),
-            () -> assertEquals(java.util.Set.of("checkpoint", "gate", "sprint"), inner == null ? java.util.Set.of() : inner.keySet()),
+            () -> assertEquals(java.util.Set.of("checkpoint", "gate", "phase", "sprint"), inner == null ? java.util.Set.of() : inner.keySet()),
             () -> assertEquals("string", inner == null ? null : ((Map<String, Object>) inner.get("checkpoint")).get("type")),
+            () -> assertEquals("string", inner == null ? null : ((Map<String, Object>) inner.get("phase")).get("type")),
             () -> assertEquals("string", inner == null ? null : ((Map<String, Object>) inner.get("gate")).get("type")),
             () -> assertEquals("string", inner == null ? null : ((Map<String, Object>) inner.get("sprint")).get("type")),
             () -> assertFalse(((List<String>) schema.get("required")).contains("audit"), "audit is required"));
@@ -272,6 +273,50 @@ class HireToolAuditRecordTest {
     @DisplayName("T6d: an audit with gate CHECKPOINT and a blank checkpoint is refused the same way")
     void aCheckpointGateWithABlankCheckpointIsRefused() throws Exception {
         assertRefusedForAudit(hired("spec-auditor", SIGN_OFF, auditOf("28k", "CHECKPOINT", " "), chat -> freshRecord()), "checkpoint");
+    }
+
+    @Test
+    @DisplayName("T6f: an audit that names a phase with a gate other than SPEC_PLAN is refused the same way")
+    void aPhaseWithAnotherGateIsRefused() throws Exception {
+        assertRefusedForAudit(hired("spec-auditor", SIGN_OFF, auditOf("28k", "RAW_SPEC", null).put("phase", "2e"), chat -> freshRecord()), "phase");
+    }
+
+    @Test
+    @DisplayName("T6g: a spec-auditor hire for the plan of a phase the sprint does not have is refused with the record's sentence, and no brain starts")
+    void aPhaseTheSprintDoesNotHaveRefusesTheHire() throws Exception {
+        Held held = sprintRecord();
+        cutCheckpoints(held);
+
+        Hired1 hired = hired("spec-auditor", SIGN_OFF, auditOf("28k", "SPEC_PLAN", null).put("phase", "9z"), chat -> held.record());
+
+        assertAll(saidBy(hired),
+            () -> assertFalse(hired.answer().isSuccess(), "the hire was not refused"),
+            () -> assertTrue(saidBy(hired).contains("sprint 28k has no phase 9z"), saidBy(hired)),
+            () -> assertEquals(0, hired.brainsStarted(), "a brain was started for a refused hire"),
+            () -> assertTrue(held.sprint().audits().stream().noneMatch(audit -> audit.gate() == Gate.SPEC_PLAN), "an audit was written"));
+    }
+
+    @Test
+    @DisplayName("T3p: gate SPEC_PLAN with phase 2e leaves round 1 of that phase's plan, stamped with the phase's own plan document, a second such hire round 2, and a hire for the sprint's plan its own round 1")
+    void eachPhasesPlanCountsItsOwnRounds() throws Exception {
+        Held held = sprintRecord();
+        cutCheckpoints(held);
+        Path phasePlan = Files.writeString(plansFolder.resolve("plan-2e.md"), "the plan of phase 2e");
+        assertTrue(held.sprint().addPhase("2e", phasePlan.toString()), "the fixture cuts phase 2e");
+        AuditOrder ofThePhase = held.record().auditOrder(new AuditOrder("28k", Gate.SPEC_PLAN, "phase:2e")).order();
+        Function<String, ProjectRecord> records = chat -> held.record();
+
+        hired("spec-auditor", SIGN_OFF, auditOf("28k", "SPEC_PLAN", null).put("phase", "2e"), records);
+        hired("spec-auditor", SIGN_OFF, auditOf("28k", "SPEC_PLAN", null).put("phase", "2e"), records);
+        hired("spec-auditor", SIGN_OFF, auditOf("28k", "SPEC_PLAN", null), records);
+
+        List<Audit> ofThePlanGate = held.sprint().audits().stream().filter(audit -> audit.gate() == Gate.SPEC_PLAN).toList();
+        assertAll(
+            () -> assertEquals(List.of("phase:2e:1", "phase:2e:2", ":1"), ofThePlanGate.stream().map(audit -> audit.checkpoint() + ":" + audit.round()).toList()),
+            () -> assertEquals(phasePlan.toString(), ofThePhase.auditedPath(), "the CONTROL: the record composes the phase's own plan"),
+            () -> assertEquals(ofThePhase.auditedSha(), ofThePlanGate.get(0).auditedSha()),
+            () -> assertFalse(ofThePlanGate.get(0).auditedSha().isEmpty(), "the CONTROL: the version of the phase's plan is empty"),
+            () -> assertFalse(ofThePlanGate.get(0).auditedSha().equals(ofThePlanGate.get(2).auditedSha()), "the phase's audit and the sprint's saw the same version"));
     }
 
     @Test
