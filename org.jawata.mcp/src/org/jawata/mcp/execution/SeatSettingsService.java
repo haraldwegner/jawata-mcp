@@ -236,8 +236,7 @@ public final class SeatSettingsService implements SeatSettings {
         // 2e W20c (row 28hb-100): the test goes the way a hire goes, through the agent program the registry names for the brain, because that
         // program and the command line read a model's short value each in their own way; only a brain the registry names no program for is
         // still tested on its command line
-        BrainRoster.Probe run = AcpBrainSession.programFor(settings.get(Hirer.BRAINS_SETTING).orElse(""), brain)
-            .map(program -> TimedProbe.modelTest(program, brain, model))
+        BrainRoster.Probe run = AcpBrainSession.modelTestIn(settings.get(Hirer.BRAINS_SETTING).orElse(""), brain, model)
             .orElseGet(() -> BrainRoster.onThisMachine().probe(brain, commandLineModel(brain, model)));
         // 2b_0 S6: a run on another model than the chosen one is not a passed test of the seat
         Optional<String> other = modelMismatch(model, commandLineModel(brain, model), run.modelsUsed());

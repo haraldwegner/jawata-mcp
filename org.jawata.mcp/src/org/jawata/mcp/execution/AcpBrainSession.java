@@ -199,6 +199,15 @@ public final class AcpBrainSession {
         return folder;
     }
 
+    /**
+     * The test of the model a seat names, through the program the registry names for the brain (28h-bugfixes 2e W20c): the engine's own
+     * question about a brain, not a hire. Nothing when the registry names no program for the brain, and the caller then has no agent session
+     * to ask. The registry is read here, with the other questions about a brain's program, and by no caller of its own.
+     */
+    static Optional<BrainRoster.Probe> modelTestIn(String registry, String brain, String model) {
+        return programFor(registry, brain).map(program -> TimedProbe.modelTest(program, brain, model));
+    }
+
     /** Times a prompt through the program the registry names for a brain (28h z93): the engine's own question about a brain, not a hire. */
     static java.util.List<java.util.Map<String, Object>> timedRunsIn(String brain, String model, String prompt,
             int repeat, boolean keepRunning, String registry) {
