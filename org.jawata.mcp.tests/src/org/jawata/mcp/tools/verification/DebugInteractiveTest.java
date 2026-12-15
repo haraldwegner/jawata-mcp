@@ -619,7 +619,7 @@ class DebugInteractiveTest {
         ExecutorService waiter = Executors.newSingleThreadExecutor();
         try {
             ObjectNode waitArgs = onSession("wait");
-            waitArgs.put("timeoutMillis", 10_000);      // nothing is armed: it WILL block
+            waitArgs.put("timeoutMillis", 30_000);      // nothing is armed: it WILL block, far longer than the three calls below need
             Future<ToolResponse> blocked = waiter.submit(() -> tool.execute(waitArgs));
 
             Thread.sleep(300);                          // let it get into the wait
@@ -627,15 +627,26 @@ class DebugInteractiveTest {
 
             long start = System.currentTimeMillis();
             assertTrue(tool.execute(onSession("status")).isSuccess());
+            long afterStatus = System.currentTimeMillis();
             assertTrue(tool.execute(onSession("breakpoint_list")).isSuccess());
+            long afterList = System.currentTimeMillis();
             assertTrue(tool.execute(onSession("threads")).isSuccess());
             long elapsed = System.currentTimeMillis() - start;
+            String each = "status " + (afterStatus - start) + "ms, breakpoint_list " + (afterList - afterStatus) + "ms, threads "
+                + (start + elapsed - afterList) + "ms";
 
-            assertTrue(elapsed < 3_000,
-                "other actions must answer WHILE a wait is blocking; took " + elapsed + "ms");
-            assertFalse(blocked.isDone(), "and the wait is still waiting, undisturbed");
+            // THE CLAIM IS "WHILE THE WAIT BLOCKS", AND IT IS JUDGED AGAINST THE WAIT, NOT AGAINST A STOPWATCH (release gate of 4.6.41,
+            // 2026-12-15). This asserted "under 3 seconds" with a wait of 10: in one whole-suite pass of about six the three calls took
+            // 3,861 ms, on a machine where neighbouring tests were starting JVMs, and the gate went red although the calls had answered
+            // 5.8 seconds before the wait ended. The wait holds nothing the other calls need (DebugController#awaitHit polls a queue), and
+            // `threads` asks the target for every thread over its debug connection, which is as slow as the machine is busy. A call
+            // that the wait held back would answer only when the wait ends, after 30 seconds; so "answered within 20" is the claim with
+            // ten seconds to spare on either side, and the wait must still be blocking when they have answered.
+            assertTrue(elapsed < 20_000,
+                "other actions must answer WHILE a wait is blocking; took " + elapsed + "ms of a 30,000 ms wait (" + each + ")");
+            assertFalse(blocked.isDone(), "and the wait is still waiting, undisturbed, after " + elapsed + "ms (" + each + ")");
 
-            ToolResponse timedOut = blocked.get(20, TimeUnit.SECONDS);
+            ToolResponse timedOut = blocked.get(45, TimeUnit.SECONDS);
             assertTrue(timedOut.isSuccess());
             assertEquals(Boolean.FALSE, data(timedOut).get("hit"), "nothing was armed");
         } finally {
