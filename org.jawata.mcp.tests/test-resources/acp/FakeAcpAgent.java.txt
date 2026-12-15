@@ -644,7 +644,14 @@ public class FakeAcpAgent {
             // that carries the rest of the list, so pm > chief-engineer > developer hire each other; an empty list is the last of the chain, which
             // only answers. The hire call's own answer is streamed as the tool call's output, as an agent's adapter streams it.
             Matcher chain = Pattern.compile("CHAINHIRE\\[([^\\]|]*)\\|([^\\]|]*)\\|([^\\]|]*)\\]").matcher(text);
-            if (!chain.find() || chain.group(1).isBlank()) {
+            boolean marked = chain.find();
+            // The seat file and the folder the marker names are written into JSON below, some of them inside a JSON string of their own. With
+            // forward slashes, which Windows reads as the same path, none of these places needs an escape. With the backslashes of a Windows
+            // path the hire calls were no JSON, the engine refused them, and no chief engineer was hired (CI run 49524629162, the chain's first
+            // run on Windows).
+            String seatFileOfChain = marked ? chain.group(2).replace('\\', '/') : "";
+            String folderOfChain = marked ? chain.group(3).replace('\\', '/') : "";
+            if (!marked || chain.group(1).isBlank()) {
                 // 2e W5: every hire of the chain says what its session was started without, so the harness reads it for each of the three; the
                 // last of the chain says it here, a lead in the turn that reads its hire's report, which is the answer the engine keeps of it
                 // 2e W8: where the harness names a type (FAKE_ACP_CHAIN_READ), the last of the chain asks the engine for that whole type's
@@ -661,7 +668,7 @@ public class FakeAcpAgent {
                 // of it, and it asks a compiler tool one more question. What the engine kept of these is read from the hire's record.
                 String reads = System.getenv("FAKE_ACP_CHAIN_READS");
                 if (reads != null && asked != null) {
-                    String[] both = reads.split("\\|");
+                    String[] both = reads.replace('\\', '/').split("\\|");
                     callEngine(session, "files", "{\"action\":\"read\",\"path\":\"" + both[0] + "\"}");
                     callEngine(session, "files", "{\"action\":\"read\",\"path\":\"" + both[0] + "\",\"offset\":0,\"limit\":1}");
                     callEngine(session, "files", "{\"action\":\"read\",\"path\":\"" + both[1] + "\"}");
@@ -672,7 +679,7 @@ public class FakeAcpAgent {
                 // shell tool, as a worker starts a build, and ends its turn; the engine gives it the command's end as its next turn
                 if (text.contains("CHAINJOB")) {
                     String java = ProcessHandle.current().info().command().orElse("java").replace("\\", "\\\\");
-                    String started = callEngine(session, "shell", "{\"command\":\"\\\"" + java + "\\\" -version\",\"folder\":\"" + chain.group(3)
+                    String started = callEngine(session, "shell", "{\"command\":\"\\\"" + java + "\\\" -version\",\"folder\":\"" + folderOfChain
                         + "\",\"background\":true}");
                     read += " CHAIN-JOB[" + (started.contains("jobId") ? "started" : "not started") + "]";
                 }
@@ -680,7 +687,7 @@ public class FakeAcpAgent {
                 // hired in, with its own editor, as a call the engine sees (named Edit, with the file's path). The call's kind is "other",
                 // so the engine does not take it for an edit after which it asks the hire's check while the hire still works.
                 if (text.contains("CHAINWRITE")) {
-                    String own = chain.group(3) + "/leaf-own.md";
+                    String own = folderOfChain + "/leaf-own.md";
                     Files.writeString(Path.of(own), "written by the last of the chain\n");
                     send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
                         + "\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"lw1\",\"title\":\"Edit\",\"kind\":\"other\",\"status\":\"pending\",\"rawInput\":{}}}}");
@@ -698,12 +705,12 @@ public class FakeAcpAgent {
                 chunk(session, leafAnswers.get(session));
             } else {
                 chained.add(session);
-                chainPlaces.put(session, new String[] {chain.group(2), chain.group(3)});
+                chainPlaces.put(session, new String[] {seatFileOfChain, folderOfChain});
                 String[] seats = chain.group(1).split(",");
                 String rest = String.join(",", Arrays.copyOfRange(seats, 1, seats.length));
                 boolean worker = Set.of("developer", "senior-developer", "tester", "javadoc-writer", "test-writer").contains(seats[0]);
                 // 2e W12: where the harness says so (FAKE_ACP_CHAIN_JOB), the last of the chain is told to start a command in the background
-                String brief = "CHAINHIRE[" + rest + "|" + chain.group(2) + "|" + chain.group(3) + "]"
+                String brief = "CHAINHIRE[" + rest + "|" + seatFileOfChain + "|" + folderOfChain + "]"
                     + (rest.isEmpty() && System.getenv("FAKE_ACP_CHAIN_JOB") != null ? " CHAINJOB" : "")
                     + (worker ? "\\n\\nINSTRUCTION 1\\nBUILD: the last answer of the chain\\nTESTS: none; the stand-in writes nothing\\n" : "");
                 // 2e W14: where the harness says so (FAKE_ACP_CHAIN_BAD_BRIEFS), the lead that hires the last of the chain first tries three
@@ -711,13 +718,13 @@ public class FakeAcpAgent {
                 // test command that is no row of the folder's command table. What the engine answered each is kept and said again in the
                 // turn that reads a report, which is the answer the engine keeps of a lead.
                 if (worker && rest.isEmpty() && System.getenv("FAKE_ACP_CHAIN_BAD_BRIEFS") != null) {
-                    String folder = chain.group(3);
-                    badBriefs.put(session, "file=" + badBrief(session, seats[0], chain.group(2), folder, "no-such-file.txt",
+                    String folder = folderOfChain;
+                    badBriefs.put(session, "file=" + badBrief(session, seats[0], seatFileOfChain, folder, "no-such-file.txt",
                             "INSTRUCTION 1\\nTOOL: Edit\\nARGUMENTS: {\\\"file_path\\\": \\\"" + folder + "/no-such-file.txt\\\", \\\"old_string\\\": \\\"a\\\", \\\"new_string\\\": \\\"b\\\"}\\n")
-                        + " member=" + badBrief(session, seats[0], chain.group(2), folder, "noSuchMember",
+                        + " member=" + badBrief(session, seats[0], seatFileOfChain, folder, "noSuchMember",
                             "INSTRUCTION 1\\nTOOL: rename_symbol\\nARGUMENTS: {\\\"symbol\\\": \\\"" + System.getenv("FAKE_ACP_CHAIN_BAD_BRIEFS")
                             + "#noSuchMember\\\", \\\"newName\\\": \\\"renamed\\\"}\\n")
-                        + " command=" + badBrief(session, seats[0], chain.group(2), folder, "mvn test",
+                        + " command=" + badBrief(session, seats[0], seatFileOfChain, folder, "mvn test",
                             "INSTRUCTION 1\\nTOOL: shell\\nARGUMENTS: {\\\"command\\\": \\\"mvn test\\\", \\\"folder\\\": \\\"" + folder + "\\\"}\\n"));
                 }
                 // 2e W18: where the harness names a seat (FAKE_ACP_CHAIN_FAILS), the lead that hires the last of the chain first hires one
@@ -725,13 +732,13 @@ public class FakeAcpAgent {
                 // provider refused (FAILERROR). Its report comes to this lead like any other.
                 String fails = System.getenv("FAKE_ACP_CHAIN_FAILS");
                 if (worker && rest.isEmpty() && fails != null) {
-                    callEngine(session, "hire", "{\"seat\":\"" + fails + "\",\"seatFile\":\"" + chain.group(2)
+                    callEngine(session, "hire", "{\"seat\":\"" + fails + "\",\"seatFile\":\"" + seatFileOfChain
                         + "\",\"task\":\"a worker whose program fails\",\"brief\":\"FAILERROR\\n\\nINSTRUCTION 1\\nBUILD: nothing; the program fails\\n"
-                        + "TESTS: none; the stand-in writes nothing\\n\",\"workingDirectory\":\"" + chain.group(3)
+                        + "TESTS: none; the stand-in writes nothing\\n\",\"workingDirectory\":\"" + folderOfChain
                         + "\",\"fresh\":true,\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}");
                 }
-                String arguments = "{\"seat\":\"" + seats[0] + "\",\"seatFile\":\"" + chain.group(2) + "\",\"task\":\"chain step " + seats[0]
-                    + "\",\"brief\":\"" + brief + "\",\"workingDirectory\":\"" + chain.group(3)
+                String arguments = "{\"seat\":\"" + seats[0] + "\",\"seatFile\":\"" + seatFileOfChain + "\",\"task\":\"chain step " + seats[0]
+                    + "\",\"brief\":\"" + brief + "\",\"workingDirectory\":\"" + folderOfChain
                     + "\",\"steps\":[{\"tool\":\"compile_workspace\",\"arguments\":{}}]}";
                 send("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"" + session
                     + "\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c1\",\"title\":\"mcp__jawata__hire\",\"kind\":\"other\",\"status\":\"pending\",\"rawInput\":"

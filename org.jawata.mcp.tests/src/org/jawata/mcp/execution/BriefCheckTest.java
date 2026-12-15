@@ -44,9 +44,14 @@ class BriefCheckTest {
         }
     }
 
-    /** One instruction block as a lead writes it. */
+    /**
+     * One instruction block as a lead writes it. The arguments are JSON, and the cases put this machine's own paths into them: on Windows such
+     * a path holds backslashes, which JSON reads as the start of an escape, so the arguments were no JSON there, the check skipped the
+     * instruction, and four cases found nothing (the first Windows run of this class, CI run 49524629162). A path is therefore written with
+     * forward slashes, which every system reads as the same path.
+     */
     private static String instruction(int number, String tool, String arguments) {
-        return "INSTRUCTION " + number + "\nTOOL: " + tool + "\nARGUMENTS: " + arguments + "\n\n";
+        return "INSTRUCTION " + number + "\nTOOL: " + tool + "\nARGUMENTS: " + arguments.replace('\\', '/') + "\n\n";
     }
 
     /** The check over a brief, with rename_symbol and extract as the engine tools that change code, and one full name the compiler does not find. */

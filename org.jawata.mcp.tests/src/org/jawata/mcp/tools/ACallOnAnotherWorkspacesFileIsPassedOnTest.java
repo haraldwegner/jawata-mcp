@@ -40,8 +40,15 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /**
+     * The top of this machine's file system, written with forward slashes: {@code /} on Linux and macOS, {@code C:/} or another drive on
+     * Windows. The paths of this test start with it, so that each is a full path on the system the test runs on: the engine passes a call on
+     * only for a full path, and {@code /work/...} is none on Windows, where all three cases asked no sibling (CI run 49524629162).
+     */
+    private static final String TOP = java.nio.file.Path.of("").toAbsolutePath().getRoot().toString().replace('\\', '/');
+
     /** A file of the project the sibling {@code patterns} holds. */
-    private static final String THEIR_FILE = "/work/java-design-patterns/singleton/src/main/java/com/iluwatar/singleton/IvoryTower.java";
+    private static final String THEIR_FILE = TOP + "work/java-design-patterns/singleton/src/main/java/com/iluwatar/singleton/IvoryTower.java";
 
     private final List<HttpServer> servers = new ArrayList<>();
     /** What each stand-in was asked, in order: "workspace tool peek-header". */
@@ -81,7 +88,7 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
             });
         }
         List<SiblingRegistry.Sibling> siblings = new ArrayList<>();
-        for (String[] sibling : new String[][] {{"orb-strategy", "/work/ORB"}, {"patterns", "/work/java-design-patterns"}}) {
+        for (String[] sibling : new String[][] {{"orb-strategy", TOP + "work/ORB"}, {"patterns", TOP + "work/java-design-patterns"}}) {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/mcp", exchange -> {
                 String tool = JSON.readTree(exchange.getRequestBody()).path("params").path("name").asText();
@@ -146,7 +153,7 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
         List<String> askedWhileServingASibling = List.copyOf(asked);
         SiblingPeek.servingAPeek(false);
 
-        JsonNode heldByNobody = JSON.valueToTree(registry.callTool("inspect", JSON.createObjectNode().put("filePath", "/work/elsewhere/A.java")));
+        JsonNode heldByNobody = JSON.valueToTree(registry.callTool("inspect", JSON.createObjectNode().put("filePath", TOP + "work/elsewhere/A.java")));
 
         assertAll(
             () -> assertEquals("NOT_A_JAVA_PROJECT", fromASibling.path("error").path("code").asText(), "a call from a sibling was passed on: " + fromASibling),
