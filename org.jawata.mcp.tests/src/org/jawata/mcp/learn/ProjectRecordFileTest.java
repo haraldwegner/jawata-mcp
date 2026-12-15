@@ -194,7 +194,7 @@ class ProjectRecordFileTest {
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
-        com.fasterxml.jackson.databind.JsonNode stored = new ObjectMapper().readTree(Files.readAllBytes(file)).path("givenOrders").get(0);
+        com.fasterxml.jackson.databind.JsonNode stored = new ObjectMapper().readTree(Files.readAllBytes(file)).path("orders").get(0).path("release");
         org.junit.jupiter.api.Assertions.assertAll(
             () -> assertTrue(opened && used, "CONTROL: the order was not opened and used"),
             () -> org.junit.jupiter.api.Assertions.assertNotNull(usedAt, "using the order stamped no usedAt"),
@@ -212,7 +212,7 @@ class ProjectRecordFileTest {
         boolean used = record.useReleaseOrder();
         ObjectMapper json = new ObjectMapper();
         com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
-        ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("givenOrders").get(0)).remove("usedAt");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("orders").get(0).path("release")).remove("usedAt");
         Files.write(file, json.writeValueAsBytes(root));
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
@@ -236,8 +236,8 @@ class ProjectRecordFileTest {
 
         ObjectMapper json = new ObjectMapper();
         com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(Files.readAllBytes(file));
-        for (com.fasterxml.jackson.databind.JsonNode order : root.path("givenOrders")) {
-            ((com.fasterxml.jackson.databind.node.ObjectNode) order).remove("gateGreenAt");
+        for (com.fasterxml.jackson.databind.JsonNode order : root.path("orders")) {
+            ((com.fasterxml.jackson.databind.node.ObjectNode) order.path("release")).remove("gateGreenAt");
         }
         Path withoutTheKey = folder.resolve("without-the-key.json");
         Files.write(withoutTheKey, json.writeValueAsBytes(root));

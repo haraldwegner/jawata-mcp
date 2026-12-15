@@ -286,23 +286,29 @@ public class PlanRecordFile {
                 stored.put("hash", entry.hash());
             }
         }
-        List<ReleaseOrder> given = shaped.givenOrders();
+        // every order under the one key orders (28i R1.1 E5a): the envelope's keys, and for an order to release its detail under release;
+        // what the envelope takes from the release order (subject, given, how, state) is written once, in the envelope
+        List<Order> given = shaped.orders();
         if (!given.isEmpty()) {
-            ArrayNode orders = shape.putArray("givenOrders");
-            for (ReleaseOrder order : given) {
-                ObjectNode storedOrder = orders.addObject().put("sprint", order.sprint()).put("stage", order.stage()).put("releaseStage", order.releaseStage())
-                    .put("given", order.given().toString()).put("how", order.how().name()).put("state", order.state().name())
-                    .put("gateGreenAt", order.gateGreenAt());
-                if (order.usedAt() != null) {
-                    storedOrder.put("usedAt", order.usedAt().toString());
-                }
-                if (!order.published().isEmpty()) {
-                    ArrayNode done = storedOrder.putArray("published");
-                    order.published().forEach(done::add);
-                }
-                if (!order.gateGreen().isEmpty()) {
-                    ObjectNode green = storedOrder.putObject("gateGreen");
-                    order.gateGreen().forEach(green::put);
+            ArrayNode orders = shape.putArray("orders");
+            for (Order order : given) {
+                ObjectNode storedOrder = orders.addObject().put("id", order.id()).put("kind", order.kind().name()).put("subject", order.subject())
+                    .put("given", order.given().toString()).put("how", order.how().name()).put("state", order.state().name());
+                ReleaseOrder release = order.release();
+                if (release != null) {
+                    ObjectNode detail = storedOrder.putObject("release").put("sprint", release.sprint()).put("stage", release.stage())
+                        .put("gateGreenAt", release.gateGreenAt());
+                    if (release.usedAt() != null) {
+                        detail.put("usedAt", release.usedAt().toString());
+                    }
+                    if (!release.published().isEmpty()) {
+                        ArrayNode done = detail.putArray("published");
+                        release.published().forEach(done::add);
+                    }
+                    if (!release.gateGreen().isEmpty()) {
+                        ObjectNode green = detail.putObject("gateGreen");
+                        release.gateGreen().forEach(green::put);
+                    }
                 }
             }
         }
@@ -499,7 +505,24 @@ public class PlanRecordFile {
                 given.add(new ReleaseOrder(held.path("releaseStage").asText(""), Instant.parse(held.path("given").asText()),
                     ReleaseOrder.How.valueOf(held.path("how").asText()), ReleaseOrder.State.valueOf(held.path("state").asText())));
             }
-            into.restoreGivenOrders(given);
+            if (root.has("orders")) {
+                // the one list of orders: an order to release is rebuilt from the envelope's subject, given, how and state and its detail
+                List<Order> kept = new ArrayList<>();
+                for (JsonNode stored : root.path("orders")) {
+                    JsonNode detail = stored.path("release");
+                    if (Order.Kind.valueOf(stored.path("kind").asText()) == Order.Kind.RELEASE) {
+                        kept.add(Order.ofRelease(stored.path("id").asText(), new ReleaseOrder(detail.path("sprint").asText(""),
+                            detail.path("stage").asText(""), stored.path("subject").asText(""), Instant.parse(stored.path("given").asText()),
+                            ReleaseOrder.How.valueOf(stored.path("how").asText()), ReleaseOrder.State.valueOf(stored.path("state").asText()),
+                            detail.path("gateGreenAt").asText(""), textsOf(detail.path("published")), commitsOf(detail.path("gateGreen")),
+                            detail.path("usedAt").asText("").isEmpty() ? null : Instant.parse(detail.path("usedAt").asText()))));
+                    }
+                }
+                into.restoreOrders(kept);
+            } else {
+                // a file of an engine up to 4.6.41: its orders to release, which get their envelopes and ids here
+                into.restoreGivenOrders(given);
+            }
         } catch (IOException | RuntimeException unrestorable) {
             into.ledger().plans.clear();
             into.forgetWhatWasRestored();

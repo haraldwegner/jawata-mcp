@@ -212,7 +212,8 @@ public final class ProjectRecord {
     private final Map<PlanId, Attachment> attachments = new LinkedHashMap<>();
     private static final int HISTORY_LIMIT = 200;
     private final List<CommandEntry> history = new ArrayList<>();
-    private final List<org.jawata.mcp.learn.ReleaseOrder> givenOrders = new ArrayList<>();
+    /** Every order of his, oldest first, each in its envelope; an order to release is the envelope around its release order (28i R1.1 E5a). */
+    private final List<Order> orders = new ArrayList<>();
     private final java.util.List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile ObjectNode shape;
     private volatile String fileState = "in memory: no file";
@@ -2133,7 +2134,7 @@ public final class ProjectRecord {
                     return Optional.of(plan.phase().isEmpty() ? noPlan + " yet" : noPlan + ": the plan of phase " + plan.phase() + " is not approved");
                 }
                 if (stage.getsRelease()) {
-                    List<ReleaseOrder> bound = givenOrders.stream()
+                    List<ReleaseOrder> bound = releases()
                         .filter(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id())).toList();
                     if (bound.stream().noneMatch(order -> order.letsTheRunPast(run.startedAt()))) {
                         boolean published = bound.stream().anyMatch(order -> order.state() == ReleaseOrder.State.USED);
@@ -2156,7 +2157,7 @@ public final class ProjectRecord {
      * @return whether an open or used order is bound to the stage
      */
     synchronized boolean released(String sprint, String stage) {
-        return givenOrders.stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage)
+        return releases().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage)
             && order.state() != org.jawata.mcp.learn.ReleaseOrder.State.ENDED);
     }
 
@@ -2267,7 +2268,8 @@ public final class ProjectRecord {
         if (latestOrderIsOpen()) {
             return new Answer(false, "a release order is already open");
         }
-        givenOrders.add(new org.jawata.mcp.learn.ReleaseOrder(sprint, stage, releaseStage, at, how, org.jawata.mcp.learn.ReleaseOrder.State.OPEN));
+        orders.add(Order.ofRelease(nextOrderId(),
+            new org.jawata.mcp.learn.ReleaseOrder(sprint, stage, releaseStage, at, how, org.jawata.mcp.learn.ReleaseOrder.State.OPEN)));
         save();
         recorded(entry, arguments, from);
         publish(published);
@@ -2276,12 +2278,13 @@ public final class ProjectRecord {
 
     /** Whether the latest given order is open; false before any order was given. */
     private boolean latestOrderIsOpen() {
-        return !givenOrders.isEmpty() && givenOrders.get(givenOrders.size() - 1).state() == org.jawata.mcp.learn.ReleaseOrder.State.OPEN;
+        return releaseOrder().filter(order -> order.state() == org.jawata.mcp.learn.ReleaseOrder.State.OPEN).isPresent();
     }
 
     /** The latest release order in any state; empty before the first one was given. */
     public synchronized Optional<org.jawata.mcp.learn.ReleaseOrder> releaseOrder() {
-        return givenOrders.isEmpty() ? Optional.empty() : Optional.of(givenOrders.get(givenOrders.size() - 1));
+        int latest = latestRelease();
+        return latest < 0 ? Optional.empty() : Optional.of(orders.get(latest).release());
     }
 
     /** Turns the open release order used; false when none is open. */
@@ -2300,9 +2303,7 @@ public final class ProjectRecord {
         if (!latestOrderIsOpen()) {
             return false;
         }
-        int latest = givenOrders.size() - 1;
-        org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
-        givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(), to,
+        changeTheLatestRelease(open -> new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(), to,
             open.gateGreenAt(), open.published(), open.gateGreen(),
             to == org.jawata.mcp.learn.ReleaseOrder.State.USED ? clock.instant() : open.usedAt()));
         save();
@@ -2313,13 +2314,55 @@ public final class ProjectRecord {
 
     /** The orders to release that were given, oldest first, each bound to the sprint and stage whose barrier it lifts (or to none). */
     public synchronized java.util.List<org.jawata.mcp.learn.ReleaseOrder> givenOrders() {
-        return List.copyOf(givenOrders);
+        return releases().toList();
     }
 
-    /** Puts back the given orders the file held; the file is the only caller, and it saves nothing while it does. */
+    /**
+     * Puts back orders to release a file of the shape before the one list of orders held (its {@code givenOrders}, or its one
+     * {@code releaseOrder}): each gets its envelope and the next id, in the file's order. It saves nothing while it does.
+     */
     synchronized void restoreGivenOrders(List<org.jawata.mcp.learn.ReleaseOrder> restored) {
-        givenOrders.clear();
-        givenOrders.addAll(restored);
+        orders.clear();
+        for (org.jawata.mcp.learn.ReleaseOrder release : restored) {
+            orders.add(Order.ofRelease(nextOrderId(), release));
+        }
+    }
+
+    /** Every order that was given, oldest first, each in its envelope. */
+    public synchronized List<Order> orders() {
+        return List.copyOf(orders);
+    }
+
+    /** Puts back the orders the file held, with the ids it held them under; the file is the only caller, and it saves nothing while it does. */
+    synchronized void restoreOrders(List<Order> restored) {
+        orders.clear();
+        orders.addAll(restored);
+    }
+
+    /** The id the next order gets: no order is ever taken out of the list, so its length names each order once. */
+    private String nextOrderId() {
+        return "o" + (orders.size() + 1);
+    }
+
+    /** The orders to release among the orders, oldest first. */
+    private java.util.stream.Stream<org.jawata.mcp.learn.ReleaseOrder> releases() {
+        return orders.stream().filter(order -> order.kind() == Order.Kind.RELEASE).map(Order::release);
+    }
+
+    /** Where the latest order to release stands in the list of orders; -1 before the first one was given. */
+    private int latestRelease() {
+        for (int at = orders.size() - 1; at >= 0; at--) {
+            if (orders.get(at).kind() == Order.Kind.RELEASE) {
+                return at;
+            }
+        }
+        return -1;
+    }
+
+    /** Puts what the change makes of the latest order to release in its place, in its envelope under the same id; the caller has seen that one is there. */
+    private void changeTheLatestRelease(java.util.function.UnaryOperator<org.jawata.mcp.learn.ReleaseOrder> change) {
+        int latest = latestRelease();
+        orders.set(latest, orders.get(latest).withRelease(change.apply(orders.get(latest).release())));
     }
 
     /**
@@ -2331,7 +2374,7 @@ public final class ProjectRecord {
         sprints.clear();
         attachments.clear();
         history.clear();
-        givenOrders.clear();
+        orders.clear();
         announcedClosed.clear();
     }
 
@@ -2349,8 +2392,7 @@ public final class ProjectRecord {
         if (!latestOrderIsOpen()) {
             return false;
         }
-        int latest = givenOrders.size() - 1;
-        givenOrders.set(latest, givenOrders.get(latest).withGreen(repository, commit));
+        changeTheLatestRelease(open -> open.withGreen(repository, commit));
         save();
         recorded("release gate green", PlanLedger.JSON.createObjectNode().put("repository", repository).put("commit", commit), Channel.HOST);
         publish("release gate green");
@@ -2367,8 +2409,7 @@ public final class ProjectRecord {
         if (!latestOrderIsOpen()) {
             return false;
         }
-        int latest = givenOrders.size() - 1;
-        givenOrders.set(latest, givenOrders.get(latest).withoutGreen(repository));
+        changeTheLatestRelease(open -> open.withoutGreen(repository));
         save();
         recorded("release gate red", PlanLedger.JSON.createObjectNode().put("repository", repository).put("commit", commit).put("reason", reason),
             Channel.HOST);
@@ -2409,13 +2450,11 @@ public final class ProjectRecord {
         if (!latestOrderIsOpen()) {
             return false;
         }
-        int latest = givenOrders.size() - 1;
-        org.jawata.mcp.learn.ReleaseOrder open = givenOrders.get(latest);
-        List<String> published = new ArrayList<>(open.published());
+        List<String> published = new ArrayList<>(held.get().published());
         if (!published.contains(repository)) {
             published.add(repository);
         }
-        givenOrders.set(latest, new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
+        changeTheLatestRelease(open -> new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
             open.state(), open.gateGreenAt(), published, open.gateGreen(), open.usedAt()));
         save();
         recorded("release repository published", PlanLedger.JSON.createObjectNode().put("repository", repository), Channel.HOST);
