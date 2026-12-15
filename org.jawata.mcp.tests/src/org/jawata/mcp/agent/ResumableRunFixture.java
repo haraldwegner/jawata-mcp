@@ -43,6 +43,8 @@ public final class ResumableRunFixture {
         ProjectRecord record = emptyRecord(folder);
         Sprint sprint = record.addSprint("28j");
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
+        // nothing is implemented without a plan: the sprint's approved plan holds its stage, so a run may build it
+        org.jawata.mcp.learn.ApprovedPlan.heldBy(sprint, folder);
         record.attach(planOf(record, "work one", 2), "28j", "1");
         if (marked) {
             sprint.mark(Channel.HOST, "1");

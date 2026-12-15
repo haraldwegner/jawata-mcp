@@ -56,6 +56,7 @@ class ProjectRecordResumableTest {
         ProjectRecord empty = record();
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.addStage("2", "1", "Two", "from the plan", "", false, "");
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
@@ -73,6 +74,7 @@ class ProjectRecordResumableTest {
     void aNullRunIsNotResumable() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "1");
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
@@ -85,6 +87,7 @@ class ProjectRecordResumableTest {
     void twoMarkedStagesRunInOrder() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("A", "", "A", "from the plan", "", false, "");
         sprint.addStage("B", "A", "B", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "A");
@@ -112,6 +115,7 @@ class ProjectRecordResumableTest {
     void aStageMarkedDuringTheRunJoinsIt() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
         Run run = new Run();
@@ -130,6 +134,7 @@ class ProjectRecordResumableTest {
     void anUnmarkedStageEndsTheRun() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("A", "", "A", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "A");
         record.attach(planOf(record, "work A", 2, 1), "28j", "A");
@@ -149,6 +154,7 @@ class ProjectRecordResumableTest {
     void theRunStopsBeforeAReleaseRow() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("S", "", "S", "from the plan", "", true, "the person sees the page");
         sprint.addStage("T", "S", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
@@ -171,6 +177,7 @@ class ProjectRecordResumableTest {
     void anEndedReleaseOrderBarsTheRunAtItsReleaseRowAgain() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.addStage("2", "1", "Two", "from the plan", "", true, "the person sees the page");
         sprint.addStage("3", "2", "Three", "from the plan", "", false, "");
@@ -203,6 +210,7 @@ class ProjectRecordResumableTest {
     void theBarrierStageItselfCounts() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("S", "", "S", "from the plan", "", true, "the person sees the page");
         sprint.addStage("T", "S", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "S");
@@ -217,6 +225,7 @@ class ProjectRecordResumableTest {
     void aPausedRunIsNotResumable() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "1");
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
@@ -237,6 +246,7 @@ class ProjectRecordResumableTest {
     void aMarkedStageWithNoPlansHasWork() {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
+        ApprovedPlan.heldBy(sprint, scratch);
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "1");
 

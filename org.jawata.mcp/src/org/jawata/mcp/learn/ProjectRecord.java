@@ -413,9 +413,32 @@ public final class ProjectRecord {
         return ledger.view().stream().map(PlanLedger.PlanView::id).filter(id -> ledger.marks(id).isPresent()).toList();
     }
 
+    /**
+     * A phase of a sprint, in the person's meaning: a named slice of several of the sprint's stages. A phase may carry a plan document of its
+     * own; the stages of a phase without one are held by the sprint's plan.
+     *
+     * @param name         the phase's name, used once in its sprint
+     * @param planDocument the path of the phase's own plan document, or the empty string when the sprint's plan holds its stages
+     * @param approved     the version of the phase's own plan as he approved it, or null while it is not approved
+     */
+    public record Phase(String name, String planDocument, DocumentStepEntry.Signed approved) {
+    }
+
+    /**
+     * The plan that holds a stage: the plan document of the stage's phase when the phase carries one of its own, else the sprint's plan document.
+     *
+     * @param document the path of that plan document; the empty string when neither the phase nor the sprint names one
+     * @param approved whether he approved that plan
+     * @param phase    the name of the phase whose own plan this is, or the empty string when it is the sprint's plan
+     */
+    public record PlanOf(String document, boolean approved, String phase) {
+    }
+
     /** One stage of a sprint. */
     public static final class Stage {
 
+        /** The name of the phase the stage is in; the empty string when its sprint is not cut into phases or the stage is in none. */
+        private String phase = "";
         private final String id;
         private final String title;
         private final String origin;
@@ -435,6 +458,11 @@ public final class ProjectRecord {
             this.checkpoint = checkpoint;
             this.releaseAdvice = releaseAdvice;
             this.releaseReason = releaseReason == null ? "" : releaseReason;
+        }
+
+        /** The name of the phase this stage is in; the empty string when its sprint is not cut into phases or the stage is in none. */
+        public String phase() {
+            return phase;
         }
 
         public String id() {
@@ -513,6 +541,10 @@ public final class ProjectRecord {
         private final List<ImportedSignOff> importedSignOffs = new ArrayList<>();
         private final List<String> unread = new ArrayList<>();
         private final List<Override> overrides = new ArrayList<>();
+        /** What the sprint delivers, in the spec's words. A sprint may have deliverables and no stages. */
+        private final List<String> deliverables = new ArrayList<>();
+        /** The phases the sprint is cut into, in their order; empty for a sprint that is not cut into phases. */
+        private final List<Phase> phases = new ArrayList<>();
 
         Sprint(String name) {
             this.name = name;
@@ -606,6 +638,94 @@ public final class ProjectRecord {
             }
         }
 
+        /** What the sprint delivers, in the spec's words; empty when none were entered. A sprint may have deliverables and no stages. */
+        public List<String> deliverables() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(deliverables);
+            }
+        }
+
+        /** Replaces what the sprint delivers; it is saved and the listeners are told. */
+        public void holdDeliverables(List<String> held) {
+            synchronized (ProjectRecord.this) {
+                restoreDeliverables(held);
+                changed();
+            }
+        }
+
+        /** Puts back the deliverables a file held, in its order; it saves nothing. The file's reader is the only production caller. */
+        void restoreDeliverables(List<String> held) {
+            synchronized (ProjectRecord.this) {
+                deliverables.clear();
+                deliverables.addAll(held == null ? List.of() : held);
+            }
+        }
+
+        /** The phases the sprint is cut into, in their order; empty for a sprint that is not cut into phases. */
+        public List<Phase> phases() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(phases);
+            }
+        }
+
+        /** The phase of that name, or empty; the empty name is no phase. */
+        public Optional<Phase> phaseNamed(String phaseName) {
+            synchronized (ProjectRecord.this) {
+                return phases.stream().filter(phase -> phase.name().equals(phaseName)).findFirst();
+            }
+        }
+
+        /**
+         * Cuts a phase into the sprint, after the phases it has: a named slice that stages are then entered into. It marks nothing and starts no
+         * work. With {@code planDocument} the phase carries a plan of its own; with the empty string the sprint's plan holds its stages.
+         *
+         * @return false, and nothing changes, when the name is blank or the sprint already has a phase of that name
+         */
+        public boolean addPhase(String phaseName, String planDocument) {
+            synchronized (ProjectRecord.this) {
+                if (phaseName == null || phaseName.isBlank() || phaseNamed(phaseName).isPresent()) {
+                    return false;
+                }
+                phases.add(new Phase(phaseName, planDocument == null ? "" : planDocument, null));
+                changed();
+                return true;
+            }
+        }
+
+        /** Puts back the phases a file held, in its order; it saves nothing. The file's reader is the only production caller. */
+        void restorePhases(List<Phase> held) {
+            synchronized (ProjectRecord.this) {
+                phases.clear();
+                phases.addAll(held == null ? List.of() : held);
+            }
+        }
+
+        /**
+         * The plan that holds {@code stage}: the plan of the stage's phase when that phase carries one of its own, else the sprint's plan. This is
+         * the one answer to "which plan holds this stage"; nothing else decides it.
+         */
+        public PlanOf planOf(Stage stage) {
+            synchronized (ProjectRecord.this) {
+                Optional<Phase> in = phaseNamed(stage.phase());
+                if (in.isPresent() && !in.get().planDocument().isEmpty()) {
+                    return new PlanOf(in.get().planDocument(), in.get().approved() != null, in.get().name());
+                }
+                DocumentStepEntry plan = documentStep(DocumentStep.PLAN);
+                return new PlanOf(plan.document(), plan.state() == DocumentStepState.DONE, "");
+            }
+        }
+
+        /**
+         * Whether a plan holds {@code stage}, so that it may be built: the plan {@link #planOf} names is a file that exists, is no longer the
+         * template, and he approved it. Nothing is implemented without a plan.
+         */
+        public boolean hasPlan(Stage stage) {
+            synchronized (ProjectRecord.this) {
+                PlanOf plan = planOf(stage);
+                return plan.approved() && hasBeenEdited(plan.document());
+            }
+        }
+
         /**
          * Adds a stage after the stage {@code after} (the empty string puts it at the end); the stage enters UNMARKED and starts no work. It carries the stage's checkpoint, the plan's advice about a release and the reason
          * it gives for that advice (empty when none).
@@ -617,8 +737,18 @@ public final class ProjectRecord {
         /** As the seven-argument form, and the stage names the repositories it ships (the absolute normalized path of each folder). */
         public boolean addStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason,
                 List<String> repositories) {
+            return addStage(id, after, title, origin, checkpoint, releaseAdvice, releaseReason, repositories, "");
+        }
+
+        /**
+         * As the eight-argument form, and the stage is entered into the phase of that name (the empty string: into none). A phase the sprint
+         * does not have is refused: false, and nothing changes.
+         */
+        public boolean addStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason,
+                List<String> repositories, String phase) {
             synchronized (ProjectRecord.this) {
-                if (stage(id).isPresent()) {
+                String in = phase == null ? "" : phase;
+                if (stage(id).isPresent() || (!in.isEmpty() && phaseNamed(in).isEmpty())) {
                     return false;
                 }
                 int at = stages.size();
@@ -629,7 +759,9 @@ public final class ProjectRecord {
                     }
                     at = stages.indexOf(before.get()) + 1;
                 }
-                stages.add(at, new Stage(id, title, origin, checkpoint, releaseAdvice, releaseReason, repositories));
+                Stage added = new Stage(id, title, origin, checkpoint, releaseAdvice, releaseReason, repositories);
+                added.phase = in;
+                stages.add(at, added);
                 renumber();
                 changed();
                 publish("stage " + id + " added to sprint " + name);
@@ -1794,7 +1926,17 @@ public final class ProjectRecord {
             for (Stage stage : sprint.stages()) {
                 boolean hasWork = !stageClosed(sprint.name(), stage.id());
                 if (stage.toDo().marked() && hasWork) {
-                    return sprint.waitsForHim();
+                    Optional<String> waits = sprint.waitsForHim();
+                    if (waits.isPresent() || sprint.hasPlan(stage)) {
+                        return waits;
+                    }
+                    // nothing is implemented without a plan: a marked stage that no approved plan holds stops the run
+                    PlanOf plan = sprint.planOf(stage);
+                    String noPlan = sprint.name() + " " + stage.id() + " has no plan";
+                    if (plan.approved()) {
+                        return Optional.of(noPlan + ": its plan document " + plan.document() + " is missing");
+                    }
+                    return Optional.of(plan.phase().isEmpty() ? noPlan + " yet" : noPlan + ": the plan of phase " + plan.phase() + " is not approved");
                 }
                 if (stage.getsRelease()) {
                     List<ReleaseOrder> bound = givenOrders.stream()

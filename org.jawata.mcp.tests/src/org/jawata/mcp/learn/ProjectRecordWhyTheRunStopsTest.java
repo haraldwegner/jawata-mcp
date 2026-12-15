@@ -92,7 +92,7 @@ class ProjectRecordWhyTheRunStopsTest {
     void anOpenOrderStopsTheRun() {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
-        aReleaseBeforeMarkedWork(record);
+        ApprovedPlan.heldBy(aReleaseBeforeMarkedWork(record), scratch);
         record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, clock.instant());
 
         assertEquals(Optional.of(RELEASE), record.whyTheRunStops(new Run(clock)));
@@ -103,7 +103,7 @@ class ProjectRecordWhyTheRunStopsTest {
     void noOrderStopsTheRun() {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
-        aReleaseBeforeMarkedWork(record);
+        ApprovedPlan.heldBy(aReleaseBeforeMarkedWork(record), scratch);
 
         assertEquals(Optional.of(RELEASE), record.whyTheRunStops(new Run(clock)));
     }
@@ -113,7 +113,7 @@ class ProjectRecordWhyTheRunStopsTest {
     void anEndedOrderStopsTheRun() {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
-        aReleaseBeforeMarkedWork(record);
+        ApprovedPlan.heldBy(aReleaseBeforeMarkedWork(record), scratch);
         record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, clock.instant());
         record.endReleaseOrder("a gate was red");
 
@@ -125,7 +125,7 @@ class ProjectRecordWhyTheRunStopsTest {
     void aReleaseUsedAfterTheRunBeganStopsIt() {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
-        aReleaseBeforeMarkedWork(record);
+        ApprovedPlan.heldBy(aReleaseBeforeMarkedWork(record), scratch);
         Run run = new Run(clock);
         clock.at(START.plusSeconds(60));
         record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, clock.instant());
@@ -139,7 +139,7 @@ class ProjectRecordWhyTheRunStopsTest {
     void theRunResumedAfterTheUseGoesOn() {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
-        aReleaseBeforeMarkedWork(record);
+        ApprovedPlan.heldBy(aReleaseBeforeMarkedWork(record), scratch);
         Run run = new Run(clock);
         clock.at(START.plusSeconds(60));
         record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, clock.instant());
@@ -156,7 +156,7 @@ class ProjectRecordWhyTheRunStopsTest {
     void aUsedOrderWithNoUseInstantLetsTheRunPast() {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
-        aReleaseBeforeMarkedWork(record);
+        ApprovedPlan.heldBy(aReleaseBeforeMarkedWork(record), scratch);
         record.restoreGivenOrders(List.of(new ReleaseOrder("28j", "S", "4.6.40", START.minusSeconds(3600), How.TYPED_WORD, State.USED, "",
             List.of(), Map.of(), null)));
 
@@ -212,20 +212,20 @@ class ProjectRecordWhyTheRunStopsTest {
     }
 
     @Test
-    @DisplayName("P3 (8): a sprint made with its folder whose documents are still the template does not stop the run at its spec or its plan")
-    void aTemplateSpecDoesNotStopTheRun() {
+    @DisplayName("P3 (8), and 28i R1.1 E3: a sprint made with its folder whose documents are still the template waits for nothing of his; the run stops because no plan holds the stage yet")
+    void aTemplateSpecAsksNothingOfHimAndATemplatePlanStopsTheRun() {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
         Sprint sprint = record.addSprint("28j", scratch, null);
         sprint.addStage("T", "", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
 
-        assertEquals(List.of(Optional.empty(), Optional.empty()), List.of(sprint.waitsForHim(), record.whyTheRunStops(new Run(clock))));
+        assertEquals(List.of(Optional.empty(), Optional.of("28j T has no plan yet")), List.of(sprint.waitsForHim(), record.whyTheRunStops(new Run(clock))));
     }
 
     @Test
-    @DisplayName("P3 (9): after his sign-off of the edited spec the spec phase reads DONE and the run goes on")
-    void afterTheSignOffOfTheEditedSpecTheRunGoesOn() throws IOException {
+    @DisplayName("P3 (9), and 28i R1.1 E3: after his sign-off of the edited spec the spec step reads DONE, and the run then stops because the plan is still the template")
+    void afterTheSignOffOfTheEditedSpecTheRunStopsForThePlan() throws IOException {
         SetClock clock = new SetClock(START);
         ProjectRecord record = recordOn(clock);
         Sprint sprint = record.addSprint("28j", scratch, null);
@@ -237,7 +237,7 @@ class ProjectRecordWhyTheRunStopsTest {
         AuditFixtures.signOffRawSpec(sprint);
         boolean applied = record.signOff(Channel.HOST, "28j", DocumentStep.SPEC).applied();
 
-        assertEquals(List.of(Optional.of("the spec of 28j waits for your sign-off"), true, DocumentStepState.DONE, Optional.empty()),
+        assertEquals(List.of(Optional.of("the spec of 28j waits for your sign-off"), true, DocumentStepState.DONE, Optional.of("28j T has no plan yet")),
             List.of(before, applied, sprint.documentStep(DocumentStep.SPEC).state(), record.whyTheRunStops(new Run(clock))));
     }
 
@@ -276,6 +276,7 @@ class ProjectRecordWhyTheRunStopsTest {
         Sprint sprint = marked.addSprint("28j");
         sprint.addStage("T", "", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
+        ApprovedPlan.heldBy(sprint, scratch);
 
         assertEquals(List.of(Optional.of("no marked stage has work left"), Optional.empty()),
             List.of(unmarked.whyTheRunStops(new Run(clock)), marked.whyTheRunStops(new Run(clock))));

@@ -28,7 +28,8 @@ public class ProjectTool implements Tool {
     private static final List<String> HIS_COMMANDS = ProjectRecord.HIS_COMMANDS;
 
     private static final List<String> ACTIONS = java.util.stream.Stream.concat(
-        List.of("list", "add", "remove", "sprint_add", "stage_add", "status", "sprint_found", "unowned_decisions").stream(), HIS_COMMANDS.stream()).toList();
+        List.of("list", "add", "remove", "sprint_add", "stage_add", "phase_add", "sprint_deliverables", "status", "sprint_found", "unowned_decisions").stream(),
+        HIS_COMMANDS.stream()).toList();
 
     private final ListProjectsTool list;
     private final AddProjectTool add;
@@ -78,7 +79,13 @@ public class ProjectTool implements Tool {
             - sprint_add — make a sprint's folder in the plans folder (brainstorm.md, spec.md, plan.md, evidence/) and enter the sprint in
                            the project record. Needs: name. Optional: startupDocument (path of the start-up document the sprint was cut from).
             - stage_add  — enter a stage UNMARKED into a sprint. Needs: sprint, id, title, origin (his quoted words, finding ids, or
-                           'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason.
+                           'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason,
+                           phase (the phase of the sprint the stage is in; cut it with phase_add first).
+            - phase_add  — cut a phase into a sprint: a named slice of several of its stages. It marks nothing and starts no work.
+                           Needs: sprint, name. Optional: planDocument (path of the phase's own plan; without it the sprint's plan
+                           holds the phase's stages).
+            - sprint_deliverables — hold what a sprint delivers, in the spec's words; it replaces what was held. A sprint may have
+                           deliverables and no stages. Needs: sprint, deliverables (a list of texts).
             - status     — read the sprints, their stages and plans, the plans not attached, the file and push state. (no params)
             - unowned_decisions — list the decisions of a sprint's spec (paragraphs that open with **D and a number) that no line of
                            its plan names. Needs: sprint (its spec and plan are the record's), or spec and plan (two file paths).
@@ -104,7 +111,10 @@ public class ProjectTool implements Tool {
         properties.put("action", action);
         properties.put("projectPath", Map.of("type", "string", "description", "add: absolute path of the project to add."));
         properties.put("projectKey", Map.of("type", "string", "description", "remove: key of the project to drop."));
-        properties.put("name", Map.of("type", "string", "description", "sprint_add and sprint_found: the sprint's name."));
+        properties.put("name", Map.of("type", "string", "description", "sprint_add and sprint_found: the sprint's name. phase_add: the phase's name, used once in its sprint."));
+        properties.put("phase", Map.of("type", "string", "description", "stage_add: the name of the phase of the sprint the stage is in (optional); a phase is a slice of several stages."));
+        properties.put("planDocument", Map.of("type", "string", "description", "phase_add: path of the phase's own plan document (optional); without it the sprint's plan holds the phase's stages."));
+        properties.put("deliverables", Map.of("type", "array", "items", Map.of("type", "string"), "description", "sprint_deliverables: what the sprint delivers, each in the spec's words."));
         properties.put("documents", Map.of("type", "object", "description", "sprint_found: the sprint's documents, each the path of a file (optional).",
             "properties", Map.of(
                 "raw", Map.of("type", "string", "description", "path of the raw working document."),
@@ -174,6 +184,8 @@ public class ProjectTool implements Tool {
             case "remove" -> remove.execute(arguments);
             case "sprint_add" -> sprintAdd(arguments);
             case "stage_add"  -> stageAdd(arguments);
+            case "phase_add"  -> phaseAdd(arguments);
+            case "sprint_deliverables" -> sprintDeliverables(arguments);
             case "status"     -> status();
             case "sprint_found" -> sprintFound(arguments);
             case "unowned_decisions" -> unownedDecisions(arguments);
@@ -319,15 +331,73 @@ public class ProjectTool implements Tool {
         for (JsonNode folder : arguments.path("repositories")) {
             repositories.add(Path.of(folder.asText()).toAbsolutePath().normalize().toString());
         }
-        if (!sprint.get().addStage(id, after, title, origin, "", "yes".equals(advice), text(arguments, "releaseReason"), repositories)) {
+        String phase = text(arguments, "phase");
+        if (!phase.isEmpty() && sprint.get().phaseNamed(phase).isEmpty()) {
+            return ToolResponse.preconditionNotMet("Sprint " + sprintName + " has no phase '" + phase + "'; cut it with phase_add first", "NO_SUCH_PHASE");
+        }
+        if (!sprint.get().addStage(id, after, title, origin, "", "yes".equals(advice), text(arguments, "releaseReason"), repositories, phase)) {
             return ToolResponse.invalidParameter("after", "Sprint " + sprintName + " holds no stage '" + after + "' to enter stage '" + id + "' after");
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("sprint", sprintName);
         data.put("stage", id);
+        data.put("phase", phase);
         data.put("marked", false);
         data.put("releaseAdvice", advice);
         data.put("releaseReason", text(arguments, "releaseReason"));
+        return ToolResponse.success(data);
+    }
+
+    /** phase_add: cuts a phase, a named slice of several stages, into a sprint of the record; it marks nothing and starts no work. */
+    private ToolResponse phaseAdd(JsonNode arguments) {
+        String sprintName = text(arguments, "sprint");
+        String name = text(arguments, "name");
+        for (String[] required : new String[][] {{"sprint", sprintName}, {"name", name}}) {
+            if (required[1].isBlank()) {
+                return ToolResponse.invalidParameter(required[0], required[0] + " is required for phase_add");
+            }
+        }
+        java.util.Optional<ProjectRecord.Sprint> sprint = record.sprint(sprintName);
+        if (sprint.isEmpty()) {
+            return ToolResponse.preconditionNotMet("The record holds no sprint '" + sprintName + "'; add it with sprint_add first", "NO_SUCH_SPRINT");
+        }
+        String plan = text(arguments, "planDocument");
+        String planDocument = plan.isEmpty() ? "" : Path.of(plan).toAbsolutePath().normalize().toString();
+        if (!sprint.get().addPhase(name, planDocument)) {
+            return ToolResponse.preconditionNotMet("Sprint " + sprintName + " already has a phase '" + name + "'; a phase name is used once", "PHASE_NAME_USED");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sprint", sprintName);
+        data.put("phase", name);
+        data.put("planDocument", planDocument);
+        data.put("started", false);
+        return ToolResponse.success(data);
+    }
+
+    /** sprint_deliverables: holds what a sprint delivers, in the spec's words, in place of what was held; it starts no work. */
+    private ToolResponse sprintDeliverables(JsonNode arguments) {
+        String sprintName = text(arguments, "sprint");
+        if (sprintName.isBlank()) {
+            return ToolResponse.invalidParameter("sprint", "sprint is required for sprint_deliverables");
+        }
+        if (!arguments.path("deliverables").isArray()) {
+            return ToolResponse.invalidParameter("deliverables", "deliverables is a list of texts, one per deliverable");
+        }
+        java.util.Optional<ProjectRecord.Sprint> sprint = record.sprint(sprintName);
+        if (sprint.isEmpty()) {
+            return ToolResponse.preconditionNotMet("The record holds no sprint '" + sprintName + "'; add it with sprint_add first", "NO_SUCH_SPRINT");
+        }
+        List<String> deliverables = new ArrayList<>();
+        for (JsonNode deliverable : arguments.path("deliverables")) {
+            if (!deliverable.asText().isBlank()) {
+                deliverables.add(deliverable.asText().strip());
+            }
+        }
+        sprint.get().holdDeliverables(deliverables);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sprint", sprintName);
+        data.put("deliverables", deliverables);
+        data.put("stageCount", sprint.get().stages().size());
         return ToolResponse.success(data);
     }
 

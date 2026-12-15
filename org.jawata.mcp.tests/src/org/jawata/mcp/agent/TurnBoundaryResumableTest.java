@@ -135,6 +135,7 @@ class TurnBoundaryResumableTest {
         sprint.addStage("S", "", "S", "from the plan", "", true, "the person sees the page");
         sprint.addStage("T", "S", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
+        org.jawata.mcp.learn.ApprovedPlan.heldBy(sprint, scratch);
         PlanId planS = ResumableRunFixture.planOf(record, "work S", 2);
         record.attach(planS, "28j", "S");
         for (int step = 0; step < 2; step++) {
@@ -156,6 +157,7 @@ class TurnBoundaryResumableTest {
         sprint.addStage("S", "", "S", "from the plan", "", true, "the person sees the page");
         sprint.addStage("T", "S", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
+        org.jawata.mcp.learn.ApprovedPlan.heldBy(sprint, scratch);
         PlanId planS = ResumableRunFixture.planOf(record, "work S", 2);
         record.attach(planS, "28j", "S");
         for (int step = 0; step < 2; step++) {

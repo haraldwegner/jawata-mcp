@@ -179,6 +179,20 @@ public class PlanRecordFile {
             stored.putObject("documents").put("raw", sprint.documents().raw()).put("brainstorm", sprint.documents().brainstorm())
                 .put("spec", sprint.documents().spec()).put("plan", sprint.documents().plan()).put("design", sprint.documents().design());
             stored.put("cutFrom", sprint.cutFrom());
+            if (!sprint.deliverables().isEmpty()) {
+                ArrayNode deliverables = stored.putArray("deliverables");
+                sprint.deliverables().forEach(deliverables::add);
+            }
+            if (!sprint.phases().isEmpty()) {
+                // "phases" is the person's word: the slices the sprint's stages are cut into. The six document steps lie under documentSteps.
+                ArrayNode hisPhases = stored.putArray("phases");
+                for (ProjectRecord.Phase cut : sprint.phases()) {
+                    ObjectNode storedCut = hisPhases.addObject().put("name", cut.name()).put("planDocument", cut.planDocument());
+                    if (cut.approved() != null) {
+                        storedCut.putObject("approved").put("sha256", cut.approved().sha256()).put("at", cut.approved().at().toString());
+                    }
+                }
+            }
             ObjectNode phases = stored.putObject("documentSteps");
             for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
                 DocumentStepEntry entry = sprint.documentStep(phase);
@@ -196,6 +210,9 @@ public class PlanRecordFile {
                 storedStage.put("origin", stage.origin());
                 storedStage.put("checkpoint", stage.checkpoint());
                 storedStage.put("order", stage.order());
+                if (!stage.phase().isEmpty()) {
+                    storedStage.put("phase", stage.phase());
+                }
                 storedStage.put("releaseAdvice", stage.releaseAdvice());
                 if (!stage.releaseReason().isEmpty()) {
                     storedStage.put("releaseReason", stage.releaseReason());
@@ -422,11 +439,25 @@ public class PlanRecordFile {
                         }
                     }
                 }
+                sprint.restoreDeliverables(textsOf(stored.path("deliverables")));
+                // in a file of format 2 "phases" is a list of the person's phases; in a file of format 1 it was the object of the six document steps
+                if (stored.path("phases").isArray()) {
+                    List<ProjectRecord.Phase> cuts = new ArrayList<>();
+                    for (JsonNode storedCut : stored.path("phases")) {
+                        cuts.add(new ProjectRecord.Phase(storedCut.path("name").asText(), storedCut.path("planDocument").asText(""), signedOf(storedCut.path("approved"))));
+                    }
+                    sprint.restorePhases(cuts);
+                }
                 for (JsonNode storedStage : stored.path("stages")) {
                     String id = storedStage.path("id").asText();
+                    String in = storedStage.path("phase").asText("");
+                    if (!in.isEmpty() && sprint.phaseNamed(in).isEmpty()) {
+                        // strict, as an unknown audit gate is: a stage must not be dropped in silence because its phase is not in the file
+                        throw new IllegalStateException("stage " + id + " of sprint " + sprintName + " names the phase " + in + ", which the sprint does not have");
+                    }
                     sprint.addStage(id, "", storedStage.path("title").asText(), storedStage.path("origin").asText(),
                         storedStage.path("checkpoint").asText(), storedStage.path("releaseAdvice").asBoolean(), storedStage.path("releaseReason").asText(""),
-                        textsOf(storedStage.path("repositories")));
+                        textsOf(storedStage.path("repositories")), storedStage.path("phase").asText(""));
                     JsonNode toDo = storedStage.path("toDo");
                     JsonNode choice = storedStage.path("releaseChoice");
                     sprint.stage(id).ifPresent(held -> held.restoreDecisions(

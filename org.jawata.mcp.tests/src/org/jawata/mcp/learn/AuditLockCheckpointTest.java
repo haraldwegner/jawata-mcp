@@ -46,10 +46,15 @@ class AuditLockCheckpointTest {
         return plan;
     }
 
+    /** Where the sprint's approved plan is written: since 28i R1.1 (B2 cut, E3) a run builds no stage that no approved plan holds. */
+    @org.junit.jupiter.api.io.TempDir
+    java.nio.file.Path planFolder;
+
     /** Sprint 28p with one stage S1 of that checkpoint (empty for none), one plan under it with {@code passed} of its two checks passed. */
     private Sprint sprintWithStage(String checkpoint, int passed) {
         Sprint sprint = record.addSprint("28p");
         sprint.addStage("S1", "", "first", "from the plan", checkpoint, false, "");
+        ApprovedPlan.heldBy(sprint, planFolder);
         record.attach(planOf("work", passed), "28p", "S1");
         return sprint;
     }
