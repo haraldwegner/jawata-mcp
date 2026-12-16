@@ -115,6 +115,36 @@ class MarkTheWholeTest {
             () -> assertEquals(Optional.empty(), record.whyTheRunStops(new Run(Clock.systemUTC())), "after his approval the run goes on"));
     }
 
+    /** Gives the stage a work plan of one step and passes that step, so the stage has no work left. */
+    private void finishTheWorkOf(String stage) {
+        org.jawata.mcp.step.PlanId plan = record.ledger().openSprint("the work of " + stage, "",
+            List.of(new PlannedStep("the step", "compile_workspace", JSON.createObjectNode(), null, false, false)));
+        record.attach(plan, "28h", stage);
+        assertTrue(record.ledger().advanceIfGatePassed(plan, new org.jawata.mcp.step.GateOutcome("compile_workspace", JSON.createObjectNode(), 0, true)).advanced(),
+            "the CONTROL: the step of " + stage + " passed");
+    }
+
+    @Test
+    @DisplayName("after a box on the whole sprint the run works the stages in order: past the finished stages of the first phase it stops at the first stage of the phase whose plan he has not approved, and goes on once he approved it (PM2's measure in one piece)")
+    void afterABoxOnTheSprintTheRunStopsAtTheFirstStepThatIsHis() throws IOException {
+        Sprint sprint = sprintOfTwoPhases();
+        record.command(Channel.HOST, "mark", theSprint());
+        Run run = new Run(Clock.systemUTC());
+
+        Optional<String> atTheStart = record.whyTheRunStops(run);
+        finishTheWorkOf("W1");
+        finishTheWorkOf("W2");
+        Optional<String> pastTheFirstPhase = record.whyTheRunStops(run);
+        approveThePlanOf(sprint, "2f");
+        Optional<String> afterHisApproval = record.whyTheRunStops(run);
+
+        assertAll(
+            () -> assertEquals(Optional.empty(), atTheStart, "the run works the first stage, whose phase's plan is approved"),
+            () -> assertEquals(Optional.of("28h X1 has no plan: the plan of phase 2f is not approved"), pastTheFirstPhase,
+                "past the two finished stages the run stops at the step that is his"),
+            () -> assertEquals(Optional.empty(), afterHisApproval, "after his approval the run goes on with that stage"));
+    }
+
     @Test
     @DisplayName("taking the box off a phase unmarks its stages and leaves the others; taking it off the sprint unmarks every stage")
     void takingTheBoxOff() throws IOException {
