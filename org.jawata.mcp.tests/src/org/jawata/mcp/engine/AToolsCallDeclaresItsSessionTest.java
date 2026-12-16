@@ -213,7 +213,9 @@ class AToolsCallDeclaresItsSessionTest {
         Files.writeString(data.resolve("access-policy.json"), "{\"allow\":[\"${workspace}\"],\"deny\":[]}");
         FakeHost inner = new FakeHost(Files.createDirectories(root.resolve("host")), Map.of(
             SettingKeys.EXPERIENCE_STORE.name(), "memory",
-            SettingKeys.EMBED_DISABLED.name(), "true"));
+            SettingKeys.EMBED_DISABLED.name(), "true",
+            "jawata.agent.brain", "{\"command\":[\"/bin/true\"],\"env\":{}}",
+            "jawata.agent.hireBrains", "{\"claude-code\":{\"vendor\":\"anthropic\",\"model\":\"Haiku 5.5\"}}"));
         engine = JawataEngine.assemble(new HostOfB(inner, data, b, bProject));
         EngineState.current().booted();
         face = new AgentFace();
@@ -403,5 +405,88 @@ class AToolsCallDeclaresItsSessionTest {
         assertEquals(SessionFolders.CALL_DECLARED_BOUND, declared, "the number of sessions declared by a call is not at the bound");
         assertTrue(sessions.isDeclared(last), "the caller that called last is not declared");
         assertFalse(sessions.isDeclared(first), "the caller that called longest ago is still declared");
+    }
+
+    @Test
+    @DisplayName("E4 over the HTTP transport: a Java tool sent with a client's Mcp-Session-Id and the _meta of a window held by other-ws is refused with that sentence, a tool that is not Java still answers, and the same call with no client id is not refused with it")
+    void aJavaToolOverHttpWithTheMetaOfAWindowHeldElsewhereSaysWhere() throws Exception {
+        Path otherWs = Files.createDirectories(root.resolve("other-ws"));
+        Path elsewhere = Files.createDirectories(root.resolve("elsewhere-window"));
+        Files.createDirectories(otherWs.resolve("editor-folders"));
+        Files.writeString(otherWs.resolve("editor-folders").resolve("win-x.txt"), elsewhere + "\n");
+        registerJavaStandIn();
+        ObjectNode meta = meta("win-x", elsewhere);
+        String client = "client-" + UUID.randomUUID();
+        org.jawata.mcp.transport.HttpTransport transport = new org.jawata.mcp.transport.HttpTransport(
+            org.jawata.mcp.fixtures.TransportFixtures.residentEndpoint(0, "127.0.0.1", HTTP_TOKEN),
+            new org.jawata.mcp.fixtures.TransportFixtures.RecordingLifecycle());
+        Thread runner = new Thread(() -> {
+            try {
+                transport.run(engine.getProtocolHandler()::processMessage);
+            } catch (Exception ignored) {
+                // run() returns on close
+            }
+        }, "AToolsCallDeclaresItsSessionTest-http");
+        runner.setDaemon(true);
+        runner.start();
+        try {
+            int port = transport.getActualPort();
+            String java = httpCall(port, client, "search_symbols", meta);
+            String health = httpCall(port, client, "health_check", meta);
+            String unnamed = httpCall(port, null, "search_symbols", meta);
+
+            assertTrue(java.contains("This window's Java is held by workspace other-ws."),
+                "a Java tool sent over HTTP with the client's id did not answer the held-elsewhere sentence: " + java);
+            assertTrue(health.contains("\"result\""), "a tool that is not Java was not answered over HTTP: " + health);
+            assertFalse(health.contains("This window's Java is held by"), "CONTROL: a tool that is not Java was refused: " + health);
+            assertFalse(unnamed.contains("This window's Java is held by"),
+                "CONTROL: a call with no client id was declared by _meta and refused: " + unnamed);
+        } finally {
+            transport.close();
+            runner.join(5000);
+        }
+    }
+
+    private static final String HTTP_TOKEN = "test-token-e4-over-http";
+
+    /** The one stand-in Java tool this engine lacks: a tool marked as one that answers about Java, so the Java refusal can be reached. */
+    private void registerJavaStandIn() {
+        if (engine.getToolRegistry().getTool("search_symbols").isEmpty()) {
+            engine.getToolRegistry().register(new org.jawata.mcp.tools.Tool() {
+                @Override public String getName() {
+                    return "search_symbols";
+                }
+                @Override public String getDescription() {
+                    return "a stand-in for a tool marked as one that answers about Java";
+                }
+                @Override public java.util.Map<String, Object> getInputSchema() {
+                    return java.util.Map.of();
+                }
+                @Override public boolean answersAboutJava() {
+                    return true;
+                }
+                @Override public ToolResponse execute(JsonNode arguments) {
+                    return ToolResponse.success(java.util.Map.of("projects", "this engine's"));
+                }
+            });
+        }
+    }
+
+    /** One tools/call as a real HTTP POST to the transport; the client's session id header is sent only when given. Answers the body. */
+    private String httpCall(int port, String sessionId, String tool, ObjectNode meta) throws Exception {
+        ObjectNode params = JSON.createObjectNode().put("name", tool);
+        params.set("arguments", JSON.createObjectNode());
+        params.set("_meta", meta);
+        ObjectNode request = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", 7).put("method", "tools/call");
+        request.set("params", params);
+        java.net.http.HttpRequest.Builder builder = java.net.http.HttpRequest.newBuilder()
+            .uri(java.net.URI.create("http://127.0.0.1:" + port + "/mcp"))
+            .header("Authorization", "Bearer " + HTTP_TOKEN)
+            .POST(java.net.http.HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(request)));
+        if (sessionId != null) {
+            builder.header("Mcp-Session-Id", sessionId);
+        }
+        return java.net.http.HttpClient.newHttpClient()
+            .send(builder.build(), java.net.http.HttpResponse.BodyHandlers.ofString()).body();
     }
 }
