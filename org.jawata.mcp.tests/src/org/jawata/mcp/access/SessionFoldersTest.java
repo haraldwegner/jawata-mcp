@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -79,7 +80,7 @@ class SessionFoldersTest {
         Path window = Files.createDirectories(root.resolve("window"));
         // the registry's rootOf answers the chat at the top of the chain in one step, whichever hire in the chain asks
         folders.useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
-        folders.declare("chat-1", List.of(window), servedHere);
+        folders.declare("chat-1", List.of(window), servedHere, Optional.empty(), "", "");
         return window;
     }
 
@@ -117,7 +118,7 @@ class SessionFoldersTest {
     @DisplayName("28hb-292 (E3a): isDeclared is true for the chat id that declared, false for another id, and false again after forget")
     void isDeclaredIsTrueOnlyForADeclaredChat() throws IOException {
         Path window = Files.createDirectories(root.resolve("window"));
-        folders.declare("chat-1", List.of(window), false);
+        folders.declare("chat-1", List.of(window), false, Optional.empty(), "", "");
         boolean declared = folders.isDeclared("chat-1");
         boolean another = folders.isDeclared("chat-2");
         boolean nothing = folders.isDeclared(null);
@@ -141,7 +142,7 @@ class SessionFoldersTest {
     @DisplayName("E4: javaRefusal is empty for a session that is no declared chat's, and for a chat this engine holds")
     void noJavaRefusalForAnUndeclaredSessionAndForAHeldChat() throws IOException {
         Path window = Files.createDirectories(root.resolve("window"));
-        folders.declare("chat-held", List.of(window), true, java.util.Optional.of("this-ws"));
+        folders.declare("chat-held", List.of(window), true, java.util.Optional.of("this-ws"), "", "");
         assertAll(
             () -> assertEquals(java.util.Optional.empty(), folders.javaRefusal("a-persons-client"), "an undeclared session was refused Java"),
             () -> assertEquals(java.util.Optional.empty(), folders.javaRefusal("chat-held"), "a chat this engine holds was refused Java"));
@@ -151,10 +152,10 @@ class SessionFoldersTest {
     @DisplayName("E4: javaRefusal says which workspace holds the Java, or that the window has none")
     void javaRefusalSaysWhereTheJavaIsOrThatThereIsNone() throws IOException {
         Path window = Files.createDirectories(root.resolve("window"));
-        folders.declare("chat-else", List.of(window), false, java.util.Optional.of("other-ws"));
-        folders.declare("chat-none", List.of(window), false, java.util.Optional.empty());
-        folders.declare("chat-plain", List.of(window), false, java.util.Optional.of("windows-without-java"));
-        folders.declare("chat-old", List.of(window), false);
+        folders.declare("chat-else", List.of(window), false, java.util.Optional.of("other-ws"), "", "");
+        folders.declare("chat-none", List.of(window), false, java.util.Optional.empty(), "", "");
+        folders.declare("chat-plain", List.of(window), false, java.util.Optional.of("windows-without-java"), "", "");
+        folders.declare("chat-old", List.of(window), false, Optional.empty(), "", "");
         assertAll(
             () -> assertEquals(java.util.Optional.of("This window's Java is held by workspace other-ws."), folders.javaRefusal("chat-else")),
             () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-none")),
@@ -168,7 +169,7 @@ class SessionFoldersTest {
     void aDeclaredChatAnswersItsWindowNameAndCwd() throws IOException {
         Path window = Files.createDirectories(root.resolve("window"));
         folders.declare("chat-1", List.of(window), false, java.util.Optional.of("other-ws"), "win-a", "/w");
-        folders.declare("chat-old", List.of(window), false);
+        folders.declare("chat-old", List.of(window), false, Optional.empty(), "", "");
         assertAll(
             () -> assertEquals(java.util.Optional.of(new SessionFolders.ChatWindow("win-a", "/w")), folders.windowOf("chat-1"),
                 "THE CLAIM: the declared window name and cwd are answered"),
@@ -222,7 +223,7 @@ class SessionFoldersTest {
     void aHireOfAHireGetsTheChatsSentence() throws IOException {
         Path window = Files.createDirectories(root.resolve("window"));
         folders.useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
-        folders.declare("chat-1", List.of(window), false, java.util.Optional.of("other-ws"));
+        folders.declare("chat-1", List.of(window), false, java.util.Optional.of("other-ws"), "", "");
         assertAll(
             () -> assertEquals(folders.javaRefusal("chat-1"), folders.javaRefusal("hire-2")),
             () -> assertEquals(java.util.Optional.of("This window's Java is held by workspace other-ws."), folders.javaRefusal("hire-2")));

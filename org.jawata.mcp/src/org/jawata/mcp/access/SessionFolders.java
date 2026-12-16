@@ -50,22 +50,6 @@ public final class SessionFolders {
         this.lineage = rootOf == null ? Function.identity() : rootOf;
     }
 
-    /**
-     * A chat session declares its window: those folders are the workspace of the chat and of every agent below it, and
-     * {@code engineHoldsTheWindow} says whether this engine holds the window's Java, which adds what this engine publishes.
-     */
-    public void declare(String chatSession, List<Path> windowFolders, boolean engineHoldsTheWindow) {
-        declare(chatSession, windowFolders, engineHoldsTheWindow, Optional.empty());
-    }
-
-    /**
-     * The same, and {@code javaWorkspace} names the workspace that holds the window's Java where this engine does not (empty: none is
-     * known), so that a Java tool asked by this chat can say where the Java is.
-     */
-    public void declare(String chatSession, List<Path> windowFolders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace) {
-        declare(chatSession, windowFolders, engineHoldsTheWindow, javaWorkspace, "", "");
-    }
-
     /** The window name and the working folder a chat declared; an empty string says none was given. */
     public record ChatWindow(String name, String cwd) {
     }
@@ -177,13 +161,6 @@ public final class SessionFolders {
     public boolean isDeclaredByCall(String callerId) {
         synchronized (byCall) {
             return callerId != null && byCall.containsKey(callerId);
-        }
-    }
-
-    /** How many sessions are declared by the window a call carried, never more than the bound. */
-    public int callDeclaredCount() {
-        synchronized (byCall) {
-            return byCall.size();
         }
     }
 }

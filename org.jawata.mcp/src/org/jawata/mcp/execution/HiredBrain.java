@@ -172,27 +172,6 @@ public final class HiredBrain {
     }
 
     /**
-     * Run one hired call to completion, a ceiling breach, or the wall clock.
-     *
-     * @param host    the process boundary — injected rather than reached for, so a test supplies it
-     * @param dialect how this brain speaks
-     * @param base    where the brain runs and with what environment. It carries no argv: what to run
-     *     is the dialect's answer alone, and where to run it is the caller's
-     * @param prompt  the brief
-     * @param tools   the tools this run may use. Handed to the dialect, which attaches them if it
-     *     CAN — and a dialect whose {@link BrainDialect#toolAttachment()} is not
-     *     {@code PER_RUN} will ignore them. <b>That is why this method does not report the tools
-     *     as attached:</b> what reaches the brain is the dialect's answer, so the hirer reads the
-     *     attachment and says which of the three it got. Passing a list to a brain that cannot be
-     *     told is not an error and must not read as success.
-     */
-    public static Outcome hire(HostProcesses host, BrainDialect dialect, HireSite base,
-            String prompt, List<String> tools, Ceilings ceilings)
-            throws IOException, InterruptedException {
-        return hire(host, dialect, base, prompt, tools, ceilings, null);
-    }
-
-    /**
      * What a brain started for the caller {@code callerId} is told of the folders it may use: what the engine tells the brains of the chat
      * session that id leads back to. A chat the engine declared is told its own workspace and no folder of the windows' lists; a child process
      * inherits the engine's own environment, which can name that folder, so the answer sets it empty then (the guard reads an empty folder as no

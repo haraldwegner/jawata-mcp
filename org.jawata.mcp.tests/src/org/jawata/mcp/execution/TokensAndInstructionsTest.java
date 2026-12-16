@@ -193,10 +193,7 @@ class TokensAndInstructionsTest {
                 + "echo '{\"type\":\"result\",\"result\":\"done\",\"total_cost_usd\":0.01,\"usage\":{\"input_tokens\":7,\"output_tokens\":3}}'\n");
             Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
             HostCommand command = HostCommand.of(file.toString());
-            HiredBrain.Outcome outcome = HiredBrain.hire(HostProcesses.system(),
-                new ClaudeCodeDialect(command.argv().get(0), 12, null, false),
-                new HireSite(command.workingDirectory(), command.environment(), command.cleanEnvironment()),
-                "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
+            HiredBrain.Outcome outcome = HiredBrain.hire(HostProcesses.system(), new ClaudeCodeDialect(command.argv().get(0), 12, null, false), new HireSite(command.workingDirectory(), command.environment(), command.cleanEnvironment()), "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null);
             assertAll(
                 () -> assertEquals(10, outcome.tokens().orElseThrow().spent()),
                 () -> assertEquals(1, outcome.toolCalls().size()),

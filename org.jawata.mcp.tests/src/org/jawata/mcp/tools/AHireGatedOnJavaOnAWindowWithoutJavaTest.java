@@ -53,7 +53,7 @@ class AHireGatedOnJavaOnAWindowWithoutJavaTest {
             }
         });
         registry.sessionFolders().useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
-        registry.sessionFolders().declare("chat-1", List.of(Path.of("/tmp")), held, java.util.Optional.of("other-ws"));
+        registry.sessionFolders().declare("chat-1", List.of(Path.of("/tmp")), held, java.util.Optional.of("other-ws"), "", "");
         return registry;
     }
 

@@ -86,8 +86,7 @@ class HiredBrainTest {
         BrainDialect dialect = cursor
             ? new CursorDialect(command.argv().get(0), true, null)
             : new ClaudeCodeDialect(command.argv().get(0), 12, null, false);
-        return HiredBrain.hire(host, dialect, site(command), "brief", List.of(),
-            HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
+        return HiredBrain.hire(host, dialect, site(command), "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null);
     }
 
     private static final String ONE_WORD_REPLY = """
@@ -134,7 +133,7 @@ class HiredBrainTest {
         // a shell script is the stand-in brain: it says what it was told and starts no agent
         HostCommand command = script("echo \"file=$JAWATA_ACCESS_FOLDERS_FILE\"\necho \"lists=${JAWATA_EDITOR_FOLDERS_DIR:-unset}\"");
         org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
-        folders.declare("e3b-chat-4", List.of(Files.createDirectories(dir.resolve("window"))), false);
+        folders.declare("e3b-chat-4", List.of(Files.createDirectories(dir.resolve("window"))), false, Optional.empty(), "", "");
         try {
             org.jawata.mcp.access.BrainAccess.publish(() -> List.of(dir.resolve("Projects")), dir.resolve("editor-folders"));
             org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(root -> folders.isDeclared(root)
@@ -146,7 +145,7 @@ class HiredBrainTest {
                 command.cleanEnvironment());
             String under = HiredBrain.hire(host, dialectFor(command), inheriting, "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)),
                 "e3b-hire-4").text();
-            String without = HiredBrain.hire(host, dialectFor(command), inheriting, "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20))).text();
+            String without = HiredBrain.hire(host, dialectFor(command), inheriting, "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null).text();
 
             assertAll(
                 () -> assertEquals("file=" + dir.resolve("sessions").resolve("e3b-chat-4.txt") + "\nlists=unset", under,
@@ -168,8 +167,7 @@ class HiredBrainTest {
             echo "COST-USD: 0.17"
             echo "done"
             """);
-        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command),
-            "the brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
+        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command), "the brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null);
 
         assertAll(
             () -> assertTrue(outcome.clean(), "it exited 0, on its own, inside every ceiling"),
@@ -193,16 +191,13 @@ class HiredBrainTest {
             echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"},{"type":"text","text":"done"}]}}'
             echo '{"type":"result","result":"done","total_cost_usd":0.01}'
             """);
-        HiredBrain.Outcome seen = HiredBrain.hire(host,
-            new ClaudeCodeDialect(named.argv().get(0), 12, null, false), site(named), "brief",
-            List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
+        HiredBrain.Outcome seen = HiredBrain.hire(host, new ClaudeCodeDialect(named.argv().get(0), 12, null, false), site(named), "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null);
 
         // The plain-text dialect COUNTS what it is told and names nothing.
         HostCommand counted = script("""
             echo "TOOL-STEPS: 3"
             """);
-        HiredBrain.Outcome unnamed = HiredBrain.hire(host, dialectFor(counted), site(counted), "brief",
-            List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
+        HiredBrain.Outcome unnamed = HiredBrain.hire(host, dialectFor(counted), site(counted), "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null);
 
         assertAll(
             () -> assertEquals(List.of("search_symbols", "Write", "Bash"), seen.toolNames(),
@@ -225,8 +220,7 @@ class HiredBrainTest {
             echo "Traceback: the adapter died" >&2
             exit 9
             """);
-        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command),
-            "the brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
+        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command), "the brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null);
 
         assertAll(
             () -> assertTrue(outcome.text().isEmpty(), "it really did say nothing on stdout"),
@@ -249,8 +243,7 @@ class HiredBrainTest {
             sleep 60
             echo "COST-USD: 99.99"
             """);
-        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command),
-            "the brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(2)));
+        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command), "the brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(2)), null);
 
         assertAll(
             () -> assertTrue(outcome.timedOut(), "the wall clock reaped it"),
@@ -272,8 +265,7 @@ class HiredBrainTest {
             """);
         try (HireRegistry.Registration hire = HireRegistry.shared().begin("developer", "z120 command line", "", "", Optional.empty())) {
             HireRegistry.shared().planOpened("plan-z120-cli");
-            HiredBrain.hire(host, new ClaudeCodeDialect(command.argv().get(0), 12, null, false), site(command), "brief", List.of(),
-                HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
+            HiredBrain.hire(host, new ClaudeCodeDialect(command.argv().get(0), 12, null, false), site(command), "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null);
 
             assertEquals(java.util.Set.of("plan-z120-cli"), WrittenFiles.shared().writersOf(Path.of("/p"), "src/FromCli.java"),
                 "THE CLAIM: the brain's own write was not kept, so a commit for another hire takes this file");
@@ -291,8 +283,7 @@ class HiredBrainTest {
         HireRegistry hires = HireRegistry.shared();
         try (HireRegistry.Registration hire = hires.begin("developer", "z102 command line", "", "", Optional.empty())) {
             hires.planOpened("plan-z102-cli");
-            HiredBrain.hire(host, new ClaudeCodeDialect(command.argv().get(0), 12, null, false), site(command), "brief", List.of(),
-                HiredBrain.Ceilings.of(Duration.ofSeconds(20)));
+            HiredBrain.hire(host, new ClaudeCodeDialect(command.argv().get(0), 12, null, false), site(command), "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)), null);
 
             assertEquals(0L, hires.idleSecondsOf("plan-z102-cli").orElse(-1), "the brain's own output did not count as a sign of life");
         }
@@ -310,8 +301,7 @@ class HiredBrainTest {
             sleep 30
             echo "never reached"
             """);
-        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command),
-            "the brief", List.of(), new HiredBrain.Ceilings(Duration.ofSeconds(25), 1, null));
+        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command), "the brief", List.of(), new HiredBrain.Ceilings(Duration.ofSeconds(25), 1, null), null);
 
         assertAll(
             () -> assertTrue(outcome.stoppedBy().isPresent(), "a ceiling fired"),
@@ -334,8 +324,7 @@ class HiredBrainTest {
             sleep 30
             echo "never reached"
             """);
-        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command),
-            "the brief", List.of(), new HiredBrain.Ceilings(Duration.ofSeconds(25), 0, 1.00));
+        HiredBrain.Outcome outcome = HiredBrain.hire(host, dialectFor(command), site(command), "the brief", List.of(), new HiredBrain.Ceilings(Duration.ofSeconds(25), 0, 1.00), null);
 
         assertAll(
             () -> assertTrue(outcome.stoppedBy().orElse("").startsWith("cost"),

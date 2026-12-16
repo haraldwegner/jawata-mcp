@@ -391,13 +391,16 @@ class AToolsCallDeclaresItsSessionTest {
         SessionFolders sessions = engine.getToolRegistry().sessionFolders();
         int callers = SessionFolders.CALL_DECLARED_BOUND + 20;
         String first = "caller-0-" + UUID.randomUUID();
-        String last = null;
+        java.util.List<String> ids = new java.util.ArrayList<>();
         for (int i = 0; i < callers; i++) {
-            last = i == 0 ? first : "caller-" + i + "-" + UUID.randomUUID();
-            call(last, "health_check", JSON.createObjectNode(), meta("win-a", window));
+            String id = i == 0 ? first : "caller-" + i + "-" + UUID.randomUUID();
+            ids.add(id);
+            call(id, "health_check", JSON.createObjectNode(), meta("win-a", window));
         }
+        String last = ids.get(ids.size() - 1);
 
-        assertEquals(SessionFolders.CALL_DECLARED_BOUND, sessions.callDeclaredCount(), "the number of sessions declared by a call is not at the bound");
+        long declared = ids.stream().filter(sessions::isDeclared).count();
+        assertEquals(SessionFolders.CALL_DECLARED_BOUND, declared, "the number of sessions declared by a call is not at the bound");
         assertTrue(sessions.isDeclared(last), "the caller that called last is not declared");
         assertFalse(sessions.isDeclared(first), "the caller that called longest ago is still declared");
     }

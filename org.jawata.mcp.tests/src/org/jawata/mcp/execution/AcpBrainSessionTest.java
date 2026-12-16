@@ -1110,7 +1110,7 @@ class AcpBrainSessionTest {
      */
     private org.jawata.mcp.access.SessionFolders declareChat(String chat, Path window, Path trading, Path otherWindow) throws IOException {
         org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
-        folders.declare(chat, List.of(Files.createDirectories(window)), false);
+        folders.declare(chat, List.of(Files.createDirectories(window)), false, Optional.empty(), "", "");
         org.jawata.mcp.access.BrainAccess.publish(() -> List.of(trading), dir.resolve("editor-folders"));
         org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(root -> folders.isDeclared(root)
             ? Optional.of(folders.workspaceOf(root, List.of(trading), List.of(), List.of(otherWindow))) : Optional.empty());
