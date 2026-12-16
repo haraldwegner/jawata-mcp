@@ -44,7 +44,7 @@ class ProjectRecordPhasesTest {
         Files.writeString(Path.of(sprint.documents().plan()), "the plan of " + name);
         if (approved) {
             AuditFixtures.signOffSpecPlan(sprint);
-            assertTrue(record.approvePlan(Channel.HOST, name).applied(), "the plan of " + name + " is approved");
+            assertTrue(record.approvePlan(Channel.HOST, name, "").applied(), "the plan of " + name + " is approved");
         }
         return sprint;
     }
@@ -75,7 +75,7 @@ class ProjectRecordPhasesTest {
             () -> assertEquals(List.of("2e", "2e", "2f"), sprint.stages().stream().map(Stage::phase).toList()),
             () -> assertEquals(new PlanOf(planOf2e, false, "2e"), sprint.planOf(sprint.stage("W1").orElseThrow())),
             () -> assertEquals(new PlanOf(planOf2f, false, "2f"), sprint.planOf(sprint.stage("X1").orElseThrow())),
-            () -> assertFalse(sprint.hasPlan(sprint.stage("W1").orElseThrow()), "a plan nobody approved holds no stage yet"));
+            () -> assertFalse(sprint.whyNoPlan(sprint.stage("W1").orElseThrow()).isEmpty(), "a plan nobody approved holds no stage yet"));
     }
 
     @Test
@@ -87,18 +87,18 @@ class ProjectRecordPhasesTest {
         stageIn(sprint, "1", "A");
         sprint.mark(Channel.HOST, "1");
         Stage stage = sprint.stage("1").orElseThrow();
-        boolean heldBefore = sprint.hasPlan(stage);
+        boolean heldBefore = sprint.whyNoPlan(stage).isEmpty();
         Optional<String> stopsBefore = whyARunStops(record);
 
         AuditFixtures.signOffSpecPlan(sprint);
-        boolean approved = record.approvePlan(Channel.HOST, "28i").applied();
+        boolean approved = record.approvePlan(Channel.HOST, "28i", "").applied();
 
         assertAll(
             () -> assertFalse(heldBefore, "not held before the approval"),
             () -> assertEquals(Optional.of("the plan of 28i waits for your approval"), stopsBefore),
             () -> assertTrue(approved, "the sprint's plan is approved"),
             () -> assertEquals(new PlanOf(sprint.documents().plan(), true, ""), sprint.planOf(stage)),
-            () -> assertTrue(sprint.hasPlan(stage), "held by the sprint's plan"),
+            () -> assertTrue(sprint.whyNoPlan(stage).isEmpty(), "held by the sprint's plan"),
             () -> assertEquals(Optional.empty(), whyARunStops(record), "the run goes on"));
     }
 
@@ -115,7 +115,7 @@ class ProjectRecordPhasesTest {
             () -> assertEquals(List.of(), sprint.phases()),
             () -> assertEquals("", stage.phase()),
             () -> assertEquals(new PlanOf(sprint.documents().plan(), true, ""), sprint.planOf(stage)),
-            () -> assertTrue(sprint.hasPlan(stage)),
+            () -> assertTrue(sprint.whyNoPlan(stage).isEmpty()),
             () -> assertEquals(Optional.empty(), whyARunStops(record), "the run goes on"));
     }
 
@@ -142,7 +142,7 @@ class ProjectRecordPhasesTest {
         sprint.mark(Channel.HOST, "T");
 
         assertAll(
-            () -> assertFalse(sprint.hasPlan(sprint.stage("T").orElseThrow())),
+            () -> assertFalse(sprint.whyNoPlan(sprint.stage("T").orElseThrow()).isEmpty()),
             () -> assertEquals(Optional.of("28j T has no plan yet"), whyARunStops(record)));
     }
 
@@ -156,7 +156,7 @@ class ProjectRecordPhasesTest {
         sprint.mark(Channel.HOST, "W1");
 
         assertAll(
-            () -> assertFalse(sprint.hasPlan(sprint.stage("W1").orElseThrow())),
+            () -> assertFalse(sprint.whyNoPlan(sprint.stage("W1").orElseThrow()).isEmpty()),
             () -> assertEquals(Optional.of("28h W1 has no plan: the plan of phase 2e is not approved"), whyARunStops(record)));
     }
 
@@ -172,6 +172,29 @@ class ProjectRecordPhasesTest {
         Files.delete(Path.of(plan));
 
         assertEquals(Optional.of("28m 1 has no plan: its plan document " + plan + " is missing"), whyARunStops(record));
+    }
+
+    @Test
+    @DisplayName("28i R1.1 A1: a marked stage whose approved plan document holds only the template again cannot be run, and the run says that it is still the template, not that it is missing")
+    void aStageWhoseApprovedPlanDocumentIsTheTemplateCannotBeRun() throws IOException {
+        ProjectRecord record = ProjectRecord.inMemory();
+        Sprint sprint = record.addSprint("28t", Files.createDirectories(folder.resolve("plans")), null);
+        String plan = sprint.documents().plan();
+        String template = Files.readString(Path.of(plan));
+        Files.writeString(Path.of(plan), "the plan of 28t");
+        AuditFixtures.signOffSpecPlan(sprint);
+        boolean approved = record.approvePlan(Channel.HOST, "28t", "").applied();
+        sprint.addStage("1", "", "first", "from the plan", "", false, "");
+        sprint.mark(Channel.HOST, "1");
+
+        Files.writeString(Path.of(plan), template);
+
+        assertAll(
+            () -> assertTrue(approved, "the CONTROL: the plan was approved while it held a text of its own"),
+            () -> assertTrue(SprintFolders.untouched(Path.of(plan)), "the CONTROL: the document holds only the template again"),
+            () -> assertEquals(Optional.of("28t 1 has no plan: its plan document " + plan + " is still the template"), whyARunStops(record)),
+            () -> assertEquals(whyARunStops(record), sprint.whyNoPlan(sprint.stage("1").orElseThrow()), "the run reads the sprint's own sentence"),
+            () -> assertFalse(sprint.whyNoPlan(sprint.stage("1").orElseThrow()).isEmpty(), "a plan that holds only the template holds no stage"));
     }
 
     @Test

@@ -52,7 +52,7 @@ class PhasePlanLockTest {
         sprint.addStage("W1", "", "first of 2e", "from the plan", "", true, "the person sees it", List.of(), "2e");
         sprint.addStage("Z", "", "in no phase", "from the plan", "", true, "the person sees it");
         AuditFixtures.signOffSpecPlan(sprint);
-        assertTrue(record.approvePlan(Channel.HOST, "28h").applied(), "the sprint's plan is approved");
+        assertTrue(record.approvePlan(Channel.HOST, "28h", "").applied(), "the sprint's plan is approved");
         return sprint;
     }
 
@@ -97,7 +97,7 @@ class PhasePlanLockTest {
                 + "28h/plan/2e, or Override… in the view, or /override 28h plan 2e", answer.reason()),
             () -> assertNull(sprint.phaseNamed("2e").orElseThrow().approved()),
             () -> assertEquals(0, approvals(record), "no approval of a phase's plan in the history"),
-            () -> assertFalse(sprint.hasPlan(sprint.stage("W1").orElseThrow())),
+            () -> assertFalse(sprint.whyNoPlan(sprint.stage("W1").orElseThrow()).isEmpty()),
             () -> assertTrue(sprint.stage("W1").orElseThrow().releaseChoice().isEmpty(), "the sprint's approval chose nothing for a stage of the phase's plan"),
             () -> assertTrue(sprint.stage("Z").orElseThrow().releaseChoice().isPresent(), "and chose for the stage its own plan holds"));
     }
@@ -140,7 +140,7 @@ class PhasePlanLockTest {
             () -> assertEquals(Optional.of("28h W1 has no plan: the plan of phase 2e is not approved"), stopsBefore),
             () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
             () -> assertEquals(versionOfThePhasesPlan(sprint), sprint.phaseNamed("2e").orElseThrow().approved().sha256()),
-            () -> assertTrue(sprint.hasPlan(sprint.stage("W1").orElseThrow())),
+            () -> assertTrue(sprint.whyNoPlan(sprint.stage("W1").orElseThrow()).isEmpty()),
             () -> assertTrue(sprint.stage("W1").orElseThrow().releaseChoice().orElseThrow().release(), "the plan's advice became his choice for W1"),
             () -> assertEquals(chosenForZ, sprint.stage("Z").orElseThrow().releaseChoice().orElseThrow().at(), "Z's choice was not touched"),
             () -> assertEquals(1, approvals(record)),
@@ -156,7 +156,7 @@ class PhasePlanLockTest {
         sprint.addPhase("2e", Files.writeString(folder.resolve("plan-2e.md"), "the plan of phase 2e").toString());
         auditOfThePhasesPlan(sprint, Verdict.SIGN_OFF, AuditFixtures.shaOf(sprint.documents().plan()), HIRED);
 
-        Answer answer = record.approvePlan(Channel.HOST, "28i");
+        Answer answer = record.approvePlan(Channel.HOST, "28i", "");
 
         assertAll(
             () -> assertFalse(answer.applied()),
@@ -223,7 +223,7 @@ class PhasePlanLockTest {
             () -> assertEquals("phase:2e", audits.get(1).path("checkpoint").asText()),
             () -> assertEquals(sprint.phaseNamed("2e").orElseThrow(), back.phaseNamed("2e").orElseThrow(), "the approval reads back"),
             () -> assertEquals(Optional.empty(), back.lockOn(AuditStep.plan("2e"), versionOfThePhasesPlan(sprint)), "the audit reads back and still opens the lock"),
-            () -> assertTrue(back.hasPlan(back.stage("W1").orElseThrow())));
+            () -> assertTrue(back.whyNoPlan(back.stage("W1").orElseThrow()).isEmpty()));
     }
 
     private static List<String> iterable(java.util.Iterator<String> names) {

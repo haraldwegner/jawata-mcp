@@ -206,7 +206,7 @@ class ProjectRecordWhyTheRunStopsTest {
         AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28j", DocumentStep.SPEC);
         AuditFixtures.signOffSpecPlan(sprint);
-        record.approvePlan(Channel.HOST, "28j");
+        record.approvePlan(Channel.HOST, "28j", "");
 
         assertEquals(Optional.empty(), record.whyTheRunStops(new Run(clock)));
     }

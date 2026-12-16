@@ -59,7 +59,7 @@ class MarkTheWholeTest {
         sprint.addStage("X1", "W2", "first of 2f", "from the plan", "", false, "", List.of(), "2f");
         sprint.addStage("Z", "X1", "in no phase", "from the plan", "", false, "", List.of(), "");
         AuditFixtures.signOffSpecPlan(sprint);
-        assertTrue(record.approvePlan(Channel.HOST, "28h").applied(), "the sprint's plan is approved");
+        assertTrue(record.approvePlan(Channel.HOST, "28h", "").applied(), "the sprint's plan is approved");
         approveThePlanOf(sprint, "2e");
         return sprint;
     }

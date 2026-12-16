@@ -114,28 +114,18 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
     }
 
     /**
-     * The envelope of an order to release.
+     * The envelope of an order to release, as it is at the moment the order is given. How he gave it says whether its agent has been told:
+     * his typed word is his own message and so its own hand-on, at the moment it is given; an order he gave from the page is open at once
+     * and nobody has told the agent yet, so the engine's hand-on owes main the release word ({@link #needsHandOn}). The envelope is built
+     * so in one go: an order from the page is never first written as handed on (28i R1.1 A1, ledger row 28i-R11pm-9).
      *
      * @param id      the order's name in the record
      * @param release the release order it is around
      * @return the order, whose subject, giving and state are those of the release order
      */
     public static Order ofRelease(String id, ReleaseOrder release) {
-        return new Order(id, Kind.RELEASE, null, null, null, null, release == null ? null : release.given(), null, null, release);
-    }
-
-    /**
-     * This order to release as one he gave from the page: it is open at once, as his typed word opens it, and nobody has told the agent
-     * yet, so the engine's hand-on tells it.
-     *
-     * @return the order to release, not yet handed on
-     * @throws IllegalStateException when this is no order to release
-     */
-    public Order awaitingItsHandOn() {
-        if (kind != Kind.RELEASE) {
-            throw new IllegalStateException("order " + id + " is no order to release");
-        }
-        return new Order(id, kind, null, null, null, null, null, null, null, release);
+        Instant byHisOwnMessage = release != null && release.how() == ReleaseOrder.How.TYPED_WORD ? release.given() : null;
+        return new Order(id, Kind.RELEASE, null, null, null, null, byHisOwnMessage, null, null, release);
     }
 
     /**

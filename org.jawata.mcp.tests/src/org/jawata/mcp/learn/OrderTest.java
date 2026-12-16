@@ -25,41 +25,44 @@ import org.junit.jupiter.api.Test;
 class OrderTest {
 
     private static final Instant GIVEN = Instant.parse("2026-12-16T08:00:00Z");
+    /** An open order to release he gave from the page. */
     private static final ReleaseOrder OPEN = new ReleaseOrder("28i", "1.4", "v4.6.42", GIVEN, How.VIEW, ReleaseOrder.State.OPEN);
+    /** An open order to release he gave by his typed word (28i R1.1 A1: how it was given says whether its agent was told). */
+    private static final ReleaseOrder TYPED = new ReleaseOrder("28i", "1.4", "v4.6.42", GIVEN, How.TYPED_WORD, ReleaseOrder.State.OPEN);
 
     @Test
     @DisplayName("the envelope of an order to release takes its subject, its giving and its state from the release order and has only the id of its own")
     void anOrderToReleaseTakesEverythingFromItsReleaseOrder() {
-        Order order = Order.ofRelease("o1", OPEN);
+        Order order = Order.ofRelease("o1", TYPED);
 
         assertAll(
             () -> assertEquals("o1", order.id()),
             () -> assertEquals(Kind.RELEASE, order.kind()),
             () -> assertEquals("v4.6.42", order.subject()),
-            () -> assertEquals(How.VIEW, order.how()),
+            () -> assertEquals(How.TYPED_WORD, order.how()),
             () -> assertEquals(Order.State.OPEN, order.state()),
             () -> assertEquals(GIVEN, order.given()),
-            () -> assertEquals(GIVEN, order.handedAt(), "an order to release is in work from the moment it is given"),
+            () -> assertEquals(GIVEN, order.handedAt(), "an order to release he typed is in work from the moment it is given"),
             () -> assertNull(order.endedAt()),
             () -> assertEquals("", order.reason()),
-            () -> assertSame(OPEN, order.release()));
+            () -> assertSame(TYPED, order.release()));
     }
 
     @Test
     @DisplayName("what is given beside a release order does not stand: the release order's subject, giving and state are taken; only when it was handed on is the envelope's own")
     void whatIsGivenBesideAReleaseOrderDoesNotStand() {
-        Order order = new Order("o1", Kind.RELEASE, "another subject", How.TYPED_WORD, Order.State.WAITING, GIVEN.plusSeconds(60), GIVEN, GIVEN.plusSeconds(90),
-            "a reason", OPEN);
-        Order fromThePage = Order.ofRelease("o1", OPEN).awaitingItsHandOn();
+        Order order = new Order("o1", Kind.RELEASE, "another subject", How.VIEW, Order.State.WAITING, GIVEN.plusSeconds(60), GIVEN, GIVEN.plusSeconds(90),
+            "a reason", TYPED);
+        Order fromThePage = Order.ofRelease("o1", OPEN);
 
         assertAll(
-            () -> assertEquals(Order.ofRelease("o1", OPEN), order),
+            () -> assertEquals(Order.ofRelease("o1", TYPED), order),
             () -> assertNull(fromThePage.handedAt(), "an order to release from the page is not handed on yet"),
             () -> assertTrue(fromThePage.needsHandOn()),
             () -> assertEquals(Order.State.OPEN, fromThePage.state(), "and is open at once all the same"),
             () -> assertEquals(GIVEN.plusSeconds(5), fromThePage.handedOn(GIVEN.plusSeconds(5)).handedAt()),
             () -> assertNull(fromThePage.withRelease(OPEN.withGreen("/repos/a", "abc")).handedAt(), "a change of the release order keeps the hand-on as it is"),
-            () -> assertTrue(!Order.ofRelease("o1", OPEN).needsHandOn(), "his typed word is its own hand-on"));
+            () -> assertTrue(!Order.ofRelease("o1", TYPED).needsHandOn(), "his typed word is its own hand-on"));
     }
 
     @Test

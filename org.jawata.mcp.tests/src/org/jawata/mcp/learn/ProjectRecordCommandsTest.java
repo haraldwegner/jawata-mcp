@@ -151,9 +151,9 @@ class ProjectRecordCommandsTest {
     @Test
     @DisplayName("approve plan: refused from BRAIN with nothing changed; from HOST applied and recorded")
     void approvePlanIsHostOnlyAndRecorded() throws IOException {
-        refusedFromBrain(() -> record.approvePlan(Channel.BRAIN, "28i").applied());
+        refusedFromBrain(() -> record.approvePlan(Channel.BRAIN, "28i", "").applied());
         AuditFixtures.signOffSpecPlan(sprint);
-        appliedFromHost("approve_plan", () -> record.approvePlan(Channel.HOST, "28i").applied());
+        appliedFromHost("approve_plan", () -> record.approvePlan(Channel.HOST, "28i", "").applied());
     }
 
     @Test
@@ -191,7 +191,7 @@ class ProjectRecordCommandsTest {
         sprint.chooseRelease(Channel.HOST, "1.5", true);
         AuditFixtures.signOffSpecPlan(sprint);
 
-        Answer answer = record.approvePlan(Channel.HOST, "28i");
+        Answer answer = record.approvePlan(Channel.HOST, "28i", "");
 
         assertTrue(answer.applied());
         assertTrue(sprint.stage("1.4").orElseThrow().releaseChoice().orElseThrow().release(), "advice yes became his choice yes");
@@ -295,7 +295,7 @@ class ProjectRecordCommandsTest {
         AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28i", DocumentStep.SPEC);
         AuditFixtures.signOffSpecPlan(sprint);
-        record.approvePlan(Channel.HOST, "28i");
+        record.approvePlan(Channel.HOST, "28i", "");
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
@@ -308,7 +308,7 @@ class ProjectRecordCommandsTest {
     void twoSavesOfOneStateWithAHistoryAreByteEqual() throws IOException {
         sprint.mark(Channel.HOST, "1.4");
         AuditFixtures.signOffSpecPlan(sprint);
-        record.approvePlan(Channel.HOST, "28i");
+        record.approvePlan(Channel.HOST, "28i", "");
         byte[] first = Files.readAllBytes(file);
 
         ProjectRecord again = ProjectRecord.keptInFile(file, null);

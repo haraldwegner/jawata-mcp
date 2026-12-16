@@ -137,11 +137,11 @@ class AuditOverrideTest {
     void anOverrideOfThePlanAndOfACheckpointOpensThem() throws IOException {
         Sprint sprint = sprintNamed("s");
         passedPlanUnderS1("s");
-        Answer approvalBefore = record.approvePlan(Channel.HOST, "s");
+        Answer approvalBefore = record.approvePlan(Channel.HOST, "s", "");
         boolean closedBefore = record.stageClosed("s", "S1");
 
         Answer planOverridden = record.override(Channel.HOST, "s", AuditStep.plan(), WORDS, VIEW);
-        Answer approvalAfter = record.approvePlan(Channel.HOST, "s");
+        Answer approvalAfter = record.approvePlan(Channel.HOST, "s", "");
         Answer checkpointOverridden = record.override(Channel.HOST, "s", AuditStep.checkpoint("C1"), WORDS, VIEW);
         boolean closedAfter = record.stageClosed("s", "S1");
 
@@ -427,7 +427,7 @@ class AuditOverrideTest {
         ProjectRecord second = ProjectRecord.keptInFile(file, null);
         Sprint back = second.sprint("s").orElseThrow();
         Answer signed = second.signOff(Channel.HOST, "s", DocumentStep.SPEC);
-        Answer approved = second.approvePlan(Channel.HOST, "s");
+        Answer approved = second.approvePlan(Channel.HOST, "s", "");
 
         assertAll(
             () -> assertEquals(3, sprint.overrides().size()),

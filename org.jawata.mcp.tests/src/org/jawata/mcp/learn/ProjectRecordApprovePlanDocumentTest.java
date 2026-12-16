@@ -85,7 +85,7 @@ class ProjectRecordApprovePlanDocumentTest {
         Sprint sprint = sprintWithPlanAt(record, "s", "");
         signedOffAs(sprint, "");
 
-        assertRefusedAsNoDocument(record, sprint, record.approvePlan(Channel.HOST, "s"));
+        assertRefusedAsNoDocument(record, sprint, record.approvePlan(Channel.HOST, "s", ""));
     }
 
     @Test
@@ -95,7 +95,7 @@ class ProjectRecordApprovePlanDocumentTest {
         Sprint sprint = sprintWithPlanAt(record, "s", folder.resolve("no-such-plan.md").toString());
         signedOffAs(sprint, "");
 
-        assertRefusedAsNoDocument(record, sprint, record.approvePlan(Channel.HOST, "s"));
+        assertRefusedAsNoDocument(record, sprint, record.approvePlan(Channel.HOST, "s", ""));
     }
 
     @Test
@@ -105,7 +105,7 @@ class ProjectRecordApprovePlanDocumentTest {
         Sprint sprint = sprintWithPlanAt(record, "s", folder.toString() + "/plan\0.md");
         signedOffAs(sprint, "");
 
-        assertRefusedAsNoDocument(record, sprint, record.approvePlan(Channel.HOST, "s"));
+        assertRefusedAsNoDocument(record, sprint, record.approvePlan(Channel.HOST, "s", ""));
     }
 
     @Test
@@ -114,7 +114,7 @@ class ProjectRecordApprovePlanDocumentTest {
         ProjectRecord record = ProjectRecord.inMemory();
         Sprint sprint = sprintWithPlanAt(record, "s", folder.resolve("no-such-plan.md").toString());
 
-        Answer answer = record.approvePlan(Channel.HOST, "s");
+        Answer answer = record.approvePlan(Channel.HOST, "s", "");
 
         assertAll(
             () -> assertNotEquals(lockSentence("s"), answer.reason(), "not the lock's sentence"),
@@ -129,7 +129,7 @@ class ProjectRecordApprovePlanDocumentTest {
         Sprint sprint = sprintWithPlanAt(record, "s", plan.toString());
         signedOffAs(sprint, AuditFixtures.shaOf(plan.toString()));
 
-        Answer answer = record.approvePlan(Channel.HOST, "s");
+        Answer answer = record.approvePlan(Channel.HOST, "s", "");
 
         assertAll(
             () -> assertTrue(answer.applied(), answer.reason()),
@@ -146,7 +146,7 @@ class ProjectRecordApprovePlanDocumentTest {
         assertTrue(record.addAuditFromFile(Channel.HOST, "s", Gate.SPEC_PLAN, "", auditFile.toString(), 0).applied());
         assertTrue(record.signImport(Channel.HOST, "s").applied());
 
-        Answer answer = record.approvePlan(Channel.HOST, "s");
+        Answer answer = record.approvePlan(Channel.HOST, "s", "");
 
         assertAll(
             () -> assertEquals(Optional.empty(), sprint.lockOn(AuditStep.plan(), ""), "the plan lock is open for the empty version"),
@@ -165,7 +165,7 @@ class ProjectRecordApprovePlanDocumentTest {
         int historyBefore = record.history().size();
         String fileBefore = Files.readString(controlFile);
 
-        Answer answer = record.approvePlan(Channel.HOST, "s");
+        Answer answer = record.approvePlan(Channel.HOST, "s", "");
 
         assertAll(
             () -> assertRefusedAsNoDocument(record, sprint, answer),

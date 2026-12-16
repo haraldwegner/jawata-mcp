@@ -103,7 +103,7 @@ class ProjectRecordDocumentStepsMoveTest {
         sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
 
         AuditFixtures.signOffSpecPlan(sprint);
-        boolean applied = record.approvePlan(Channel.HOST, "28j").applied();
+        boolean applied = record.approvePlan(Channel.HOST, "28j", "").applied();
 
         assertAll(
             () -> assertTrue(applied, "the approval was refused"),
@@ -198,7 +198,7 @@ class ProjectRecordDocumentStepsMoveTest {
         AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28j", DocumentStep.SPEC);
         AuditFixtures.signOffSpecPlan(sprint);
-        record.approvePlan(Channel.HOST, "28j");
+        record.approvePlan(Channel.HOST, "28j", "");
 
         ProjectRecord restored = record();
         Sprint back = restored.sprint("28j").orElseThrow();

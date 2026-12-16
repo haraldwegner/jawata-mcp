@@ -200,7 +200,7 @@ class SignedVersionHeldTest {
         sprint.setDocumentStep(DocumentStep.PLAN, folder.resolve("plan.md").toString(), DocumentStepState.NOT_STARTED);
         AuditFixtures.signOffSpecPlan(sprint);
 
-        assertTrue(record.approvePlan(Channel.HOST, "s").applied());
+        assertTrue(record.approvePlan(Channel.HOST, "s", "").applied());
 
         assertAll(
             () -> assertNull(sprint.documentStep(DocumentStep.SPEC).signed(), "never signed"),

@@ -103,7 +103,7 @@ class AuditLockSignOffTest {
     }
 
     private Answer approve(String name) {
-        return record.approvePlan(Channel.HOST, name);
+        return record.approvePlan(Channel.HOST, name, "");
     }
 
     @Test

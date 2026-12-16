@@ -536,6 +536,16 @@ public final class ProjectRecord {
             return toDo;
         }
 
+        /**
+         * Makes the plan's release advice his choice for this stage, at the clock's instant, when he has made none yet: what the approval of
+         * the plan that holds the stage means for it. A choice he made himself stands, and the clock is then not read.
+         */
+        void chooseAsAdvised(Clock clock) {
+            if (releaseChoice == null) {
+                releaseChoice = new ReleaseChoice(releaseAdvice, clock.instant());
+            }
+        }
+
         /** Puts back what the file held of his decisions on the stage; the file is the only caller, and it saves nothing while it does. */
         void restoreDecisions(ToDo restoredToDo, ReleaseChoice restoredChoice) {
             this.toDo = restoredToDo;
@@ -745,13 +755,30 @@ public final class ProjectRecord {
         }
 
         /**
-         * Whether a plan holds {@code stage}, so that it may be built: the plan {@link #planOf} names is a file that exists, is no longer the
-         * template, and he approved it. Nothing is implemented without a plan.
+         * Why no plan holds {@code stage}, so that it cannot be built; empty when one does. Asked in this order: the plan {@link #planOf} names
+         * is not approved ("has no plan yet" for the sprint's plan; for a phase's own plan the phase is named); it is approved and its document
+         * is no file any more ("is missing"); it is approved and its document holds only the template again ("is still the template"). This is
+         * the one sentence for it: the run's stop reads it here, and so does the page's row.
+         *
+         * @return the sentence, which begins with the sprint's name and the stage's id; empty when an approved plan with a text of its own holds the stage
          */
-        public boolean hasPlan(Stage stage) {
+        public Optional<String> whyNoPlan(Stage stage) {
             synchronized (ProjectRecord.this) {
                 PlanOf plan = planOf(stage);
-                return plan.approved() && hasBeenEdited(plan.document());
+                String noPlan = name + " " + stage.id() + " has no plan";
+                if (!plan.approved()) {
+                    return Optional.of(plan.phase().isEmpty() ? noPlan + " yet" : noPlan + ": the plan of phase " + plan.phase() + " is not approved");
+                }
+                if (hasBeenEdited(plan.document())) {
+                    return Optional.empty();
+                }
+                boolean aFile;
+                try {
+                    aFile = !plan.document().isEmpty() && Files.isRegularFile(Path.of(plan.document()));
+                } catch (RuntimeException invalidPath) {
+                    aFile = false;
+                }
+                return Optional.of(noPlan + ": its plan document " + plan.document() + (aFile ? " is still the template" : " is missing"));
             }
         }
 
@@ -783,6 +810,30 @@ public final class ProjectRecord {
                     if (cut.name().equals(phaseName)) {
                         phases.set(at, new Phase(cut.name(), cut.planDocument(), new DocumentStepEntry.Signed(sha256, clock.instant())));
                     }
+                }
+            }
+        }
+
+        /**
+         * Approves a plan of this sprint in the version given: the sprint's plan for the empty string, else the own plan of the phase of that
+         * name. The plan's release advice becomes his choice for each stage that this plan holds ({@link #planOf}) and that has no choice yet,
+         * and for no other stage: a stage that a phase's own plan holds waits for that plan's approval. This is the one place a plan is
+         * approved; the record calls it after the plan's lock answered that nothing holds the approval back.
+         *
+         * @param phase  the name of the phase whose own plan it is, or the empty string for the sprint's plan
+         * @param sha256 the version of the plan document he approves
+         */
+        void approvePlanOf(String phase, String sha256) {
+            synchronized (ProjectRecord.this) {
+                for (Stage stage : stages) {
+                    if (planOf(stage).phase().equals(phase)) {
+                        stage.chooseAsAdvised(clock);
+                    }
+                }
+                if (phase.isEmpty()) {
+                    approvePlan(sha256);
+                } else {
+                    approvePhase(phase, sha256);
                 }
             }
         }
@@ -1327,81 +1378,52 @@ public final class ProjectRecord {
     public record CommandEntry(String name, ObjectNode arguments, String channel, Instant at, String hash) {
     }
 
-    /** The plan's release advice of every stage of the sprint whose release choice he has not made becomes his choice. Only HOST. Caller arrives in 1.4b-3 (the dispatcher). */
-    public synchronized Answer approvePlan(Channel from, String sprint) {
-        if (from != Channel.HOST) {
-            return new Answer(false, "approve_plan is his command, given on his channel; the " + from + " channel changes nothing");
-        }
-        Sprint held = sprints.get(sprint);
-        if (held == null) {
-            return new Answer(false, "no sprint " + sprint);
-        }
-        String document = held.documentStep(DocumentStep.PLAN).document();
-        if (bytesOf(document) == null) {
-            return new Answer(false, "the plan of " + sprint + " has no readable document to approve");
-        }
-        String version = shaOfDocument(document);
-        Optional<String> locked = held.lockOn(AuditStep.plan(), version);
-        if (locked.isPresent()) {
-            return new Answer(false, locked.get());
-        }
-        for (Stage stage : held.stages) {
-            // a stage that a phase's own plan holds waits for that plan's approval; the sprint's approval is not its plan's
-            if (stage.releaseChoice == null && held.planOf(stage).phase().isEmpty()) {
-                stage.releaseChoice = new ReleaseChoice(stage.releaseAdvice, clock.instant());
-            }
-        }
-        held.approvePlan(version);
-        save();
-        recorded("approve_plan", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
-        publish("plan of sprint " + sprint + " approved");
-        return new Answer(true, "");
-    }
-
     /**
-     * Approves the plan of one phase of a sprint, in his meaning of phase: a slice of several stages that carries a plan of its own. A blank
-     * phase is the sprint's plan, as {@link #approvePlan(Channel, String)}. Only HOST. The approval is held by the same lock as the sprint's
-     * plan, asked for this phase's plan ({@link AuditStep#plan(String)}): it is refused with the lock's sentence unless the latest spec to plan
-     * audit of this phase's plan counts, signs off and saw this version, or he overrode it. On approval the plan's release advice becomes his
-     * choice for the stages of this phase that have none yet, and for no other stage.
+     * Approves a plan of a sprint: the sprint's plan when {@code phase} is blank, else the plan of that phase, in his meaning of phase: a
+     * slice of several stages that carries a plan of its own. Only HOST. The approval is held by the plan's lock, asked for this plan
+     * ({@link AuditStep#plan()}, {@link AuditStep#plan(String)}): it is refused with the lock's sentence unless the latest spec to plan
+     * audit of this plan counts, signs off and saw this version, or he overrode it. On approval the plan's release advice becomes his choice
+     * for the stages this plan holds that have none yet, and for no other stage ({@link Sprint#approvePlanOf}, the one place a plan is
+     * approved). Written once for both kinds of plan since 28i R1.1 A1 (ledger row 28i-R11pm-9).
+     *
+     * @return applied; else refused with the reason: another channel than his, no such sprint, no such phase, a phase with no plan of its
+     *         own, a plan with no readable document, or the lock's sentence
      */
     public synchronized Answer approvePlan(Channel from, String sprint, String phase) {
-        if (phase == null || phase.isBlank()) {
-            return approvePlan(from, sprint);
-        }
-        if (from != Channel.HOST) {
-            return new Answer(false, "approve_plan is his command, given on his channel; the " + from + " channel changes nothing");
+        String refusal = hisCommandOnly("approve_plan", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
         }
         Sprint held = sprints.get(sprint);
         if (held == null) {
             return new Answer(false, "no sprint " + sprint);
         }
-        Optional<Phase> cut = held.phaseNamed(phase);
-        if (cut.isEmpty()) {
+        boolean ofThePhase = phase != null && !phase.isBlank();
+        AuditStep step = ofThePhase ? AuditStep.plan(phase) : AuditStep.plan();
+        String whose = ofThePhase ? "phase " + phase + " of sprint " + sprint : sprint;
+        if (ofThePhase && held.phaseNamed(phase).isEmpty()) {
             return new Answer(false, "sprint " + sprint + " has no phase " + phase);
         }
-        AuditStep step = AuditStep.plan(phase);
         String document = held.planDocument(step);
-        if (document.isEmpty()) {
-            return new Answer(false, "phase " + phase + " of sprint " + sprint + " has no plan of its own: the sprint's plan holds its stages");
+        if (ofThePhase && document.isEmpty()) {
+            return new Answer(false, whose + " has no plan of its own: the sprint's plan holds its stages");
         }
         if (bytesOf(document) == null) {
-            return new Answer(false, "the plan of phase " + phase + " of sprint " + sprint + " has no readable document to approve");
+            return new Answer(false, "the plan of " + whose + " has no readable document to approve");
         }
         String version = shaOfDocument(document);
         Optional<String> locked = held.lockOn(step, version);
         if (locked.isPresent()) {
             return new Answer(false, locked.get());
         }
-        for (Stage stage : held.stages) {
-            if (stage.releaseChoice == null && stage.phase().equals(phase)) {
-                stage.releaseChoice = new ReleaseChoice(stage.releaseAdvice, clock.instant());
-            }
-        }
-        held.approvePhase(phase, version);
+        held.approvePlanOf(ofThePhase ? phase : "", version);
         save();
-        recorded("approve_plan", PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("phase", phase), from);
-        publish("plan of phase " + phase + " of sprint " + sprint + " approved");
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint);
+        if (ofThePhase) {
+            arguments.put("phase", phase);
+        }
+        recorded("approve_plan", arguments, from);
+        publish("plan of " + (ofThePhase ? whose : "sprint " + sprint) + " approved");
         return new Answer(true, "");
     }
 
@@ -2120,13 +2142,17 @@ public final class ProjectRecord {
      * @return the reason; empty when the record can be moved there
      */
     private Optional<String> notMovableTo(Path folder) {
+        Optional<Path> now = plansFolder();
+        boolean inUseAlready;
         try {
-            Optional<Path> now = plansFolder();
-            if (now.isPresent() && Files.isSameFile(now.get(), folder)) {
-                return Optional.of("the record is kept in " + folder + " already");
-            }
+            inUseAlready = now.isPresent() && Files.isSameFile(now.get(), folder);
         } catch (java.io.IOException notCompared) {
-            // a folder that cannot be compared with the one in use is taken as another one
+            // a folder that cannot be compared with the one in use is taken as another one, and the move itself says what fails
+            PlanLedger.LOG.warn("the plans folder {} could not be compared with the one in use: {}", folder, notCompared.toString());
+            inUseAlready = false;
+        }
+        if (inUseAlready) {
+            return Optional.of("the record is kept in " + folder + " already");
         }
         for (java.util.function.Supplier<Run> holder : runHolders) {
             Run held = holder.get();
@@ -2281,16 +2307,8 @@ public final class ProjectRecord {
                 boolean hasWork = !stageClosed(sprint.name(), stage.id());
                 if (stage.toDo().marked() && hasWork) {
                     Optional<String> waits = sprint.waitsForHim();
-                    if (waits.isPresent() || sprint.hasPlan(stage)) {
-                        return waits;
-                    }
-                    // nothing is implemented without a plan: a marked stage that no approved plan holds stops the run
-                    PlanOf plan = sprint.planOf(stage);
-                    String noPlan = sprint.name() + " " + stage.id() + " has no plan";
-                    if (plan.approved()) {
-                        return Optional.of(noPlan + ": its plan document " + plan.document() + " is missing");
-                    }
-                    return Optional.of(plan.phase().isEmpty() ? noPlan + " yet" : noPlan + ": the plan of phase " + plan.phase() + " is not approved");
+                    // nothing is implemented without a plan: a marked stage that no approved plan holds stops the run, with the sprint's own sentence
+                    return waits.isPresent() ? waits : sprint.whyNoPlan(stage);
                 }
                 if (stage.getsRelease()) {
                     List<ReleaseOrder> bound = givenOrders().stream()
@@ -2486,12 +2504,14 @@ public final class ProjectRecord {
 
     /**
      * Puts back orders to release a file of the shape before the one list of orders held (its {@code givenOrders}, or its one
-     * {@code releaseOrder}): each gets its envelope and the next id, in the file's order. It saves nothing while it does.
+     * {@code releaseOrder}): each gets its envelope and the next id, in the file's order. An engine that wrote such a file knew no hand-on
+     * by the engine: each of its orders reached its agent by that engine's own ways, so each is put back as handed on when it was given,
+     * however it was given, and none is handed on now. It saves nothing while it does.
      */
     synchronized void restoreGivenOrders(List<org.jawata.mcp.learn.ReleaseOrder> restored) {
         orders.clear();
         for (org.jawata.mcp.learn.ReleaseOrder release : restored) {
-            orders.add(Order.ofRelease(nextOrderId(), release));
+            orders.add(new Order(nextOrderId(), Order.Kind.RELEASE, null, null, null, null, release.given(), null, null, release));
         }
     }
 
@@ -2535,14 +2555,9 @@ public final class ProjectRecord {
         }
         String about = subject == null ? "" : subject;
         if (kind.get() == Order.Kind.RELEASE) {
-            Answer opened = openReleaseOrder(from, about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
-            if (opened.applied()) {
-                // his typed word reaches main as his own message; an order from the page does not, so the engine's hand-on tells main
-                int given = latestRelease();
-                orders.set(given, orders.get(given).awaitingItsHandOn());
-                save();
-            }
-            return opened;
+            // his typed word reaches main as his own message; an order from the page does not, and its envelope says so from the one write on
+            // (Order#ofRelease reads it from how the order was given), so the engine's hand-on tells main
+            return openReleaseOrder(from, about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
         }
         if (kind.get() == Order.Kind.PHASES && !sprints.containsKey(about)) {
             return new Answer(false, "no sprint " + about);

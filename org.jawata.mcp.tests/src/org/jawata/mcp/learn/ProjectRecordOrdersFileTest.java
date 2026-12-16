@@ -64,13 +64,17 @@ class ProjectRecordOrdersFileTest {
 
         ProjectRecord record = ProjectRecord.keptInFile(file, null);
         List<ReleaseOrder> read = record.givenOrders();
+        boolean owedAHandOn = record.orderToHandOn().isPresent();
         boolean saved = record.gateWentGreen("/repos/b", "def456");
         JsonNode root = JSON.readTree(Files.readAllBytes(file));
         JsonNode first = root.path("orders").path(0);
         JsonNode second = root.path("orders").path(1);
-        List<ReleaseOrder> back = ProjectRecord.keptInFile(file, null).givenOrders();
+        ProjectRecord readBack = ProjectRecord.keptInFile(file, null);
+        List<ReleaseOrder> back = readBack.givenOrders();
 
         assertAll(
+            () -> assertFalse(owedAHandOn, "28i R1.1 A1: an open order to release of an old file, given from the page then, is not handed on anew by this engine"),
+            () -> assertTrue(readBack.orderToHandOn().isEmpty(), "nor after the file was written in the new shape"),
             () -> assertEquals(List.of(used, open), read, "the two orders of the old file"),
             () -> assertTrue(saved, "the CONTROL: the open order took a green gate, which saves the record"),
             () -> assertFalse(root.has("givenOrders"), "the old key is written no more"),

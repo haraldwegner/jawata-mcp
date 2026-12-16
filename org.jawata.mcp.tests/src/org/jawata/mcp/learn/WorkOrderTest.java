@@ -203,7 +203,8 @@ class WorkOrderTest {
     @Test
     @DisplayName("an order to release moves only with its release order: handing it on, ending it or calling it done as work is refused by the order itself")
     void anOrderToReleaseMovesOnlyWithItsReleaseOrder() {
-        Order release = Order.ofRelease("o1", new ReleaseOrder("28i", "1.4", "v4.6.42", GIVEN, How.VIEW, ReleaseOrder.State.OPEN));
+        // his typed word: handed on by his own message (since 28i R1.1 A1 an order from the page is built awaiting its one hand-on, which is not refused)
+        Order release = Order.ofRelease("o1", new ReleaseOrder("28i", "1.4", "v4.6.42", GIVEN, How.TYPED_WORD, ReleaseOrder.State.OPEN));
 
         assertAll(
             () -> assertThrows(IllegalStateException.class, () -> release.handedOn(GIVEN)),
@@ -234,5 +235,32 @@ class WorkOrderTest {
             () -> assertEquals("withdrawn by him", stored.path(1).path("reason").asText()),
             () -> assertFalse(stored.path(1).has("handedAt"), "an order that was never handed on says no time for it"),
             () -> assertFalse(stored.path(0).has("release") || stored.path(1).has("release"), "an order for work has no release detail"));
+    }
+
+    @Test
+    @DisplayName("28i R1.1 A1: an order to release given from the page is written once: the file the publisher is handed already says that nobody told its agent, and the file is not written again after it")
+    void anOrderToReleaseFromThePageIsWrittenOnce() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        List<JsonNode> published = new java.util.ArrayList<>();
+        record.publishTo((recordFile, message) -> {
+            try {
+                published.add(JSON.readTree(Files.readAllBytes(recordFile)).path("orders"));
+            } catch (IOException unreadable) {
+                throw new java.io.UncheckedIOException(unreadable);
+            }
+            return new RecordPublisher.PushState(RecordPublisher.PUSHED, "", "");
+        });
+
+        JsonNode given = record.command(Channel.HOST, "give_order", order("RELEASE", "v4.6.42"));
+        JsonNode kept = JSON.readTree(Files.readAllBytes(file)).path("orders");
+
+        assertAll(
+            () -> assertTrue(given.path("ok").asBoolean(), given.toString()),
+            () -> assertEquals(1, published.size(), "the order is published once"),
+            () -> assertFalse(published.isEmpty() || published.get(0).path(0).hasNonNull("handedAt"),
+                "the published file says the order was handed on although nobody told its agent: " + published),
+            () -> assertEquals(kept, published.isEmpty() ? null : published.get(0), "the file was written again after it was published"),
+            () -> assertTrue(record.orders().get(0).needsHandOn(), "the CONTROL: the engine's hand-on still owes main the release word"));
     }
 }
