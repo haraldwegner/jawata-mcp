@@ -4,6 +4,8 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 
+import org.jawata.mcp.engine.JawataEngine;
+import org.jawata.mcp.engine.SettingKeys;
 import org.jawata.spi.host.HostWorkspace;
 import org.jawata.spi.host.Reconciler;
 import org.jawata.spi.host.WorkspaceWrites;
@@ -171,6 +173,58 @@ class FakeHostPortsContractTest {
         @Override
         protected WorkspaceWrites writes() {
             return WorkspaceWrites.DIRECT;
+        }
+    }
+
+    /**
+     * The agent settings every host gives the engines it builds: a stand-in brain, and a hire registry whose claude-code entry names no
+     * command, so no test engine can start the real agent program. A value the caller gives for a key wins over the default.
+     */
+    @Nested
+    class AgentStandIns {
+        private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+        @org.junit.jupiter.api.io.TempDir
+        Path scratch;
+
+        @org.junit.jupiter.api.Test
+        void aHostWithNoAgentSettingsGivesAStandInBrainAndAHireRegistryWithNoClaudeCodeCommand() throws Exception {
+            FakeHost host = host(scratch);
+            String brain = host.settings().get("jawata.agent.brain").orElse(null);
+            String hire = host.settings().get("jawata.agent.hireBrains").orElse(null);
+            org.junit.jupiter.api.Assertions.assertNotNull(brain, "the default brain is not set");
+            org.junit.jupiter.api.Assertions.assertNotNull(hire, "the default hire registry is not set");
+            com.fasterxml.jackson.databind.JsonNode brainNode = JSON.readTree(brain);
+            com.fasterxml.jackson.databind.JsonNode hireNode = JSON.readTree(hire);
+            org.junit.jupiter.api.Assertions.assertEquals("true", brainNode.get("command").get(0).asText(),
+                "the default brain is not the stand-in command");
+            org.junit.jupiter.api.Assertions.assertTrue(hireNode.has("claude-code"), "the default hire registry has no claude-code entry");
+            org.junit.jupiter.api.Assertions.assertFalse(hireNode.get("claude-code").has("command"),
+                "the default claude-code hire entry names a real agent command");
+        }
+
+        @org.junit.jupiter.api.Test
+        void aValueTheCallerGivesForAKeyWinsOverTheDefault() {
+            String own = "{\"command\":[\"own-brain\"],\"env\":{}}";
+            FakeHost host = new FakeHost(scratch, Map.of("jawata.agent.brain", own));
+            org.junit.jupiter.api.Assertions.assertEquals(own, host.settings().get("jawata.agent.brain").orElse(null),
+                "a brain the caller gave was replaced by the default");
+        }
+
+        @org.junit.jupiter.api.Test
+        void anEngineAssembledOverTheDefaultHostReadsTheStandIns() throws Exception {
+            FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of(
+                SettingKeys.EXPERIENCE_STORE.name(), "memory",
+                SettingKeys.EMBED_DISABLED.name(), "true"));
+            JawataEngine engine = JawataEngine.assemble(host);
+            String brain = engine.host().settings().get("jawata.agent.brain").orElse(null);
+            String hire = engine.host().settings().get("jawata.agent.hireBrains").orElse(null);
+            org.junit.jupiter.api.Assertions.assertNotNull(brain, "the assembled engine reads no brain: a hire could start a real agent");
+            org.junit.jupiter.api.Assertions.assertNotNull(hire, "the assembled engine reads no hire registry: a hire could start a real agent");
+            org.junit.jupiter.api.Assertions.assertEquals("true", JSON.readTree(brain).get("command").get(0).asText(),
+                "the assembled engine's brain is not the stand-in");
+            org.junit.jupiter.api.Assertions.assertFalse(JSON.readTree(hire).get("claude-code").has("command"),
+                "the assembled engine's claude-code hire entry names a real agent command");
         }
     }
 }

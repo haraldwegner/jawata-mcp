@@ -3,6 +3,7 @@ package org.jawata.mcp.contract;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,8 +62,20 @@ public final class FakeHost implements EngineHost {
      */
     public FakeHost(Path scratch, Map<String, String> settings) {
         this.directories = new Folders(scratch);
-        this.settings = Map.copyOf(settings);
+        Map<String, String> all = new HashMap<>();
+        all.put(AGENT_BRAIN, STAND_IN_BRAIN);
+        all.put(AGENT_HIRE_BRAINS, STAND_IN_HIRE_BRAINS);
+        all.putAll(settings);
+        this.settings = Map.copyOf(all);
     }
+
+    /** The agent brain every engine of this host reads unless the caller gives its own: a command that is no real agent program. */
+    static final String AGENT_BRAIN = "jawata.agent.brain";
+    static final String STAND_IN_BRAIN = "{\"command\":[\"true\"],\"env\":{}}";
+
+    /** The hire registry every engine of this host reads unless the caller gives its own: claude-code with no command, so no hire starts an agent. */
+    static final String AGENT_HIRE_BRAINS = "jawata.agent.hireBrains";
+    static final String STAND_IN_HIRE_BRAINS = "{\"claude-code\":{\"vendor\":\"anthropic\",\"model\":\"Haiku 5.5\"}}";
 
     /** The in-memory workspace, so a test can open and close projects in it. */
     public Workspace fakeWorkspace() {
