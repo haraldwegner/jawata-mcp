@@ -45,7 +45,7 @@ class BinaryOnlySearchRedirectTest {
     private static final ObjectMapper OM = new ObjectMapper();
 
     /** Wording only {@code elsewhereHint()} emits, so a sibling steering line cannot satisfy it. */
-    private static final String REDIRECT = "served by that tree's own jawata server";
+    private static final String REDIRECT = "held by that tree's workspace";
 
     @RegisterExtension
     TestProjectHelper helper = new TestProjectHelper();

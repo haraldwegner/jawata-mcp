@@ -175,8 +175,7 @@ public final class WorkspaceIdentity {
         }
         return "THIS SERVER'S WORKSPACE" + (workspaceName == null ? "" : " ('" + workspaceName + "')")
             + ": " + projectSummary(readLoadPending())
-            + ". A machine can run several jawata servers, one per workspace — pick the one"
-            + " whose projects match your question; the others cannot see this code.";
+            + ". Every jawata workspace is reached through the one jawata server; name a file path or projectKey of the project you mean.";
     }
 
     /**
@@ -214,8 +213,7 @@ public final class WorkspaceIdentity {
         }
 
         String hint = "This is the" + (workspaceName == null ? "" : " '" + workspaceName + "'")
-            + " workspace (" + projectSummary(false) + ") — a symbol that lives in another"
-            + " project tree is served by that tree's own jawata server, not this one.";
+            + " workspace (" + projectSummary(false) + ") — a symbol that lives in another project tree is held by that tree's workspace. Every jawata workspace is reached through the one jawata server; name a file path or projectKey of the project you mean.";
 
         // mcp#27 stage 1: NAME them when we know them. The sentence above is a true statement
         // about how jawata is deployed and useless as an instruction — it tells an agent that
@@ -334,7 +332,7 @@ public final class WorkspaceIdentity {
     private static String elsewhereHintBase(boolean loadPending) {
         return "This is the" + (workspaceName == null ? "" : " '" + workspaceName + "'")
             + " workspace (" + projectSummary(loadPending) + ") — a symbol that lives in"
-            + " another project tree is served by that tree's own jawata server, not this one.";
+            + " another project tree is held by that tree's workspace. Every jawata workspace is reached through the one jawata server; name a file path or projectKey of the project you mean.";
     }
 
     /** The terminal failure reason, or null — a broken supplier answers null. */

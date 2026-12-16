@@ -41,6 +41,49 @@ class WorkspaceIdentityTest {
     }
 
     @Test
+    @DisplayName("the identity introduces one jawata server for every workspace, with no pick-one instruction")
+    void describeNamesTheOneServer() {
+        WorkspaceIdentity.install("javata-dev", List.of(Path.of("/tmp/jawata-mcp")));
+        WorkspaceIdentity.installLiveKeys(() -> List.of("jawata-mcp"));
+        WorkspaceIdentity.installLoadPending(() -> false);
+
+        String describe = WorkspaceIdentity.describe();
+
+        assertAll(
+            () -> assertFalse(describe.contains("one per workspace"), "got: " + describe),
+            () -> assertFalse(describe.contains("pick the one whose projects match"), "got: " + describe),
+            () -> assertTrue(describe.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"),
+                "got: " + describe));
+    }
+
+    @Test
+    @DisplayName("the not-found redirect names the one jawata server and drops the old 'own server' sentence")
+    void elsewhereHintNamesTheOneServer() {
+        WorkspaceIdentity.install("javata-dev", List.of(Path.of("/tmp/jawata-mcp")));
+        WorkspaceIdentity.installLiveKeys(() -> List.of("jawata-mcp"));
+        WorkspaceIdentity.installLoadPending(() -> false);
+
+        String hint = WorkspaceIdentity.elsewhereHint();
+
+        assertAll(
+            () -> assertFalse(hint.contains("own jawata server"), "got: " + hint),
+            () -> assertTrue(hint.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"),
+                "got: " + hint));
+    }
+
+    @Test
+    @DisplayName("a redirect during a pending load is unchanged: NOT YET ANSWERABLE, without the one-server sentence")
+    void thePendingRedirectDoesNotTakeTheOneServerSentence() {
+        loadingWorkspace();
+
+        String hint = WorkspaceIdentity.elsewhereHint();
+
+        assertAll(
+            () -> assertTrue(hint.contains("NOT YET ANSWERABLE"), "got: " + hint),
+            () -> assertFalse(hint.contains("reached through the one jawata server"), "got: " + hint));
+    }
+
+    @Test
     @DisplayName("mcp#65: mid-load the identity reports PROGRESS, not a roster it does not have")
     void loadingIsStatedRatherThanPaperedOver() {
         loadingWorkspace();
@@ -120,7 +163,7 @@ class WorkspaceIdentityTest {
             // THE HALF THAT MATTERS. The standing sentence sends the reader to ANOTHER
             // server for a symbol this one is still acquiring — a confident redirect built
             // on an answer we do not have yet.
-            () -> assertFalse(hint.contains("own jawata server"),
+            () -> assertFalse(hint.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"),
                 "a miss mid-load must not be dressed as a wrong-workspace answer: " + hint));
     }
 
@@ -139,7 +182,7 @@ class WorkspaceIdentityTest {
         String hint = WorkspaceIdentity.elsewhereHint();
 
         assertAll(
-            () -> assertTrue(hint.contains("own jawata server"), "got: " + hint),
+            () -> assertTrue(hint.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"), "got: " + hint),
             () -> assertFalse(hint.contains("STILL LOADING"), "got: " + hint),
             () -> assertFalse(hint.contains("NOT YET ANSWERABLE"), "got: " + hint),
             () -> assertTrue(hint.contains("3 project(s): "),
@@ -206,7 +249,7 @@ class WorkspaceIdentityTest {
 
         assertAll(
             () -> assertNotNull(hint, "a hint must never fail a search"),
-            () -> assertTrue(hint.contains("own jawata server"),
+            () -> assertTrue(hint.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"),
                 "an unreadable state falls back to the ordinary answer rather than claiming "
                     + "a load nobody confirmed: " + hint));
     }
@@ -226,7 +269,7 @@ class WorkspaceIdentityTest {
             () -> assertTrue(hint.contains("patterns"), "got: " + hint),
             // The original sentence survives — this ADDS an answer, it does not replace the
             // statement about how jawata is deployed.
-            () -> assertTrue(hint.contains("own jawata server"), "got: " + hint));
+            () -> assertTrue(hint.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"), "got: " + hint));
     }
 
     @Test
@@ -242,7 +285,7 @@ class WorkspaceIdentityTest {
         assertAll(
             () -> assertFalse(hint.contains("Running here"),
                 "an absent registry must not become a claim about what is running: " + hint),
-            () -> assertTrue(hint.contains("own jawata server"),
+            () -> assertTrue(hint.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"),
                 "and the original hint is untouched: " + hint));
     }
 
@@ -302,7 +345,7 @@ class WorkspaceIdentityTest {
         assertNotNull(hint);
         assertTrue(hint.contains("'javata-dev'"), "hint names THIS workspace");
         assertTrue(hint.contains("jawata-mcp"), "hint names its projects");
-        assertTrue(hint.contains("own jawata server"),
+        assertTrue(hint.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"),
             "hint redirects to the other workspace's server");
     }
 
@@ -447,7 +490,7 @@ class WorkspaceIdentityTest {
             () -> assertFalse(hint.contains("Running here:"), "got: " + hint),
             // ...and the sentence that says why this server cannot see it survives, because the
             // reader still needs to know which server answered.
-            () -> assertTrue(hint.contains("own jawata server"), "got: " + hint));
+            () -> assertTrue(hint.contains("reached through the one jawata server; name a file path or projectKey of the project you mean"), "got: " + hint));
     }
 
     @Test
