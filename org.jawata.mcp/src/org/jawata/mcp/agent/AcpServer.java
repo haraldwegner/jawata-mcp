@@ -1975,10 +1975,26 @@ public final class AcpServer {
         // the record's changes are told to the host from the moment the record is offered until the connection ends; an earlier offer is let go first
         projectNewsEnd.run();
         org.jawata.mcp.learn.ProjectRecord offered = this.projectRecord.get();
-        projectNewsEnd = offered == null ? () -> { } : offered.onChanged(this::tellProjectChanged);
+        if (offered == null) {
+            projectNewsEnd = () -> { };
+            return;
+        }
+        Runnable news = offered.onChanged(this::tellProjectChanged);
+        // 28i R1.1 E7: for the same time the record can ask this connection for its chat's run, which it does before his command moves it to another plans folder
+        Runnable runs = offered.runHeldBy(() -> {
+            PrincipalSession chat = chatOfTheConnection();
+            return chat == null ? null : chat.run();
+        });
+        projectNewsEnd = () -> {
+            news.run();
+            runs.run();
+        };
     }
 
-    /** Ends this connection's listening to the project record's changes; it does nothing while no record was offered. */
+    /**
+     * Ends this connection's listening to the project record's changes, and its answering the record for its chat's run; it does nothing while
+     * no record was offered.
+     */
     private volatile Runnable projectNewsEnd = () -> { };
 
     /**

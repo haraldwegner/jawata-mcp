@@ -69,9 +69,14 @@ class ProjectToolUnwritableRecordTest {
         ObjectNode plan = JSON.createObjectNode().put("action", "enter").put("name", "a plan");
         plan.putArray("steps").addObject().put("title", "the one step").putObject("check").put("tool", "compile_workspace").putObject("arguments");
         ToolResponse entered = new PlanStepsTool(record).execute(plan);
+        Path elsewhere = Files.createDirectories(folder.resolve("elsewhere"));
+        ProjectRecord.Moved moved = record.usePlansFolder(org.jawata.mcp.agent.Channel.HOST, elsewhere.toString());
         ToolResponse status = tool.execute(JSON.createObjectNode().put("action", "status"));
 
         assertAll(
+            () -> assertFalse(moved.answer().applied(), "his command moved a record that cannot be written into another folder"),
+            () -> assertTrue(moved.answer().reason().contains("newer jawata"), moved.answer().reason()),
+            () -> assertFalse(Files.exists(elsewhere.resolve("project-control.json")), "the refused move wrote a record file"),
             () -> said.forEach((name, answer) -> assertTrue(!answer.equals("(success)") && answer.contains("newer jawata"), name + " answered " + answer)),
             () -> assertEquals(6, said.size(), "the CONTROL: six doors were tried"),
             () -> assertFalse(audit.applied(), "the audit of a hire was written"),

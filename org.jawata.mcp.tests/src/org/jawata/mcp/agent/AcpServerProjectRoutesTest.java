@@ -356,4 +356,31 @@ class AcpServerProjectRoutesTest {
         assertTrue(command.path("refused").asText().contains("no project record"), command.toString());
         assertEquals(2, said.size(), said.toString());
     }
+
+    @Test
+    @DisplayName("28i R1.1 E7: use_plans_folder over the route is refused while a chat of the connection holds a run, here a paused one, and is applied over a connection whose chat holds none and after the connection with the run has ended")
+    void usePlansFolderOverTheRouteIsRefusedWhileAChatHoldsARun(@org.junit.jupiter.api.io.TempDir java.nio.file.Path named) {
+        ObjectNode params = JSON.createObjectNode().put("name", "use_plans_folder");
+        params.putObject("arguments").put("path", named.toString());
+        ProjectRecord record = recordWithOneStage();
+        AcpServer server = serverOver(record);
+        ServerRunFixture.runOn(server, openSession(server, 1)).run().pause();
+        ProjectRecord another = recordWithOneStage();
+        AcpServer withoutARun = serverOver(another);
+        openSession(withoutARun, 2);
+
+        server.receive(JsonRpcMessage.request(30, "_jawata/project/command", params), Channel.HOST);
+        boolean stayed = record.plansFolder().isEmpty();
+        withoutARun.receive(JsonRpcMessage.request(31, "_jawata/project/command", params), Channel.HOST);
+        server.closed();
+        JsonNode afterTheConnectionEnded = record.command(Channel.HOST, "use_plans_folder", params.path("arguments"));
+
+        JsonNode whileARunExists = answerTo(30).path("result");
+        assertFalse(whileARunExists.path("ok").asBoolean(true), whileARunExists.toString());
+        assertTrue(whileARunExists.path("refused").asText().contains("while a run exists"), whileARunExists.toString());
+        assertTrue(stayed, "the record was moved under the run");
+        assertTrue(answerTo(31).path("result").path("ok").asBoolean(), "the CONTROL: over a connection whose chat holds no run the record moves: " + answerTo(31));
+        assertEquals(java.util.Optional.of(named), another.plansFolder());
+        assertTrue(afterTheConnectionEnded.path("ok").asBoolean(), "a connection that has ended holds no run any more: " + afterTheConnectionEnded);
+    }
 }

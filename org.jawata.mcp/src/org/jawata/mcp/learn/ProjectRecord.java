@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 
 import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.ProjectRecord.Sprint.Standing;
+import org.jawata.mcp.learn.RecordPublisher.PushState;
 import org.jawata.mcp.step.PlanId;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -25,6 +26,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * {@link Channel} the call arrived on and is refused from any channel but {@link Channel#HOST}. The state is held in memory in this part.
  */
 public final class ProjectRecord {
+
+    /** The name of the record's file in a plans folder. */
+    private static final String RECORD_FILE = "project-control.json";
+
+    /** What the push state reads before the record published anything, and again when his command moved it to another plans folder. */
+    private static final PushState NOTHING_PUBLISHED = new RecordPublisher.PushState(RecordPublisher.NOT_PUBLISHED,
+        "no plans repository handed over", "");
 
     /** The phases of a sprint, in the order a sprint goes through them. */
     public enum DocumentStep { BRAINSTORM, SPEC, AUDIT, SIGN_OFF, DESIGN, PLAN }
@@ -217,12 +225,15 @@ public final class ProjectRecord {
     private final java.util.List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile ObjectNode shape;
     private volatile String fileState = "in memory: no file";
-    /** Whether the record's control file is in the plans folder the host handed over, whatever {@link #fileState} says about reading it. */
+    /** Whether the record's control file is in a plans folder, the one the host handed over or the one he named since, whatever {@link #fileState} says about reading it. */
     private volatile boolean keptInPlansFolder;
     private volatile Path controlFile;
     private volatile RecordPublisher publisher;
-    private volatile RecordPublisher.PushState pushed = new RecordPublisher.PushState(RecordPublisher.NOT_PUBLISHED,
-        "no plans repository handed over", "");
+    /** How the record gets a publisher for a plans folder; the engine hands it over ({@link #publishBy}), and until then no folder has one. */
+    private volatile java.util.function.Function<Path, Optional<RecordPublisher>> publishers = folder -> Optional.empty();
+    /** Those who may hold a run of the marked stages over this record, each asked for the run it holds now ({@link #runHeldBy}). */
+    private final java.util.List<java.util.function.Supplier<Run>> runHolders = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private volatile RecordPublisher.PushState pushed = NOTHING_PUBLISHED;
     /** The stages (sprint and stage id) the record has read closed and told the publisher about, so each is published once; guarded by the record's lock. */
     private final java.util.Set<String> announcedClosed = new java.util.HashSet<>();
     /** The latest of the checks that follow a change of a plan, each started after the one before it ended; guarded by {@link #closingTurn}. */
@@ -1272,14 +1283,9 @@ public final class ProjectRecord {
         return fileState;
     }
 
-    /** Whether the record's file is in the plans folder the host handed over, also when that file could not be read and {@link #fileState()} says so. */
-    public boolean keptInPlansFolder() {
-        return keptInPlansFolder;
-    }
-
     /**
-     * The plans folder the host handed over: the folder of the control file when the record is kept there, else empty. The {@code project} tool
-     * makes a new sprint's folder in it.
+     * The plans folder the host handed over, or the one his command {@code use_plans_folder} named since: the folder of the control file when
+     * the record is kept there, else empty. The {@code project} tool makes a new sprint's folder in it.
      */
     public synchronized Optional<Path> plansFolder() {
         if (!keptInPlansFolder || controlFile == null) {
@@ -1295,6 +1301,18 @@ public final class ProjectRecord {
      * @param reason  why it was refused, or the empty string when it was applied
      */
     public record Answer(boolean applied, String reason) {
+    }
+
+    /**
+     * What his command {@code use_plans_folder} answered.
+     *
+     * @param answer            whether the record was moved, and why not
+     * @param sprintsLeftBehind how many sprints the record held that the named folder's own record file did not take over; 0 when the
+     *                          folder held no record file, and when the move was refused
+     * @param said              the sentence for him: where the record is kept now, and what stayed behind where, the sprints and the orders
+     *                          that still waited; empty when refused
+     */
+    public record Moved(Answer answer, int sprintsLeftBehind, String said) {
     }
 
     /**
@@ -1807,12 +1825,14 @@ public final class ProjectRecord {
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
         "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override", "give_order",
-        "withdraw_order");
+        "withdraw_order", "use_plans_folder");
 
     /**
-     * Routes a command of the person by its name to its method, the sixteen of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
+     * Routes a command of the person by its name to its method, the seventeen of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
      * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override,
-     * give_order, withdraw_order. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
+     * give_order, withdraw_order, use_plans_folder. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}; a command that
+     * has more to tell him than that it was applied adds its own keys to the first ({@code use_plans_folder}: {@code sprintsLeftBehind}
+     * and {@code said}). Caller arrives in 1.4c (the ACP command).
      */
     public ObjectNode command(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
         String refusal = hisCommandOnly(name, from);
@@ -1820,19 +1840,27 @@ public final class ProjectRecord {
             // a record whose file this engine may not write takes no command: the change could not be kept
             refusal = cannotBeWritten().orElse(null);
         }
+        ObjectNode more = PlanLedger.JSON.createObjectNode();
         if (refusal == null) {
-            refusal = route(from, name, arguments == null ? PlanLedger.JSON.createObjectNode() : arguments);
+            refusal = route(from, name, arguments == null ? PlanLedger.JSON.createObjectNode() : arguments, more);
         }
         ObjectNode answer = PlanLedger.JSON.createObjectNode();
         answer.put("ok", refusal == null);
         if (refusal != null) {
             answer.put("refused", refusal);
+        } else {
+            answer.setAll(more);
         }
         return answer;
     }
 
-    /** Applies the named command of his with its arguments by name; null when it was applied, else the reason it was refused. */
-    private String route(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
+    /**
+     * Applies the named command of his with its arguments by name; null when it was applied, else the reason it was refused.
+     *
+     * @param more what an applied command has to tell him beyond that it was applied, written by the command that has something; the
+     *             caller puts it into the answer
+     */
+    private String route(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments, ObjectNode more) {
         String sprint = arguments.path("sprint").asText();
         String stage = arguments.path("stage").asText();
         return switch (name) {
@@ -1871,6 +1899,13 @@ public final class ProjectRecord {
             case "override" -> overrideRoute(from, sprint, arguments);
             case "give_order" -> reasonOf(giveOrder(from, arguments.path("kind").asText(""), arguments.path("subject").asText("")));
             case "withdraw_order" -> reasonOf(withdrawOrder(from, arguments.path("order").asText("")));
+            case "use_plans_folder" -> {
+                Moved moved = usePlansFolder(from, arguments.path("path").asText(""));
+                if (moved.answer().applied()) {
+                    more.put("sprintsLeftBehind", moved.sprintsLeftBehind()).put("said", moved.said());
+                }
+                yield reasonOf(moved.answer());
+            }
             case "sign_off" -> {
                 try {
                     yield reasonOf(signOff(from, sprint, DocumentStep.valueOf(arguments.path("phase").asText())));
@@ -1969,7 +2004,7 @@ public final class ProjectRecord {
      */
     public static ProjectRecord placed(Path engineFolder, String plansFolder) {
         if (plansFolder != null && !plansFolder.isBlank() && Files.isDirectory(Path.of(plansFolder))) {
-            ProjectRecord record = keptInFile(Path.of(plansFolder).resolve("project-control.json"), engineFolder.resolve("plan-ledger.json"));
+            ProjectRecord record = keptInFile(Path.of(plansFolder).resolve(RECORD_FILE), engineFolder.resolve("plan-ledger.json"));
             record.keptInPlansFolder = true;
             if ("in memory: no file".equals(record.fileState)) {
                 record.fileState = "plans folder";
@@ -1988,6 +2023,122 @@ public final class ProjectRecord {
      */
     public void publishTo(RecordPublisher target) {
         this.publisher = target;
+    }
+
+    /**
+     * Hands the record the way to a publisher for a plans folder, and takes the publisher of the folder the record is kept in now. The engine
+     * hands over the git adapter, which is present for a folder inside a git work tree. The record asks again when his command moves it to
+     * another folder ({@link #usePlansFolder}), so that its changes are then committed in that folder's repository, or nowhere when the
+     * folder has none.
+     *
+     * @param perFolder answers the publisher for a plans folder, or empty when that folder has none
+     */
+    public void publishBy(java.util.function.Function<Path, Optional<RecordPublisher>> perFolder) {
+        this.publishers = perFolder;
+        plansFolder().flatMap(perFolder).ifPresent(this::publishTo);
+    }
+
+    /**
+     * Registers one who may hold a run of the marked stages over this record: a chat connection. The record keeps no run itself; it asks the
+     * holders when his command would move it to another plans folder, which is refused while a run exists.
+     *
+     * @param holder answers the run it holds now, or null when it holds none
+     * @return a Runnable that removes the holder again
+     */
+    public Runnable runHeldBy(java.util.function.Supplier<Run> holder) {
+        runHolders.add(holder);
+        return () -> runHolders.remove(holder);
+    }
+
+    /**
+     * His command {@code use_plans_folder}: the record moves to the plans folder he names and is used from there at once (28i R1.1 E7,
+     * Decision 3). A folder that holds a record file brings its own record: that file is read and is the record from then on, and what this
+     * record held stays behind in the file it had. A folder that holds none gets the record as it stands. From then on the folder is the
+     * plans folder: every change is saved there, and published through that folder's repository when it has one. The command is recorded in
+     * the history of the record as it is after the move. Only HOST.
+     *
+     * @param from  the channel the command arrived on
+     * @param named the folder he names
+     * @return what the move did; refused, with the reason and nothing changed: on another channel than his, on a record that cannot be
+     *         written, for a path that is no folder, and for what {@link #notMovableTo} names
+     */
+    public synchronized Moved usePlansFolder(Channel from, String named) {
+        String refusal = hisCommandOnly("use_plans_folder", from);
+        if (refusal == null) {
+            refusal = cannotBeWritten().orElse(null);
+        }
+        Path folder = null;
+        if (refusal == null) {
+            try {
+                folder = named == null || named.isBlank() ? null : Path.of(named).toAbsolutePath().normalize();
+            } catch (java.nio.file.InvalidPathException noPath) {
+                folder = null;
+            }
+            refusal = folder != null && Files.isDirectory(folder) ? notMovableTo(folder).orElse(null)
+                : "no folder " + (named == null ? "" : named) + ": a plans folder is a folder that exists";
+        }
+        if (refusal != null) {
+            return new Moved(new Answer(false, refusal), 0, "");
+        }
+        Path target = folder.resolve(RECORD_FILE);
+        boolean bringsItsOwn = Files.isRegularFile(target);
+        int held = sprints.size();
+        // an order that still waits is not taken along into a folder that brings its own record, and the engine would never hand it on: he is told
+        long waiting = bringsItsOwn ? orders.stream().filter(Order::needsHandOn).count() : 0;
+        Path leftIn = keptInPlansFolder ? controlFile : null;
+        // while the folder's own record is read nothing is published: each sprint it holds is entered, and none of them is news of the old place
+        publisher = null;
+        fileState = "plans folder";
+        file.moveRecord(this, target);
+        controlFile = target;
+        keptInPlansFolder = true;
+        newlyClosed();
+        publisher = publishers.apply(folder).orElse(null);
+        pushed = NOTHING_PUBLISHED;
+        int leftBehind = bringsItsOwn ? held : 0;
+        String said = !bringsItsOwn ? "The record is now kept in " + folder + "." : "The record file found in " + folder + " is used.";
+        if (leftBehind > 0) {
+            String sprintsWord = leftBehind == 1 ? "1 sprint" : leftBehind + " sprints";
+            said += leftIn == null ? " " + sprintsWord + " held in memory only " + (leftBehind == 1 ? "is" : "are") + " gone: no file kept " + (leftBehind == 1 ? "it" : "them") + "."
+                : " " + sprintsWord + (leftBehind == 1 ? " stays" : " stay") + " behind in " + leftIn + ".";
+        }
+        if (waiting > 0) {
+            said += waiting == 1 ? " 1 order that waited stays behind too and is not handed on: give it again."
+                : " " + waiting + " orders that waited stay behind too and are not handed on: give them again.";
+        }
+        recorded("use_plans_folder", PlanLedger.JSON.createObjectNode().put("path", folder.toString()).put("sprintsLeftBehind", leftBehind), from);
+        publish("plans folder " + folder + " taken into use");
+        return new Moved(new Answer(true, ""), leftBehind, said);
+    }
+
+    /**
+     * Why the record is not moved to {@code folder} now, for {@link #usePlansFolder}: it is kept there already; one of those who hold runs
+     * ({@link #runHeldBy}) holds one, going or paused, which works the stages of the record as it is; an order is in work, of whatever
+     * kind, whose agent works on the record as it is; or the folder's own record file cannot be read or was written by a newer jawata, and
+     * is then left as it is. Read-only; the caller holds the record's lock.
+     *
+     * @return the reason; empty when the record can be moved there
+     */
+    private Optional<String> notMovableTo(Path folder) {
+        try {
+            Optional<Path> now = plansFolder();
+            if (now.isPresent() && Files.isSameFile(now.get(), folder)) {
+                return Optional.of("the record is kept in " + folder + " already");
+            }
+        } catch (java.io.IOException notCompared) {
+            // a folder that cannot be compared with the one in use is taken as another one
+        }
+        for (java.util.function.Supplier<Run> holder : runHolders) {
+            Run held = holder.get();
+            if (held != null) {
+                return Optional.of("a run of the marked stages " + (held.paused() ? "is paused" : "is going") + ": the record is not moved while a run exists");
+            }
+        }
+        Optional<Order> inWork = orders.stream().filter(Order::inWork).findFirst();
+        if (inWork.isPresent()) {
+            return Optional.of("order " + inWork.get().id() + " is in work: the record is not moved while an order is in work");
+        }
+        return PlanRecordFile.whyNotReadable(folder.resolve(RECORD_FILE)).map(why -> "the record is not moved to " + folder + ": " + why);
     }
 
     /**

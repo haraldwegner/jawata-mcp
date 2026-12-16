@@ -81,6 +81,48 @@ public class PlanRecordFile {
         saveRecord(kept);
     }
 
+    /**
+     * Why {@code file} cannot be taken as a record's file, asked before a record is moved onto it: it cannot be read, or a newer jawata wrote
+     * it. The file is read into a record of its own that is thrown away, so nothing of it reaches a record in use, and it is neither changed
+     * nor moved aside.
+     *
+     * @param file the record file of the folder he names
+     * @return the sentence for the person; empty when the file can be taken, and when there is no such file
+     */
+    static java.util.Optional<String> whyNotReadable(Path file) {
+        if (!Files.isRegularFile(file)) {
+            return java.util.Optional.empty();
+        }
+        PlanLedger ofItsOwn = new PlanLedger();
+        PlanRecordFile reader = ofItsOwn.getPlanRecordFile();
+        try {
+            reader.read(new ProjectRecord(ofItsOwn, reader), file);
+        } catch (IOException | RuntimeException unreadable) {
+            String why = unreadable.getMessage() == null ? unreadable.toString() : unreadable.getMessage().lines().findFirst().orElse("");
+            return java.util.Optional.of(file + " cannot be read as a project record (" + why + "). Nothing in the file is changed");
+        }
+        return java.util.Optional.ofNullable(reader.refusal());
+    }
+
+    /**
+     * Moves the record onto {@code file}, the record file of the plans folder he names (his command {@code use_plans_folder}). When the file
+     * exists it wins: what the record and its ledger hold is forgotten and the file's content is restored in its place, so what was held stays
+     * behind in the file the record had. When it does not exist the record is written there as it stands. From then on {@code file} is the
+     * record's one file; the file it had is not written again, neither while the new one is read nor afterwards, and the plan file of the
+     * engine's own folder, when the ledger had one, is no longer written either. The caller has asked {@link #whyNotReadable} before.
+     */
+    void moveRecord(ProjectRecord kept, Path file) {
+        this.controlFile = null;
+        setPlanFile(null);
+        if (Files.isRegularFile(file)) {
+            synchronized (kept.ledger()) {
+                kept.ledger().plans.clear();
+            }
+            kept.forgetWhatWasRestored();
+        }
+        keepRecord(kept, file);
+    }
+
     /** Writes the record's file after a change of the record; nothing when this file keeps no record, or another one. */
     void saveRecord(ProjectRecord changed) {
         if (controlFile == null || record != changed) {
@@ -428,125 +470,7 @@ public class PlanRecordFile {
             return;
         }
         try {
-            JsonNode root = PlanLedger.JSON.readTree(Files.readAllBytes(file));
-            int format = root.path("format").asInt(1);
-            if (format > FORMAT) {
-                refusal = file.getFileName() + " was written by a newer jawata (format " + format + ", this jawata reads up to format " + FORMAT
-                    + "): update jawata. Nothing in the file is changed";
-                into.holdFileState(refusal);
-                PlanLedger.LOG.warn("the project record {} is of format {}, newer than this engine's {}: it is not read and not written", file, format, FORMAT);
-                return;
-            }
-            restorePlans(into.ledger(), root);
-            List<String[]> attachments = new ArrayList<>();
-            for (JsonNode stored : root.path("sprints")) {
-                String sprintName = stored.path("name").asText();
-                Sprint sprint = into.addSprint(sprintName);
-                JsonNode storedDocuments = stored.path("documents");
-                sprint.restoreStanding(
-                    stored.has("standing") ? Sprint.Standing.valueOf(stored.path("standing").asText()) : Sprint.Standing.OPEN,
-                    new ProjectRecord.Documents(storedDocuments.path("raw").asText(""), storedDocuments.path("brainstorm").asText(""), storedDocuments.path("spec").asText(""),
-                        storedDocuments.path("plan").asText(""), storedDocuments.path("design").asText("")),
-                    stored.path("cutFrom").asText(""));
-                for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
-                    // format 2 keeps the steps under documentSteps; a file of format 1 kept them under phases, as an object of the same shape
-                    JsonNode entry = (stored.path("documentSteps").isObject() ? stored.path("documentSteps") : stored.path("phases")).path(phase.name());
-                    if (entry.isObject()) {
-                        boolean signed = DocumentStepState.DONE.name().equals(entry.path("state").asText());
-                        sprint.setDocumentStep(phase, entry.path("document").asText(), signed ? DocumentStepState.DONE : DocumentStepState.NOT_STARTED);
-                        if (signed) {
-                            sprint.restoreSigned(phase, signedOf(entry.path("signed")));
-                        }
-                    }
-                }
-                sprint.restoreDeliverables(textsOf(stored.path("deliverables")));
-                // in a file of format 2 "phases" is a list of the person's phases; in a file of format 1 it was the object of the six document steps
-                if (stored.path("phases").isArray()) {
-                    List<ProjectRecord.Phase> cuts = new ArrayList<>();
-                    for (JsonNode storedCut : stored.path("phases")) {
-                        cuts.add(new ProjectRecord.Phase(storedCut.path("name").asText(), storedCut.path("planDocument").asText(""), signedOf(storedCut.path("approved"))));
-                    }
-                    sprint.restorePhases(cuts);
-                }
-                for (JsonNode storedStage : stored.path("stages")) {
-                    String id = storedStage.path("id").asText();
-                    String in = storedStage.path("phase").asText("");
-                    if (!in.isEmpty() && sprint.phaseNamed(in).isEmpty()) {
-                        // strict, as an unknown audit gate is: a stage must not be dropped in silence because its phase is not in the file
-                        throw new IllegalStateException("stage " + id + " of sprint " + sprintName + " names the phase " + in + ", which the sprint does not have");
-                    }
-                    sprint.addStage(id, "", storedStage.path("title").asText(), storedStage.path("origin").asText(),
-                        storedStage.path("checkpoint").asText(), storedStage.path("releaseAdvice").asBoolean(), storedStage.path("releaseReason").asText(""),
-                        textsOf(storedStage.path("repositories")), storedStage.path("phase").asText(""));
-                    JsonNode toDo = storedStage.path("toDo");
-                    JsonNode choice = storedStage.path("releaseChoice");
-                    sprint.stage(id).ifPresent(held -> held.restoreDecisions(
-                        new ToDo(toDo.path("marked").asBoolean(), toDo.has("at") ? Instant.parse(toDo.path("at").asText()) : null),
-                        choice.isObject() ? new ReleaseChoice(choice.path("release").asBoolean(), Instant.parse(choice.path("at").asText())) : null));
-                    for (JsonNode plan : storedStage.path("plans")) {
-                        attachments.add(new String[] {sprintName, id, plan.asText()});
-                    }
-                }
-                for (JsonNode removal : stored.path("removed")) {
-                    sprint.restoreRemoval(new Removal(removal.path("stageId").asText(), Instant.parse(removal.path("at").asText())));
-                }
-                sprint.restoreAudits(auditsOf(stored.path("audits")));
-                sprint.holdUnread(stored.path("unread").isArray() ? textsOf(stored.path("unread")) : List.of());
-                sprint.holdImportedSignOffs(importedSignOffsOf(stored.path("importedSignOffs")));
-                sprint.restoreOverrides(overridesOf(stored.path("overrides")));
-            }
-            for (String[] attachment : attachments) {
-                into.attach(new PlanId(attachment[2]), attachment[0], attachment[1]);
-            }
-            List<ProjectRecord.CommandEntry> applied = new ArrayList<>();
-            for (JsonNode stored : root.path("history")) {
-                JsonNode arguments = stored.path("arguments");
-                applied.add(new ProjectRecord.CommandEntry(stored.path("name").asText(),
-                    arguments.isObject() ? (ObjectNode) arguments : PlanLedger.JSON.createObjectNode(), stored.path("channel").asText(),
-                    Instant.parse(stored.path("at").asText()), stored.path("hash").asText("")));
-            }
-            into.restoreHistory(applied);
-            List<ReleaseOrder> given = new ArrayList<>();
-            for (JsonNode stored : root.path("givenOrders")) {
-                given.add(new ReleaseOrder(stored.path("sprint").asText(""), stored.path("stage").asText(""), stored.path("releaseStage").asText(""),
-                    Instant.parse(stored.path("given").asText()), ReleaseOrder.How.valueOf(stored.path("how").asText()),
-                    ReleaseOrder.State.valueOf(stored.path("state").asText()), stored.path("gateGreenAt").asText(""), textsOf(stored.path("published")),
-                    commitsOf(stored.path("gateGreen")),
-                    stored.path("usedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("usedAt").asText())));
-            }
-            JsonNode held = root.path("releaseOrder");
-            if (!root.has("givenOrders") && held.isObject()) {
-                given.add(new ReleaseOrder(held.path("releaseStage").asText(""), Instant.parse(held.path("given").asText()),
-                    ReleaseOrder.How.valueOf(held.path("how").asText()), ReleaseOrder.State.valueOf(held.path("state").asText())));
-            }
-            if (root.has("orders")) {
-                // the one list of orders: an order to release is rebuilt from the envelope's subject, given, how and state and its detail
-                List<Order> kept = new ArrayList<>();
-                for (JsonNode stored : root.path("orders")) {
-                    JsonNode detail = stored.path("release");
-                    Instant handedAt = stored.path("handedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("handedAt").asText());
-                    if (Order.Kind.valueOf(stored.path("kind").asText()) == Order.Kind.RELEASE) {
-                        kept.add(new Order(stored.path("id").asText(), Order.Kind.RELEASE, null, null, null, null, handedAt, null, null,
-                            new ReleaseOrder(detail.path("sprint").asText(""),
-                            detail.path("stage").asText(""), stored.path("subject").asText(""), Instant.parse(stored.path("given").asText()),
-                            ReleaseOrder.How.valueOf(stored.path("how").asText()), ReleaseOrder.State.valueOf(stored.path("state").asText()),
-                            detail.path("gateGreenAt").asText(""), textsOf(detail.path("published")), commitsOf(detail.path("gateGreen")),
-                            detail.path("usedAt").asText("").isEmpty() ? null : Instant.parse(detail.path("usedAt").asText()))));
-                    } else {
-                        // an order for work keeps its own state, when it was handed on and ended, and why
-                        kept.add(new Order(stored.path("id").asText(), Order.Kind.valueOf(stored.path("kind").asText()), stored.path("subject").asText(""),
-                            ReleaseOrder.How.valueOf(stored.path("how").asText()), Order.State.valueOf(stored.path("state").asText()),
-                            Instant.parse(stored.path("given").asText()),
-                            handedAt,
-                            stored.path("endedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("endedAt").asText()),
-                            stored.path("reason").asText(""), null));
-                    }
-                }
-                into.restoreOrders(kept);
-            } else {
-                // a file of an engine up to 4.6.41: its orders to release, which get their envelopes and ids here
-                into.restoreGivenOrders(given);
-            }
+            read(into, file);
         } catch (IOException | RuntimeException unrestorable) {
             into.ledger().plans.clear();
             into.forgetWhatWasRestored();
@@ -564,6 +488,136 @@ public class PlanRecordFile {
             }
             into.holdFileState(moved);
             PlanLedger.LOG.warn("the project record {} could not be restored, so the record starts empty: {}", file, unrestorable.toString());
+        }
+    }
+
+    /**
+     * Reads what {@code file} holds into the record: the plans into its ledger, then the sprints with their document steps, phases, stages and
+     * decisions, the attachments of the plans, the history and the orders. A file of a newer format than this engine's is not read: this file
+     * object then holds the refusal and the record's file state says it. The file itself is only read, never changed and never moved.
+     *
+     * @throws IOException      when the file cannot be read
+     * @throws RuntimeException when what it holds is not a record this engine can restore; the record may then hold a part of it
+     */
+    private void read(ProjectRecord into, Path file) throws IOException {
+        JsonNode root = PlanLedger.JSON.readTree(Files.readAllBytes(file));
+        int format = root.path("format").asInt(1);
+        if (format > FORMAT) {
+            refusal = file.getFileName() + " was written by a newer jawata (format " + format + ", this jawata reads up to format " + FORMAT
+                + "): update jawata. Nothing in the file is changed";
+            into.holdFileState(refusal);
+            PlanLedger.LOG.warn("the project record {} is of format {}, newer than this engine's {}: it is not read and not written", file, format, FORMAT);
+            return;
+        }
+        restorePlans(into.ledger(), root);
+        List<String[]> attachments = new ArrayList<>();
+        for (JsonNode stored : root.path("sprints")) {
+            String sprintName = stored.path("name").asText();
+            Sprint sprint = into.addSprint(sprintName);
+            JsonNode storedDocuments = stored.path("documents");
+            sprint.restoreStanding(
+                stored.has("standing") ? Sprint.Standing.valueOf(stored.path("standing").asText()) : Sprint.Standing.OPEN,
+                new ProjectRecord.Documents(storedDocuments.path("raw").asText(""), storedDocuments.path("brainstorm").asText(""), storedDocuments.path("spec").asText(""),
+                    storedDocuments.path("plan").asText(""), storedDocuments.path("design").asText("")),
+                stored.path("cutFrom").asText(""));
+            for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
+                // format 2 keeps the steps under documentSteps; a file of format 1 kept them under phases, as an object of the same shape
+                JsonNode entry = (stored.path("documentSteps").isObject() ? stored.path("documentSteps") : stored.path("phases")).path(phase.name());
+                if (entry.isObject()) {
+                    boolean signed = DocumentStepState.DONE.name().equals(entry.path("state").asText());
+                    sprint.setDocumentStep(phase, entry.path("document").asText(), signed ? DocumentStepState.DONE : DocumentStepState.NOT_STARTED);
+                    if (signed) {
+                        sprint.restoreSigned(phase, signedOf(entry.path("signed")));
+                    }
+                }
+            }
+            sprint.restoreDeliverables(textsOf(stored.path("deliverables")));
+            // in a file of format 2 "phases" is a list of the person's phases; in a file of format 1 it was the object of the six document steps
+            if (stored.path("phases").isArray()) {
+                List<ProjectRecord.Phase> cuts = new ArrayList<>();
+                for (JsonNode storedCut : stored.path("phases")) {
+                    cuts.add(new ProjectRecord.Phase(storedCut.path("name").asText(), storedCut.path("planDocument").asText(""), signedOf(storedCut.path("approved"))));
+                }
+                sprint.restorePhases(cuts);
+            }
+            for (JsonNode storedStage : stored.path("stages")) {
+                String id = storedStage.path("id").asText();
+                String in = storedStage.path("phase").asText("");
+                if (!in.isEmpty() && sprint.phaseNamed(in).isEmpty()) {
+                    // strict, as an unknown audit gate is: a stage must not be dropped in silence because its phase is not in the file
+                    throw new IllegalStateException("stage " + id + " of sprint " + sprintName + " names the phase " + in + ", which the sprint does not have");
+                }
+                sprint.addStage(id, "", storedStage.path("title").asText(), storedStage.path("origin").asText(),
+                    storedStage.path("checkpoint").asText(), storedStage.path("releaseAdvice").asBoolean(), storedStage.path("releaseReason").asText(""),
+                    textsOf(storedStage.path("repositories")), storedStage.path("phase").asText(""));
+                JsonNode toDo = storedStage.path("toDo");
+                JsonNode choice = storedStage.path("releaseChoice");
+                sprint.stage(id).ifPresent(held -> held.restoreDecisions(
+                    new ToDo(toDo.path("marked").asBoolean(), toDo.has("at") ? Instant.parse(toDo.path("at").asText()) : null),
+                    choice.isObject() ? new ReleaseChoice(choice.path("release").asBoolean(), Instant.parse(choice.path("at").asText())) : null));
+                for (JsonNode plan : storedStage.path("plans")) {
+                    attachments.add(new String[] {sprintName, id, plan.asText()});
+                }
+            }
+            for (JsonNode removal : stored.path("removed")) {
+                sprint.restoreRemoval(new Removal(removal.path("stageId").asText(), Instant.parse(removal.path("at").asText())));
+            }
+            sprint.restoreAudits(auditsOf(stored.path("audits")));
+            sprint.holdUnread(stored.path("unread").isArray() ? textsOf(stored.path("unread")) : List.of());
+            sprint.holdImportedSignOffs(importedSignOffsOf(stored.path("importedSignOffs")));
+            sprint.restoreOverrides(overridesOf(stored.path("overrides")));
+        }
+        for (String[] attachment : attachments) {
+            into.attach(new PlanId(attachment[2]), attachment[0], attachment[1]);
+        }
+        List<ProjectRecord.CommandEntry> applied = new ArrayList<>();
+        for (JsonNode stored : root.path("history")) {
+            JsonNode arguments = stored.path("arguments");
+            applied.add(new ProjectRecord.CommandEntry(stored.path("name").asText(),
+                arguments.isObject() ? (ObjectNode) arguments : PlanLedger.JSON.createObjectNode(), stored.path("channel").asText(),
+                Instant.parse(stored.path("at").asText()), stored.path("hash").asText("")));
+        }
+        into.restoreHistory(applied);
+        List<ReleaseOrder> given = new ArrayList<>();
+        for (JsonNode stored : root.path("givenOrders")) {
+            given.add(new ReleaseOrder(stored.path("sprint").asText(""), stored.path("stage").asText(""), stored.path("releaseStage").asText(""),
+                Instant.parse(stored.path("given").asText()), ReleaseOrder.How.valueOf(stored.path("how").asText()),
+                ReleaseOrder.State.valueOf(stored.path("state").asText()), stored.path("gateGreenAt").asText(""), textsOf(stored.path("published")),
+                commitsOf(stored.path("gateGreen")),
+                stored.path("usedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("usedAt").asText())));
+        }
+        JsonNode held = root.path("releaseOrder");
+        if (!root.has("givenOrders") && held.isObject()) {
+            given.add(new ReleaseOrder(held.path("releaseStage").asText(""), Instant.parse(held.path("given").asText()),
+                ReleaseOrder.How.valueOf(held.path("how").asText()), ReleaseOrder.State.valueOf(held.path("state").asText())));
+        }
+        if (root.has("orders")) {
+            // the one list of orders: an order to release is rebuilt from the envelope's subject, given, how and state and its detail
+            List<Order> kept = new ArrayList<>();
+            for (JsonNode stored : root.path("orders")) {
+                JsonNode detail = stored.path("release");
+                Instant handedAt = stored.path("handedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("handedAt").asText());
+                if (Order.Kind.valueOf(stored.path("kind").asText()) == Order.Kind.RELEASE) {
+                    kept.add(new Order(stored.path("id").asText(), Order.Kind.RELEASE, null, null, null, null, handedAt, null, null,
+                        new ReleaseOrder(detail.path("sprint").asText(""),
+                        detail.path("stage").asText(""), stored.path("subject").asText(""), Instant.parse(stored.path("given").asText()),
+                        ReleaseOrder.How.valueOf(stored.path("how").asText()), ReleaseOrder.State.valueOf(stored.path("state").asText()),
+                        detail.path("gateGreenAt").asText(""), textsOf(detail.path("published")), commitsOf(detail.path("gateGreen")),
+                        detail.path("usedAt").asText("").isEmpty() ? null : Instant.parse(detail.path("usedAt").asText()))));
+                } else {
+                    // an order for work keeps its own state, when it was handed on and ended, and why
+                    kept.add(new Order(stored.path("id").asText(), Order.Kind.valueOf(stored.path("kind").asText()), stored.path("subject").asText(""),
+                        ReleaseOrder.How.valueOf(stored.path("how").asText()), Order.State.valueOf(stored.path("state").asText()),
+                        Instant.parse(stored.path("given").asText()),
+                        handedAt,
+                        stored.path("endedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("endedAt").asText()),
+                        stored.path("reason").asText(""), null));
+                }
+            }
+            into.restoreOrders(kept);
+        } else {
+            // a file of an engine up to 4.6.41: its orders to release, which get their envelopes and ids here
+            into.restoreGivenOrders(given);
         }
     }
 

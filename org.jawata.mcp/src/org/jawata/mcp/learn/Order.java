@@ -159,6 +159,16 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
     }
 
     /**
+     * Whether this order is in work, of whatever kind: an order for work that was handed to its agent, or an order to release that is open.
+     * While one is, the record is not moved to another plans folder, because its agent works on the record as it is.
+     *
+     * @return true for an order that is open, an order to release too
+     */
+    public boolean inWork() {
+        return state == State.OPEN;
+    }
+
+    /**
      * This order around its release order as that now is, under the same id.
      *
      * @param changed the release order after a change: used, ended, a gate green or red, a repository published

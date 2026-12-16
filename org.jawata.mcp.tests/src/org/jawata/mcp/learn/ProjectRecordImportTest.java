@@ -610,7 +610,7 @@ class ProjectRecordImportTest {
     void hisCommandsEndWithTheFourNewNamesInOrder() {
         List<String> all = ProjectRecord.HIS_COMMANDS;
 
-        assertEquals(16, all.size(), "the fourteen up to override, and since 28i R1.1 E5b give_order and withdraw_order");
+        assertEquals(17, all.size(), "the fourteen up to override, since 28i R1.1 E5b give_order and withdraw_order, and since E7 use_plans_folder");
         assertEquals(List.of("import_sprint", "close_sprint", "sign_import", "add_audit_from_file"), all.subList(9, 13));
         assertEquals("override", all.get(13));
         assertEquals("run", all.get(8));

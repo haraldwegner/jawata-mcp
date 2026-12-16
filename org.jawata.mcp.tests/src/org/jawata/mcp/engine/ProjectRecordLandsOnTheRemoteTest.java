@@ -108,4 +108,44 @@ class ProjectRecordLandsOnTheRemoteTest {
         assertFalse(Files.exists(alone.resolve(".git")));
         assertEquals("1", git(bare, "rev-list", "--count", "main"));
     }
+
+    @Test
+    @DisplayName("28i R1.1 E7: the engine's record started with no plans folder; after his command names a folder inside a git work tree, the move and each later change land on that folder's remote")
+    void afterHisCommandTheRecordLandsInTheNamedFoldersRepository() throws Exception {
+        FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of());
+        ProjectRecord record = JawataEngine.projectRecordFor(host);
+        record.addSprint("28i");
+
+        com.fasterxml.jackson.databind.JsonNode answer = record.command(org.jawata.mcp.agent.Channel.HOST, "use_plans_folder",
+            new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("path", plans.toString()));
+        String commitsAfterTheMove = git(bare, "rev-list", "--count", "main");
+        record.addSprint("28i").addStage("1.4", "", "Zeta title", "from the plan", "", false, "");
+
+        assertTrue(answer.path("ok").asBoolean(), answer.toString());
+        assertEquals("2", commitsAfterTheMove, "the move itself is one commit on the named folder's remote");
+        assertEquals("pushed", record.pushState());
+        assertTrue(git(bare, "show", "main:project-control.json").contains("Zeta title"), "the change after the move is on the remote");
+        assertEquals(git(plans, "rev-parse", "HEAD"), git(bare, "rev-parse", "main"));
+    }
+
+    @Test
+    @DisplayName("28i R1.1 E7: after his command moved the record out of the repository into a folder that is none, nothing more is committed in the old repository and the push state reads that no plans repository was handed over")
+    void afterAMoveOutOfTheRepositoryNothingMoreIsCommittedThere() throws Exception {
+        Path alone = Files.createDirectories(scratch.resolve("alone"));
+        FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of("jawata.plans.folder", plans.toString()));
+        ProjectRecord record = JawataEngine.projectRecordFor(host);
+        record.addSprint("28i");
+        String commitsBefore = git(bare, "rev-list", "--count", "main");
+
+        com.fasterxml.jackson.databind.JsonNode answer = record.command(org.jawata.mcp.agent.Channel.HOST, "use_plans_folder",
+            new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("path", alone.toString()));
+        record.addSprint("28j");
+
+        assertTrue(answer.path("ok").asBoolean(), answer.toString());
+        assertEquals("2", commitsBefore, "the CONTROL: the sprint entered before the move was committed in the repository");
+        assertEquals(commitsBefore, git(bare, "rev-list", "--count", "main"), "a change after the move was committed in the old repository");
+        assertEquals(commitsBefore, git(plans, "rev-list", "--count", "HEAD"), "a change after the move was committed in the old work tree");
+        assertEquals(NOT_HANDED_OVER, record.pushState());
+        assertTrue(Files.readString(alone.resolve("project-control.json")).contains("28j"), "the change after the move is in the named folder's file");
+    }
 }
