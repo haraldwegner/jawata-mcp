@@ -1802,11 +1802,13 @@ public final class ProjectRecord {
 
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override");
+        "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override", "give_order",
+        "withdraw_order");
 
     /**
-     * Routes a command of the person by its name to its method, the fourteen of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
-     * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
+     * Routes a command of the person by its name to its method, the sixteen of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
+     * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override,
+     * give_order, withdraw_order. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}. Caller arrives in 1.4c (the ACP command).
      */
     public ObjectNode command(Channel from, String name, com.fasterxml.jackson.databind.JsonNode arguments) {
         String refusal = hisCommandOnly(name, from);
@@ -1863,6 +1865,8 @@ public final class ProjectRecord {
                     arguments.path("file").asText(), arguments.path("round").asInt(0)));
             }
             case "override" -> overrideRoute(from, sprint, arguments);
+            case "give_order" -> reasonOf(giveOrder(from, arguments.path("kind").asText(""), arguments.path("subject").asText("")));
+            case "withdraw_order" -> reasonOf(withdrawOrder(from, arguments.path("order").asText("")));
             case "sign_off" -> {
                 try {
                     yield reasonOf(signOff(from, sprint, DocumentStep.valueOf(arguments.path("phase").asText())));
@@ -2333,10 +2337,138 @@ public final class ProjectRecord {
         return List.copyOf(orders);
     }
 
-    /** Puts back the orders the file held, with the ids it held them under; the file is the only caller, and it saves nothing while it does. */
+    /**
+     * Puts back the orders the file held at the engine's start, with the ids it held them under. An order for work that was in work when
+     * the engine ended is ended here with its reason and is not handed on again ({@link Order#afterARestart}); a waiting order still waits.
+     * The file is the only caller, and it saves nothing while it does.
+     */
     synchronized void restoreOrders(List<Order> restored) {
         orders.clear();
-        orders.addAll(restored);
+        Instant start = clock.instant();
+        for (Order order : restored) {
+            orders.add(order.afterARestart(start));
+        }
+    }
+
+    /**
+     * His order for work an agent must do (his command {@code give_order}): it is entered waiting, with the next id, saved, recorded in the
+     * history and published; the engine hands it on later ({@link #handOnTheNextOrder}). It starts no run and changes no sprint. An order of
+     * the kind RELEASE is his order to release and is opened as his typed word opens it ({@link #openReleaseOrder}). Only HOST.
+     *
+     * @param from     the channel the command arrived on
+     * @param kindName the exact name of an {@link Order.Kind}
+     * @param subject  what the order is about: the plans folder for an import, the sprint for phases, the release stage or tag for a release
+     * @return applied; else refused with the reason: another channel than his, a name that is no kind, or phases of a sprint the record does not hold
+     */
+    public synchronized Answer giveOrder(Channel from, String kindName, String subject) {
+        String refusal = hisCommandOnly("give_order", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Optional<Order.Kind> kind = Order.Kind.named(kindName);
+        if (kind.isEmpty()) {
+            return new Answer(false, "no order of the kind " + kindName + ": an order is one of "
+                + java.util.Arrays.stream(Order.Kind.values()).map(Enum::name).collect(java.util.stream.Collectors.joining(", ")));
+        }
+        String about = subject == null ? "" : subject;
+        if (kind.get() == Order.Kind.RELEASE) {
+            return openReleaseOrder(from, about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
+        }
+        if (kind.get() == Order.Kind.PHASES && !sprints.containsKey(about)) {
+            return new Answer(false, "no sprint " + about);
+        }
+        Order given = Order.waiting(nextOrderId(), kind.get(), about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
+        orders.add(given);
+        save();
+        recorded("give_order", PlanLedger.JSON.createObjectNode().put("kind", kind.get().name()).put("subject", about).put("order", given.id()), from);
+        publish("order " + given.id() + " given");
+        return new Answer(true, "");
+    }
+
+    /**
+     * His command {@code withdraw_order}: ends an order that still waits, with the reason {@link Order#WITHDRAWN}, so that it is never handed
+     * on. An order that is in work is not withdrawn; he stops it in the chat. Only HOST.
+     *
+     * @param from    the channel the command arrived on
+     * @param orderId the id of the order
+     * @return applied; else refused with the reason: another channel than his, no order of that id, or an order that does not wait
+     */
+    public synchronized Answer withdrawOrder(Channel from, String orderId) {
+        String refusal = hisCommandOnly("withdraw_order", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        int at = orderAt(orderId);
+        if (at < 0) {
+            return new Answer(false, "no order " + orderId);
+        }
+        Optional<String> notNow = orders.get(at).notWithdrawable();
+        if (notNow.isPresent()) {
+            return new Answer(false, notNow.get());
+        }
+        orders.set(at, orders.get(at).ended(clock.instant(), Order.WITHDRAWN));
+        save();
+        recorded("withdraw_order", PlanLedger.JSON.createObjectNode().put("order", orderId), from);
+        publish("order " + orderId + " withdrawn");
+        return new Answer(true, "");
+    }
+
+    /**
+     * An agent says that the order for work it was handed is done (the {@code project} tool's action {@code order_done}): the order becomes
+     * used, saved and recorded in the history as an agent's call. Refused for an order to release, which is used by the publishing of the
+     * release, and for an order that is not in work.
+     *
+     * @param orderId the id of the order
+     * @return applied; else refused with the reason
+     */
+    public synchronized Answer orderDone(String orderId) {
+        String unwritable = file.refusal();
+        if (unwritable != null) {
+            return new Answer(false, unwritable);
+        }
+        int at = orderAt(orderId);
+        if (at < 0) {
+            return new Answer(false, "no order " + orderId);
+        }
+        Optional<String> notNow = orders.get(at).notEndableByAnAgent();
+        if (notNow.isPresent()) {
+            return new Answer(false, notNow.get());
+        }
+        orders.set(at, orders.get(at).done(clock.instant()));
+        save();
+        recorded("order_done", PlanLedger.JSON.createObjectNode().put("order", orderId), Channel.BRAIN);
+        publish("order " + orderId + " done");
+        return new Answer(true, "");
+    }
+
+    /**
+     * Hands the oldest waiting order on: it becomes an order in work, saved, with a history entry {@code order handed on}. The engine calls
+     * this at the one place that decides what an idle chat is told next, and tells the chat's agent the order's {@link Order#words}.
+     *
+     * @return the order now in work; empty, with nothing changed, when no order waits
+     */
+    public synchronized Optional<Order> handOnTheNextOrder() {
+        for (int at = 0; at < orders.size(); at++) {
+            if (orders.get(at).state() == Order.State.WAITING) {
+                Order handed = orders.get(at).handedOn(clock.instant());
+                orders.set(at, handed);
+                save();
+                recorded("order handed on", PlanLedger.JSON.createObjectNode().put("order", handed.id()), Channel.HOST);
+                publish("order " + handed.id() + " handed on");
+                return Optional.of(handed);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Where the order of that id stands in the list of orders; -1 when the record holds none of that id. */
+    private int orderAt(String orderId) {
+        for (int at = 0; at < orders.size(); at++) {
+            if (orders.get(at).id().equals(orderId)) {
+                return at;
+            }
+        }
+        return -1;
     }
 
     /** The id the next order gets: no order is ever taken out of the list, so its length names each order once. */

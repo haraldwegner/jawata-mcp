@@ -18,15 +18,62 @@ import java.time.Instant;
  * @param state    how far it has got
  * @param given    when it was given
  * @param handedAt when it was handed to the agent that works it, which for an order to release is when it was given; null while an order waits
- * @param endedAt  when it was used; null while it is not, and for an order that was ended otherwise, whose end the record's history holds
- * @param reason   why it ended, when something other than its use ended it and the order itself keeps the reason; the empty string otherwise
+ * @param endedAt  when it was done or ended; null while it is not, and for an order to release that was ended and not used, whose end the
+ *                 record's history holds
+ * @param reason   why an order for work ended without being done: he withdrew it, or the engine restarted while it was in work; the empty
+ *                 string otherwise, and for an order to release, whose end the record's history explains
  * @param release  the release order this envelope is around; null for every other kind
  */
 public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, State state, Instant given, Instant handedAt, Instant endedAt,
         String reason, ReleaseOrder release) {
 
-    /** What an order is for. */
-    public enum Kind { RELEASE }
+    /**
+     * What an order is for: a release, or work an agent does for him: the import of the sprints that exist in the plans folder, a start-up
+     * document, or cutting a sprint into phases.
+     */
+    public enum Kind {
+        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES;
+
+        /**
+         * The sentence the agent that works an order of this kind is given. The page shows the same sentence as the mouseover of the entry
+         * that gives the order, so he reads what a click sends before he clicks.
+         *
+         * @param subject what the order is about: the release stage or tag, the plans folder, nothing, or the sprint
+         * @return the sentence, in which a subject that is given is named
+         */
+        public String words(String subject) {
+            String about = subject == null ? "" : subject;
+            return switch (this) {
+                case RELEASE -> about.isEmpty() ? "release" : "release " + about;
+                case IMPORT -> "Import the existing sprints of this project: list every sprint folder in the plans folder"
+                    + (about.isEmpty() ? "" : " " + about) + " that holds a working document, and call the project tool (action sprint_found) once for"
+                    + " each sprint. For 28h-bugfixes, 28i and 28k pass its stages, audits and sign-offs; for an older sprint pass its documents only."
+                    + " Name every document you could not read.";
+                case STARTUP_DOCUMENT -> "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the"
+                    + " document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one"
+                    + " call for each sprint it names.";
+                case PHASES -> "Cut sprint " + about + " into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan,"
+                    + " propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add,"
+                    + " sprint = " + about + "). Enter no stage, mark nothing and start no work.";
+            };
+        }
+
+        /**
+         * The kind his command names in text.
+         *
+         * @param name the exact name of a kind
+         * @return the kind, or empty when no kind has that name
+         */
+        public static java.util.Optional<Kind> named(String name) {
+            return java.util.Arrays.stream(values()).filter(kind -> kind.name().equals(name)).findFirst();
+        }
+    }
+
+    /** The reason an order for work carries when the engine found it in work at its start: its work may be done or half done, so it is not handed on again. */
+    public static final String RESTARTED = "the engine restarted while it was in work; give it again";
+
+    /** The reason an order carries that he withdrew while it waited. */
+    public static final String WITHDRAWN = "withdrawn by him";
 
     /**
      * How far an order has got: waiting while it is given and not handed on, open while it is in work, used when its work is done, ended when
@@ -54,6 +101,8 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
             handedAt = release.given();
             endedAt = release.usedAt();
             reason = "";
+        } else if (how == null || state == null || given == null) {
+            throw new IllegalArgumentException("order " + id + " for work says how and when it was given and how far it has got");
         }
         subject = subject == null ? "" : subject;
         reason = reason == null ? "" : reason;
@@ -82,5 +131,109 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
             throw new IllegalStateException("order " + id + " is no order to release");
         }
         return ofRelease(id, changed);
+    }
+
+    /**
+     * A new order for work: given and not yet handed to an agent.
+     *
+     * @param id      the order's name in the record
+     * @param kind    what the work is; not a release, which is in work from the moment it is given
+     * @param subject what the order is about
+     * @param how     how he gave it
+     * @param given   when he gave it
+     * @return the waiting order
+     */
+    public static Order waiting(String id, Kind kind, String subject, ReleaseOrder.How how, Instant given) {
+        return new Order(id, kind, subject, how, State.WAITING, given, null, null, "", null);
+    }
+
+    /**
+     * What the agent that works this order is told: the sentence of its kind and, for an order for work, how the agent says that the work is
+     * done. An order to release has no such ending: it is used when the release is published.
+     *
+     * @return the words handed on with the order
+     */
+    public String words() {
+        String sentence = kind.words(subject);
+        return kind == Kind.RELEASE ? sentence : sentence + " When this is done, call the project tool (action order_done, order = " + id + ").";
+    }
+
+    /**
+     * Why he cannot withdraw this order: an order is withdrawn only while it waits, and one that is in work is stopped in the chat.
+     *
+     * @return empty while the order waits, else the sentence that refuses the withdrawal
+     */
+    public java.util.Optional<String> notWithdrawable() {
+        if (state == State.WAITING) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of("order " + id + " is " + state.name().toLowerCase(java.util.Locale.ROOT) + ": an order is withdrawn only while it waits"
+            + (state == State.OPEN ? "; it is in work, stop it in the chat" : ""));
+    }
+
+    /**
+     * Why an agent cannot say that this order is done: an order to release is used by the publishing of the release, and an order for work
+     * is ended by its agent only while it is in work.
+     *
+     * @return empty for an order for work that is in work, else the sentence that refuses
+     */
+    public java.util.Optional<String> notEndableByAnAgent() {
+        if (kind == Kind.RELEASE) {
+            return java.util.Optional.of("order " + id + " is an order to release: it is used when the release is published, not by order_done");
+        }
+        if (state != State.OPEN) {
+            return java.util.Optional.of("order " + id + " is " + state.name().toLowerCase(java.util.Locale.ROOT) + ": order_done ends an order that is in work");
+        }
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * This order for work, handed to the agent that works it.
+     *
+     * @param at when it was handed on
+     * @return the order in work
+     */
+    public Order handedOn(Instant at) {
+        return moved(State.OPEN, at, null, "");
+    }
+
+    /**
+     * This order for work, done.
+     *
+     * @param at when its agent said so
+     * @return the used order
+     */
+    public Order done(Instant at) {
+        return moved(State.USED, handedAt, at, "");
+    }
+
+    /**
+     * This order for work, ended without being done.
+     *
+     * @param at  when it ended
+     * @param why the reason the order keeps
+     * @return the ended order
+     */
+    public Order ended(Instant at, String why) {
+        return moved(State.ENDED, handedAt, at, why);
+    }
+
+    /**
+     * This order as the engine takes it up at its start. An order for work that was in work then is ended with the reason
+     * {@link #RESTARTED} and is not handed on again by itself; a waiting order still waits; an order to release is as it was.
+     *
+     * @param at the engine's start
+     * @return the order to keep
+     */
+    public Order afterARestart(Instant at) {
+        return kind != Kind.RELEASE && state == State.OPEN ? ended(at, RESTARTED) : this;
+    }
+
+    /** This order for work in another state; an order to release moves with its release order and is refused here. */
+    private Order moved(State to, Instant handed, Instant ended, String why) {
+        if (kind == Kind.RELEASE) {
+            throw new IllegalStateException("order " + id + " is an order to release and moves with its release order");
+        }
+        return new Order(id, kind, subject, how, to, given, handed, ended, why, null);
     }
 }

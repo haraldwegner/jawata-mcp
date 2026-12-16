@@ -295,6 +295,18 @@ public class PlanRecordFile {
                 ObjectNode storedOrder = orders.addObject().put("id", order.id()).put("kind", order.kind().name()).put("subject", order.subject())
                     .put("given", order.given().toString()).put("how", order.how().name()).put("state", order.state().name());
                 ReleaseOrder release = order.release();
+                if (release == null) {
+                    // an order for work: when it was handed on, when it ended and why are its own
+                    if (order.handedAt() != null) {
+                        storedOrder.put("handedAt", order.handedAt().toString());
+                    }
+                    if (order.endedAt() != null) {
+                        storedOrder.put("endedAt", order.endedAt().toString());
+                    }
+                    if (!order.reason().isEmpty()) {
+                        storedOrder.put("reason", order.reason());
+                    }
+                }
                 if (release != null) {
                     ObjectNode detail = storedOrder.putObject("release").put("sprint", release.sprint()).put("stage", release.stage())
                         .put("gateGreenAt", release.gateGreenAt());
@@ -516,6 +528,14 @@ public class PlanRecordFile {
                             ReleaseOrder.How.valueOf(stored.path("how").asText()), ReleaseOrder.State.valueOf(stored.path("state").asText()),
                             detail.path("gateGreenAt").asText(""), textsOf(detail.path("published")), commitsOf(detail.path("gateGreen")),
                             detail.path("usedAt").asText("").isEmpty() ? null : Instant.parse(detail.path("usedAt").asText()))));
+                    } else {
+                        // an order for work keeps its own state, when it was handed on and ended, and why
+                        kept.add(new Order(stored.path("id").asText(), Order.Kind.valueOf(stored.path("kind").asText()), stored.path("subject").asText(""),
+                            ReleaseOrder.How.valueOf(stored.path("how").asText()), Order.State.valueOf(stored.path("state").asText()),
+                            Instant.parse(stored.path("given").asText()),
+                            stored.path("handedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("handedAt").asText()),
+                            stored.path("endedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("endedAt").asText()),
+                            stored.path("reason").asText(""), null));
                     }
                 }
                 into.restoreOrders(kept);

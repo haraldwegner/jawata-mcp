@@ -28,7 +28,8 @@ public class ProjectTool implements Tool {
     private static final List<String> HIS_COMMANDS = ProjectRecord.HIS_COMMANDS;
 
     private static final List<String> ACTIONS = java.util.stream.Stream.concat(
-        List.of("list", "add", "remove", "sprint_add", "stage_add", "phase_add", "sprint_deliverables", "status", "sprint_found", "unowned_decisions").stream(),
+        List.of("list", "add", "remove", "sprint_add", "stage_add", "phase_add", "sprint_deliverables", "status", "sprint_found", "unowned_decisions",
+            "order_done").stream(),
         HIS_COMMANDS.stream()).toList();
 
     private final ListProjectsTool list;
@@ -72,6 +73,9 @@ public class ProjectTool implements Tool {
             Manage projects in the loaded workspace.
 
             USAGE: project(action="<action>", ...)
+            ACTIONS: list, add, remove, sprint_add, stage_add, phase_add, sprint_deliverables, status, unowned_decisions, sprint_found, order_done.
+            HIS COMMANDS, given by the person on his channel in the view and refused for agents (a call of one changes nothing):
+            %s.
 
             - list   — list loaded projects (projectKey, path, counts). (no params)
             - add    — add a project to the workspace. Needs: projectPath.
@@ -91,8 +95,8 @@ public class ProjectTool implements Tool {
                            its plan names. Needs: sprint (its spec and plan are the record's), or spec and plan (two file paths).
             - sprint_found — enter a found sprint, unsigned. Needs: name. Optional: documents, stages, audits, signOffs, unread.
                            An audit's outcome is read from its file.
-            - %s — his commands, given by the person on his channel
-                           in the view. Refused for agents: a call of one changes nothing.
+            - order_done — say that the order for work you were handed is done. Needs: order (its id, as the order's words name it).
+                           Refused for an order to release, which is used when the release is published, and for an order that is not in work.
 
             (Use load_project to (re)install the workspace.) Requires a loaded workspace.
             """.formatted(String.join(", ", HIS_COMMANDS));
@@ -147,6 +151,7 @@ public class ProjectTool implements Tool {
                 "required", List.of("phase", "file"))));
         properties.put("unread", Map.of("type", "array", "items", Map.of("type", "string"), "description", "sprint_found: names of files in the sprint's folder that could not be read."));
         properties.put("startupDocument", Map.of("type", "string", "description", "sprint_add: path of the start-up document the sprint was cut from."));
+        properties.put("order", Map.of("type", "string", "description", "order_done: the id of the order for work that is done, for example o3."));
         properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters. unowned_decisions: the sprint whose spec and plan are read."));
         properties.put("spec", Map.of("type", "string", "description", "unowned_decisions: path of the spec, where no sprint is named or its record holds none."));
         properties.put("plan", Map.of("type", "string", "description", "unowned_decisions: path of the plan, where no sprint is named or its record holds none."));
@@ -189,6 +194,7 @@ public class ProjectTool implements Tool {
             case "status"     -> status();
             case "sprint_found" -> sprintFound(arguments);
             case "unowned_decisions" -> unownedDecisions(arguments);
+            case "order_done" -> orderDone(arguments);
             default -> ToolResponse.invalidParameter("action",
                 "Unknown action '" + action + "'. Allowed: " + ACTIONS);
         };
@@ -371,6 +377,22 @@ public class ProjectTool implements Tool {
         data.put("phase", name);
         data.put("planDocument", planDocument);
         data.put("started", false);
+        return ToolResponse.success(data);
+    }
+
+    /** order_done: the agent that was handed an order for work says it is done; the record decides, and refuses an order to release and one not in work. */
+    private ToolResponse orderDone(JsonNode arguments) {
+        String order = text(arguments, "order");
+        if (order.isEmpty()) {
+            return ToolResponse.invalidParameter("order", "order is required for order_done: the id of the order that is done, for example o3");
+        }
+        ProjectRecord.Answer answer = record.orderDone(order);
+        if (!answer.applied()) {
+            return ToolResponse.preconditionNotMet(answer.reason(), "ORDER_NOT_DONE");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("order", order);
+        data.put("state", "used");
         return ToolResponse.success(data);
     }
 

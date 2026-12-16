@@ -905,16 +905,19 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override are his commands: refused for agents, they change nothing.",
+     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override, give_order, withdraw_order are his commands: refused for agents, they change nothing.",
      "enum": [
       "list",
       "add",
       "remove",
       "sprint_add",
       "stage_add",
+      "phase_add",
+      "sprint_deliverables",
       "status",
       "sprint_found",
       "unowned_decisions",
+      "order_done",
       "mark",
       "unmark",
       "release_yes",
@@ -928,7 +931,9 @@
       "close_sprint",
       "sign_import",
       "add_audit_from_file",
-      "override"
+      "override",
+      "give_order",
+      "withdraw_order"
      ],
      "type": "string"
     },
@@ -970,6 +975,13 @@
      },
      "type": "array"
     },
+    "deliverables": {
+     "description": "sprint_deliverables: what the sprint delivers, each in the spec's words.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
     "documents": {
      "description": "sprint_found: the sprint's documents, each the path of a file (optional).",
      "properties": {
@@ -1001,15 +1013,27 @@
      "type": "string"
     },
     "name": {
-     "description": "sprint_add and sprint_found: the sprint's name.",
+     "description": "sprint_add and sprint_found: the sprint's name. phase_add: the phase's name, used once in its sprint.",
+     "type": "string"
+    },
+    "order": {
+     "description": "order_done: the id of the order for work that is done, for example o3.",
      "type": "string"
     },
     "origin": {
      "description": "stage_add: his quoted words, or finding ids, or 'from the plan'.",
      "type": "string"
     },
+    "phase": {
+     "description": "stage_add: the name of the phase of the sprint the stage is in (optional); a phase is a slice of several stages.",
+     "type": "string"
+    },
     "plan": {
      "description": "unowned_decisions: path of the plan, where no sprint is named or its record holds none.",
+     "type": "string"
+    },
+    "planDocument": {
+     "description": "phase_add: path of the phase's own plan document (optional); without it the sprint's plan holds the phase's stages.",
      "type": "string"
     },
     "precedentOverride": {
@@ -3082,6 +3106,10 @@
       },
       "gate": {
        "description": "RAW_SPEC, SPEC_PLAN or CHECKPOINT.",
+       "type": "string"
+      },
+      "phase": {
+       "description": "With gate SPEC_PLAN only: the phase of the sprint whose own plan is audited; without it the sprint's plan.",
        "type": "string"
       },
       "sprint": {
