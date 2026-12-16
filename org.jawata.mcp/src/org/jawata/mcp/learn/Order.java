@@ -78,6 +78,9 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
     /** The reason an order carries that he withdrew while it waited. */
     public static final String WITHDRAWN = "withdrawn by him";
 
+    /** The reason an order carries that he withdrew while it was in work: its agent may have done part of it. */
+    public static final String WITHDRAWN_IN_WORK = "withdrawn by him while it was in work";
+
     /**
      * How far an order has got: waiting while it is given and not handed on, open while it is in work, used when its work is done, ended when
      * it was withdrawn, refused or ended otherwise. An order to release is open from the moment it is given and never waits.
@@ -195,16 +198,32 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
     }
 
     /**
-     * Why he cannot withdraw this order: an order is withdrawn only while it waits, and one that is in work is stopped in the chat.
+     * Why he cannot withdraw this order. He withdraws an order for work while it waits and also while it is in work (decided at checkpoint
+     * C-B2-1, ledger row 28i-R11pm-11): one order for work is in work at a time, and an order in work that nobody works any more would
+     * otherwise hold every later one back until the engine restarts; he is the one who can tell a dialogue from a stuck order. An order
+     * that is done or ended is not withdrawn, and an order to release is not withdrawn here: it moves with its release order.
      *
-     * @return empty while the order waits, else the sentence that refuses the withdrawal
+     * @return empty for an order for work that waits or is in work, else the sentence that refuses the withdrawal
      */
     public java.util.Optional<String> notWithdrawable() {
-        if (state == State.WAITING) {
+        if (kind == Kind.RELEASE) {
+            return java.util.Optional.of("order " + id + " is an order to release and is not withdrawn here");
+        }
+        if (state == State.WAITING || state == State.OPEN) {
             return java.util.Optional.empty();
         }
-        return java.util.Optional.of("order " + id + " is " + state.name().toLowerCase(java.util.Locale.ROOT) + ": an order is withdrawn only while it waits"
-            + (state == State.OPEN ? "; it is in work, stop it in the chat" : ""));
+        return java.util.Optional.of("order " + id + " is " + state.name().toLowerCase(java.util.Locale.ROOT)
+            + ": an order is withdrawn while it waits or is in work");
+    }
+
+    /**
+     * This order for work, withdrawn by him: ended, with the reason that says whether it still waited or was in work already.
+     *
+     * @param at when he withdrew it
+     * @return the ended order
+     */
+    public Order withdrawn(Instant at) {
+        return ended(at, state == State.OPEN ? WITHDRAWN_IN_WORK : WITHDRAWN);
     }
 
     /**

@@ -64,6 +64,8 @@ class ProjectToolUnwritableRecordTest {
             said.put(name, answer.isSuccess() ? "(success)" : answer.getError().getCode() + ": " + answer.getError().getMessage());
         });
         ProjectRecord.Answer audit = record.auditHireEnded("hire-1", "spec-auditor", new AuditOrder("28z", Gate.RAW_SPEC, ""), "VERDICT: SIGN-OFF");
+        ProjectRecord.Answer typedRelease = record.openReleaseOrder(org.jawata.mcp.agent.Channel.HOST, "v9.9.9",
+            org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.parse("2026-12-16T08:00:00Z"));
         ToolResponse status = tool.execute(JSON.createObjectNode().put("action", "status"));
 
         assertAll(
@@ -71,6 +73,9 @@ class ProjectToolUnwritableRecordTest {
             () -> assertEquals(6, said.size(), "the CONTROL: six doors were tried"),
             () -> assertFalse(audit.applied(), "the audit of a hire was written"),
             () -> assertTrue(audit.reason().contains("newer jawata"), audit.reason()),
+            () -> assertFalse(typedRelease.applied(), "his typed release word opened an order on a record that cannot be written"),
+            () -> assertTrue(typedRelease.reason().contains("newer jawata"), typedRelease.reason()),
+            () -> assertTrue(record.orders().isEmpty(), "an order is in memory"),
             () -> assertEquals(sprintsBefore, record.sprints().size(), "no sprint was entered in memory"),
             () -> assertTrue(record.sprint("28z").map(sprint -> sprint.phases().isEmpty() && sprint.deliverables().isEmpty() && sprint.audits().isEmpty()
                 && sprint.stage("1.2").isEmpty()).orElse(true), "nothing was entered into the sprint in memory"),

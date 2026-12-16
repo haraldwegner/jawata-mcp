@@ -2253,6 +2253,11 @@ public final class ProjectRecord {
         if (refusal != null) {
             return new Answer(false, refusal);
         }
+        // his typed release word does not pass through command(): this door asks the record's one question itself (28i-R11pm-6, second audit round)
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
         if (!latestOrderIsOpen()) {
             Optional<String> locked = shippedCheckpointRefusal();
             if (locked.isPresent()) {
@@ -2420,7 +2425,7 @@ public final class ProjectRecord {
         if (notNow.isPresent()) {
             return new Answer(false, notNow.get());
         }
-        orders.set(at, orders.get(at).ended(clock.instant(), Order.WITHDRAWN));
+        orders.set(at, orders.get(at).withdrawn(clock.instant()));
         save();
         recorded("withdraw_order", PlanLedger.JSON.createObjectNode().put("order", orderId), from);
         publish("order " + orderId + " withdrawn");
@@ -2459,10 +2464,9 @@ public final class ProjectRecord {
      * @return that order; empty when no hand-on is owed, and while an order for work is in work
      */
     public synchronized Optional<Order> orderToHandOn() {
-        if (orders.stream().anyMatch(Order::workInProgress)) {
-            return Optional.empty();
-        }
-        return orders.stream().filter(Order::needsHandOn).findFirst();
+        // an order to release from the page is not held behind work: his typed release word is not held either, and Decision 7 makes the two alike
+        boolean workInProgress = orders.stream().anyMatch(Order::workInProgress);
+        return orders.stream().filter(Order::needsHandOn).filter(order -> order.kind() == Order.Kind.RELEASE || !workInProgress).findFirst();
     }
 
     /**

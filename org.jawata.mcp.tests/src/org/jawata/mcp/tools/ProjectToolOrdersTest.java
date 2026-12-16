@@ -91,8 +91,8 @@ class ProjectToolOrdersTest {
     }
 
     @Test
-    @DisplayName("withdraw_order ends a waiting order with its reason, once in the history; it is refused for an order that does not wait, for one that is not there and from an agent")
-    void anOrderIsWithdrawnOnlyWhileItWaits() {
+    @DisplayName("withdraw_order ends a waiting order with its reason, once in the history; it is refused for an order that has ended, for an order to release, for one that is not there and from an agent (an order in work: TurnBoundaryOrderHandOnTest)")
+    void withdrawOrderEndsAWaitingOrderAndRefusesTheRest() {
         ProjectRecord record = ProjectRecord.inMemory();
         record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
         boolean released = record.openReleaseOrder(Channel.HOST, "v1", ReleaseOrder.How.VIEW, Instant.parse("2026-12-16T08:00:00Z")).applied();
@@ -112,8 +112,8 @@ class ProjectToolOrdersTest {
             () -> assertEquals("withdrawn by him", first.reason()),
             () -> assertNotNull(first.endedAt()),
             () -> assertNull(first.handedAt(), "it was never handed on"),
-            () -> assertEquals("order o1 is ended: an order is withdrawn only while it waits", again.path("refused").asText()),
-            () -> assertEquals("order o2 is open: an order is withdrawn only while it waits; it is in work, stop it in the chat", inWork.path("refused").asText()),
+            () -> assertEquals("order o1 is ended: an order is withdrawn while it waits or is in work", again.path("refused").asText()),
+            () -> assertEquals("order o2 is an order to release and is not withdrawn here", inWork.path("refused").asText()),
             () -> assertEquals("no order o9", notThere.path("refused").asText()),
             () -> assertEquals(Order.State.OPEN, record.orders().get(1).state(), "the order to release is as it was"),
             () -> assertEquals(1, record.history().stream().filter(entry -> entry.name().equals("withdraw_order")).count()));

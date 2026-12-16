@@ -683,6 +683,12 @@ send({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/tm
 chat = until(1)["result"]["sessionId"]
 # In Single a message the person types pauses the run once the brain has answered it, and a paused run is never resumed; the mode Team keeps it going.
 send({"jsonrpc": "2.0", "id": 5, "method": "session/set_config_option", "params": {"sessionId": chat, "configId": "mode", "value": "team"}}); team = until(5)
+# Since 28i R1.1 E3 nothing is run without a plan: the run stops at a marked stage whose sprint's plan the record does not hold as approved. The
+# person approves the plan of BOTH sprints here (his override of the plan's audit, then his approval), so that the mark stays the one difference.
+send({"jsonrpc": "2.0", "id": 6, "method": "_jawata/project/command",
+      "params": {"name": "override", "arguments": {"sprint": sprint, "step": "plan"}}}); overridden = until(6)
+send({"jsonrpc": "2.0", "id": 7, "method": "_jawata/project/command",
+      "params": {"name": "approve_plan", "arguments": {"sprint": sprint}}}); approved = until(7)
 mark = None
 if marked == "yes":
     send({"jsonrpc": "2.0", "id": 2, "method": "_jawata/project/command",
@@ -699,6 +705,8 @@ else:
 count = prompts()
 p.stdin.close()
 print("MODE-ANSWER:" + json.dumps(team))
+print("PLAN-APPROVED:" + str(bool(overridden.get("result", {}).get("ok")) and bool(approved.get("result", {}).get("ok")))
+      + " " + json.dumps([overridden.get("result"), approved.get("result")]))
 print("MARK-ANSWER:" + json.dumps(mark))
 print("RUN-ANSWER:" + json.dumps(run))
 print("PROMPT-ANSWER:" + json.dumps(answer))
@@ -715,6 +723,10 @@ L3_STAGE_U="$(call project '{"action":"stage_add","sprint":"28e2e-l3u","id":"l3u
 L3_SPRINT_M="$(call project '{"action":"sprint_add","name":"28e2e-l3m"}')"
 L3_STAGE_M="$(call project '{"action":"stage_add","sprint":"28e2e-l3m","id":"l3m-1","title":"line 3 marked stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"line 3 harness"}')"
 answered stage1-no-resumption-without-a-mark "$L3_STAGE_U$L3_STAGE_M" && true
+# 28i R1.1 E3: a stage is run only under an approved plan, and a plan that is still the template is no plan. Each sprint's plan document is
+# written here; the host approves it in l3_case, for the unmarked sprint too.
+printf '# The plan of 28e2e-l3u\n\nOne stage, l3u-1, entered by the line 3 check.\n' > "$WS/plans3/28e2e-l3u/plan.md"
+printf '# The plan of 28e2e-l3m\n\nOne stage, l3m-1, entered by the line 3 check.\n' > "$WS/plans3/28e2e-l3m/plan.md"
 
 l3_case() {   # l3_case <sprint> <stage> <marked: yes|no> <mode: quiet|poll> -> the host's printed answers; the brain's plan entry is in l3-enter-answers.log
     rm -f "$WS/prompts.log" "$WS/l3-enter-answers.log"
@@ -734,10 +746,12 @@ answered stage1-no-resumption-without-a-mark "$L3U_OUT$L3M_OUT" && true
 L3_PROBLEMS=""
 case "$L3U_ENTER" in *planId*) ;; *) L3_PROBLEMS="$L3_PROBLEMS [unmarked case: the brain's plan with one open step was not entered]" ;; esac
 case "$L3M_ENTER" in *planId*) ;; *) L3_PROBLEMS="$L3_PROBLEMS [marked case: the brain's plan with one open step was not entered]" ;; esac
+case "$L3U_OUT" in *PLAN-APPROVED:True*) ;; *) L3_PROBLEMS="$L3_PROBLEMS [unmarked case: the sprint's plan was not approved, so no resumption proves nothing about the mark]" ;; esac
+case "$L3M_OUT" in *PLAN-APPROVED:True*) ;; *) L3_PROBLEMS="$L3_PROBLEMS [marked case: the sprint's plan was not approved, and nothing is run without a plan]" ;; esac
 [ "${L3U_N:-x}" = "1" ] || L3_PROBLEMS="$L3_PROBLEMS [unmarked case: the brain received ${L3U_N:-no count} prompts after the turn and five seconds, expected exactly 1 (a second one is a resumption outside the marks)]"
 case "${L3M_N:-0}" in 0|1) L3_PROBLEMS="$L3_PROBLEMS [marked case: the brain received ${L3M_N:-no count} prompts within twenty seconds, expected at least 2 (the resumption of a marked stage with a started run and one open step)]" ;; esac
 if [ -z "$L3_PROBLEMS" ]; then
-    pass "stage1-no-resumption-without-a-mark a stage with no host mark got exactly the one prompt ($L3U_N) and the marked stage got $L3M_N (the resumption), both with one open step and a started run"
+    pass "stage1-no-resumption-without-a-mark a stage with no host mark got exactly the one prompt ($L3U_N) and the marked stage got $L3M_N (the resumption), both with one open step, a started run and the sprint's plan approved by the host"
 else
     L3_FAIL="stage1-no-resumption-without-a-mark$L3_PROBLEMS unmarked-count=${L3U_N:-none} marked-count=${L3M_N:-none} context: sprint-u=$(printf '%s' "$L3_SPRINT_U" | head -c 90) stage-u=$(printf '%s' "$L3_STAGE_U" | head -c 90) sprint-m=$(printf '%s' "$L3_SPRINT_M" | head -c 90) stage-m=$(printf '%s' "$L3_STAGE_M" | head -c 90) enter-u=$(printf '%s' "$L3U_ENTER" | head -c 300) enter-m=$(printf '%s' "$L3M_ENTER" | head -c 300) host-u=$(printf '%s' "$L3U_OUT" | head -c 1000) host-m=$(printf '%s' "$L3M_OUT" | head -c 1000)"
     fail "$(printf '%s' "$L3_FAIL" | head -c 4000)"

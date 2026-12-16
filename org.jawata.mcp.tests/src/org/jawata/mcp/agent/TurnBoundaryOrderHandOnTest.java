@@ -139,6 +139,51 @@ class TurnBoundaryOrderHandOnTest {
     }
 
     @Test
+    @DisplayName("an order to release he gives with Release… is not held behind work in progress: main is told it at the next turn's end, as his typed word is not held either; a second order for work still waits")
+    void aReleaseFromThePageIsNotHeldBehindWorkInProgress() {
+        ProjectRecord record = ProjectRecord.inMemory();
+        record.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
+        TurnBoundary boundary = idleOver(record);
+        PrincipalSession session = inSingle("hand-8");
+        TurnBoundary.Verdict work = boundary.atTurnEnd(session);
+        record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
+        record.command(Channel.HOST, "give_order", order("RELEASE", "v4.6.42"));
+
+        TurnBoundary.Verdict release = boundary.atTurnEnd(session);
+        TurnBoundary.Verdict afterIt = boundary.atTurnEnd(session);
+
+        assertAll(
+            () -> assertTrue(work.text().startsWith("[jawata] order o1,"), "the CONTROL: the first order for work is in work: " + work.text()),
+            () -> assertEquals("[jawata] order o3, given by him with Release… in the Project Manager:\nrelease v4.6.42", release.text()),
+            () -> assertEquals(TurnBoundary.Kind.FORWARD, afterIt.kind(), "the second order for work was handed on while the first is in work: " + afterIt.text()),
+            () -> assertEquals(Order.State.WAITING, record.orders().get(1).state()));
+    }
+
+    @Test
+    @DisplayName("an order in work that he withdraws is ended with its reason and lets the next one through: the way out of an order nobody works any more (28i-R11pm-11)")
+    void withdrawingAnOrderInWorkLetsTheNextThrough() {
+        ProjectRecord record = ProjectRecord.inMemory();
+        record.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
+        record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
+        TurnBoundary boundary = idleOver(record);
+        PrincipalSession session = inSingle("hand-9");
+        boundary.atTurnEnd(session);
+        TurnBoundary.Verdict held = boundary.atTurnEnd(session);
+
+        boolean withdrawn = record.command(Channel.HOST, "withdraw_order", JSON.createObjectNode().put("order", "o1")).path("ok").asBoolean();
+        TurnBoundary.Verdict next = boundary.atTurnEnd(session);
+        String doneAfterwards = record.orderDone("o1").reason();
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.FORWARD, held.kind(), "the CONTROL: the second order waits behind the first"),
+            () -> assertTrue(withdrawn, "he could not withdraw the order in work"),
+            () -> assertEquals(Order.State.ENDED, record.orders().get(0).state()),
+            () -> assertEquals("withdrawn by him while it was in work", record.orders().get(0).reason()),
+            () -> assertTrue(next.text().startsWith("[jawata] order o2,"), next.kind() + " " + next.text()),
+            () -> assertEquals("order o1 is ended: order_done ends an order that is in work", doneAfterwards, "its agent cannot call a withdrawn order done"));
+    }
+
+    @Test
     @DisplayName("his order comes before the run's own step: the turn's end hands the order on first, and the next end resumes the step")
     void hisOrderComesBeforeTheRunsOwnStep() {
         ProjectRecord record = ResumableRunFixture.oneStage(scratch, true);
