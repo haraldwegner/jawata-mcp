@@ -47,13 +47,15 @@ class WorkOrderTest {
     }
 
     @Test
-    @DisplayName("the oldest waiting order is handed on and is then in work; the next call hands on the next; with none waiting nothing is handed on")
+    @DisplayName("the oldest waiting order is handed on and is then in work; while it is in work no other is handed on; when it is done the next is; with none waiting nothing is handed on")
     void theOldestWaitingOrderIsHandedOn() {
         ProjectRecord record = ProjectRecord.inMemory();
         record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
         record.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
 
         Optional<Order> first = record.handOnTheNextOrder();
+        Optional<Order> whileTheFirstIsInWork = record.handOnTheNextOrder();
+        boolean done = record.orderDone("o1").applied();
         Optional<Order> second = record.handOnTheNextOrder();
         Optional<Order> none = record.handOnTheNextOrder();
         List<CommandEntry> handed = record.history().stream().filter(entry -> entry.name().equals("order handed on")).toList();
@@ -62,10 +64,12 @@ class WorkOrderTest {
             () -> assertEquals("o1", first.orElseThrow().id()),
             () -> assertEquals(Order.State.OPEN, first.orElseThrow().state()),
             () -> assertNotNull(first.orElseThrow().handedAt()),
+            () -> assertTrue(whileTheFirstIsInWork.isEmpty(), "one order for work is in work at a time"),
+            () -> assertTrue(done, "the CONTROL: the first order's agent said it is done"),
             () -> assertEquals("o2", second.orElseThrow().id()),
             () -> assertTrue(none.isEmpty(), "no order waits any more"),
-            () -> assertEquals(List.of(Order.State.OPEN, Order.State.OPEN), record.orders().stream().map(Order::state).toList()),
-            () -> assertEquals(2, handed.size(), "each hand-on is in the history, and the empty call is not"),
+            () -> assertEquals(List.of(Order.State.USED, Order.State.OPEN), record.orders().stream().map(Order::state).toList()),
+            () -> assertEquals(2, handed.size(), "each hand-on is in the history, and the empty calls are not"),
             () -> assertEquals(JSON.createObjectNode().put("order", "o1"), handed.get(0).arguments()));
     }
 
@@ -122,7 +126,7 @@ class WorkOrderTest {
     }
 
     @Test
-    @DisplayName("an order of the kind phases is worked by cutting phases: they are written, no stage is marked, no run is started, and the order is done")
+    @DisplayName("an order of the kind phases is worked by cutting phases: they are written, no stage is marked, and the order is done; that no run starts is shown over the chat's connection in AcpServerOrderHandOnTest")
     void anOrderForPhasesWritesPhasesAndStartsNoRun() {
         ProjectRecord record = ProjectRecord.inMemory();
         Sprint sprint = record.addSprint("28h");
@@ -140,8 +144,6 @@ class WorkOrderTest {
             () -> assertTrue(done.applied(), done.reason()),
             () -> assertEquals(List.of("2e", "2f"), sprint.phases().stream().map(Phase::name).toList()),
             () -> assertFalse(sprint.stage("W1").orElseThrow().toDo().marked(), "nothing is marked"),
-            () -> assertEquals(Optional.of("no run is started"), record.whyTheRunStops(null)),
-            () -> assertTrue(record.history().stream().noneMatch(entry -> entry.name().equals("run")), "no run in the history"),
             () -> assertEquals(Order.State.USED, record.orders().get(0).state()));
     }
 

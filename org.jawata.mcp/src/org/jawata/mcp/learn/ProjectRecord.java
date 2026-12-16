@@ -1462,6 +1462,10 @@ public final class ProjectRecord {
         if (order == null) {
             return new Answer(false, "no audit order");
         }
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
         Sprint held = sprints.get(order.sprint());
         if (held == null) {
             return new Answer(false, "no sprint " + order.sprint());
@@ -1814,7 +1818,7 @@ public final class ProjectRecord {
         String refusal = hisCommandOnly(name, from);
         if (refusal == null) {
             // a record whose file this engine may not write takes no command: the change could not be kept
-            refusal = file.refusal();
+            refusal = cannotBeWritten().orElse(null);
         }
         if (refusal == null) {
             refusal = route(from, name, arguments == null ? PlanLedger.JSON.createObjectNode() : arguments);
@@ -2432,10 +2436,6 @@ public final class ProjectRecord {
      * @return applied; else refused with the reason
      */
     public synchronized Answer orderDone(String orderId) {
-        String unwritable = file.refusal();
-        if (unwritable != null) {
-            return new Answer(false, unwritable);
-        }
         int at = orderAt(orderId);
         if (at < 0) {
             return new Answer(false, "no order " + orderId);
@@ -2452,13 +2452,29 @@ public final class ProjectRecord {
     }
 
     /**
-     * The oldest order the engine still has to hand to an agent ({@link Order#needsHandOn}): an order for work that waits, or an open
-     * order to release he gave from the page. Read-only.
+     * The oldest order the engine may hand to an agent now ({@link Order#needsHandOn}): an order for work that waits, or an open order to
+     * release he gave from the page. One order for work is in work at a time (ledger row 28i-R11pm-8): while one stands in work, the next
+     * is not handed on, so that main is not given a second order in place of his answer to a question of the first. Read-only.
      *
-     * @return that order, or empty when no hand-on is owed
+     * @return that order; empty when no hand-on is owed, and while an order for work is in work
      */
     public synchronized Optional<Order> orderToHandOn() {
+        if (orders.stream().anyMatch(Order::workInProgress)) {
+            return Optional.empty();
+        }
         return orders.stream().filter(Order::needsHandOn).findFirst();
+    }
+
+    /**
+     * Why nothing can be written to this record now: its file was written by a newer jawata, which this engine neither reads nor writes,
+     * so a change would live in memory only and be gone at the next start while its caller was told it was made. Every door that changes
+     * the record asks this before it changes anything (ledger row 28i-R11pm-6): his commands, the agents' {@code project} tool and the
+     * audit a hire leaves.
+     *
+     * @return the file's sentence; empty when the record can be written
+     */
+    public Optional<String> cannotBeWritten() {
+        return Optional.ofNullable(file.refusal());
     }
 
     /**
@@ -2469,17 +2485,17 @@ public final class ProjectRecord {
      * @return the order after the hand-on; empty, with nothing changed, when no hand-on is owed
      */
     public synchronized Optional<Order> handOnTheNextOrder() {
-        for (int at = 0; at < orders.size(); at++) {
-            if (orders.get(at).needsHandOn()) {
-                Order handed = orders.get(at).handedOn(clock.instant());
-                orders.set(at, handed);
-                save();
-                recorded("order handed on", PlanLedger.JSON.createObjectNode().put("order", handed.id()), Channel.HOST);
-                publish("order " + handed.id() + " handed on");
-                return Optional.of(handed);
-            }
+        Optional<Order> next = orderToHandOn();
+        if (next.isEmpty()) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        int at = orderAt(next.get().id());
+        Order handed = orders.get(at).handedOn(clock.instant());
+        orders.set(at, handed);
+        save();
+        recorded("order handed on", PlanLedger.JSON.createObjectNode().put("order", handed.id()), Channel.HOST);
+        publish("order " + handed.id() + " handed on");
+        return Optional.of(handed);
     }
 
     /** Where the order of that id stands in the list of orders; -1 when the record holds none of that id. */

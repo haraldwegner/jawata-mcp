@@ -75,9 +75,18 @@ class AcpServerOrderHandOnTest {
         private int ids = 100;
 
         Wire() {
-            StepLedger noStep = session -> List.of();
+            this(session -> List.of(), null);
+        }
+
+        /**
+         * @param steps              the plan steps the turn boundary finds pending
+         * @param seenByTheBoundary  the record the turn boundary reads; null for the connection's own record. Another, empty record stands for
+         *                           the moment an order is no longer owed when the turn is taken: withdrawn, or handed on by an earlier turn's end
+         */
+        Wire(StepLedger steps, ProjectRecord seenByTheBoundary) {
+            ProjectRecord read = seenByTheBoundary == null ? record : seenByTheBoundary;
             server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)),
-                new TurnBoundary(noStep, new AttemptLedger(), s -> false, s -> Optional.empty(), () -> record), AgentRecorder.off(), null);
+                new TurnBoundary(steps, new AttemptLedger(), s -> false, s -> Optional.empty(), () -> read), AgentRecorder.off(), null);
             opened.add(server);
             ServerRunFixture.offer(server, () -> record);
         }
@@ -194,6 +203,42 @@ class AcpServerOrderHandOnTest {
             () -> assertEquals("hello", wire.brain.prompts.get(0)),
             () -> assertTrue(wire.brain.prompts.get(1).startsWith("[jawata] order o1, given by him in the Project Manager:"), wire.brain.prompts.get(1)),
             () -> assertEquals(Order.State.OPEN, wire.record.orders().get(0).state()));
+    }
+
+    @Test
+    @DisplayName("an order that is no longer owed when the turn is taken starts nothing: no turn of the run, and no word about a run nobody started (28i-R11pm-7)")
+    void anOrderNoLongerOwedStartsNoRunTurn() {
+        Wire wire = new Wire(session -> List.of(new StepLedger.Pending("plan-open", 0, "compile_workspace")), ProjectRecord.inMemory());
+        String chat = wire.chat();
+
+        JsonNode answer = wire.giveOrder(chat, "IMPORT", "/plans");
+        pause(600);
+
+        assertAll(
+            () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
+            () -> assertEquals(List.of(), wire.brain.prompts, "a turn was started for an order that is not owed"),
+            () -> assertTrue(wire.said.stream().noneMatch(message -> message.toString().contains("The run is on") || message.toString().contains("run: started")),
+                "the chat was told of a run nobody started"),
+            () -> assertTrue(wire.server.sessionById(chat).run() == null, "a run was started"));
+    }
+
+    @Test
+    @DisplayName("an order for phases, handed on and worked in its turn, starts no run and marks nothing (PM1: asking for phases starts no implementation)")
+    void anOrderForPhasesStartsNoRun() {
+        Wire wire = new Wire();
+        wire.record.addSprint("28h").addStage("W1", "", "a stage", "from the plan", "", false, "");
+        String chat = wire.chat();
+
+        JsonNode answer = wire.giveOrder(chat, "PHASES", "28h");
+
+        assertTrue(wire.waitFor(() -> !wire.brain.prompts.isEmpty(), 5_000), "the order started no turn");
+        pause(300);
+        assertAll(
+            () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
+            () -> assertTrue(wire.brain.prompts.get(0).contains("Cut sprint 28h into phases with me."), wire.brain.prompts.get(0)),
+            () -> assertTrue(wire.server.sessionById(chat).run() == null, "the hand-on of an order for phases started a run"),
+            () -> assertTrue(wire.record.sprint("28h").orElseThrow().stage("W1").orElseThrow().toDo().marked() == false, "a stage was marked"),
+            () -> assertTrue(wire.record.history().stream().noneMatch(entry -> entry.name().equals("run")), "the command run is in the history"));
     }
 
     @Test

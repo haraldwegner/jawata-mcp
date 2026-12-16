@@ -1213,16 +1213,7 @@ public final class AcpServer {
      * @param session the chat whose turn starts
      */
     private void startATurnByItself(org.jawata.mcp.agent.PrincipalSession session) {
-        java.util.concurrent.locks.ReentrantLock turn = turnLocks.computeIfAbsent(session.id(), key -> new java.util.concurrent.locks.ReentrantLock());
-        if (turn.isLocked()) {
-            return;
-        }
-        deliveries.execute(() -> {
-            if (!takeTheTurnAfterThePersons(turn, session.id())) {
-                return;
-            }
-            try {
-                String messageId = "msg_" + UUID.randomUUID();
+        inATurnTakenByItself(session, "the turn the run starts", messageId -> {
                 TurnBoundary.Opening opening = boundary.openingOf(session);
                 if (opening.standing() == TurnBoundary.Standing.ORDER) {
                     // 28i R1.1 E6: his order is handed on here, where the turn is taken, and main is told it in the order's own words
@@ -1262,8 +1253,42 @@ public final class AcpServer {
                     + opening.step().planId() + " (its gate is " + opening.step().gateTool() + "). Carry on until it passes, and run "
                     + opening.step().gateTool() + " to show that it has.";
                 conductTurn(JSON.createObjectNode(), session, messageId, "[run: started]", text, false);
+        });
+    }
+
+    /**
+     * His command {@code give_order} has been accepted (28i R1.1 E6; ledger row 28i-R11pm-7): an idle chat is handed the order at once, in a
+     * turn that starts by itself. Nothing but the hand-on happens here. When no order is owed by the time the turn is taken, because he
+     * withdrew it or an earlier turn's end handed it on, no turn starts and the chat is told nothing; the run and its standings are not asked.
+     *
+     * @param session the chat that is handed the order
+     */
+    private void handOnAnOrderByItself(PrincipalSession session) {
+        inATurnTakenByItself(session, "the turn that hands an order on", messageId -> boundary.handOnTheNextOrder(session)
+            .ifPresent(order -> conductTurn(JSON.createObjectNode(), session, messageId, "[order: handed on]", order, false)));
+    }
+
+    /**
+     * Takes the chat's turn for something the engine starts by itself and runs it: after the person's messages, never beside a turn that
+     * is already running (that turn carries on at its own end), and with the turn given back whatever happens in it.
+     *
+     * @param session the chat whose turn is taken
+     * @param what    the turn in words, for the log when it could not be conducted
+     * @param turnOf  what the turn is, given the id of its message
+     */
+    private void inATurnTakenByItself(PrincipalSession session, String what, Consumer<String> turnOf) {
+        java.util.concurrent.locks.ReentrantLock turn = turnLocks.computeIfAbsent(session.id(), key -> new java.util.concurrent.locks.ReentrantLock());
+        if (turn.isLocked()) {
+            return;
+        }
+        deliveries.execute(() -> {
+            if (!takeTheTurnAfterThePersons(turn, session.id())) {
+                return;
+            }
+            try {
+                turnOf.accept("msg_" + UUID.randomUUID());
             } catch (RuntimeException failed) {
-                java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING, "the turn the run starts could not be conducted", failed);
+                java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING, what + " could not be conducted", failed);
             } finally {
                 turn.unlock();
             }
@@ -2067,7 +2092,7 @@ public final class AcpServer {
             // 28i R1.1 E6: an idle chat is handed the order at once; a chat in a turn gets it at that turn's end, and with no chat open it waits
             PrincipalSession session = sessionOf(params);
             if (session != null) {
-                startATurnByItself(session);
+                handOnAnOrderByItself(session);
             }
         }
         return JsonRpcMessage.successResponse(id, answer);

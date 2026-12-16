@@ -113,6 +113,32 @@ class TurnBoundaryOrderHandOnTest {
     }
 
     @Test
+    @DisplayName("one order for work is in work at a time: while the first is in work a turn's end hands nothing on, and once its agent said it is done the next is handed on (28i-R11pm-8)")
+    void oneOrderForWorkIsInWorkAtATime() {
+        ProjectRecord record = ProjectRecord.inMemory();
+        record.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
+        record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
+        TurnBoundary boundary = idleOver(record);
+        PrincipalSession session = inSingle("hand-7");
+
+        TurnBoundary.Verdict first = boundary.atTurnEnd(session);
+        TurnBoundary.Verdict whileTheFirstIsInWork = boundary.atTurnEnd(session);
+        String standsMeanwhile = boundary.openingOf(session).standing().name();
+        Order.State secondMeanwhile = record.orders().get(1).state();
+        boolean done = record.orderDone("o1").applied();
+        TurnBoundary.Verdict afterItIsDone = boundary.atTurnEnd(session);
+
+        assertAll(
+            () -> assertTrue(first.text().startsWith("[jawata] order o1,"), first.text()),
+            () -> assertEquals(TurnBoundary.Kind.FORWARD, whileTheFirstIsInWork.kind(), "the second order was put before main while the first was in work: "
+                + whileTheFirstIsInWork.text()),
+            () -> assertFalse("ORDER".equals(standsMeanwhile), "no order stands for the chat while one is in work"),
+            () -> assertEquals(Order.State.WAITING, secondMeanwhile),
+            () -> assertTrue(done, "the CONTROL: the first order's agent said it is done"),
+            () -> assertTrue(afterItIsDone.text().startsWith("[jawata] order o2,"), afterItIsDone.kind() + " " + afterItIsDone.text()));
+    }
+
+    @Test
     @DisplayName("his order comes before the run's own step: the turn's end hands the order on first, and the next end resumes the step")
     void hisOrderComesBeforeTheRunsOwnStep() {
         ProjectRecord record = ResumableRunFixture.oneStage(scratch, true);

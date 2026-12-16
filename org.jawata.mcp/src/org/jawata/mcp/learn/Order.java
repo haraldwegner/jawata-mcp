@@ -50,7 +50,7 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
                 case RELEASE -> about.isEmpty() ? "release" : "release " + about;
                 case IMPORT -> "Import the existing sprints of this project: list every sprint folder in the plans folder"
                     + (about.isEmpty() ? "" : " " + about) + " that holds a working document, and call the project tool (action sprint_found) once for"
-                    + " each sprint. For 28h-bugfixes, 28i and 28k pass its stages, audits and sign-offs; for an older sprint pass its documents only."
+                    + " each sprint. Pass a sprint's stages, audits and sign-offs when its plan lists them, else its documents only."
                     + " Name every document you could not read.";
                 case STARTUP_DOCUMENT -> "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the"
                     + " document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one"
@@ -143,6 +143,16 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
      */
     public boolean needsHandOn() {
         return state == State.WAITING || (kind == Kind.RELEASE && state == State.OPEN && handedAt == null);
+    }
+
+    /**
+     * Whether this is an order for work that stands in work: handed to its agent and neither done nor ended. While one does, the engine
+     * hands no other order on, so that one order for work is in work at a time.
+     *
+     * @return true for an order for work in work; false for an order to release, which is worked under its own rules
+     */
+    public boolean workInProgress() {
+        return kind != Kind.RELEASE && state == State.OPEN;
     }
 
     /**

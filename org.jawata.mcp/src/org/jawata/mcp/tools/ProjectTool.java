@@ -32,6 +32,9 @@ public class ProjectTool implements Tool {
             "order_done").stream(),
         HIS_COMMANDS.stream()).toList();
 
+    /** The agent-side actions that change the project record; each is refused while the record cannot be written ({@link ProjectRecord#cannotBeWritten}). */
+    private static final List<String> CHANGES_THE_RECORD = List.of("sprint_add", "stage_add", "phase_add", "sprint_deliverables", "sprint_found", "order_done");
+
     private final ListProjectsTool list;
     private final AddProjectTool add;
     private final RemoveProjectTool remove;
@@ -181,6 +184,14 @@ public class ProjectTool implements Tool {
         if (HIS_COMMANDS.contains(action)) {
             return ToolResponse.preconditionNotMet(action + " is his command, given by the person on his channel in the view; "
                 + "an agent's call of it through this tool changes nothing", "HIS_COMMAND");
+        }
+        // 28i-R11pm-6: an action that changes the record first asks the record whether it can be written at all. A record whose file a newer
+        // jawata wrote takes no change, and the agent is told so, never answered a success that is gone at the engine's next start.
+        if (CHANGES_THE_RECORD.contains(action)) {
+            java.util.Optional<String> unwritable = record.cannotBeWritten();
+            if (unwritable.isPresent()) {
+                return ToolResponse.preconditionNotMet(unwritable.get(), "RECORD_NOT_WRITABLE");
+            }
         }
         // Reading the workspace is always allowed; add and remove each ask the host whether they may change it.
         return switch (action) {
