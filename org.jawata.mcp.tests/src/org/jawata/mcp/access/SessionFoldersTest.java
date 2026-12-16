@@ -195,6 +195,19 @@ class SessionFoldersTest {
     }
 
     @Test
+    @DisplayName("R2F3: javaRefusal answers the no-Java sentence for a held window whose workspace is windows-without-java, and no refusal for a control")
+    void aHeldWindowOfTheOwnEngineIsToldItHasNoJava() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.declare("chat-own", List.of(window), true, java.util.Optional.of("windows-without-java"), "win-own", "/o");
+        folders.declare("chat-held", List.of(window), true, java.util.Optional.empty(), "win-held", "/h");
+        assertAll(
+            () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-own"),
+                "a held window of the own engine was not told it has no Java project"),
+            () -> assertEquals(java.util.Optional.empty(), folders.javaRefusal("chat-held"),
+                "a held window with no Java workspace got a refusal"));
+    }
+
+    @Test
     @DisplayName("E6b: an undeclared chat answers no window")
     void anUndeclaredChatAnswersNoWindow() throws IOException {
         Path window = Files.createDirectories(root.resolve("window"));

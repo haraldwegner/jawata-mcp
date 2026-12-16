@@ -134,7 +134,7 @@ public final class SessionFolders {
      */
     public Optional<String> javaRefusal(String session) {
         Declared chat = chats.get(lineage.apply(session));
-        if (chat == null || chat.engineHoldsTheWindow()) {
+        if (chat == null || (chat.engineHoldsTheWindow() && !chat.javaWorkspace().filter(WORKSPACE_WITHOUT_JAVA::equals).isPresent())) {
             return Optional.empty();
         }
         return Optional.of(chat.javaWorkspace()
