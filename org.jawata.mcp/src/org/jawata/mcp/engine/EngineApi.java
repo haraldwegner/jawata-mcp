@@ -66,6 +66,14 @@ public interface EngineApi {
     default void declareWindow(String chatSession, String window, java.nio.file.Path cwd, java.util.List<java.nio.file.Path> extra) {
     }
 
+    /**
+     * How an agent of this engine is given its one tool server, the door (step E6b of interim cut B1): the function answers the door of one
+     * session, or null when the engine was not started with a door. The default answers none, as a stand-in in a test does.
+     */
+    default java.util.function.Function<String, org.jawata.mcp.execution.SelfEndpoint.Door> doorSource() {
+        return session -> null;
+    }
+
     /** The chat session is gone: whatever it declared is taken back, and its agents are on the engine's union again. The default does nothing. */
     default void forgetWindow(String chatSession) {
     }

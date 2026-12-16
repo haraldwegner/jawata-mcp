@@ -50,6 +50,26 @@ class EveryDialectsWholeArgvIsPinnedTest {
     }
 
     @Test
+    @DisplayName("E6b: claude given an endpoint with a door: the whole argv, whose --mcp-config is the door's stdio server and not the engine's URL")
+    void claudeWithADoor() {
+        SelfEndpoint self = new SelfEndpoint("http://127.0.0.1:1/mcp", "t0ken", "hire-7",
+            new SelfEndpoint.Door("/opt/door/jawata-forwarder", "/opt/door/routes.json", "host-ws", "chat-1", "win-a", "/w", "java-ws"));
+
+        assertEquals(List.of("claude", "-p", BRIEF, "--output-format", "stream-json",
+                "--permission-mode", "manual", "--verbose", "--max-turns", "7",
+                "--model", "claude-sonnet-5",
+                "--strict-mcp-config", "--mcp-config",
+                "{\"mcpServers\":{\"jawata\":{\"type\":\"stdio\",\"command\":\"/opt/door/jawata-forwarder\","
+                    + "\"args\":[\"--routes\",\"/opt/door/routes.json\",\"--agent\"],"
+                    + "\"env\":{\"JAWATA_DOOR_SESSION\":\"hire-7\",\"JAWATA_DOOR_HOST\":\"host-ws\",\"JAWATA_DOOR_CHAT_SESSION\":\"chat-1\","
+                    + "\"JAWATA_DOOR_WINDOW\":\"win-a\",\"JAWATA_DOOR_CWD\":\"/w\",\"JAWATA_DOOR_JAVA_WORKSPACE\":\"java-ws\"}}}}",
+                "--setting-sources", "project", "--tools", "",
+                "--allowedTools", "mcp__jawata__inspect"),
+            new ClaudeCodeDialect("claude", 7, "claude-sonnet-5", true, self)
+                .command(BRIEF, List.of("inspect")));
+    }
+
+    @Test
     @DisplayName("claude, write-permitted by explicit request: manual permission mode and nothing else changes")
     void claudeThatMayWrite() {
         assertEquals(List.of("claude", "-p", BRIEF, "--output-format", "stream-json",

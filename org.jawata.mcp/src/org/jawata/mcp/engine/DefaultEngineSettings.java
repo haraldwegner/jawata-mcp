@@ -27,7 +27,11 @@ public final class DefaultEngineSettings implements EngineSettings {
         Map.entry("jawata.editor.foldersDir", "JAWATA_EDITOR_FOLDERS_DIR"),
         // Sprint 28h S12: the folder of seat files whose schedules the engine fires (ScheduledHires). The studio does NOT write it yet: that
         // is owed to S15 (the plan's Stage 15 carries it), and until then only a person or a test that sets it makes seats run on a schedule.
-        Map.entry("jawata.agent.seatsDir", "JAWATA_AGENT_SEATS_DIR"));
+        Map.entry("jawata.agent.seatsDir", "JAWATA_AGENT_SEATS_DIR"),
+        // Step E6b of interim cut B1: the two things the studio names to the engine it starts so that every agent is given the one door; the
+        // names are pinned in b1-build-cut.md and written once, in SelfEndpoint.Door
+        Map.entry(DoorSource.PROGRAM_SETTING, org.jawata.mcp.execution.SelfEndpoint.Door.ENV_PROGRAM),
+        Map.entry(DoorSource.ROUTES_SETTING, org.jawata.mcp.execution.SelfEndpoint.Door.ENV_ROUTES));
 
     /** What an environment variable holds: the process's own, or what a test says. */
     private final java.util.function.UnaryOperator<String> environment;

@@ -41,4 +41,62 @@ class SelfEndpointTest {
         assertFalse(without.path("headers").has(SelfEndpoint.SESSION_HEADER),
             "CONTROL: an unbound endpoint sent a session header: " + without);
     }
+
+    private static final SelfEndpoint.Door DOOR = new SelfEndpoint.Door("/opt/door/jawata-forwarder", "/opt/door/routes.json",
+        "host-ws", "chat-1", "win-a", "/w", "java-ws");
+
+    private static final String THE_DOOR_ARGS = "[\"--routes\",\"/opt/door/routes.json\",\"--agent\"]";
+
+    @Test
+    @DisplayName("E6b: with a door, mcpServers answers exactly one stdio entry named jawata, whether or not the brain can attach HTTP, and its env holds the six pinned variables")
+    void aDoorIsTheOneStdioServerWhateverTheBrainCanAttach() throws Exception {
+        SelfEndpoint endpoint = new SelfEndpoint("http://127.0.0.1:41234/mcp", "secret-key", "hire-7", DOOR);
+        for (boolean http : new boolean[] {true, false}) {
+            JsonNode servers = JSON.readTree(SelfEndpoint.mcpServers(endpoint, http).toString());
+            assertEquals(1, servers.size(), "with http=" + http + " the door was not the one entry: " + servers);
+            JsonNode server = servers.get(0);
+            assertEquals("jawata", server.path("name").asText(), "http=" + http + ": " + server);
+            assertEquals("/opt/door/jawata-forwarder", server.path("command").asText(), "http=" + http + ": " + server);
+            assertEquals(JSON.readTree(THE_DOOR_ARGS), server.path("args"), "http=" + http + ": " + server);
+            assertEquals(JSON.readTree("[{\"name\":\"JAWATA_DOOR_SESSION\",\"value\":\"hire-7\"},{\"name\":\"JAWATA_DOOR_HOST\",\"value\":\"host-ws\"},"
+                + "{\"name\":\"JAWATA_DOOR_CHAT_SESSION\",\"value\":\"chat-1\"},{\"name\":\"JAWATA_DOOR_WINDOW\",\"value\":\"win-a\"},"
+                + "{\"name\":\"JAWATA_DOOR_CWD\",\"value\":\"/w\"},{\"name\":\"JAWATA_DOOR_JAVA_WORKSPACE\",\"value\":\"java-ws\"}]"),
+                server.path("env"), "http=" + http + ": " + server);
+            assertFalse(server.has("url"), "the door entry names the engine's URL: " + server);
+        }
+    }
+
+    @Test
+    @DisplayName("E6b: a door endpoint with no session gives an empty JAWATA_DOOR_SESSION")
+    void aDoorWithNoSessionSaysAnEmptySession() throws Exception {
+        SelfEndpoint endpoint = new SelfEndpoint("http://127.0.0.1:41234/mcp", "secret-key", null, DOOR);
+        JsonNode env = JSON.readTree(SelfEndpoint.mcpServers(endpoint, true).toString()).get(0).path("env");
+        assertEquals("JAWATA_DOOR_SESSION", env.get(0).path("name").asText());
+        assertEquals("", env.get(0).path("value").asText(), "an absent session was not an empty string: " + env);
+    }
+
+    @Test
+    @DisplayName("E6b: with a door, claudeMcpConfig holds the same server in Claude's stdio form and nothing of the engine's URL or key")
+    void aDoorInClaudesStdioForm() throws Exception {
+        SelfEndpoint endpoint = new SelfEndpoint("http://127.0.0.1:41234/mcp", "secret-key", "hire-7", DOOR);
+        String config = endpoint.claudeMcpConfig();
+        assertEquals(JSON.readTree("{\"mcpServers\":{\"jawata\":{\"type\":\"stdio\",\"command\":\"/opt/door/jawata-forwarder\",\"args\":" + THE_DOOR_ARGS
+            + ",\"env\":{\"JAWATA_DOOR_SESSION\":\"hire-7\",\"JAWATA_DOOR_HOST\":\"host-ws\",\"JAWATA_DOOR_CHAT_SESSION\":\"chat-1\","
+            + "\"JAWATA_DOOR_WINDOW\":\"win-a\",\"JAWATA_DOOR_CWD\":\"/w\",\"JAWATA_DOOR_JAVA_WORKSPACE\":\"java-ws\"}}}}"),
+            JSON.readTree(config), config);
+        assertFalse(config.contains("secret-key") || config.contains("127.0.0.1"), "the door config carries the engine's key or URL: " + config);
+    }
+
+    @Test
+    @DisplayName("E6b, parity: without a door both renderings are today's, byte for byte")
+    void withoutADoorTheRenderingsAreTodays() throws Exception {
+        SelfEndpoint endpoint = new SelfEndpoint("http://127.0.0.1:41234/mcp", "secret-key", "plan-7");
+        assertEquals("{\"mcpServers\":{\"jawata\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:41234/mcp?session=plan-7\","
+            + "\"headers\":{\"Authorization\":\"Bearer secret-key\",\"Mcp-Session-Id\":\"plan-7\"}}}}", endpoint.claudeMcpConfig());
+        assertEquals("[{\"type\":\"http\",\"name\":\"jawata\",\"url\":\"http://127.0.0.1:41234/mcp?session=plan-7\",\"headers\":"
+            + "[{\"name\":\"Authorization\",\"value\":\"Bearer secret-key\"},{\"name\":\"Mcp-Session-Id\",\"value\":\"plan-7\"}]}]",
+            SelfEndpoint.mcpServers(endpoint, true).toString());
+        assertEquals(SelfEndpoint.stdioServerFor(endpoint).map(node -> "[" + node + "]").orElse("[]"),
+            SelfEndpoint.mcpServers(endpoint, false).toString());
+    }
 }

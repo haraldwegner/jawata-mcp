@@ -210,4 +210,16 @@ public interface Tool {
     default java.util.Set<String> structuralKinds() {
         return java.util.Set.of();
     }
+
+    /**
+     * Whether this tool's answer concerns Java code, which only the engine that holds the window's Java can give (28hb-292, E5a).
+     *
+     * <p>The door that forwards a call to an engine reads it from {@code tools/list}, where it is published as
+     * {@code _meta "jawata/code": "java"}, so no list of names is kept in the door. A tool built on the Java model says
+     * {@code true} through its base class, and the few that name no language but answer about Java code say it themselves; every
+     * other tool answers {@code false}, so a call of it needs no Java at all.</p>
+     */
+    default boolean answersAboutJava() {
+        return false;
+    }
 }

@@ -173,6 +173,17 @@ class SettingKeyAudienceTest {
     }
 
     @Test
+    @DisplayName("E6b: the engine that runs alone reads the two door settings from JAWATA_DOOR_PROGRAM and JAWATA_DOOR_ROUTES, and reads none where the variable is not set")
+    void theEngineThatRunsAloneReadsTheTwoDoorSettingsFromTheEnvironment() {
+        Map<String, String> environment = Map.of("JAWATA_DOOR_PROGRAM", "/opt/door/jawata-forwarder", "JAWATA_DOOR_ROUTES", "/opt/door/routes.json");
+        DefaultEngineSettings settings = new DefaultEngineSettings(environment::get);
+
+        assertEquals(Optional.of("/opt/door/jawata-forwarder"), settings.get(DoorSource.PROGRAM_SETTING));
+        assertEquals(Optional.of("/opt/door/routes.json"), settings.get(DoorSource.ROUTES_SETTING));
+        assertEquals(Optional.empty(), new DefaultEngineSettings(key -> null).get(DoorSource.PROGRAM_SETTING), "CONTROL: an unset variable answered a value");
+    }
+
+    @Test
     @DisplayName("the engine that runs alone reads each registered key from the variable the key names, and the unregistered agent keys from theirs")
     void theEngineThatRunsAloneReadsEachRegisteredKeyFromItsOwnVariable() {
         Map<String, String> environment = Map.of(

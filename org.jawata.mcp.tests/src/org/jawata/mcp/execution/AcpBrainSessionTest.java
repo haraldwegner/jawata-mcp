@@ -334,6 +334,83 @@ class AcpBrainSessionTest {
         assertFalse(without.contains("?session="), "CONTROL: an unbound endpoint put a session id in the URL: " + without);
     }
 
+    private static final java.util.Map<String, String> THE_DOOR_SETTINGS = java.util.Map.of(
+        org.jawata.mcp.engine.DoorSource.PROGRAM_SETTING, "/opt/door/jawata-forwarder",
+        org.jawata.mcp.engine.DoorSource.ROUTES_SETTING, "/opt/door/routes.json");
+
+    /**
+     * What the hire {@code hire-7} of the chat {@code chat-1} is told as its tool servers (the stand-in agent echoes its session/new), with the door
+     * source the engine builds from {@code settings}; {@code javaWorkspace} is what the chat declared, null for a chat that declared nothing. No
+     * program of the door is started: the text read is the JSON the engine sent.
+     */
+    private com.fasterxml.jackson.databind.JsonNode serversOfAHireOfAChat(java.util.Map<String, String> settings, String javaWorkspace) throws Exception {
+        org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
+        java.util.function.Function<String, String> rootOf = session -> session.startsWith("hire-") ? "chat-1" : session;
+        folders.useLineage(rootOf);
+        if (javaWorkspace != null) {
+            folders.declare("chat-1", List.of(), false, Optional.of(javaWorkspace), "win-a", "/w");
+        }
+        SelfEndpoint endpoint = new SelfEndpoint("http://127.0.0.1:41234/mcp", "secret-key")
+            .withDoors(org.jawata.mcp.engine.DoorSource.over(key -> Optional.ofNullable(settings.get(key)), folders, rootOf, () -> "host-ws"))
+            .forSession("hire-7");
+        String text = hire("SERVERS", List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)), endpoint).text();
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(text);
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode envOf(com.fasterxml.jackson.databind.JsonNode servers) {
+        com.fasterxml.jackson.databind.node.ObjectNode env = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        servers.get(0).path("env").forEach(entry -> env.put(entry.path("name").asText(), entry.path("value").asText()));
+        return env;
+    }
+
+    @Test
+    @DisplayName("E6b: with both door settings, a hire's session/new holds exactly one stdio server named jawata, the door, carrying the hire's own session and the chat's window, cwd and java workspace")
+    void aHireIsGivenTheDoorAsItsOneToolServer() throws Exception {
+        com.fasterxml.jackson.databind.JsonNode servers = serversOfAHireOfAChat(THE_DOOR_SETTINGS, "java-ws");
+
+        assertEquals(1, servers.size(), "the hire was not given exactly one tool server: " + servers);
+        assertEquals("jawata", servers.get(0).path("name").asText(), servers.toString());
+        assertEquals("/opt/door/jawata-forwarder", servers.get(0).path("command").asText(), servers.toString());
+        assertEquals(new com.fasterxml.jackson.databind.ObjectMapper().readTree("[\"--routes\",\"/opt/door/routes.json\",\"--agent\"]"),
+            servers.get(0).path("args"), servers.toString());
+        assertEquals(new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"JAWATA_DOOR_SESSION\":\"hire-7\",\"JAWATA_DOOR_HOST\":\"host-ws\","
+            + "\"JAWATA_DOOR_CHAT_SESSION\":\"chat-1\",\"JAWATA_DOOR_WINDOW\":\"win-a\",\"JAWATA_DOOR_CWD\":\"/w\",\"JAWATA_DOOR_JAVA_WORKSPACE\":\"java-ws\"}"),
+            envOf(servers), servers.toString());
+    }
+
+    @Test
+    @DisplayName("E6b, parity: without the door settings, and with only one of the two, a hire is given today's HTTP entry")
+    void withoutBothDoorSettingsTheEntriesAreTodays() throws Exception {
+        com.fasterxml.jackson.databind.JsonNode none = serversOfAHireOfAChat(java.util.Map.of(), "java-ws");
+        com.fasterxml.jackson.databind.JsonNode onlyProgram = serversOfAHireOfAChat(
+            java.util.Map.of(org.jawata.mcp.engine.DoorSource.PROGRAM_SETTING, "/opt/door/jawata-forwarder"), "java-ws");
+        com.fasterxml.jackson.databind.JsonNode onlyRoutes = serversOfAHireOfAChat(
+            java.util.Map.of(org.jawata.mcp.engine.DoorSource.ROUTES_SETTING, "/opt/door/routes.json"), "java-ws");
+        com.fasterxml.jackson.databind.JsonNode blank = serversOfAHireOfAChat(java.util.Map.of(
+            org.jawata.mcp.engine.DoorSource.PROGRAM_SETTING, " ", org.jawata.mcp.engine.DoorSource.ROUTES_SETTING, "/opt/door/routes.json"), "java-ws");
+        String today = hire("SERVERS", List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)),
+            new SelfEndpoint("http://127.0.0.1:41234/mcp", "secret-key").forSession("hire-7")).text();
+
+        assertEquals(new com.fasterxml.jackson.databind.ObjectMapper().readTree(today), none, "no door settings: not today's entries");
+        assertEquals(none, onlyProgram, "the door was built with the program alone");
+        assertEquals(none, onlyRoutes, "the door was built with the routes alone");
+        assertEquals(none, blank, "the door was built with a blank program");
+        assertEquals("http", none.get(0).path("type").asText(), none.toString());
+    }
+
+    @Test
+    @DisplayName("E6b: JAWATA_DOOR_JAVA_WORKSPACE is the workspace of the window's Java, and empty for windows-without-java and for a chat that declared nothing, which also has an empty window and cwd")
+    void theJavaWorkspaceOfTheDoorIsEmptyForNoneAndForWindowsWithoutJava() throws Exception {
+        assertEquals("java-ws", envOf(serversOfAHireOfAChat(THE_DOOR_SETTINGS, "java-ws")).path("JAWATA_DOOR_JAVA_WORKSPACE").asText());
+        assertEquals("", envOf(serversOfAHireOfAChat(THE_DOOR_SETTINGS, "windows-without-java")).path("JAWATA_DOOR_JAVA_WORKSPACE").asText(),
+            "windows-without-java was passed on as the window's Java workspace");
+        com.fasterxml.jackson.databind.JsonNode undeclared = envOf(serversOfAHireOfAChat(THE_DOOR_SETTINGS, null));
+        assertEquals("", undeclared.path("JAWATA_DOOR_JAVA_WORKSPACE").asText(), undeclared.toString());
+        assertEquals("", undeclared.path("JAWATA_DOOR_WINDOW").asText(), undeclared.toString());
+        assertEquals("", undeclared.path("JAWATA_DOOR_CWD").asText(), undeclared.toString());
+        assertEquals("chat-1", undeclared.path("JAWATA_DOOR_CHAT_SESSION").asText(), undeclared.toString());
+    }
+
     @Test
     @DisplayName("D28: the seat's allowlist answers the brain's permission requests: a listed tool is allowed, an unlisted one and an empty list reject")
     void theAllowlistAnswersPermissionRequests() throws Exception {

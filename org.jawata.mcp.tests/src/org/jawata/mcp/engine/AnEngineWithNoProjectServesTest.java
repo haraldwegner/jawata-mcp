@@ -81,6 +81,29 @@ class AnEngineWithNoProjectServesTest {
     }
 
     @Test
+    @DisplayName("E4, M1's missing proof: a chat of a window held by the workspace for windows without Java is told it has no Java project by the engine's own Java tool, while health_check and files still answer")
+    void aChatOfAWindowWithoutJavaIsToldSoAndIsServedTheRest() throws Exception {
+        // the engine's own tool list decides which Java tool it holds with no project: search_symbols where it is there, else the first marked one
+        org.jawata.mcp.tools.ToolRegistry registry = engine.getToolRegistry();
+        String javaTool = registry.getTool("search_symbols").isPresent() ? "search_symbols"
+            : registry.getToolNames().stream().sorted().filter(name -> registry.getTool(name).orElseThrow().answersAboutJava()).findFirst().orElse("");
+        assertFalse(javaTool.isEmpty(), "the engine holds no tool marked as Java, so no Java tool could be refused");
+        registry.sessionFolders().declare("chat-m1", List.of(window), false, java.util.Optional.of("windows-without-java"));
+        org.jawata.mcp.models.CallerIdentity chat = org.jawata.mcp.models.CallerIdentity.supplied("chat-m1");
+
+        ToolResponse java = registry.callTool(javaTool, JSON.createObjectNode(), chat);
+        ToolResponse health = registry.callTool("health_check", JSON.createObjectNode(), chat);
+        ToolResponse files = registry.callTool("files", JSON.createObjectNode().put("action", "write")
+            .put("path", window.resolve("note.md").toString()).put("content", "x"), chat);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertFalse(java.isSuccess(), javaTool + " answered a chat of a window without Java"),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("This window has no Java project.", java.isSuccess() ? "" : java.getError().getMessage()),
+            () -> assertTrue(health.isSuccess(), "health_check was refused: " + health.getError()),
+            () -> assertTrue(files.isSuccess(), "files in the window's folder was refused: " + files.getError()));
+    }
+
+    @Test
     @DisplayName("a chat declared on a project-less engine may write inside its window's folder, and is refused a file outside it")
     void aDeclaredChatWritesItsWindowAndIsRefusedOutside() throws Exception {
         folders.declare("chat-m1", List.of(window), false);

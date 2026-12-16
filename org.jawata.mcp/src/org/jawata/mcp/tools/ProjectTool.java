@@ -70,6 +70,12 @@ public class ProjectTool implements Tool {
         return "project";
     }
 
+    /** It names no language, but the projects it lists, adds and removes are the Java projects of the workspace (28hb-292, E5a). */
+    @Override
+    public boolean answersAboutJava() {
+        return true;
+    }
+
     @Override
     public String getDescription() {
         return """

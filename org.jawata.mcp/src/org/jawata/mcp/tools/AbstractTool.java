@@ -67,6 +67,12 @@ public abstract class AbstractTool extends WorkspaceTool<IJdtService> {
         this.serviceSupplier = serviceSupplier;
     }
 
+    /** A tool built on the Java model answers about Java code (28hb-292, E5a); the registry publishes that in {@code tools/list}. */
+    @Override
+    public boolean answersAboutJava() {
+        return true;
+    }
+
     /**
      * Get the IJdtService, or null if no project is loaded.
      * Prefer using executeWithService() which handles the null check.

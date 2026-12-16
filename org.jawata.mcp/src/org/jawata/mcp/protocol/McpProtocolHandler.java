@@ -49,6 +49,14 @@ public class McpProtocolHandler {
         this.toolListChecks = checks;
     }
 
+    /** Step E5b: what a {@code tools/call} carrying its window in {@code _meta} hands the window to; null until the engine installs it, and then {@code _meta} is not read. */
+    private volatile CallWindowDeclaration callWindows;
+
+    /** Step E5b: install the declaration of a caller's window from the call (application wiring); null leaves {@code _meta} unread. */
+    public void setCallWindowDeclaration(CallWindowDeclaration declaration) {
+        this.callWindows = declaration;
+    }
+
     public McpProtocolHandler(ToolCalls toolRegistry) {
         this.objectMapper = new ObjectMapper();
         this.tools = toolRegistry;
@@ -407,6 +415,34 @@ public class McpProtocolHandler {
     }
 
     /**
+     * Step E5b: a call whose {@code _meta} names a window ({@code jawata/window}) or a working folder ({@code jawata/cwd}) hands them, with the
+     * chat's id ({@code jawata/root}), to the engine's declaration before the tool runs. A call with no such {@code _meta}, from a caller that
+     * is not one the client supplied, or with no declaration installed changes nothing; a declaration that fails is logged and the call goes on.
+     */
+    private void declareTheWindowOfTheCall(JsonNode meta, CallerIdentity caller) {
+        CallWindowDeclaration declaration = this.callWindows;
+        if (declaration == null || caller == null || caller.origin() != CallerIdentity.Origin.CLIENT_SUPPLIED
+                || meta == null || !meta.isObject()) {
+            return;
+        }
+        String window = metaText(meta, "jawata/window");
+        String cwd = metaText(meta, "jawata/cwd");
+        if (window == null && cwd == null) {
+            return;
+        }
+        try {
+            declaration.declare(caller.id(), metaText(meta, "jawata/root"), window, cwd);
+        } catch (RuntimeException e) {
+            log.warn("The window a tools/call carried could not be declared; the call goes on as it is: {}", e.toString());
+        }
+    }
+
+    private static String metaText(JsonNode meta, String key) {
+        JsonNode value = meta.get(key);
+        return value != null && value.isTextual() && !value.asText().isBlank() ? value.asText() : null;
+    }
+
+    /**
      * Handle tools/call - execute a tool.
      */
     private Object handleToolsCall(JsonNode params, CallerIdentity caller)
@@ -424,6 +460,8 @@ public class McpProtocolHandler {
         JsonNode arguments = params.get("arguments");
 
         log.debug("Calling tool: {} with arguments: {}", toolName, arguments);
+
+        declareTheWindowOfTheCall(params.get("_meta"), caller);
 
         try {
             java.util.Optional<String> readOnly = caller == null ? java.util.Optional.empty()

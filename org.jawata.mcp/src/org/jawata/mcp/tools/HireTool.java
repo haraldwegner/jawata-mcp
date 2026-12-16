@@ -1363,7 +1363,9 @@ public class HireTool extends NeutralTool {
         try {
             brainProgram = acp;
             // 28h-bugfixes H27 (b): its compile check counts only the errors in the files this hire holds
-            proposal = run.issue(seat, base, briefForTheBrain, steps, new ToolGateRunner(registry.get(), running::claims),
+            proposal = run.issue(seat, base, briefForTheBrain, steps, new ToolGateRunner(registry.get(), running::claims,
+                    // 28hb-292, step E4: its gate calls are made as the caller that issued it, whose lineage reaches the chat it serves
+                    () -> call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(null)),
                 hiddenTools, acp);
         } catch (IOException e) {
             if (running.wasStopped()) {

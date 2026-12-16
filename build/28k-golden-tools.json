@@ -13,6 +13,7 @@
   "name": "health_check"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "fields": {
@@ -55,6 +56,7 @@
   "name": "search_symbols"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "column": {
@@ -88,6 +90,7 @@
   "name": "go_to_definition"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "column": {
@@ -155,6 +158,7 @@
   "name": "find_references"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "diff": {
@@ -249,6 +253,7 @@
   "name": "inspect"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "column": {
@@ -313,6 +318,7 @@
   "name": "analyze"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "column": {
@@ -366,6 +372,7 @@
   "name": "get_at_position"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "fields": {
@@ -402,6 +409,7 @@
   "name": "get_diagnostics"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "content": {
@@ -431,6 +439,7 @@
   "name": "validate_syntax"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "column": {
@@ -489,6 +498,7 @@
   "name": "get_call_hierarchy"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "column": {
@@ -533,6 +543,7 @@
   "name": "find_field_writes"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "includeDisabled": {
@@ -558,6 +569,7 @@
   "name": "find_tests"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "fields": {
@@ -604,6 +616,7 @@
   "name": "find_pattern_usages"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "action": {
@@ -771,6 +784,7 @@
   "name": "find_quality_issue"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "filePath": {
@@ -806,6 +820,7 @@
   "name": "find_string_literals"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "crossProject": {
@@ -846,6 +861,7 @@
   "name": "find_duplicate_code"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "kind": {
@@ -883,6 +899,7 @@
   "name": "find_modernization"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "precedentOverride": {
@@ -902,6 +919,7 @@
   "name": "load_project"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "action": {
@@ -1227,6 +1245,7 @@
   "name": "field"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "auto_apply": {
@@ -1278,6 +1297,7 @@
   "name": "rename_symbol"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "auto_apply": {
@@ -1315,6 +1335,7 @@
   "name": "organize_imports"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "auto_apply": {
@@ -1356,6 +1377,7 @@
   "name": "delete_anonymous_implementation"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "auto_apply": {
@@ -1555,6 +1577,7 @@
   "name": "extract"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "accessorName": {
@@ -1622,6 +1645,7 @@
   "name": "inline"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "auto_apply": {
@@ -1729,6 +1753,7 @@
   "name": "move"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "abstractInOriginal": {
@@ -1805,6 +1830,7 @@
   "name": "hierarchy"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "accessorKind": {
@@ -1960,6 +1986,7 @@
   "name": "generate"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "auto_apply": {
@@ -2078,6 +2105,7 @@
   "name": "refactor_to_pattern"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "auto_apply": {
@@ -2252,6 +2280,7 @@
   "name": "change_method_signature"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "accessorName": {
@@ -2379,6 +2408,7 @@
   "name": "data"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "auto_apply": {
@@ -2438,6 +2468,7 @@
   "name": "apply_cleanup"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "clean": {
@@ -2491,6 +2522,7 @@
   "name": "compile_workspace"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "action": {
@@ -2704,6 +2736,7 @@
   "name": "run_tests"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "action": {
@@ -2940,6 +2973,7 @@
   "name": "debug"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "action": {
@@ -3207,6 +3241,7 @@
   "name": "hire"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "limit": {
@@ -3227,6 +3262,7 @@
   "name": "refresh_workspace"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "allowPublicApi": {
@@ -3298,6 +3334,7 @@
   "name": "apply_null_annotations"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "action": {
@@ -3342,6 +3379,7 @@
   "name": "dependency"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "dryRun": {
@@ -3384,6 +3422,7 @@
   "name": "format"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "action": {
@@ -3428,6 +3467,7 @@
   "name": "quick_fix"
  },
  {
+  "code": "java",
   "inputSchema": {
    "properties": {
     "action": {

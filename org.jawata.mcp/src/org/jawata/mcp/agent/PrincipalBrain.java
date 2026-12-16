@@ -319,7 +319,7 @@ public final class PrincipalBrain implements AgentBrain {
         Optional<String> model = stored.isPresent() ? stored.map(Stored::model).filter(name -> !name.isBlank())
             : seatProgram.isPresent() ? seats.modelNamedBy("main")
             : engine.settings().get(SETTING).flatMap(Hirer::brainOf).map(Hirer.Brain::model).filter(name -> !name.isBlank());
-        SelfEndpoint self = engine.mcp().map(PrincipalBrain::endpointOf).orElse(null);
+        SelfEndpoint self = engine.mcp().map(PrincipalBrain::endpointOf).map(endpoint -> endpoint.withDoors(engine.doorSource())).orElse(null);
         List<Map<String, Object>> definitions = engine.tools().getToolDefinitions();
         List<String> tools = definitions.stream().map(d -> String.valueOf(d.get("name"))).toList();
         Set<String> codeChanging = codeChangingTools(definitions);

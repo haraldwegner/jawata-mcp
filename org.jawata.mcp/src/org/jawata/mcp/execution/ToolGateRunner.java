@@ -65,6 +65,9 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
 
     private final ToolCalls tools;
 
+    /** Who a gate call is made as: the hire's own caller id, or none for the engine's in-process identity (28hb-292, step E4). */
+    private java.util.function.Supplier<String> caller = () -> null;
+
     /** The files and folders the hire whose gates this runs holds, asked at each gate (28h-bugfixes H27 (b)); none for a run of no hire. */
     private final java.util.function.Supplier<java.util.Set<String>> claims;
 
@@ -86,6 +89,16 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         this.claims = claims == null ? java.util.Set::of : claims;
     }
 
+    /**
+     * A runner for one hire's gates whose calls carry that hire's caller identity (28hb-292, step E4), so that the call's lineage reaches the
+     * chat the hire serves and a Java gate is answered, or refused, as for that chat. {@code caller} is asked at each gate; an empty answer
+     * is the engine's own in-process identity, as for a run of no hire.
+     */
+    public ToolGateRunner(ToolCalls tools, java.util.function.Supplier<java.util.Set<String>> claims, java.util.function.Supplier<String> caller) {
+        this(tools, claims);
+        this.caller = caller == null ? () -> null : caller;
+    }
+
     @Override
     public GateOutcome run(GatedStep step) {
         if (step == null) {
@@ -93,7 +106,9 @@ public final class ToolGateRunner implements HiredRun.GateRunner {
         }
         ToolResponse response;
         try {
-            response = tools.callTool(step.tool(), step.gateArguments());
+            String as = caller.get();
+            response = as == null || as.isBlank() ? tools.callTool(step.tool(), step.gateArguments())
+                : tools.callTool(step.tool(), step.gateArguments(), org.jawata.mcp.models.CallerIdentity.supplied(as));
         } catch (ToolNotFoundException e) {
             // Case 1, and this is the ONLY place it can be caught — a misspelled gate is the
             // quietest way to gate nothing at all, and so is a tool that was present when the

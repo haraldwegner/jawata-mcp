@@ -81,6 +81,12 @@ public class RefreshWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
         return "refresh_workspace";
     }
 
+    /** It names no language, but what it refreshes is the Java model of the loaded projects (28hb-292, E5a). */
+    @Override
+    public boolean answersAboutJava() {
+        return true;
+    }
+
     @Override
     public String getDescription() {
         return """

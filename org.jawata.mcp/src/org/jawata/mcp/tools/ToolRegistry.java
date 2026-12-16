@@ -420,7 +420,14 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
      * key.</p>
      */
     private static Map<String, Object> metaFor(Tool tool) {
-        return Map.of("jawata/changesCode", tool.changesCode());
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("jawata/changesCode", tool.changesCode());
+        // 28hb-292 (E5a): the door that forwards a call reads from here whether the tool needs the engine that holds the window's
+        // Java; a tool that is not about Java code carries no key, so its absence is the answer
+        if (tool.answersAboutJava()) {
+            meta.put("jawata/code", "java");
+        }
+        return meta;
     }
 
     /**
@@ -789,6 +796,16 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             if (forbidden.isPresent()) {
                 return stamped(name, arguments, ToolResponse.error("ACCESS_DENIED", forbidden.get(),
                     "Name only places the access policy allows; the person changes the policy file, or approves the call."), caller);
+            }
+        }
+
+        // 28hb-292, step E4: a Java tool asked by a chat whose window's Java this engine does not hold answers where that Java is, never
+        // this engine's projects; the decision is the session folders', non-Java tools and callers that are no declared chat pass.
+        if (tool.answersAboutJava()) {
+            java.util.Optional<String> elsewhere = sessionFolders.javaRefusal(caller.id());
+            if (elsewhere.isPresent()) {
+                return stamped(name, arguments, ToolResponse.error("WINDOW_JAVA_ELSEWHERE", elsewhere.get(),
+                    "Ask the workspace named, or open a window that holds Java."), caller);
             }
         }
 

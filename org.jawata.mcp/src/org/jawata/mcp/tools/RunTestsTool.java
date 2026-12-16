@@ -103,6 +103,12 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
         return "run_tests";
     }
 
+    /** It names no language, but the tests it runs are the Java tests of the loaded projects (28hb-292, E5a). */
+    @Override
+    public boolean answersAboutJava() {
+        return true;
+    }
+
     /**
      * A full run is the test manager's decision (28h Stage 27, z27): asked of the seat the engine knows the caller to be, before the call needs any
      * workspace, so a developer's session that pins the whole scope is refused and told to run the tests its change reaches.

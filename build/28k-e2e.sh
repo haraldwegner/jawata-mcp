@@ -154,7 +154,14 @@ ready = ready_lines[0] if ready_lines else ""
 shape = ready.replace(PORT, "<port>").replace(TOKEN, "<token>")
 
 listed = rpc("tools/list", {})["result"]["tools"]
-surface = [{"name": t["name"], "inputSchema": t.get("inputSchema")} for t in listed]
+def surface_entry(t):
+    entry = {"name": t["name"], "inputSchema": t.get("inputSchema")}
+    code = (t.get("_meta") or {}).get("jawata/code")
+    if code is not None:
+        entry["code"] = code
+    return entry
+
+surface = [surface_entry(t) for t in listed]
 
 if CAPTURE:
     open(os.environ["PROBE_GOLDEN_READY"], "w", encoding="utf-8").write(shape + "\n")

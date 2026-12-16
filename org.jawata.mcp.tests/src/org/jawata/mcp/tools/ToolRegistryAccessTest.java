@@ -263,4 +263,88 @@ class ToolRegistryAccessTest {
         assertTrue(response.isSuccess());
         assertEquals(1, executed.get());
     }
+
+    /** A counting stand-in for a tool whose answer concerns Java (it is marked, as search_symbols is). */
+    private ToolRegistry registryWithAJavaTool() {
+        ToolRegistry registry = registry(null);
+        registry.register(new Tool() {
+            @Override public String getName() {
+                return "search_symbols";
+            }
+            @Override public String getDescription() {
+                return "a counting stand-in for a tool marked as one that answers about Java";
+            }
+            @Override public Map<String, Object> getInputSchema() {
+                return Map.of();
+            }
+            @Override public boolean answersAboutJava() {
+                return true;
+            }
+            @Override public ToolResponse execute(JsonNode arguments) {
+                executed.incrementAndGet();
+                return ToolResponse.success(Map.of("projects", "the host's"));
+            }
+        });
+        return registry;
+    }
+
+    private static final JsonNode NO_ARGUMENTS = OM.createObjectNode();
+
+    @Test
+    @DisplayName("E4: a Java tool called by a chat whose window's Java is held by another workspace answers the held-elsewhere sentence and never runs")
+    void aJavaToolOfAChatWhoseJavaIsElsewhereAnswersWhereItIs() throws Exception {
+        ToolRegistry registry = registryWithAJavaTool();
+        registry.sessionFolders().declare("chat-1", List.of(project), false, java.util.Optional.of("other-ws"));
+
+        ToolResponse response = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-1"));
+
+        assertAll(
+            () -> assertFalse(response.isSuccess(), "the host's projects were answered to a window whose Java is elsewhere"),
+            () -> assertEquals("This window's Java is held by workspace other-ws.", response.isSuccess() ? "" : response.getError().getMessage()),
+            () -> assertEquals(0, executed.get(), "the tool's body must not run"));
+    }
+
+    @Test
+    @DisplayName("E4: the same, where the window has no Java (no workspace named, or the one for windows without Java), answers the no-Java sentence")
+    void aJavaToolOfAChatWithNoJavaAnswersThatThereIsNone() throws Exception {
+        ToolRegistry registry = registryWithAJavaTool();
+        registry.sessionFolders().declare("chat-none", List.of(project), false, java.util.Optional.empty());
+        registry.sessionFolders().declare("chat-plain", List.of(project), false, java.util.Optional.of("windows-without-java"));
+
+        ToolResponse none = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-none"));
+        ToolResponse plain = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-plain"));
+
+        assertAll(
+            () -> assertFalse(none.isSuccess()),
+            () -> assertEquals("This window has no Java project.", none.isSuccess() ? "" : none.getError().getMessage()),
+            () -> assertFalse(plain.isSuccess()),
+            () -> assertEquals("This window has no Java project.", plain.isSuccess() ? "" : plain.getError().getMessage()),
+            () -> assertEquals(0, executed.get()));
+    }
+
+    @Test
+    @DisplayName("E4 parity: a Java tool called by a chat this engine holds, and by a caller that is no declared chat, answers as before")
+    void aJavaToolOfAHeldChatAndOfNoChatAnswersAsBefore() throws Exception {
+        ToolRegistry registry = registryWithAJavaTool();
+        registry.sessionFolders().declare("chat-held", List.of(project), true, java.util.Optional.empty());
+
+        ToolResponse held = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-held"));
+        ToolResponse noChat = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("a-persons-client"));
+
+        assertAll(
+            () -> assertTrue(held.isSuccess()),
+            () -> assertTrue(noChat.isSuccess()),
+            () -> assertEquals(2, executed.get()));
+    }
+
+    @Test
+    @DisplayName("E4: a tool that is not Java (files, health_check) called by a chat whose Java is elsewhere answers as before")
+    void aToolThatIsNotJavaIsNeverRefusedForWhereTheJavaIs() throws Exception {
+        ToolRegistry registry = registryWithAJavaTool();
+        registry.sessionFolders().declare("chat-1", List.of(project), false, java.util.Optional.of("other-ws"));
+
+        ToolResponse response = registry.callTool("read_something", NO_ARGUMENTS, CallerIdentity.supplied("chat-1"));
+
+        assertAll(() -> assertTrue(response.isSuccess()), () -> assertEquals(1, executed.get()));
+    }
 }

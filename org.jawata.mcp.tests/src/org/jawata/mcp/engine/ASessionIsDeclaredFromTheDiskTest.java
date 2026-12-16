@@ -302,6 +302,22 @@ class ASessionIsDeclaredFromTheDiskTest {
     }
 
     @Test
+    @DisplayName("E6b: a chat opened with session/new naming the window win-a and the cwd w answers that window name and that cwd, and so does a hire of main")
+    void aNewSessionAnswersItsWindowNameAndCwd() throws Exception {
+        String key = newKey();
+        String hire = "hire-of-main-" + UUID.randomUUID();
+        AcpServer server = connection(key);
+        String chat = sessionNew(server, params(window, "win-a", List.of()));
+        prompt(server, chat, key);
+        HireRegistry.shared().speaksFor(hire, key);
+
+        var sessionFolders = engine.getToolRegistry().sessionFolders();
+        assertEquals(Optional.of(new org.jawata.mcp.access.SessionFolders.ChatWindow("win-a", window.toString())), sessionFolders.windowOf(chat),
+            "the chat did not answer the window name and the cwd it was opened with");
+        assertEquals(sessionFolders.windowOf(chat), sessionFolders.windowOf(hire), "a hire of main did not answer its chat's window");
+    }
+
+    @Test
     @DisplayName("the same through session/load: the loaded session, given a prompt, declares its window")
     void aLoadedSessionOfAWindowOfASiblingIsDeclared() throws Exception {
         String firstKey = newKey();
@@ -387,6 +403,26 @@ class ASessionIsDeclaredFromTheDiskTest {
         String chat = sessionNew(server, params(elsewhere, "win-x", List.of()));
         prompt(server, chat, key);
 
+        // the engine of this class holds no project, so the tool list has no search_symbols yet: a stand-in marked as Java stands for it
+        if (engine.getToolRegistry().getTool("search_symbols").isEmpty()) {
+            engine.getToolRegistry().register(new org.jawata.mcp.tools.Tool() {
+                @Override public String getName() {
+                    return "search_symbols";
+                }
+                @Override public String getDescription() {
+                    return "a stand-in for a tool marked as one that answers about Java";
+                }
+                @Override public java.util.Map<String, Object> getInputSchema() {
+                    return java.util.Map.of();
+                }
+                @Override public boolean answersAboutJava() {
+                    return true;
+                }
+                @Override public ToolResponse execute(JsonNode arguments) {
+                    return ToolResponse.success(java.util.Map.of("projects", "this engine's"));
+                }
+            });
+        }
         ToolResponse java = engine.api().tools().callTool("search_symbols", JSON.createObjectNode().put("query", "*"), CallerIdentity.supplied(key));
         ToolResponse health = engine.api().tools().callTool("health_check", JSON.createObjectNode(), CallerIdentity.supplied(key));
 

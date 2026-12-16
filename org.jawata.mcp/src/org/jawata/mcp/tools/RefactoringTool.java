@@ -55,6 +55,12 @@ public class RefactoringTool extends WorkspaceTool<LoadedWorkspace> implements F
         return "refactoring";
     }
 
+    /** It names no language, but the plans, applies and undos it serves are of changes to Java code (28hb-292, E5a). */
+    @Override
+    public boolean answersAboutJava() {
+        return true;
+    }
+
     /**
      * Applies and undoes changes, so it has a history that can go wrong — the lifecycle door is
      * the one tool outside the two refactoring bases that does.

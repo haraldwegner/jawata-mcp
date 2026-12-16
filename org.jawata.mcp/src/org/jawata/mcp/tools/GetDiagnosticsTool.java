@@ -44,6 +44,12 @@ public class GetDiagnosticsTool extends WorkspaceTool<LoadedWorkspace> {
         return "get_diagnostics";
     }
 
+    /** It names no language, but the diagnostics it answers are the compiler's problems in the Java of the loaded projects (28hb-292, E5a). */
+    @Override
+    public boolean answersAboutJava() {
+        return true;
+    }
+
     /**
      * A GATE: this tool's answer is evidence a claim was verified (S9a M1).
      *

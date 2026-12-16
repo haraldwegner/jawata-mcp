@@ -44,6 +44,12 @@ public class LoadProjectTool implements Tool {
         return "load_project";
     }
 
+    /** The one tool of the Java provider that is not built on the Java model's base class: it brings the model in (28hb-292, E5a). */
+    @Override
+    public boolean answersAboutJava() {
+        return true;
+    }
+
     @Override
     public String getDescription() {
         return """

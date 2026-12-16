@@ -164,6 +164,60 @@ class SessionFoldersTest {
     }
 
     @Test
+    @DisplayName("E6b: a chat declared with a window name and a cwd answers both through windowOf, and a chat declared without them answers empty strings")
+    void aDeclaredChatAnswersItsWindowNameAndCwd() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.declare("chat-1", List.of(window), false, java.util.Optional.of("other-ws"), "win-a", "/w");
+        folders.declare("chat-old", List.of(window), false);
+        assertAll(
+            () -> assertEquals(java.util.Optional.of(new SessionFolders.ChatWindow("win-a", "/w")), folders.windowOf("chat-1"),
+                "THE CLAIM: the declared window name and cwd are answered"),
+            () -> assertEquals(java.util.Optional.of(new SessionFolders.ChatWindow("", "")), folders.windowOf("chat-old"),
+                "a declaration made without them answers empty strings"));
+    }
+
+    @Test
+    @DisplayName("E6b: javaWorkspaceOf answers the workspace of the chat's Java, through the lineage, and none for no Java, for windows-without-java and for an undeclared chat")
+    void theJavaWorkspaceOfAChatIsAnsweredThroughTheLineage() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
+        folders.declare("chat-1", List.of(window), false, java.util.Optional.of("other-ws"), "win-a", "/w");
+        folders.declare("chat-plain", List.of(window), false, java.util.Optional.of("windows-without-java"), "win-b", "/v");
+        folders.declare("chat-none", List.of(window), false, java.util.Optional.empty(), "win-c", "/u");
+        assertAll(
+            () -> assertEquals(java.util.Optional.of("other-ws"), folders.javaWorkspaceOf("chat-1")),
+            () -> assertEquals(java.util.Optional.of("other-ws"), folders.javaWorkspaceOf("hire-2"), "a hire did not answer its chat's"),
+            () -> assertEquals(java.util.Optional.empty(), folders.javaWorkspaceOf("chat-plain")),
+            () -> assertEquals(java.util.Optional.empty(), folders.javaWorkspaceOf("chat-none")),
+            () -> assertEquals(java.util.Optional.empty(), folders.javaWorkspaceOf("a-persons-client")),
+            () -> assertEquals(java.util.Optional.empty(), folders.javaWorkspaceOf(null)));
+    }
+
+    @Test
+    @DisplayName("E6b: an undeclared chat answers no window")
+    void anUndeclaredChatAnswersNoWindow() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.declare("chat-1", List.of(window), false, java.util.Optional.empty(), "win-a", "/w");
+        assertAll(
+            () -> assertEquals(java.util.Optional.empty(), folders.windowOf("a-persons-client"), "an undeclared caller answered a window"),
+            () -> assertEquals(java.util.Optional.empty(), folders.windowOf(null), "null answered a window"));
+    }
+
+    @Test
+    @DisplayName("E6b: a hire of a hire answers the window and cwd of its chat, and forget removes them")
+    void aHireOfAHireAnswersItsChatsWindowAndForgetRemovesIt() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
+        folders.declare("chat-1", List.of(window), false, java.util.Optional.empty(), "win-a", "/w");
+        java.util.Optional<SessionFolders.ChatWindow> before = folders.windowOf("hire-2");
+        folders.forget("chat-1");
+        assertAll(
+            () -> assertEquals(java.util.Optional.of(new SessionFolders.ChatWindow("win-a", "/w")), before),
+            () -> assertEquals(java.util.Optional.empty(), folders.windowOf("hire-2"), "a forgotten chat still answered a window"),
+            () -> assertEquals(java.util.Optional.empty(), folders.windowOf("chat-1"), "a forgotten chat still answered a window"));
+    }
+
+    @Test
     @DisplayName("E4: a hire of a hire of such a chat gets the same sentence as the chat")
     void aHireOfAHireGetsTheChatsSentence() throws IOException {
         Path window = Files.createDirectories(root.resolve("window"));

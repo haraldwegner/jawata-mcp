@@ -226,10 +226,22 @@ public class JawataEngine {
 		if (getActiveTransport() instanceof org.jawata.mcp.transport.HttpTransport http) {
 			String url = http.localMcpUrl();
 			return url == null ? null
-					: http.bearerToken().map(token -> new org.jawata.mcp.execution.SelfEndpoint(url, token))
+					: http.bearerToken().map(token -> endpointAt(url, token))
 							.orElse(null);
 		}
 		return null;
+	}
+
+	/** The endpoint at {@code url} as every agent of this engine is given it: asked for a session, it carries that session's door where the engine has one. */
+	org.jawata.mcp.execution.SelfEndpoint endpointAt(String url, String token) {
+		return new org.jawata.mcp.execution.SelfEndpoint(url, token).withDoors(doorSource());
+	}
+
+	/** The function that answers the door of one session (step E6b), or null for a session where the engine was started without a door. */
+	java.util.function.Function<String, org.jawata.mcp.execution.SelfEndpoint.Door> doorSource() {
+		// built at each ask: the settings are read per call, and the declared chats are those of the registry the engine holds then
+		return session -> DoorSource.over(this.host().settings(), this.getToolRegistry().sessionFolders(),
+				org.jawata.mcp.execution.HireRegistry.shared()::rootOf, org.jawata.mcp.models.WorkspaceIdentity::name).apply(session);
 	}
 
 	/**
@@ -682,7 +694,25 @@ public class JawataEngine {
 		folders.addAll(found.published());
 		// the studio names a workspace folder after its workspace (INFERRED from the folder name, step E4), so the last segment says where the Java is
 		java.util.Optional<String> javaWorkspace = found.workspaceFolder().map(java.nio.file.Path::getFileName).map(java.nio.file.Path::toString);
-		this.getToolRegistry().sessionFolders().declare(chatSession, folders, found.held(), javaWorkspace);
+		String windowName = found.window().orElse(named ? window.strip() : "");
+		this.getToolRegistry().sessionFolders().declare(chatSession, folders, found.held(), javaWorkspace, windowName, cwd == null ? "" : cwd.toString());
+	}
+
+	/**
+	 * A tools/call carried the window of its caller in its {@code _meta} (28hb-292, step E5b): the caller is declared under its own id, the id
+	 * the access question will carry, by the same {@link #declareWindowOf} the chat's session/new uses. A caller that traces back to a chat
+	 * through the hire registry, and one that session/new or session/load declared, are left as they are; one declared by an earlier call is
+	 * declared anew, so that a window list changed on disk is followed. The chat id the door named is not used: the caller's own id is what
+	 * the engine sees in the session header.
+	 */
+	private void declareTheCallersWindow(String callerId, String root, String window, String cwd) {
+		org.jawata.mcp.access.SessionFolders sessions = this.getToolRegistry().sessionFolders();
+		if (!callerId.equals(org.jawata.mcp.execution.HireRegistry.shared().rootOf(callerId))
+				|| (sessions.isDeclared(callerId) && !sessions.isDeclaredByCall(callerId))) {
+			return;
+		}
+		declareWindowOf(callerId, window, cwd == null ? null : java.nio.file.Path.of(cwd), java.util.List.of());
+		sessions.noteDeclaredByCall(callerId);
 	}
 
 	/** What a face may hold of this engine: the one entry into the tools, its state and settings, and where its MCP face listens. */
@@ -731,6 +761,11 @@ public class JawataEngine {
 			@Override
 			public org.jawata.spi.host.HostCapabilities host() {
 				return JawataEngine.this.host().capabilities();
+			}
+
+			@Override
+			public java.util.function.Function<String, org.jawata.mcp.execution.SelfEndpoint.Door> doorSource() {
+				return JawataEngine.this.doorSource();
 			}
 
 			@Override
@@ -1135,6 +1170,8 @@ public class JawataEngine {
 		getProtocolHandler().setToolListChecks(listChecks);
 		// Sprint 28h S14 (D21): the seats of the folder the scheduler reads are offered as MCP prompts. The folder is asked for on every call.
 		getProtocolHandler().setPromptSource(new org.jawata.mcp.execution.SeatPrompts(this::seatsFolder));
+		// 28hb-292, step E5b: a tools/call that carries its caller's window in _meta declares that caller's session, as session/new declares a chat's
+		getProtocolHandler().setCallWindowDeclaration(this::declareTheCallersWindow);
 
 		log.info("Registered {} tools; the rest arrive with the languages", getToolRegistry().getToolCount());
 

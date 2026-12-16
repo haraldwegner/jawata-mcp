@@ -84,7 +84,29 @@ class TheFortyFourPublishedToolsTest {
                 changed.add(names.get(i));
             }
         }
-        return changed.isEmpty() ? "" : "input schemas differ for " + changed;
+        if (!changed.isEmpty()) {
+            return "input schemas differ for " + changed;
+        }
+        List<String> marked = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) {
+            JsonNode goldenCode = golden.get(i).get("code");
+            String expectedCode = goldenCode == null ? null : goldenCode.asText();
+            String actualCode = codeMark(published.get(i));
+            if (expectedCode == null ? actualCode != null : !expectedCode.equals(actualCode)) {
+                marked.add(names.get(i));
+            }
+        }
+        return marked.isEmpty() ? "" : "code marks differ for " + marked;
+    }
+
+    /** The jawata code mark of a published definition (its _meta's jawata/code), or null for a tool that has none. */
+    private static String codeMark(Map<String, Object> definition) {
+        Object meta = definition.get("_meta");
+        if (!(meta instanceof Map)) {
+            return null;
+        }
+        Object code = ((Map<?, ?>) meta).get("jawata/code");
+        return code == null ? null : String.valueOf(code);
     }
 
     @Test
@@ -104,6 +126,27 @@ class TheFortyFourPublishedToolsTest {
 
         assertTrue(difference(reordered, golden()).startsWith("names or order differ"),
             "a comparison that cannot see a swap would pass any producer");
+    }
+
+    @Test
+    @DisplayName("control: a tool that lost its jawata code mark is seen, and named")
+    void aChangedJavaMarkIsSeen() {
+        List<Map<String, Object>> changed = new ArrayList<>(published());
+        int index = -1;
+        for (int i = 0; i < changed.size(); i++) {
+            if (codeMark(changed.get(i)) != null) {
+                index = i;
+                break;
+            }
+        }
+        assertTrue(index >= 0, "some published tool carries the jawata code mark");
+        String name = String.valueOf(changed.get(index).get("name"));
+        Map<String, Object> definition = new LinkedHashMap<>(changed.get(index));
+        definition.put("_meta", Map.of());
+        changed.set(index, definition);
+
+        String difference = difference(changed, golden());
+        assertTrue(difference.startsWith("code marks differ") && difference.contains(name), difference);
     }
 
     @Test

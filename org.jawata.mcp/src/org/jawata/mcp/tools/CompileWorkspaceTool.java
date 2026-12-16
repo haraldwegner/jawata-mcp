@@ -66,6 +66,12 @@ public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
         return "compile_workspace";
     }
 
+    /** It names no language, but the build it runs is of the Java of the loaded projects (28hb-292, E5a). */
+    @Override
+    public boolean answersAboutJava() {
+        return true;
+    }
+
     /**
      * A GATE: this tool's answer is evidence a claim was verified (S9a M1).
      *

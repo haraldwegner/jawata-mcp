@@ -1,6 +1,7 @@
 package org.jawata.mcp.access;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -17,14 +18,29 @@ import java.util.function.Function;
 public final class SessionFolders {
 
     /** What a chat session declared when it opened: the folders of its editor window, and whether this engine holds that window's Java. */
-    private record Declared(List<Path> folders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace) {
+    private record Declared(List<Path> folders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace, String window, String cwd) {
     }
 
     /** The name of the workspace that holds the Java of windows that have none; a window it holds has no Java project. */
     private static final String WORKSPACE_WITHOUT_JAVA = "windows-without-java";
 
+    /** How many sessions declared by the window a call carried (E5b) are kept; the one asked longest ago goes first. */
+    public static final int CALL_DECLARED_BOUND = 512;
+
     /** The chat sessions that declared their window, by session id. */
     private final Map<String, Declared> chats = new ConcurrentHashMap<>();
+
+    /** The callers whose declaration came from the window a call carried, the one noted longest ago first; one that falls out of the bound is forgotten. */
+    private final Map<String, Boolean> byCall = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            if (size() <= CALL_DECLARED_BOUND) {
+                return false;
+            }
+            chats.remove(eldest.getKey());
+            return true;
+        }
+    };
 
     /** The id at the top of the chain of hires a caller belongs to, which is the chat session it traces back to; a caller is its own root until told. */
     private volatile Function<String, String> lineage = Function.identity();
@@ -47,7 +63,45 @@ public final class SessionFolders {
      * known), so that a Java tool asked by this chat can say where the Java is.
      */
     public void declare(String chatSession, List<Path> windowFolders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace) {
-        chats.put(chatSession, new Declared(List.copyOf(windowFolders), engineHoldsTheWindow, javaWorkspace));
+        declare(chatSession, windowFolders, engineHoldsTheWindow, javaWorkspace, "", "");
+    }
+
+    /** The window name and the working folder a chat declared; an empty string says none was given. */
+    public record ChatWindow(String name, String cwd) {
+    }
+
+    /** The same, and the window's name and the chat's working folder, so that the door of an agent below this chat can say them. */
+    public void declare(String chatSession, List<Path> windowFolders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace,
+            String window, String cwd) {
+        chats.put(chatSession, new Declared(List.copyOf(windowFolders), engineHoldsTheWindow, javaWorkspace,
+            window == null ? "" : window, cwd == null ? "" : cwd));
+        synchronized (byCall) {
+            byCall.remove(chatSession);
+        }
+    }
+
+    /** The window name and the working folder of the declared chat that {@code session} traces back to; none for a session of no declared chat. */
+    public Optional<ChatWindow> windowOf(String session) {
+        if (session == null) {
+            return Optional.empty();
+        }
+        Declared chat = chats.get(lineage.apply(session));
+        if (chat == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new ChatWindow(chat.window(), chat.cwd()));
+    }
+
+    /** The workspace that holds the Java of the window of the declared chat {@code session} traces back to; none for no chat, no Java or the workspace of windows without Java. */
+    public Optional<String> javaWorkspaceOf(String session) {
+        if (session == null) {
+            return Optional.empty();
+        }
+        Declared chat = chats.get(lineage.apply(session));
+        if (chat == null) {
+            return Optional.empty();
+        }
+        return chat.javaWorkspace().filter(name -> !name.isBlank() && !WORKSPACE_WITHOUT_JAVA.equals(name));
     }
 
     /** Whether that exact chat session declared its window and has not been forgotten since. */
@@ -58,6 +112,9 @@ public final class SessionFolders {
     /** The chat session closed: its agents go back to the engine's union. */
     public void forget(String chatSession) {
         chats.remove(chatSession);
+        synchronized (byCall) {
+            byCall.remove(chatSession);
+        }
     }
 
     /**
@@ -100,5 +157,33 @@ public final class SessionFolders {
             .filter(name -> !name.isBlank() && !WORKSPACE_WITHOUT_JAVA.equals(name))
             .map(name -> "This window's Java is held by workspace " + name + ".")
             .orElse("This window has no Java project."));
+    }
+
+    /**
+     * The caller {@code callerId}, declared just now from the window its call carried, is noted as declared by a call, so that it is declared
+     * anew by a later call and no session/new declaration is overwritten; at the bound the one noted longest ago is forgotten. A caller that
+     * is not declared is not noted.
+     */
+    public void noteDeclaredByCall(String callerId) {
+        if (!isDeclared(callerId)) {
+            return;
+        }
+        synchronized (byCall) {
+            byCall.put(callerId, Boolean.TRUE);
+        }
+    }
+
+    /** Whether the caller's declaration is the one a call made, not one a session/new or session/load made. */
+    public boolean isDeclaredByCall(String callerId) {
+        synchronized (byCall) {
+            return callerId != null && byCall.containsKey(callerId);
+        }
+    }
+
+    /** How many sessions are declared by the window a call carried, never more than the bound. */
+    public int callDeclaredCount() {
+        synchronized (byCall) {
+            return byCall.size();
+        }
     }
 }
