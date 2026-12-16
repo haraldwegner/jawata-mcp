@@ -75,6 +75,44 @@ class SessionFoldersTest {
         assertFalse(refusalFor("hire-1", elsewhere.resolve("E.java")).isEmpty(), "a folder outside the workspace was let through");
     }
 
+    private Path declareTheChatWithAWindowOfItsOwn(boolean servedHere) throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        // the registry's rootOf answers the chat at the top of the chain in one step, whichever hire in the chain asks
+        folders.useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
+        folders.declare("chat-1", List.of(window), servedHere);
+        return window;
+    }
+
+    @Test
+    @DisplayName("28hb-292 (E1): a hire of a hire of a declared chat is allowed its window's folders and nothing of an engine that does not hold that window")
+    void aHireOfAHireOfADeclaredChatGetsTheWindowsFoldersAndNotTheEnginesProjects() throws IOException {
+        Path window = declareTheChatWithAWindowOfItsOwn(false);
+        assertAll(
+            () -> assertEquals(List.of(PlaceNames.normalise(window)), folders.workspaceOf("hire-2", List.of(alpha, beta), List.of(), List.of(docs)),
+                "THE CLAIM: the session's workspace is its window's folders, and the union of the engine is not"),
+            () -> assertEquals("", refusalFor("hire-2", window.resolve("note.md")), "the lowest hire was refused its chat's window"),
+            () -> assertFalse(refusalFor("hire-2", alpha.resolve("A.java")).isEmpty(), "CONTROL: the engine's project was let through"),
+            () -> assertFalse(refusalFor("hire-2", docs.resolve("plan.md")).isEmpty(), "CONTROL: another window's folder was let through"));
+    }
+
+    @Test
+    @DisplayName("28hb-292 (E1): where the engine holds the chat's window, what the engine publishes is added, and still no other window's folder")
+    void aDeclaredChatOfAWindowTheEngineHoldsGetsTheUnionOfItsWindowAndWhatTheEnginePublishes() throws IOException {
+        Path window = declareTheChatWithAWindowOfItsOwn(true);
+        assertEquals(List.of(PlaceNames.normalise(window), PlaceNames.normalise(alpha), PlaceNames.normalise(beta)),
+            folders.workspaceOf("hire-2", List.of(alpha, beta), List.of(), List.of(docs)));
+    }
+
+    @Test
+    @DisplayName("28hb-292 (E1), the control: a caller that is no declared chat's keeps the union, and a chat that is forgotten gives it back")
+    void aCallerThatIsNoDeclaredChatsKeepsTheUnion() throws IOException {
+        declareTheChatWithAWindowOfItsOwn(false);
+        List<Path> union = List.of(PlaceNames.normalise(alpha), PlaceNames.normalise(beta), PlaceNames.normalise(docs));
+        assertEquals(union, folders.workspaceOf("a-persons-client", List.of(alpha, beta), List.of(), List.of(docs)));
+        folders.forget("chat-1");
+        assertEquals(union, folders.workspaceOf("hire-2", List.of(alpha, beta), List.of(), List.of(docs)), "a forgotten chat still had a workspace of its own");
+    }
+
     @Test
     @DisplayName("(p): a folder the projects and the editor both hold is listed once, projects first")
     void eachFolderIsListedOnce() {
