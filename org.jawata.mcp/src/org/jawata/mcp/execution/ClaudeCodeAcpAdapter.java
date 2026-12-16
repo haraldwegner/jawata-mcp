@@ -190,6 +190,12 @@ final class ClaudeCodeAcpAdapter implements AcpAdapter {
         return "completed".equals(status) || "failed".equals(status) ? Optional.of(false) : Optional.empty();
     }
 
+    /** The one command Claude's program carries by itself: {@code compact}, the one whose tool call {@link #compactionIn} reads. */
+    @Override
+    public java.util.List<AdapterCommand> ownCommands() {
+        return java.util.List.of(new AdapterCommand("compact", "Compact the conversation's context to free room, as Claude's program does"));
+    }
+
     /**
      * Claude's adapter names its session itself and says so in a {@code session_info_update} with a {@code title} (recorded 2026-10-18,
      * {@code R1.jsonl} line 12: "Pong reply").

@@ -189,13 +189,39 @@ public final class HiredBrain {
     public static Outcome hire(HostProcesses host, BrainDialect dialect, HireSite base,
             String prompt, List<String> tools, Ceilings ceilings)
             throws IOException, InterruptedException {
+        return hire(host, dialect, base, prompt, tools, ceilings, null);
+    }
+
+    /**
+     * What a brain started for the caller {@code callerId} is told of the folders it may use: what the engine tells the brains of the chat
+     * session that id leads back to. A chat the engine declared is told its own workspace and no folder of the windows' lists; a child process
+     * inherits the engine's own environment, which can name that folder, so the answer sets it empty then (the guard reads an empty folder as no
+     * lists). Any other caller is told what every brain was told before.
+     */
+    static java.util.Map<String, String> accessTold(String callerId) {
+        java.util.Map<String, String> told = org.jawata.mcp.access.BrainAccess.environment(HireRegistry.shared().rootOf(callerId));
+        if (!told.isEmpty() && !told.containsKey(org.jawata.mcp.access.BrainAccess.EDITOR_FOLDERS_DIR)
+                && !told.equals(org.jawata.mcp.access.BrainAccess.environment())) {
+            told = new java.util.LinkedHashMap<>(told);
+            told.put(org.jawata.mcp.access.BrainAccess.EDITOR_FOLDERS_DIR, "");
+        }
+        return told;
+    }
+
+    /**
+     * As {@link #hire(HostProcesses, BrainDialect, HireSite, String, List, Ceilings)}, for the hire whose id is {@code callerId}: the brain is
+     * told the workspace of the chat session that id leads back to.
+     */
+    public static Outcome hire(HostProcesses host, BrainDialect dialect, HireSite base,
+            String prompt, List<String> tools, Ceilings ceilings, String callerId)
+            throws IOException, InterruptedException {
         // The dialect owns argv (the prompt travels as one argument, unquoted); the caller owns
         // where and with what environment. Stderr is forced APART whatever the caller asked for:
         // a dialect reads stdout, and a merged stream would feed it a crash to misread.
         // A brain started by its dialect is told where its guard reads what the engine allows, as one started over ACP is (second audit
         // 2026-11-20, finding 8): without it that guard refuses the loaded projects' repositories the engine allows.
         java.util.Map<String, String> environment = new java.util.LinkedHashMap<>(base.environment());
-        environment.putAll(org.jawata.mcp.access.BrainAccess.environment());
+        environment.putAll(accessTold(callerId));
         AcpBrainSession.Conversation.waitForToolAnswers(environment, base.cleanEnvironment());
         HostCommand command = new HostCommand(
             dialect.command(prompt, tools == null ? List.of() : tools), base.workingDirectory(),

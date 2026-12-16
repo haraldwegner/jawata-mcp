@@ -121,6 +121,11 @@ public interface AcpAdapter {
         return Optional.empty();
     }
 
+    /** The commands this program carries by itself, which the chat's list of commands offers while the program is main's; none by default. */
+    default java.util.List<AdapterCommand> ownCommands() {
+        return java.util.List.of();
+    }
+
     /**
      * The name the program gives its own session, read from a {@code session_info_update} update (row 28hb-228); none when the update is
      * another one, carries no title, or this program sends none.

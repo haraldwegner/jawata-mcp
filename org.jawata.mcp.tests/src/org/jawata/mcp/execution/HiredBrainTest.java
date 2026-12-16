@@ -129,6 +129,37 @@ class HiredBrainTest {
     }
 
     @Test
+    @DisplayName("28hb-292 (E3b): the brain a dialect starts is told the file of the chat its hiring caller leads back to, and no windows' lists; with no caller it is told what it was told before")
+    void aHireStartedByItsDialectIsToldTheWorkspaceOfTheChatItsCallerLeadsBackTo() throws Exception {
+        // a shell script is the stand-in brain: it says what it was told and starts no agent
+        HostCommand command = script("echo \"file=$JAWATA_ACCESS_FOLDERS_FILE\"\necho \"lists=${JAWATA_EDITOR_FOLDERS_DIR:-unset}\"");
+        org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
+        folders.declare("e3b-chat-4", List.of(Files.createDirectories(dir.resolve("window"))), false);
+        try {
+            org.jawata.mcp.access.BrainAccess.publish(() -> List.of(dir.resolve("Projects")), dir.resolve("editor-folders"));
+            org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(root -> folders.isDeclared(root)
+                ? java.util.Optional.of(folders.workspaceOf(root, List.of(dir.resolve("Projects")), List.of(), List.of())) : java.util.Optional.empty());
+            HireRegistry.shared().speaksFor("e3b-hire-4", "e3b-chat-4");
+
+            // the engine's own environment can name the windows' lists, and a child process inherits it: the site starts the brain with one
+            HireSite inheriting = new HireSite(command.workingDirectory(), java.util.Map.of("JAWATA_EDITOR_FOLDERS_DIR", "/inherited/windows-lists"),
+                command.cleanEnvironment());
+            String under = HiredBrain.hire(host, dialectFor(command), inheriting, "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20)),
+                "e3b-hire-4").text();
+            String without = HiredBrain.hire(host, dialectFor(command), inheriting, "brief", List.of(), HiredBrain.Ceilings.of(Duration.ofSeconds(20))).text();
+
+            assertAll(
+                () -> assertEquals("file=" + dir.resolve("sessions").resolve("e3b-chat-4.txt") + "\nlists=unset", under,
+                    "THE CLAIM: the brain a dialect starts is not told its chat's file alone"),
+                () -> assertEquals("file=" + dir.resolve("engine-access.txt") + "\nlists=" + dir.resolve("editor-folders"), without,
+                    "CONTROL: a hire with no caller is not told what every brain was told before"));
+        } finally {
+            org.jawata.mcp.access.BrainAccess.publish(null, null);
+            org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(null);
+        }
+    }
+
+    @Test
     @DisplayName("a clean run carries what the brain declared")
     void aCleanRunCarriesWhatTheBrainDeclared() throws Exception {
         HostCommand command = script("""

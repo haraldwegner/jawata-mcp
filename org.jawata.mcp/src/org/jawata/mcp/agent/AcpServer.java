@@ -63,6 +63,8 @@ public final class AcpServer {
     /** The hires the brain has made through this connection, read from its tool calls as they stream. */
     private final HireWatch hires = new HireWatch(System::currentTimeMillis, () -> this.brainRegistry.get());
     private final Map<String, PrincipalSession> sessions = new ConcurrentHashMap<>();
+    /** Told the window of each chat session as it opens and that it is gone when the connection ends (28hb-292, step E2); nothing until the engine offers one. */
+    private SessionWindows sessionWindows = SessionWindows.NONE;
     /** The thread running each session's prompt, so the person's cancel can interrupt the brain's work. */
     private final Map<String, Thread> running = new ConcurrentHashMap<>();
     /** Sessions whose running prompt the person cancelled; read at each turn end so a cancelled prompt is not resumed. */
@@ -138,6 +140,7 @@ public final class AcpServer {
     /** The host's connection ended: what the brains hold for it, a running process among them, goes now. */
     public void closed() {
         connectionClosed = true;
+        sessions.keySet().forEach(sessionWindows::forget);
         endSubscription.run();
         jobSubscription.run();
         projectNewsEnd.run();
@@ -543,6 +546,7 @@ public final class AcpServer {
         ObjectNode result = JSON.createObjectNode();
         result.put("sessionId", session.id());
         if (!session.side()) {
+            sessionWindows.declare(session.id(), cwd, params);
             result.set("configOptions", configOptions(session));
             brain.workIn(cwd);
             // 28h-bugfixes H14: opening a conversation no longer tells the shared brain its grant; its first turn does (conductTurn), so a
@@ -765,6 +769,7 @@ public final class AcpServer {
                     "the principal's pick was not stored for the next hire of main", failed);
             }
         });
+        advertiseCommands(session.id());
         ObjectNode result = JSON.createObjectNode();
         result.set("configOptions", configOptions(session));
         return JsonRpcMessage.successResponse(id, result);
@@ -1693,6 +1698,7 @@ public final class AcpServer {
         String cwd = textField(params, "cwd");
         PrincipalSession session = sessions.computeIfAbsent(sessionId, key -> new PrincipalSession(key, cwd == null ? "" : cwd, false));
         brain.workIn(session.cwd());
+        sessionWindows.declare(sessionId, cwd == null ? session.cwd() : cwd, params);
         // Row 28hb-254: a conversation opened again goes back onto the agent and the model its last turn was answered on (28h z79). The engine
         // keeps both itself: the chat remembers only the last conversation of a window, and an agent's own answer to a load does not name
         // what ran last (measured 2026-12-14). Main's stored choice is left as it is. An agent the registry no longer offers cannot be gone
@@ -1830,7 +1836,7 @@ public final class AcpServer {
         ObjectNode update = JSON.createObjectNode();
         update.put("sessionUpdate", "available_commands_update");
         ArrayNode list = update.putArray("availableCommands");
-        for (AdvertisedCommand command : commands.get()) {
+        for (AdvertisedCommand command : java.util.stream.Stream.concat(commands.get().stream(), brain.ownCommands().stream()).toList()) {
             ObjectNode entry = list.addObject();
             entry.put("name", command.name());
             entry.put("description", command.description());
@@ -1964,6 +1970,11 @@ public final class AcpServer {
 
     /** Where the engine's project record is read from, each time it is asked for; none offered, or a source that gives none, reads as no record. */
     private volatile Supplier<org.jawata.mcp.learn.ProjectRecord> projectRecord = () -> null;
+
+    /** Installs how the engine is told the window of each chat session (application wiring, 28hb-292 step E2). */
+    void offerSessionWindows(SessionWindows windows) {
+        this.sessionWindows = windows == null ? SessionWindows.NONE : windows;
+    }
 
     /**
      * Installs the source of the engine's project record (application wiring), which the connection-level requests {@code _jawata/project/snapshot}

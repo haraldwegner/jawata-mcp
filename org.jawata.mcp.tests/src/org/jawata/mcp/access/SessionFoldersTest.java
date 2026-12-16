@@ -114,9 +114,63 @@ class SessionFoldersTest {
     }
 
     @Test
+    @DisplayName("28hb-292 (E3a): isDeclared is true for the chat id that declared, false for another id, and false again after forget")
+    void isDeclaredIsTrueOnlyForADeclaredChat() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.declare("chat-1", List.of(window), false);
+        boolean declared = folders.isDeclared("chat-1");
+        boolean another = folders.isDeclared("chat-2");
+        boolean nothing = folders.isDeclared(null);
+        folders.forget("chat-1");
+        boolean afterForget = folders.isDeclared("chat-1");
+        assertAll(
+            () -> assertEquals(true, declared, "THE CLAIM: the declared chat is not called declared"),
+            () -> assertEquals(false, another, "CONTROL: an id nobody declared is called declared"),
+            () -> assertEquals(false, nothing, "CONTROL: null is called declared"),
+            () -> assertEquals(false, afterForget, "a forgotten chat is still called declared"));
+    }
+
+    @Test
     @DisplayName("(p): a folder the projects and the editor both hold is listed once, projects first")
     void eachFolderIsListedOnce() {
         assertEquals(List.of(PlaceNames.normalise(alpha), PlaceNames.normalise(beta), PlaceNames.normalise(docs)),
             folders.workspaceOf("nobody", List.of(alpha, beta), List.of(), List.of(docs, alpha)));
+    }
+
+    @Test
+    @DisplayName("E4: javaRefusal is empty for a session that is no declared chat's, and for a chat this engine holds")
+    void noJavaRefusalForAnUndeclaredSessionAndForAHeldChat() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.declare("chat-held", List.of(window), true, java.util.Optional.of("this-ws"));
+        assertAll(
+            () -> assertEquals(java.util.Optional.empty(), folders.javaRefusal("a-persons-client"), "an undeclared session was refused Java"),
+            () -> assertEquals(java.util.Optional.empty(), folders.javaRefusal("chat-held"), "a chat this engine holds was refused Java"));
+    }
+
+    @Test
+    @DisplayName("E4: javaRefusal says which workspace holds the Java, or that the window has none")
+    void javaRefusalSaysWhereTheJavaIsOrThatThereIsNone() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.declare("chat-else", List.of(window), false, java.util.Optional.of("other-ws"));
+        folders.declare("chat-none", List.of(window), false, java.util.Optional.empty());
+        folders.declare("chat-plain", List.of(window), false, java.util.Optional.of("windows-without-java"));
+        folders.declare("chat-old", List.of(window), false);
+        assertAll(
+            () -> assertEquals(java.util.Optional.of("This window's Java is held by workspace other-ws."), folders.javaRefusal("chat-else")),
+            () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-none")),
+            () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-plain")),
+            () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-old"),
+                "the three-argument declare means no J is known"));
+    }
+
+    @Test
+    @DisplayName("E4: a hire of a hire of such a chat gets the same sentence as the chat")
+    void aHireOfAHireGetsTheChatsSentence() throws IOException {
+        Path window = Files.createDirectories(root.resolve("window"));
+        folders.useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
+        folders.declare("chat-1", List.of(window), false, java.util.Optional.of("other-ws"));
+        assertAll(
+            () -> assertEquals(folders.javaRefusal("chat-1"), folders.javaRefusal("hire-2")),
+            () -> assertEquals(java.util.Optional.of("This window's Java is held by workspace other-ws."), folders.javaRefusal("hire-2")));
     }
 }

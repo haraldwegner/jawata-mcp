@@ -794,6 +794,18 @@ public final class PrincipalBrain implements AgentBrain {
         noteOnOwnSession = true;
     }
 
+    /**
+     * The commands main's current program carries by itself, as the chat lists them (row 28hb-286): what the adapter of that program declares,
+     * each in the group {@code utility}; none while main has no program. The adapter's own type lives in the execution package, which does not
+     * know this one, so the entry is made here.
+     */
+    @Override
+    public List<AdvertisedCommand> ownCommands() {
+        return program.map(known -> known.adapter()
+            .ownCommands().stream().map(command -> new AdvertisedCommand(command.name(), command.description(), "utility")).toList())
+            .orElse(List.of());
+    }
+
     @Override
     public Optional<String> currentBrain() {
         return program.flatMap(known -> vendorOf(known.command()));

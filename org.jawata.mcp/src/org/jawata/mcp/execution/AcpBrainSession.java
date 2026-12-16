@@ -240,7 +240,7 @@ public final class AcpBrainSession {
         }
 
         /** The adapter of this program: the one place its rules are asked. */
-        AcpAdapter adapter() {
+        public AcpAdapter adapter() {
             return SeatHire.Brain.named(brain).map(SeatHire.Brain::adapter).orElse(AcpAdapter.NEUTRAL);
         }
     }
@@ -396,7 +396,7 @@ public final class AcpBrainSession {
         Conversation conversation;
         try {
             // 28h-bugfixes 2e W5: this is a hire's session, so it is asked what a hire's is (no skill listing, no instruction files)
-            conversation = Conversation.open(host, program, base, mcp, allowed, resume, ceilings, ownTools, true, null);
+            conversation = Conversation.open(host, program, base, mcp, allowed, resume, ceilings, ownTools, true, mcp == null ? null : mcp.sessionId(), null);
         } catch (IOException e) {
             throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
         }
@@ -572,7 +572,8 @@ public final class AcpBrainSession {
         try {
             try {
                 // 28h-bugfixes 2e W5: a hired lead is a hire too
-                conversation = Conversation.open(host, program, base, mcp, listing(allowedTools), resume, ceilings, OwnTools.WITHHELD, true, null);
+                // the key this lead's brain presents is linked to the lead only after the brain is started (below), so the lead's own id is the caller
+                conversation = Conversation.open(host, program, base, mcp, listing(allowedTools), resume, ceilings, OwnTools.WITHHELD, true, leadId, null);
             } catch (IOException e) {
                 throw new IOException("The brain " + NOT_LOADED + e.getMessage(), e);
             }
@@ -845,7 +846,7 @@ public final class AcpBrainSession {
          */
         public static Conversation start(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, List<String> allowedTools,
                 Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools) throws IOException {
-            Conversation conversation = open(host, program, base, mcp, listing(allowedTools), resume, ceilings, ownTools, false, null);
+            Conversation conversation = open(host, program, base, mcp, listing(allowedTools), resume, ceilings, ownTools, false, mcp == null ? null : mcp.sessionId(), null);
             conversation.disarm();
             return conversation;
         }
@@ -859,7 +860,7 @@ public final class AcpBrainSession {
          */
         static Conversation startForAModelTest(HostProcesses host, Program program, HireSite base, HiredBrain.Ceilings ceilings, String prompt)
                 throws IOException {
-            Conversation conversation = open(host, program, base, null, listing(List.of()), Optional.empty(), ceilings, OwnTools.WITHHELD, false, prompt);
+            Conversation conversation = open(host, program, base, null, listing(List.of()), Optional.empty(), ceilings, OwnTools.WITHHELD, false, null, prompt);
             conversation.disarm();
             return conversation;
         }
@@ -893,12 +894,21 @@ public final class AcpBrainSession {
          * session the engine starts for a brain is machine-made, and History leaves it out (his ruling 2026-11-18).
          */
         static Map<String, String> environmentOf(HireSite base, Program program) {
+            return environmentOf(base, program, null);
+        }
+
+        /**
+         * As {@link #environmentOf(HireSite, Program)}, for the brain of the caller {@code callerId}: its guard is told the workspace of the chat
+         * session that id leads back to, when the engine declared that chat, and what every brain was told otherwise (28hb-292, step E3). The id is
+         * the one the brain's calls will present, or the lead's own id when the key the brain will present is not yet linked to the lead.
+         */
+        static Map<String, String> environmentOf(HireSite base, Program program, String callerId) {
             Map<String, String> environment = new LinkedHashMap<>(base.environment());
             environment.putAll(program.environment());
             waitForToolAnswers(environment, base.cleanEnvironment());
             environment.put(MACHINE_SESSION, "1");
             // 28h-C27-31: where the guard in the brain's own client reads what the engine allows, on every call
-            environment.putAll(org.jawata.mcp.access.BrainAccess.environment());
+            environment.putAll(HiredBrain.accessTold(callerId));
             return environment;
         }
 
@@ -914,8 +924,8 @@ public final class AcpBrainSession {
             return base.cleanEnvironment() ? "NOT SET" : java.util.Optional.ofNullable(System.getenv("PATH")).orElse("NOT SET");
         }
 
-        private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools, boolean hired, String modelTest) throws IOException {
-            Map<String, String> environment = environmentOf(base, program);
+        private static Conversation open(HostProcesses host, Program program, HireSite base, SelfEndpoint mcp, java.util.function.Predicate<String> allowed, Optional<String> resume, HiredBrain.Ceilings ceilings, OwnTools ownTools, boolean hired, String callerId, String modelTest) throws IOException {
+            Map<String, String> environment = environmentOf(base, program, callerId);
             // 28h-bugfixes 2e W7 (row 28hb-260): a hire's program is started with the switches its adapter names for a hire and its own
             // help lists; the principal's with its own command
             Process child = host.start(new HostCommand(hired ? HireSwitches.commandFor(host, program, base, environment) : program.command(),

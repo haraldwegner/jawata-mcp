@@ -155,12 +155,79 @@ public final class AccessFolders {
         List<Path> folders = new ArrayList<>();
         try (DirectoryStream<Path> lists = Files.newDirectoryStream(editorLists, "*.txt")) {
             for (Path list : lists) {
-                folders.addAll(read(list, text -> text.lines().filter(line -> !line.isBlank()).map(line -> PlaceNames.normalise(Path.of(line.strip()))).toList()));
+                folders.addAll(read(list, AccessFolders::foldersOfLines));
             }
         } catch (IOException | RuntimeException unreadable) {
             // no folder of lists yet: no window has handed its folders
         }
         return folders;
+    }
+
+    /** The folders a list names, one to a line, blank lines left out. */
+    private static List<Path> foldersOfLines(String text) {
+        return text.lines().filter(line -> !line.isBlank()).map(line -> PlaceNames.normalise(Path.of(line.strip()))).toList();
+    }
+
+    /** One editor window's list: the window's name, the workspace folder whose lists folder holds the list, and the folders the list names. */
+    public record WindowList(String window, Path workspaceFolder, List<Path> folders) {
+    }
+
+    /**
+     * The window lists of this engine's lists folder and of the lists folder of every sibling workspace folder (a folder beside this engine's
+     * own workspace folder that has a lists folder of the same name), this engine's own first. The folders are listed on every ask, so a list
+     * removed since the last ask is not among them; each list's text is read through the cache. None when there is no lists folder to start from.
+     */
+    public List<WindowList> windowLists() {
+        Path own = ownWorkspaceFolder().orElse(null);
+        if (own == null) {
+            return List.of();
+        }
+        List<Path> workspaceFolders = new ArrayList<>();
+        workspaceFolders.add(own);
+        Path beside = own.getParent();
+        if (beside != null) {
+            try (DirectoryStream<Path> siblings = Files.newDirectoryStream(beside)) {
+                List<Path> found = new ArrayList<>();
+                for (Path sibling : siblings) {
+                    if (Files.isDirectory(sibling) && !PlaceNames.normalise(sibling).equals(own)) {
+                        found.add(PlaceNames.normalise(sibling));
+                    }
+                }
+                found.sort(null);
+                workspaceFolders.addAll(found);
+            } catch (IOException | RuntimeException unreadable) {
+                // a folder that cannot be listed has no sibling workspace folders to read
+            }
+        }
+        Path listsName = editorLists.getFileName();
+        List<WindowList> windows = new ArrayList<>();
+        for (Path workspaceFolder : workspaceFolders) {
+            Path lists = workspaceFolder.equals(own) ? editorLists : workspaceFolder.resolve(listsName);
+            try (DirectoryStream<Path> files = Files.newDirectoryStream(lists, "*.txt")) {
+                List<Path> sorted = new ArrayList<>();
+                files.forEach(sorted::add);
+                sorted.sort(null);
+                for (Path list : sorted) {
+                    String name = list.getFileName().toString();
+                    windows.add(new WindowList(name.substring(0, name.length() - ".txt".length()), workspaceFolder, read(list, AccessFolders::foldersOfLines)));
+                }
+            } catch (IOException | RuntimeException unreadable) {
+                // a workspace folder with no lists folder has no windows
+            }
+        }
+        return windows;
+    }
+
+    /** This engine's own workspace folder: the folder that holds its lists folder; none when it has no lists folder. */
+    public java.util.Optional<Path> ownWorkspaceFolder() {
+        return editorLists == null || editorLists.toAbsolutePath().getParent() == null
+            ? java.util.Optional.empty()
+            : java.util.Optional.of(PlaceNames.normalise(editorLists.toAbsolutePath().getParent()));
+    }
+
+    /** The Java project folders the engine of a workspace folder publishes, the lines of its engine-access.txt read through the cache; none when the file is missing. */
+    public List<Path> publishedBy(Path workspaceFolder) {
+        return read(workspaceFolder.resolve(BrainAccess.ACCESS_FILE_NAME), AccessFolders::foldersOfLines);
     }
 
     /** How a file's text is read into folders; it may fail, and the file then names none. */

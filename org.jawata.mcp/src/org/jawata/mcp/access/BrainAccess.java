@@ -6,13 +6,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -49,8 +53,17 @@ public final class BrainAccess {
     /** The folder of the editor windows' lists; null when there is none. */
     private static volatile Path editorLists;
 
-    /** What the file holds, so it is rewritten only when the folders changed. */
-    private static String written;
+    /** What each file holds, so a file is rewritten only when its folders changed; touched only under the class's monitor. */
+    private static final Map<Path, String> written = new HashMap<>();
+
+    /** The workspace of a chat session the engine declared, or none for one nobody declared; null when the engine registered none. */
+    private static volatile Function<String, Optional<List<Path>>> sessionWorkspaces;
+
+    /** The file written for each chat session a brain was told, by the session's id, so the beat keeps each up to date. */
+    private static final Map<String, Path> sessionFiles = new ConcurrentHashMap<>();
+
+    /** The folder, beside the engine's file, that holds the chat sessions' files. */
+    static final String SESSIONS_FOLDER = "sessions";
 
     private BrainAccess() {
     }
@@ -63,7 +76,10 @@ public final class BrainAccess {
         synchronized (BrainAccess.class) {
             projectFolders = projectFoldersNow;
             editorLists = editorListsFolder;
-            written = null;
+            written.clear();
+            if (projectFoldersNow == null) {
+                sessionFiles.clear();
+            }
             if (keeping != null) {
                 keeping.cancel(false);
                 keeping = null;
@@ -98,6 +114,41 @@ public final class BrainAccess {
         } catch (RuntimeException unreadable) {
             // the next beat reads again; the file keeps the last folders that were read
         }
+        refreshSessionFiles();
+    }
+
+    /**
+     * Rewrites each chat session's file from what the engine answers for that session now, when it changed; a session the engine no longer
+     * answers is no longer kept (its file stays where it is), and a failed answer leaves the file as it is until the next beat.
+     */
+    private static void refreshSessionFiles() {
+        Function<String, Optional<List<Path>>> answering = sessionWorkspaces;
+        if (answering == null) {
+            return;
+        }
+        sessionFiles.forEach((session, file) -> {
+            try {
+                Optional<List<Path>> now = answering.apply(session);
+                if (now.isPresent()) {
+                    write(file, now.get());
+                } else {
+                    sessionFiles.remove(session);
+                }
+            } catch (RuntimeException unreadable) {
+                // the next beat asks again
+            }
+        });
+    }
+
+    /**
+     * Registers how the engine answers the workspace of a chat session, empty for one nobody declared; null withdraws it, which the engine
+     * does when it stops, and the files kept for chat sessions are then no longer kept.
+     */
+    public static void registerSessionWorkspaces(Function<String, Optional<List<Path>>> workspaceOfRoot) {
+        sessionWorkspaces = workspaceOfRoot;
+        if (workspaceOfRoot == null) {
+            sessionFiles.clear();
+        }
     }
 
     /**
@@ -116,9 +167,30 @@ public final class BrainAccess {
      * installed. A reading that fails tells the brain no folder rather than the wrong ones.
      */
     public static Map<String, String> environment() {
+        return environment(null);
+    }
+
+    /**
+     * What a brain below the chat session {@code rootSession} is told. For a chat session the engine declared it is a file of that session's
+     * own workspace and no list of the editor windows, so its guard allows that workspace and no other window's folders; for a null root, or
+     * one nobody declared, it is what {@link #environment()} says.
+     */
+    public static Map<String, String> environment(String rootSession) {
         Map<String, String> told = new LinkedHashMap<>();
         Supplier<List<Path>> reading = projectFolders;
         if (reading == null) {
+            return told;
+        }
+        Optional<List<Path>> own = ownWorkspace(rootSession);
+        if (own.isPresent()) {
+            told.put(FROM_ENGINE, "1");
+            Path file = sessionFile(rootSession);
+            if (file != null && write(file, own.get())) {
+                sessionFiles.put(rootSession, file);
+                told.put(ACCESS_FOLDERS_FILE, file.toString());
+            } else if (!own.get().isEmpty()) {
+                told.put(ACCESS_FOLDERS, String.join(File.pathSeparator, own.get().stream().map(Path::toString).toList()));
+            }
             return told;
         }
         // the brain is the engine's even when it is allowed nothing, so its guard takes no person's fallback (sign-off audit 2026-11-20, note 5)
@@ -147,18 +219,45 @@ public final class BrainAccess {
         return lists == null ? null : lists.resolveSibling(ACCESS_FILE_NAME);
     }
 
+    /** What the engine answers for that chat session, empty for no session, for one nobody declared, and for an answer that fails. */
+    private static Optional<List<Path>> ownWorkspace(String rootSession) {
+        Function<String, Optional<List<Path>>> answering = sessionWorkspaces;
+        if (rootSession == null || answering == null) {
+            return Optional.empty();
+        }
+        try {
+            return answering.apply(rootSession);
+        } catch (RuntimeException unreadable) {
+            return Optional.empty();
+        }
+    }
+
+    /** The file of a chat session, beside the engine's file, named by the session's id cut to letters, digits, dot, dash and underscore. */
+    private static Path sessionFile(String rootSession) {
+        Path engineFile = accessFile();
+        if (engineFile == null) {
+            return null;
+        }
+        String name = rootSession.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (!name.equals(rootSession)) {
+            // two ids that differ only in a cut character must not share a file
+            name = name + "-" + Integer.toHexString(rootSession.hashCode());
+        }
+        return engineFile.resolveSibling(SESSIONS_FOLDER).resolve(name + ".txt");
+    }
+
     /** Writes the folders, one to a line, replacing the file in one step so a reader never sees half of it; false when it cannot be written. */
     private static synchronized boolean write(Path file, List<Path> folders) {
         String text = String.join("\n", folders.stream().map(Path::toString).toList());
-        if (text.equals(written) && Files.exists(file)) {
+        if (text.equals(written.get(file)) && Files.exists(file)) {
             return true;
         }
         try {
             Files.createDirectories(file.getParent());
-            Path partial = file.resolveSibling(ACCESS_FILE_NAME + ".partial");
+            Path partial = file.resolveSibling(file.getFileName() + ".partial");
             Files.writeString(partial, text, StandardCharsets.UTF_8);
             Files.move(partial, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            written = text;
+            written.put(file, text);
             return true;
         } catch (IOException | RuntimeException unwritable) {
             return false;

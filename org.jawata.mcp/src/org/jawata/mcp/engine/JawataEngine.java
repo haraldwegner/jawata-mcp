@@ -39,6 +39,9 @@ public class JawataEngine {
 	private final org.jawata.mcp.learn.PlanLedger planLedger;
 	/** The project record of this engine's workspace: the ledger above is its ledger, and plan_steps enters its plans into it. */
 	private final org.jawata.mcp.learn.ProjectRecord projectRecord;
+
+	/** Finds the window of a chat session over the same access reader the access check uses; none while the engine keeps no access check (no data folder). */
+	private volatile org.jawata.mcp.access.WindowWorkspace windows;
 	private ToolRegistry toolRegistry;
 	private ExperienceStore experienceStore;
 	/**
@@ -588,6 +591,9 @@ public class JawataEngine {
 			// each reading's projects' folders are handed to the brains' file as well, so a brain's guard follows a project loaded or unloaded
 			// while it runs (second audit 2026-11-20, finding 1)
 			org.jawata.mcp.access.AccessFolders onDisk = new org.jawata.mcp.access.AccessFolders(editorLists, org.jawata.mcp.access.BrainAccess::refresh);
+			// 28hb-292 (step E2): a hire of a chat's main is allowed what its chat declared, so the lineage of a caller is the hire registry's
+			this.windows = new org.jawata.mcp.access.WindowWorkspace(onDisk);
+			this.getToolRegistry().sessionFolders().useLineage(org.jawata.mcp.execution.HireRegistry.shared()::rootOf);
 			java.util.function.Function<String, java.util.List<java.nio.file.Path>> workspaceOf = session -> {
 						java.util.List<java.nio.file.Path> loaded = ports.workspace().get().projects().stream().map(project -> project.root()).toList();
 						// Stage 27 (z4): access is the workspace as it stands now, whoever started first: the repositories that enclose the loaded Java
@@ -611,6 +617,10 @@ public class JawataEngine {
 			// same; it reads the windows' folders from their lists, never from a picture taken at its start (second audit 2026-11-20, finding 1)
 			org.jawata.mcp.access.BrainAccess.publish(
 					() -> onDisk.withoutEditorWindows(ports.workspace().get().projects().stream().map(project -> project.root()).toList()), editorLists);
+			// 28hb-292 (step E3a): the brains of a declared chat are told that chat's workspace, which is the one decision workspaceOf makes,
+			// and none for a chat nobody declared, whose brains keep the engine's file and the windows' lists
+			org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(chat -> this.getToolRegistry().sessionFolders().isDeclared(chat)
+					? java.util.Optional.of(workspaceOf.apply(chat)) : java.util.Optional.empty());
 		});
 
 		// A host that serves Java is loading until the Java provider binds; the neutral set is published now, and each language's tools
@@ -650,6 +660,31 @@ public class JawataEngine {
 		return whiteboard;
 	}
 
+	/**
+	 * A chat session declares its editor window (28hb-292, step E2). W is the named window, else the list that holds the working folder; where
+	 * this engine's own workspace folder holds W the chat gets W's folders and this engine's projects, otherwise W's folders and what the
+	 * engine of W's workspace folder publishes and none of this engine's. With no window found, none named and no folder given, nothing is
+	 * declared and the chat keeps the engine's union (his decision 2026-12-16), a declaration made earlier for this session being taken back.
+	 * The decision about what the declared folders allow stays in {@code SessionFolders}.
+	 */
+	private void declareWindowOf(String chatSession, String window, java.nio.file.Path cwd, java.util.List<java.nio.file.Path> extra) {
+		org.jawata.mcp.access.WindowWorkspace reader = this.windows;
+		if (reader == null) {
+			return;
+		}
+		org.jawata.mcp.access.WindowWorkspace.Resolved found = reader.resolve(window, cwd, extra);
+		boolean named = window != null && !window.isBlank();
+		if (found.window().isEmpty() && !named && extra.isEmpty()) {
+			this.getToolRegistry().sessionFolders().forget(chatSession);
+			return;
+		}
+		java.util.List<java.nio.file.Path> folders = new java.util.ArrayList<>(found.folders());
+		folders.addAll(found.published());
+		// the studio names a workspace folder after its workspace (INFERRED from the folder name, step E4), so the last segment says where the Java is
+		java.util.Optional<String> javaWorkspace = found.workspaceFolder().map(java.nio.file.Path::getFileName).map(java.nio.file.Path::toString);
+		this.getToolRegistry().sessionFolders().declare(chatSession, folders, found.held(), javaWorkspace);
+	}
+
 	/** What a face may hold of this engine: the one entry into the tools, its state and settings, and where its MCP face listens. */
 	public EngineApi api() {
 		return new EngineApi() {
@@ -666,6 +701,16 @@ public class JawataEngine {
 			@Override
 			public org.jawata.mcp.learn.ProjectRecord projectRecord() {
 				return JawataEngine.this.projectRecord;
+			}
+
+			@Override
+			public void declareWindow(String chatSession, String window, java.nio.file.Path cwd, java.util.List<java.nio.file.Path> extra) {
+				JawataEngine.this.declareWindowOf(chatSession, window, cwd, extra);
+			}
+
+			@Override
+			public void forgetWindow(String chatSession) {
+				JawataEngine.this.getToolRegistry().sessionFolders().forget(chatSession);
 			}
 
 			@Override
@@ -795,6 +840,7 @@ public class JawataEngine {
 	public void stop() {
 		// a process-wide supplier left behind answers for a workspace that is gone (the stored lesson on JawataEngine#stop)
 		org.jawata.mcp.access.BrainAccess.publish(null, null);
+		org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(null);
 		Thread backfill = getEmbeddingBackfillThread();
 		if (backfill != null) {
 			backfill.interrupt();

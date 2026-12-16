@@ -146,4 +146,9 @@ public interface AgentBrain {
 
     default void autonomyChanged(org.jawata.mcp.execution.Mode mode, String line) {
     }
+
+    /** The slash commands the program of this answerer has of its own, advertised beside the engine's; none by default. */
+    default java.util.List<AdvertisedCommand> ownCommands() {
+        return java.util.List.of();
+    }
 }

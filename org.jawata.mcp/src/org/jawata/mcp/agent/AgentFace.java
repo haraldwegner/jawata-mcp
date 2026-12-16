@@ -234,6 +234,8 @@ public final class AgentFace implements RoutedFace {
         server.offerConsultRule(PrincipalBrain.consultRule(attached));
         // 28i 1.4c-2: the page of the sprints reads the engine's project record through the server's three routes; an API with none gives null
         server.offerProjectRecord(attached::projectRecord);
+        // 28hb-292 (step E2): a chat declares the editor window it was opened from, and the engine allows that window and what its engine publishes
+        server.offerSessionWindows(SessionWindows.over(attached));
         return server;
     }
 

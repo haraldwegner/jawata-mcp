@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -16,8 +17,11 @@ import java.util.function.Function;
 public final class SessionFolders {
 
     /** What a chat session declared when it opened: the folders of its editor window, and whether this engine holds that window's Java. */
-    private record Declared(List<Path> folders, boolean engineHoldsTheWindow) {
+    private record Declared(List<Path> folders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace) {
     }
+
+    /** The name of the workspace that holds the Java of windows that have none; a window it holds has no Java project. */
+    private static final String WORKSPACE_WITHOUT_JAVA = "windows-without-java";
 
     /** The chat sessions that declared their window, by session id. */
     private final Map<String, Declared> chats = new ConcurrentHashMap<>();
@@ -35,7 +39,20 @@ public final class SessionFolders {
      * {@code engineHoldsTheWindow} says whether this engine holds the window's Java, which adds what this engine publishes.
      */
     public void declare(String chatSession, List<Path> windowFolders, boolean engineHoldsTheWindow) {
-        chats.put(chatSession, new Declared(List.copyOf(windowFolders), engineHoldsTheWindow));
+        declare(chatSession, windowFolders, engineHoldsTheWindow, Optional.empty());
+    }
+
+    /**
+     * The same, and {@code javaWorkspace} names the workspace that holds the window's Java where this engine does not (empty: none is
+     * known), so that a Java tool asked by this chat can say where the Java is.
+     */
+    public void declare(String chatSession, List<Path> windowFolders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace) {
+        chats.put(chatSession, new Declared(List.copyOf(windowFolders), engineHoldsTheWindow, javaWorkspace));
+    }
+
+    /** Whether that exact chat session declared its window and has not been forgotten since. */
+    public boolean isDeclared(String chatSession) {
+        return chatSession != null && chats.containsKey(chatSession);
     }
 
     /** The chat session closed: its agents go back to the engine's union. */
@@ -67,5 +84,21 @@ public final class SessionFolders {
         configuredProjects.forEach(project -> workspace.add(PlaceNames.normalise(project)));
         editorFolders.forEach(folder -> workspace.add(PlaceNames.normalise(folder)));
         return List.copyOf(workspace);
+    }
+
+    /**
+     * The sentence a Java tool answers instead of its answer, when {@code session} traces back to a declared chat whose window's Java this
+     * engine does not hold: the workspace that holds it, or that the window has no Java project. Empty for a session that is no declared
+     * chat's, and for a chat this engine holds, which keep their answers.
+     */
+    public Optional<String> javaRefusal(String session) {
+        Declared chat = chats.get(lineage.apply(session));
+        if (chat == null || chat.engineHoldsTheWindow()) {
+            return Optional.empty();
+        }
+        return Optional.of(chat.javaWorkspace()
+            .filter(name -> !name.isBlank() && !WORKSPACE_WITHOUT_JAVA.equals(name))
+            .map(name -> "This window's Java is held by workspace " + name + ".")
+            .orElse("This window has no Java project."));
     }
 }

@@ -805,7 +805,7 @@ public final class HiredRun {
         List<TestFirst.Run> testRuns = new ArrayList<>();
         Path folder = base.workingDirectory();
         HiredBrain.Outcome outcome = acp.isEmpty()
-            ? HiredBrain.hire(host, dialect, base, brief, tools, ceilings)
+            ? HiredBrain.hire(host, dialect, base, brief, tools, ceilings, plan.value())
             : lead
                 ? AcpBrainSession.runAsLead(host, acp.get(), base, brief, self == null ? null : self.forSession(plan.value()), tools,
                     resume, ceilings, null, live, update -> { }, HireRegistry.shared().inboxFor(plan.value()), plan.value(), model,

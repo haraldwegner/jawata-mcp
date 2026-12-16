@@ -52,4 +52,21 @@ public interface EngineApi {
     default org.jawata.mcp.learn.ProjectRecord projectRecord() {
         return null;
     }
+
+    /**
+     * A chat session opened and declares its editor window (ledger row 28hb-292, step E2): the engine reads the window's folders and what
+     * the engine of the window's workspace folder publishes from the disk, and allows that workspace to the chat and every agent below it.
+     * The default does nothing, as a stand-in in a test has no access check.
+     *
+     * @param chatSession the ACP session id of the chat
+     * @param window      the window's name when the declaration named one, else null
+     * @param cwd         the folder the chat works in, or null
+     * @param extra       further folders the declaration named
+     */
+    default void declareWindow(String chatSession, String window, java.nio.file.Path cwd, java.util.List<java.nio.file.Path> extra) {
+    }
+
+    /** The chat session is gone: whatever it declared is taken back, and its agents are on the engine's union again. The default does nothing. */
+    default void forgetWindow(String chatSession) {
+    }
 }

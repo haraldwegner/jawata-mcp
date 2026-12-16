@@ -296,4 +296,22 @@ class AcpAdapterTest {
             assertFalse(source.contains(adapter), "AcpBrainSession.java names the adapter class " + adapter + ", it may name only AcpAdapter");
         }
     }
+
+    @Test
+    @DisplayName("Claude's adapter carries exactly one command of its own, compact, with a description (row 28hb-286)")
+    void claudesAdapterCarriesTheCompactCommand() {
+        List<AdapterCommand> commands = adapterOf("claude-code").ownCommands();
+        assertEquals(1, commands.size(), "Claude's adapter carries " + commands);
+        assertEquals("compact", commands.get(0).name());
+        assertFalse(commands.get(0).description().isBlank(), "compact has no description");
+    }
+
+    @Test
+    @DisplayName("the adapters of Cursor, Codex, Copilot and Antigravity carry no command of their own, and so does the neutral one (row 28hb-286)")
+    void theOtherAdaptersCarryNoCommandOfTheirOwn() {
+        for (String brain : List.of("cursor", "codex", "copilot", "antigravity")) {
+            assertTrue(adapterOf(brain).ownCommands().isEmpty(), brain + " carries " + adapterOf(brain).ownCommands());
+        }
+        assertTrue(AcpAdapter.NEUTRAL.ownCommands().isEmpty());
+    }
 }

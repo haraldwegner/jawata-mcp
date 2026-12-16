@@ -1,5 +1,6 @@
 package org.jawata.mcp.execution;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -1022,6 +1023,102 @@ class AcpBrainSessionTest {
             assertFalse(untold.containsKey("JAWATA_ACCESS_FROM_ENGINE"), "CONTROL: with no access published the brain was marked as the engine's");
         } finally {
             org.jawata.mcp.access.BrainAccess.publish(null, null);
+        }
+    }
+
+    /**
+     * Declares {@code chat} with {@code window} as its folders on a SessionFolders, and registers with BrainAccess what the engine answers for
+     * it: that chat's workspace, which is {@code SessionFolders#workspaceOf}, and none for a chat nobody declared. The engine publishes
+     * {@code trading} and {@code otherWindow} is another window's folder, neither of which the chat's workspace may hold.
+     */
+    private org.jawata.mcp.access.SessionFolders declareChat(String chat, Path window, Path trading, Path otherWindow) throws IOException {
+        org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
+        folders.declare(chat, List.of(Files.createDirectories(window)), false);
+        org.jawata.mcp.access.BrainAccess.publish(() -> List.of(trading), dir.resolve("editor-folders"));
+        org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(root -> folders.isDeclared(root)
+            ? Optional.of(folders.workspaceOf(root, List.of(trading), List.of(), List.of(otherWindow))) : Optional.empty());
+        return folders;
+    }
+
+    private static void withdrawTheChats() {
+        org.jawata.mcp.access.BrainAccess.publish(null, null);
+        org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(null);
+    }
+
+    private SelfEndpoint endpointOf(String key) {
+        return new SelfEndpoint("http://127.0.0.1:41234/mcp", "secret-key").forSession(key);
+    }
+
+    private String told(String variable, SelfEndpoint mcp) throws Exception {
+        return hire("ENVOF:" + variable, List.of(), Optional.empty(), HiredBrain.Ceilings.of(Duration.ofSeconds(60)), mcp).text();
+    }
+
+    @Test
+    @DisplayName("28hb-292 (E3b): the brain of a hire of a hire under a declared chat is told a file holding exactly that chat's workspace, and no list of the windows' folders")
+    void aHireOfAHireUnderADeclaredChatIsToldTheChatsWorkspaceAlone() throws Exception {
+        String chat = "e3b-chat-1";
+        String lead = "e3b-lead-1";
+        String worker = "e3b-worker-1";
+        // the engine's own environment can name the windows' lists, and a child process inherits it: the stand-in program starts with one
+        Map<String, String> inherited = new java.util.LinkedHashMap<>(agent.environment());
+        inherited.put("JAWATA_EDITOR_FOLDERS_DIR", "/inherited/windows-lists");
+        agent = new AcpBrainSession.Program(agent.command(), inherited);
+        try {
+            org.jawata.mcp.access.SessionFolders folders = declareChat(chat, dir.resolve("window"), dir.resolve("Projects"), dir.resolve("other-window"));
+            HireRegistry.shared().speaksFor(lead, chat);
+            HireRegistry.shared().speaksFor(worker, lead);
+
+            String file = told("JAWATA_ACCESS_FOLDERS_FILE", endpointOf(worker));
+            String lists = told("JAWATA_EDITOR_FOLDERS_DIR", endpointOf(worker));
+
+            String workspace = String.join("\n", folders.workspaceOf(chat, List.of(), List.of(), List.of()).stream().map(Path::toString).toList());
+            assertAll(
+                () -> assertEquals(dir.resolve("sessions").resolve(chat + ".txt").toString(), file, "THE CLAIM: the brain is not told its chat's own file"),
+                () -> assertEquals(workspace, Files.readString(Path.of(file)), "the file does not hold exactly the chat's workspace"),
+                () -> assertTrue(lists.isEmpty() || lists.equals("unset"), "the brain of a declared chat still has the folder of every window's lists: " + lists));
+        } finally {
+            withdrawTheChats();
+        }
+    }
+
+    @Test
+    @DisplayName("28hb-292 (E3b), the timing case: a lead's own brain is started before the engine links the key it presents to the lead, and is told its chat's file all the same")
+    void aLeadsBrainIsToldItsChatsFileBeforeItsKeyIsLinked() throws Exception {
+        String chat = "e3b-chat-2";
+        String leadId = "e3b-lead-2";
+        String unlinkedKey = "e3b-key-2";
+        try {
+            declareChat(chat, dir.resolve("window"), dir.resolve("Projects"), dir.resolve("other-window"));
+            HireRegistry.shared().speaksFor(leadId, chat);
+            HiredBrain.Ceilings ceilings = HiredBrain.Ceilings.of(Duration.ofSeconds(60));
+
+            String file = AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "ENVOF:JAWATA_ACCESS_FOLDERS_FILE", endpointOf(unlinkedKey), List.of(),
+                Optional.empty(), ceilings, null, null, update -> { }, HireRegistry.shared().inboxFor(leadId), leadId, null, text -> Optional.empty(), null).text();
+
+            assertEquals(dir.resolve("sessions").resolve(chat + ".txt").toString(), file,
+                "THE CLAIM: the lead's brain was started before its key was linked, and was told the engine's file and not its chat's");
+        } finally {
+            withdrawTheChats();
+        }
+    }
+
+    @Test
+    @DisplayName("28hb-292 (E3b), the control: a hire under no declared chat, and one with no endpoint at all, are told what every brain was told before")
+    void aHireUnderNoDeclaredChatIsToldTheEnginesFileAndTheWindowsLists() throws Exception {
+        try {
+            declareChat("e3b-chat-3", dir.resolve("window"), dir.resolve("Projects"), dir.resolve("other-window"));
+            HireRegistry.shared().speaksFor("e3b-worker-3", "e3b-some-other-chat");
+
+            String unlinked = told("JAWATA_ACCESS_FOLDERS_FILE", endpointOf("e3b-worker-3"));
+            String none = told("JAWATA_ACCESS_FOLDERS_FILE", null);
+            String lists = told("JAWATA_EDITOR_FOLDERS_DIR", endpointOf("e3b-worker-3"));
+
+            assertAll(
+                () -> assertEquals(dir.resolve("engine-access.txt").toString(), unlinked, "CONTROL: a hire under no declared chat is not told the engine's file"),
+                () -> assertEquals(dir.resolve("engine-access.txt").toString(), none, "CONTROL: a hire with no endpoint is not told the engine's file"),
+                () -> assertEquals(dir.resolve("editor-folders").toString(), lists, "CONTROL: a hire under no declared chat is not told the windows' lists"));
+        } finally {
+            withdrawTheChats();
         }
     }
 
