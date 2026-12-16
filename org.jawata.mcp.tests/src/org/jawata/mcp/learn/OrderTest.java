@@ -46,12 +46,20 @@ class OrderTest {
     }
 
     @Test
-    @DisplayName("what is given beside a release order does not stand: the release order's subject, giving and state are taken")
+    @DisplayName("what is given beside a release order does not stand: the release order's subject, giving and state are taken; only when it was handed on is the envelope's own")
     void whatIsGivenBesideAReleaseOrderDoesNotStand() {
-        Order order = new Order("o1", Kind.RELEASE, "another subject", How.TYPED_WORD, Order.State.WAITING, GIVEN.plusSeconds(60), null, GIVEN.plusSeconds(90),
+        Order order = new Order("o1", Kind.RELEASE, "another subject", How.TYPED_WORD, Order.State.WAITING, GIVEN.plusSeconds(60), GIVEN, GIVEN.plusSeconds(90),
             "a reason", OPEN);
+        Order fromThePage = Order.ofRelease("o1", OPEN).awaitingItsHandOn();
 
-        assertEquals(Order.ofRelease("o1", OPEN), order);
+        assertAll(
+            () -> assertEquals(Order.ofRelease("o1", OPEN), order),
+            () -> assertNull(fromThePage.handedAt(), "an order to release from the page is not handed on yet"),
+            () -> assertTrue(fromThePage.needsHandOn()),
+            () -> assertEquals(Order.State.OPEN, fromThePage.state(), "and is open at once all the same"),
+            () -> assertEquals(GIVEN.plusSeconds(5), fromThePage.handedOn(GIVEN.plusSeconds(5)).handedAt()),
+            () -> assertNull(fromThePage.withRelease(OPEN.withGreen("/repos/a", "abc")).handedAt(), "a change of the release order keeps the hand-on as it is"),
+            () -> assertTrue(!Order.ofRelease("o1", OPEN).needsHandOn(), "his typed word is its own hand-on"));
     }
 
     @Test

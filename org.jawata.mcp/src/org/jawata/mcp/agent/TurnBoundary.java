@@ -27,15 +27,27 @@ public final class TurnBoundary {
         /** A step is waiting and the loop may pay for another try: the brain is prompted again with {@link Verdict#text()}. */
         RESUME,
         /** A step is waiting and nobody resumes it: the turn ends and {@link Verdict#text()} tells the person which step and why. */
-        REPORT
+        REPORT,
+        /** One of his orders is handed on (28i R1.1 E6): the brain is prompted again with {@link Verdict#text()}, the order in its own words. */
+        HAND_ON
     }
 
     /**
      * @param kind what to do
-     * @param text the prompt to resume with, or the report to show; empty when the turn is simply forwarded
+     * @param text the prompt to resume with, the order that is handed on, or the report to show; empty when the turn is simply forwarded
      */
     public record Verdict(Kind kind, String text) {
         static final Verdict FORWARD = new Verdict(Kind.FORWARD, "");
+
+        /** Whether the brain is prompted again and the turn goes on: a step is resumed, or one of his orders is handed on. */
+        public boolean goesOn() {
+            return kind == Kind.RESUME || kind == Kind.HAND_ON;
+        }
+
+        /** What the brain is prompted with when the turn goes on: the run's line before a resumed step; for an order, the order's words alone. */
+        public String prompt() {
+            return kind == Kind.HAND_ON ? text : "[jawata] run: resumed\n" + text;
+        }
     }
 
     /** How many times a step is resumed with nothing moving in between before the turn ends and the person is told (28hb-134). */
@@ -108,7 +120,9 @@ public final class TurnBoundary {
         /** A step is open and a hire is working on it: {@link Opening#step()} is that step. */
         WORKING,
         /** The next step is the person's own: {@link Opening#step()} is the step after it. */
-        YOURS
+        YOURS,
+        /** One of his orders is to be handed on (28i R1.1 E6), which comes before any step of the plan; {@link Opening#step()} is null. */
+        ORDER
     }
 
     /**
@@ -124,6 +138,11 @@ public final class TurnBoundary {
      * open), but spending no try and asking nothing of the grant: it is what a turn started by switching autonomy on is told to take.
      */
     public Opening openingOf(PrincipalSession session) {
+        org.jawata.mcp.learn.ProjectRecord held = record == null ? null : record.get();
+        if (held != null && held.orderToHandOn().isPresent()) {
+            // his order comes before the plan's next step; looking hands nothing on
+            return new Opening(Standing.ORDER, null);
+        }
         List<StepLedger.Pending> pending = steps.pending(session).stream().filter(step -> steps.entered(session, step)).toList();
         if (pending.isEmpty()) {
             return new Opening(steps.planKnown(session) ? Standing.NONE_OPEN : Standing.NO_PLAN, null);
@@ -134,6 +153,24 @@ public final class TurnBoundary {
         java.util.Optional<StepLedger.Pending> open = ownHireRuns.test(session) ? java.util.Optional.empty()
             : pending.stream().filter(step -> !step.inFlight()).findFirst();
         return open.map(step -> new Opening(Standing.STEP, step)).orElseGet(() -> new Opening(Standing.WORKING, pending.get(0)));
+    }
+
+    /**
+     * Hands on, in the project record, the oldest of his orders that still needs it, and answers what the chat's agent is told (28i R1.1
+     * E6): the order's number and its own words, and for an order for work the sentence of the session's mode, read now and not kept. An
+     * order to release he gave with "Release…" is told as the release word, as if he had typed it. This is the one place an order is handed
+     * on; {@link #atTurnEnd} calls it when a turn has ended, and the turn the chat starts by itself calls it for an idle chat.
+     *
+     * @return the text for the agent; empty, with nothing changed, when no hand-on is owed or there is no record
+     */
+    public java.util.Optional<String> handOnTheNextOrder(PrincipalSession session) {
+        org.jawata.mcp.learn.ProjectRecord held = record == null ? null : record.get();
+        if (held == null) {
+            return java.util.Optional.empty();
+        }
+        return held.handOnTheNextOrder().map(order -> order.kind() == org.jawata.mcp.learn.Order.Kind.RELEASE
+            ? "[jawata] order " + order.id() + ", given by him with Release… in the Project Manager:\n" + order.words()
+            : "[jawata] order " + order.id() + ", given by him in the Project Manager:\n" + order.words() + "\n" + session.mode().orderLine(order.id()));
     }
 
     /** The step of the person that stands before the plan's next step, when one does. */
@@ -157,6 +194,11 @@ public final class TurnBoundary {
      * manager did not fail (28h-bugfixes 1a, M3). A reached checkpoint alone does not stop it.
      */
     public Verdict atTurnEnd(PrincipalSession session) {
+        // his order comes before the run's own step (28i R1.1 E6): the turn that just ended is followed by the order, in the order's own words
+        java.util.Optional<String> order = handOnTheNextOrder(session);
+        if (order.isPresent()) {
+            return new Verdict(Kind.HAND_ON, order.get());
+        }
         // A step whose hire is running is waiting because someone is working on it, which is the normal state of a lead with hires out (Stage 24,
         // M11): the turn ends and no try is spent. A plan nobody in the session entered holds nothing.
         List<StepLedger.Pending> waiting = steps.pending(session).stream().filter(step -> !step.inFlight())

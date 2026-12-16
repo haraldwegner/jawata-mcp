@@ -294,12 +294,14 @@ public class PlanRecordFile {
             for (Order order : given) {
                 ObjectNode storedOrder = orders.addObject().put("id", order.id()).put("kind", order.kind().name()).put("subject", order.subject())
                     .put("given", order.given().toString()).put("how", order.how().name()).put("state", order.state().name());
+                // when an order was handed to its agent is the envelope's own for every kind; an order to release without it is one he gave
+                // from the page that the engine has not told its agent yet
+                if (order.handedAt() != null) {
+                    storedOrder.put("handedAt", order.handedAt().toString());
+                }
                 ReleaseOrder release = order.release();
                 if (release == null) {
-                    // an order for work: when it was handed on, when it ended and why are its own
-                    if (order.handedAt() != null) {
-                        storedOrder.put("handedAt", order.handedAt().toString());
-                    }
+                    // an order for work: when it ended and why are its own
                     if (order.endedAt() != null) {
                         storedOrder.put("endedAt", order.endedAt().toString());
                     }
@@ -522,8 +524,10 @@ public class PlanRecordFile {
                 List<Order> kept = new ArrayList<>();
                 for (JsonNode stored : root.path("orders")) {
                     JsonNode detail = stored.path("release");
+                    Instant handedAt = stored.path("handedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("handedAt").asText());
                     if (Order.Kind.valueOf(stored.path("kind").asText()) == Order.Kind.RELEASE) {
-                        kept.add(Order.ofRelease(stored.path("id").asText(), new ReleaseOrder(detail.path("sprint").asText(""),
+                        kept.add(new Order(stored.path("id").asText(), Order.Kind.RELEASE, null, null, null, null, handedAt, null, null,
+                            new ReleaseOrder(detail.path("sprint").asText(""),
                             detail.path("stage").asText(""), stored.path("subject").asText(""), Instant.parse(stored.path("given").asText()),
                             ReleaseOrder.How.valueOf(stored.path("how").asText()), ReleaseOrder.State.valueOf(stored.path("state").asText()),
                             detail.path("gateGreenAt").asText(""), textsOf(detail.path("published")), commitsOf(detail.path("gateGreen")),
@@ -533,7 +537,7 @@ public class PlanRecordFile {
                         kept.add(new Order(stored.path("id").asText(), Order.Kind.valueOf(stored.path("kind").asText()), stored.path("subject").asText(""),
                             ReleaseOrder.How.valueOf(stored.path("how").asText()), Order.State.valueOf(stored.path("state").asText()),
                             Instant.parse(stored.path("given").asText()),
-                            stored.path("handedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("handedAt").asText()),
+                            handedAt,
                             stored.path("endedAt").asText("").isEmpty() ? null : Instant.parse(stored.path("endedAt").asText()),
                             stored.path("reason").asText(""), null));
                     }

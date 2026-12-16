@@ -169,15 +169,23 @@ class WorkOrderTest {
     }
 
     @Test
-    @DisplayName("give_order with the kind RELEASE opens his order to release as his typed word does: in work at once, never waiting, never handed on by the hand-on of work")
+    @DisplayName("give_order with the kind RELEASE opens his order to release as his typed word does: open at once and never waiting; the engine's hand-on tells its agent, once")
     void anOrderOfTheKindReleaseIsHisOrderToRelease() {
         ProjectRecord record = ProjectRecord.inMemory();
 
         JsonNode given = record.command(Channel.HOST, "give_order", order("RELEASE", "v4.6.42"));
         JsonNode again = record.command(Channel.HOST, "give_order", order("RELEASE", "v4.6.42"));
         ReleaseOrder release = record.releaseOrder().orElseThrow();
+        Order beforeTheHandOn = record.orders().get(0);
+        Optional<Order> handed = record.handOnTheNextOrder();
+        Optional<Order> handedAgain = record.handOnTheNextOrder();
 
         assertAll(
+            () -> assertTrue(beforeTheHandOn.needsHandOn(), "given from the page, its agent has not been told yet"),
+            () -> assertEquals("o1", handed.orElseThrow().id()),
+            () -> assertNotNull(handed.orElseThrow().handedAt()),
+            () -> assertEquals(Order.State.OPEN, handed.orElseThrow().state(), "the hand-on leaves the order to release open"),
+            () -> assertTrue(handedAgain.isEmpty(), "it is handed on once"),
             () -> assertTrue(given.path("ok").asBoolean(), given.toString()),
             () -> assertEquals(ReleaseOrder.State.OPEN, release.state()),
             () -> assertEquals("v4.6.42", release.releaseStage()),
@@ -185,9 +193,9 @@ class WorkOrderTest {
             () -> assertEquals(1, record.orders().size()),
             () -> assertEquals(Kind.RELEASE, record.orders().get(0).kind()),
             () -> assertEquals(Order.State.OPEN, record.orders().get(0).state()),
-            () -> assertEquals("release order given", record.history().get(record.history().size() - 1).name(), "the entry his typed word leaves"),
-            () -> assertEquals("a release order is already open", again.path("refused").asText()),
-            () -> assertTrue(record.handOnTheNextOrder().isEmpty(), "an order to release does not wait to be handed on"));
+            () -> assertEquals(List.of("release order given", "order handed on"), record.history().stream().map(CommandEntry::name).toList(),
+                "the entry his typed word leaves, then the engine's hand-on"),
+            () -> assertEquals("a release order is already open", again.path("refused").asText()));
     }
 
     @Test

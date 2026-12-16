@@ -8,8 +8,9 @@ import java.time.Instant;
  * the one place that knows a release order's gate, its published repositories and when it lets a run past.
  *
  * <p>
- * Around a release order the envelope holds nothing of its own but the id: what the order is about, how and when it was given and how far
- * it has got are read from the release order whenever an envelope is built, so the two cannot disagree.
+ * Around a release order the envelope holds two things of its own, the id and when the order was handed to its agent: what the order is
+ * about, how and when it was given and how far it has got are read from the release order whenever an envelope is built, so the two cannot
+ * disagree.
  *
  * @param id       the order's name in the record: unique in it and never given twice
  * @param kind     what the order is for
@@ -17,7 +18,9 @@ import java.time.Instant;
  * @param how      how the person gave it
  * @param state    how far it has got
  * @param given    when it was given
- * @param handedAt when it was handed to the agent that works it, which for an order to release is when it was given; null while an order waits
+ * @param handedAt when it was handed to the agent that works it; null while an order for work waits. An order to release he typed is handed
+ *                 on by his own message, when it is given; one he gave from the page is open at once and has no hand-on until the engine
+ *                 told its agent
  * @param endedAt  when it was done or ended; null while it is not, and for an order to release that was ended and not used, whose end the
  *                 record's history holds
  * @param reason   why an order for work ended without being done: he withdrew it, or the engine restarted while it was in work; the empty
@@ -98,7 +101,6 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
             how = release.how();
             state = State.valueOf(release.state().name());
             given = release.given();
-            handedAt = release.given();
             endedAt = release.usedAt();
             reason = "";
         } else if (how == null || state == null || given == null) {
@@ -116,7 +118,31 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
      * @return the order, whose subject, giving and state are those of the release order
      */
     public static Order ofRelease(String id, ReleaseOrder release) {
-        return new Order(id, Kind.RELEASE, null, null, null, null, null, null, null, release);
+        return new Order(id, Kind.RELEASE, null, null, null, null, release == null ? null : release.given(), null, null, release);
+    }
+
+    /**
+     * This order to release as one he gave from the page: it is open at once, as his typed word opens it, and nobody has told the agent
+     * yet, so the engine's hand-on tells it.
+     *
+     * @return the order to release, not yet handed on
+     * @throws IllegalStateException when this is no order to release
+     */
+    public Order awaitingItsHandOn() {
+        if (kind != Kind.RELEASE) {
+            throw new IllegalStateException("order " + id + " is no order to release");
+        }
+        return new Order(id, kind, null, null, null, null, null, null, null, release);
+    }
+
+    /**
+     * Whether the engine still has to hand this order to an agent: an order for work that waits, or an open order to release he gave from
+     * the page and nobody told the agent about.
+     *
+     * @return true while the hand-on is owed
+     */
+    public boolean needsHandOn() {
+        return state == State.WAITING || (kind == Kind.RELEASE && state == State.OPEN && handedAt == null);
     }
 
     /**
@@ -130,7 +156,7 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
         if (kind != Kind.RELEASE) {
             throw new IllegalStateException("order " + id + " is no order to release");
         }
-        return ofRelease(id, changed);
+        return new Order(id, kind, null, null, null, null, handedAt, null, null, changed);
     }
 
     /**
@@ -188,12 +214,17 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
     }
 
     /**
-     * This order for work, handed to the agent that works it.
+     * This order, handed to the agent that works it: an order for work is then in work; an order to release he gave from the page was open
+     * already and now says when its agent was told.
      *
      * @param at when it was handed on
-     * @return the order in work
+     * @return the order after the hand-on
+     * @throws IllegalStateException for an order to release that was handed on already, by his own message or by an earlier hand-on
      */
     public Order handedOn(Instant at) {
+        if (kind == Kind.RELEASE && handedAt == null) {
+            return new Order(id, kind, null, null, null, null, at, null, null, release);
+        }
         return moved(State.OPEN, at, null, "");
     }
 

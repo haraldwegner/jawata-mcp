@@ -1224,6 +1224,14 @@ public final class AcpServer {
             try {
                 String messageId = "msg_" + UUID.randomUUID();
                 TurnBoundary.Opening opening = boundary.openingOf(session);
+                if (opening.standing() == TurnBoundary.Standing.ORDER) {
+                    // 28i R1.1 E6: his order is handed on here, where the turn is taken, and main is told it in the order's own words
+                    Optional<String> order = boundary.handOnTheNextOrder(session);
+                    if (order.isPresent()) {
+                        conductTurn(JSON.createObjectNode(), session, messageId, "[order: handed on]", order.get(), false);
+                    }
+                    return;
+                }
                 if (opening.standing() == TurnBoundary.Standing.NONE_OPEN) {
                     // the run has no switch to end: the chat is told, nothing is started, and the run stays
                     update(session.id(), messageChunk("agent_message_chunk", "The run is on, but no step is open, so nothing was started.\n\n", messageId));
@@ -1486,9 +1494,10 @@ public final class AcpServer {
                 break;
             }
             TurnBoundary.Verdict verdict = boundary.atTurnEnd(session);
-            if (verdict.kind() == TurnBoundary.Kind.RESUME) {
+            if (verdict.goesOn()) {
+                // a step of the run is resumed, or one of his orders is handed on (28i R1.1 E6): the verdict owns what the brain is told
                 chunks.accept("\n\n" + verdict.text() + "\n\n");
-                text = "[jawata] run: resumed\n" + verdict.text();
+                text = verdict.prompt();
                 continue;
             }
             if (verdict.kind() == TurnBoundary.Kind.REPORT) {
@@ -2051,6 +2060,13 @@ public final class AcpServer {
             tellProjectChanged();
             if (session != null) {
                 // 1.5 C2b: the command starts a turn by itself, as switching autonomy on does; it is the engine's own turn, so it never pauses the run
+                startATurnByItself(session);
+            }
+        }
+        if ("give_order".equals(name) && answer.path("ok").asBoolean()) {
+            // 28i R1.1 E6: an idle chat is handed the order at once; a chat in a turn gets it at that turn's end, and with no chat open it waits
+            PrincipalSession session = sessionOf(params);
+            if (session != null) {
                 startATurnByItself(session);
             }
         }

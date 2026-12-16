@@ -2138,7 +2138,7 @@ public final class ProjectRecord {
                     return Optional.of(plan.phase().isEmpty() ? noPlan + " yet" : noPlan + ": the plan of phase " + plan.phase() + " is not approved");
                 }
                 if (stage.getsRelease()) {
-                    List<ReleaseOrder> bound = releases()
+                    List<ReleaseOrder> bound = givenOrders().stream()
                         .filter(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id())).toList();
                     if (bound.stream().noneMatch(order -> order.letsTheRunPast(run.startedAt()))) {
                         boolean published = bound.stream().anyMatch(order -> order.state() == ReleaseOrder.State.USED);
@@ -2161,7 +2161,7 @@ public final class ProjectRecord {
      * @return whether an open or used order is bound to the stage
      */
     synchronized boolean released(String sprint, String stage) {
-        return releases().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage)
+        return givenOrders().stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage)
             && order.state() != org.jawata.mcp.learn.ReleaseOrder.State.ENDED);
     }
 
@@ -2316,9 +2316,12 @@ public final class ProjectRecord {
         return true;
     }
 
-    /** The orders to release that were given, oldest first, each bound to the sprint and stage whose barrier it lifts (or to none). */
+    /**
+     * The orders to release that were given, oldest first, each bound to the sprint and stage whose barrier it lifts (or to none): the
+     * release orders inside the one list of orders. The run's barrier and the check whether a stage is released read them here.
+     */
     public synchronized java.util.List<org.jawata.mcp.learn.ReleaseOrder> givenOrders() {
-        return releases().toList();
+        return orders.stream().filter(order -> order.kind() == Order.Kind.RELEASE).map(Order::release).toList();
     }
 
     /**
@@ -2372,7 +2375,14 @@ public final class ProjectRecord {
         }
         String about = subject == null ? "" : subject;
         if (kind.get() == Order.Kind.RELEASE) {
-            return openReleaseOrder(from, about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
+            Answer opened = openReleaseOrder(from, about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
+            if (opened.applied()) {
+                // his typed word reaches main as his own message; an order from the page does not, so the engine's hand-on tells main
+                int given = latestRelease();
+                orders.set(given, orders.get(given).awaitingItsHandOn());
+                save();
+            }
+            return opened;
         }
         if (kind.get() == Order.Kind.PHASES && !sprints.containsKey(about)) {
             return new Answer(false, "no sprint " + about);
@@ -2442,14 +2452,25 @@ public final class ProjectRecord {
     }
 
     /**
-     * Hands the oldest waiting order on: it becomes an order in work, saved, with a history entry {@code order handed on}. The engine calls
-     * this at the one place that decides what an idle chat is told next, and tells the chat's agent the order's {@link Order#words}.
+     * The oldest order the engine still has to hand to an agent ({@link Order#needsHandOn}): an order for work that waits, or an open
+     * order to release he gave from the page. Read-only.
      *
-     * @return the order now in work; empty, with nothing changed, when no order waits
+     * @return that order, or empty when no hand-on is owed
+     */
+    public synchronized Optional<Order> orderToHandOn() {
+        return orders.stream().filter(Order::needsHandOn).findFirst();
+    }
+
+    /**
+     * Hands on the oldest order that still needs it ({@link #orderToHandOn}): an order for work becomes an order in work, an order to
+     * release from the page says when its agent was told; saved, with a history entry {@code order handed on}. The engine calls this at
+     * the one place that decides what an idle chat is told next, and tells the chat's agent the order's {@link Order#words}.
+     *
+     * @return the order after the hand-on; empty, with nothing changed, when no hand-on is owed
      */
     public synchronized Optional<Order> handOnTheNextOrder() {
         for (int at = 0; at < orders.size(); at++) {
-            if (orders.get(at).state() == Order.State.WAITING) {
+            if (orders.get(at).needsHandOn()) {
                 Order handed = orders.get(at).handedOn(clock.instant());
                 orders.set(at, handed);
                 save();
@@ -2474,11 +2495,6 @@ public final class ProjectRecord {
     /** The id the next order gets: no order is ever taken out of the list, so its length names each order once. */
     private String nextOrderId() {
         return "o" + (orders.size() + 1);
-    }
-
-    /** The orders to release among the orders, oldest first. */
-    private java.util.stream.Stream<org.jawata.mcp.learn.ReleaseOrder> releases() {
-        return orders.stream().filter(order -> order.kind() == Order.Kind.RELEASE).map(Order::release);
     }
 
     /** Where the latest order to release stands in the list of orders; -1 before the first one was given. */
