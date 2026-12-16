@@ -2405,12 +2405,14 @@ public final class ProjectRecord {
     }
 
     /**
-     * His command {@code withdraw_order}: ends an order that still waits, with the reason {@link Order#WITHDRAWN}, so that it is never handed
-     * on. An order that is in work is not withdrawn; he stops it in the chat. Only HOST.
+     * His command {@code withdraw_order}: ends an order for work that still waits, with the reason {@link Order#WITHDRAWN}, so that it is
+     * never handed on; and, since checkpoint C-B2-1 (ledger row 28i-R11pm-11), also one that is in work, with the reason
+     * {@link Order#WITHDRAWN_IN_WORK}, so that an order nobody works any more does not hold the next ones back. Only HOST.
      *
      * @param from    the channel the command arrived on
      * @param orderId the id of the order
-     * @return applied; else refused with the reason: another channel than his, no order of that id, or an order that does not wait
+     * @return applied; else refused with the reason: another channel than his, no order of that id, an order that is done or ended, or an
+     *         order to release ({@link Order#notWithdrawable})
      */
     public synchronized Answer withdrawOrder(Channel from, String orderId) {
         String refusal = hisCommandOnly("withdraw_order", from);

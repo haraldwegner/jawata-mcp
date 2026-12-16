@@ -66,6 +66,9 @@ class ProjectToolUnwritableRecordTest {
         ProjectRecord.Answer audit = record.auditHireEnded("hire-1", "spec-auditor", new AuditOrder("28z", Gate.RAW_SPEC, ""), "VERDICT: SIGN-OFF");
         ProjectRecord.Answer typedRelease = record.openReleaseOrder(org.jawata.mcp.agent.Channel.HOST, "v9.9.9",
             org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.parse("2026-12-16T08:00:00Z"));
+        ObjectNode plan = JSON.createObjectNode().put("action", "enter").put("name", "a plan");
+        plan.putArray("steps").addObject().put("title", "the one step").putObject("check").put("tool", "compile_workspace").putObject("arguments");
+        ToolResponse entered = new PlanStepsTool(record).execute(plan);
         ToolResponse status = tool.execute(JSON.createObjectNode().put("action", "status"));
 
         assertAll(
@@ -76,10 +79,42 @@ class ProjectToolUnwritableRecordTest {
             () -> assertFalse(typedRelease.applied(), "his typed release word opened an order on a record that cannot be written"),
             () -> assertTrue(typedRelease.reason().contains("newer jawata"), typedRelease.reason()),
             () -> assertTrue(record.orders().isEmpty(), "an order is in memory"),
+            () -> assertFalse(entered.isSuccess(), "a work plan was entered through plan_steps on a record that cannot be written"),
+            () -> assertTrue(entered.isSuccess() || entered.getError().getMessage().contains("newer jawata"), "plan_steps enter answered without the file's sentence"),
+            () -> assertTrue(record.ledger().view().isEmpty(), "a plan is in the ledger"),
             () -> assertEquals(sprintsBefore, record.sprints().size(), "no sprint was entered in memory"),
             () -> assertTrue(record.sprint("28z").map(sprint -> sprint.phases().isEmpty() && sprint.deliverables().isEmpty() && sprint.audits().isEmpty()
                 && sprint.stage("1.2").isEmpty()).orElse(true), "nothing was entered into the sprint in memory"),
             () -> assertEquals(NEWER, Files.readString(file), "the file is as the newer jawata wrote it"),
             () -> assertTrue(status.isSuccess(), "reading the record is still answered"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("every action of the project tool that is neither one that leaves the record alone nor his command is refused on a record that cannot be written: an action added to the tool and not to its list of changing actions fails here")
+    void everyActionThatChangesTheRecordAsksFirst() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        Files.writeString(file, NEWER);
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        ProjectTool tool = new ProjectTool(() -> null, null, record);
+        java.util.Set<String> leaveTheRecordAlone = java.util.Set.of("list", "add", "remove", "status", "unowned_decisions");
+        java.util.List<String> actions = (java.util.List<String>) ((Map<String, Object>) ((Map<String, Object>) tool.getInputSchema().get("properties")).get("action")).get("enum");
+
+        Map<String, String> notAsked = new LinkedHashMap<>();
+        for (String action : actions) {
+            if (leaveTheRecordAlone.contains(action) || ProjectRecord.HIS_COMMANDS.contains(action)) {
+                continue;
+            }
+            ToolResponse answer = tool.execute(JSON.createObjectNode().put("action", action));
+            String said = answer.isSuccess() ? "(success)" : answer.getError().getMessage();
+            if (!said.contains("newer jawata")) {
+                notAsked.put(action, said);
+            }
+        }
+
+        assertAll(
+            () -> assertEquals(Map.of(), notAsked, "these actions change the record and did not ask whether it can be written"),
+            () -> assertTrue(actions.containsAll(leaveTheRecordAlone), "the CONTROL: the actions named as leaving the record alone exist: " + actions),
+            () -> assertTrue(actions.size() > leaveTheRecordAlone.size() + ProjectRecord.HIS_COMMANDS.size(), "the CONTROL: at least one action was tried"));
     }
 }

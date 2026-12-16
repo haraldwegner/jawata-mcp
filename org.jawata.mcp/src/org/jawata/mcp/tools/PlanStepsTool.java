@@ -176,6 +176,12 @@ public final class PlanStepsTool implements Tool {
 
     /** Records a pm's sprint plan in the ledger: the checked steps become the chain its gates walk, the person's steps are kept beside it. */
     private ToolResponse enter(JsonNode arguments) {
+        // 28i-R11pm-6, third audit round: the plans are kept in the record's file. A record whose file a newer jawata wrote takes no plan, and
+        // the agent is told so, never answered a plan id for a plan that is gone at the engine's next start.
+        java.util.Optional<String> unwritable = record.cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return ToolResponse.preconditionNotMet(unwritable.get(), "RECORD_NOT_WRITABLE");
+        }
         String name = arguments.path("name").asText("");
         if (name.isBlank()) {
             return ToolResponse.invalidParameter("name", "enter needs the plan's name, a string that is not blank");
