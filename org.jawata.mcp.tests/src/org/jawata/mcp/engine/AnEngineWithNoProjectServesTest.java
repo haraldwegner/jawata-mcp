@@ -50,7 +50,10 @@ class AnEngineWithNoProjectServesTest {
     void assembleAnEngineWithNoProject() throws Exception {
         host = new FakeHost(scratch.resolve("engine"), Map.of(
             SettingKeys.EXPERIENCE_STORE.name(), "memory",
-            SettingKeys.EMBED_DISABLED.name(), "true"));
+            SettingKeys.EMBED_DISABLED.name(), "true",
+            // no real agent ever starts: a stand-in for main, and a registry that holds no command for claude-code
+            "jawata.agent.brain", "{\"command\":[\"true\"],\"env\":{}}",
+            "jawata.agent.hireBrains", "{\"claude-code\":{\"vendor\":\"anthropic\",\"model\":\"Haiku 5.5\"}}"));
         engine = JawataEngine.assemble(host);
         EngineState.current().booted();
         window = Files.createDirectories(scratch.resolve("window"));
@@ -102,6 +105,34 @@ class AnEngineWithNoProjectServesTest {
             () -> org.junit.jupiter.api.Assertions.assertEquals("This window has no Java project.", java.isSuccess() ? "" : java.getError().getMessage()),
             () -> assertTrue(health.isSuccess(), "health_check was refused: " + health.getError()),
             () -> assertTrue(files.isSuccess(), "files in the window's folder was refused: " + files.getError()));
+    }
+
+    /** The refusals of the Java rule, by the text they carry: the no-Java sentence and the held-elsewhere code. */
+    private static boolean isTheJavaRefusal(ToolResponse response) {
+        if (response.isSuccess()) {
+            return false;
+        }
+        String said = String.valueOf(response.getError().getMessage()) + " " + response.getError().getCode();
+        return said.contains("This window has no Java project.") || said.contains("WINDOW_JAVA_ELSEWHERE");
+    }
+
+    @Test
+    @DisplayName("R2F2: a chat of a window without Java is answered by project(status) and project(order_done) as the Project Manager's record, and is told it has no Java project by project(list)")
+    void aWindowWithoutJavaIsServedTheRecordActionsOfProjectAndNotItsJavaActions() throws Exception {
+        org.jawata.mcp.tools.ToolRegistry registry = engine.getToolRegistry();
+        assertTrue(registry.getTool("project").isPresent(), "this engine holds no project tool, so no project action could be judged");
+        registry.sessionFolders().declare("chat-r2f2", List.of(window), false, java.util.Optional.of("windows-without-java"), "", "");
+        org.jawata.mcp.models.CallerIdentity chat = org.jawata.mcp.models.CallerIdentity.supplied("chat-r2f2");
+
+        ToolResponse status = registry.callTool("project", JSON.createObjectNode().put("action", "status"), chat);
+        ToolResponse list = registry.callTool("project", JSON.createObjectNode().put("action", "list"), chat);
+        ToolResponse orderDone = registry.callTool("project", JSON.createObjectNode().put("action", "order_done"), chat);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertFalse(isTheJavaRefusal(status), "project(status), a record action, was refused by the Java rule: " + status.getError()),
+            () -> assertFalse(list.isSuccess(), "project(list) was answered for a window without Java"),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("This window has no Java project.", list.isSuccess() ? "" : list.getError().getMessage()),
+            () -> assertFalse(isTheJavaRefusal(orderDone), "project(order_done), a record action, was refused by the Java rule: " + orderDone.getError()));
     }
 
     @Test
