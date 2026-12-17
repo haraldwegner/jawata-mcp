@@ -696,7 +696,10 @@ public class JawataEngine {
 		java.util.List<java.nio.file.Path> folders = new java.util.ArrayList<>(found.folders());
 		folders.addAll(found.published());
 		// the studio names a workspace folder after its workspace (INFERRED from the folder name, step E4), so the last segment says where the Java is
-		java.util.Optional<String> javaWorkspace = found.workspaceFolder().map(java.nio.file.Path::getFileName).map(java.nio.file.Path::toString);
+		// The folder reached us in the form access compares places in, which is lower case where the file system ignores case (Windows, macOS): the name is
+		// read from the place as the file system spells it, or workspace B would be named b in the door and in the refusal (CI run 50101437714, Windows)
+		java.util.Optional<String> javaWorkspace = found.workspaceFolder().map(org.jawata.mcp.access.PlaceNames::realOf)
+			.map(java.nio.file.Path::getFileName).map(java.nio.file.Path::toString);
 		String windowName = found.window().orElse(named ? window.strip() : "");
 		// L4: with no list for the window, a chat that names folders a project loaded in this engine lies inside (or is) is held by this engine
 		boolean held = found.held() || (found.window().isEmpty() && aLoadedProjectLiesInside(extra));
