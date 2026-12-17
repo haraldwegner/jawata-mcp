@@ -42,6 +42,8 @@ public class JawataEngine {
 
 	/** Finds the window of a chat session over the same access reader the access check uses; none while the engine keeps no access check (no data folder). */
 	private volatile org.jawata.mcp.access.WindowWorkspace windows;
+	/** The roots of the projects loaded in this engine, read at the moment of the ask; set when the tools are registered (L4), none before. */
+	private volatile java.util.function.Supplier<java.util.List<java.nio.file.Path>> loadedProjectRoots = java.util.List::of;
 	private ToolRegistry toolRegistry;
 	private ExperienceStore experienceStore;
 	/**
@@ -565,6 +567,7 @@ public class JawataEngine {
 		};
 		// What the tools that name no language hold of the languages, read at call time from whichever has bound.
 		ProviderPorts ports = ProviderPorts.over(whiteboard, languageContext);
+		this.loadedProjectRoots = () -> ports.workspace().get().projects().stream().map(project -> project.root()).toList();
 		Built neutral = ShippedTools.neutral(new Wiring(this.host().workspace(),
 				() -> ports.workspace().get() != org.jawata.spi.lang.LoadedWorkspace.NONE, () -> this.getToolRegistry().getToolCount(),
 				() -> EngineState.current().loading(), () -> EngineState.current().loadingError(),
@@ -695,7 +698,19 @@ public class JawataEngine {
 		// the studio names a workspace folder after its workspace (INFERRED from the folder name, step E4), so the last segment says where the Java is
 		java.util.Optional<String> javaWorkspace = found.workspaceFolder().map(java.nio.file.Path::getFileName).map(java.nio.file.Path::toString);
 		String windowName = found.window().orElse(named ? window.strip() : "");
-		this.getToolRegistry().sessionFolders().declare(chatSession, folders, found.held(), javaWorkspace, windowName, cwd == null ? "" : cwd.toString());
+		// L4: with no list for the window, a chat that names folders a project loaded in this engine lies inside (or is) is held by this engine
+		boolean held = found.held() || (found.window().isEmpty() && aLoadedProjectLiesInside(extra));
+		this.getToolRegistry().sessionFolders().declare(chatSession, folders, held, javaWorkspace, windowName, cwd == null ? "" : cwd.toString());
+	}
+
+	/** Whether the root of a project loaded in this engine is one of {@code folders} or lies inside one; false for no folder. */
+	private boolean aLoadedProjectLiesInside(java.util.List<java.nio.file.Path> folders) {
+		if (folders.isEmpty()) {
+			return false;
+		}
+		java.util.List<java.nio.file.Path> places = folders.stream().map(org.jawata.mcp.access.PlaceNames::realOf).toList();
+		return this.loadedProjectRoots.get().stream().map(org.jawata.mcp.access.PlaceNames::realOf)
+				.anyMatch(root -> places.stream().anyMatch(root::startsWith));
 	}
 
 	/**
