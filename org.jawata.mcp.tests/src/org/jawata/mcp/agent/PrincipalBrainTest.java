@@ -623,6 +623,126 @@ class PrincipalBrainTest {
         assertEquals(theHost.chat(), theHost.env("JAWATA_DOOR_CHAT_SESSION"), "the door of the host's chat does not carry its chat: " + theHost.servers());
     }
 
+    /** One connection of a real principal brain (the stand-in program) behind an AcpServer, on which several chats are opened and prompted, as two windows of one editor do. */
+    private final class OneConnection implements AutoCloseable {
+        private final org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
+        private final Map<String, String> javaOfWindow = new java.util.concurrent.ConcurrentHashMap<>();
+        private final List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        private final PrincipalBrain principal;
+        private final AcpServer server;
+        private int ids;
+
+        OneConnection() {
+            java.util.function.Function<String, String> rootOf = org.jawata.mcp.execution.HireRegistry.shared()::rootOf;
+            folders.useLineage(rootOf);
+            Map<String, String> settings = Map.of(org.jawata.mcp.engine.DoorSource.PROGRAM_SETTING, "/opt/door/jawata-forwarder",
+                org.jawata.mcp.engine.DoorSource.ROUTES_SETTING, "/opt/door/routes.json");
+            SelfEndpoint endpoint = new SelfEndpoint("http://127.0.0.1:1/mcp", "key").withDoors(
+                org.jawata.mcp.engine.DoorSource.over(key -> Optional.ofNullable(settings.get(key)), folders, rootOf, () -> THE_HOST_WORKSPACE));
+            principal = new PrincipalBrain(HostProcesses.system(), Optional.of(fake), HireSite.in(dir), endpoint, List.of("inspect"),
+                new Hirer(SeatTree.standard(), Map.of(), java.util.Set.of()), HiredBrain.Ceilings.of(Duration.ofSeconds(60)));
+            server = new AcpServer(principal, () -> List.of(), message -> said.add(json.valueToTree(message)));
+            server.offerSessionWindows(new SessionWindows() {
+                @Override
+                public void declare(String session, String cwd, JsonNode params) {
+                    String window = params.path("_meta").path("jawata/window").asText();
+                    folders.declare(session, List.of(Path.of(cwd)), false, Optional.ofNullable(javaOfWindow.get(window)), window, cwd);
+                }
+
+                @Override
+                public void forget(String session) {
+                    folders.forget(session);
+                }
+            });
+        }
+
+        /** Opens a chat of the window, whose Java the given workspace holds, with a working folder of its own; answers its session id once the brain is up. */
+        String open(String window, String javaWorkspace) throws Exception {
+            javaOfWindow.put(window, javaWorkspace);
+            Path cwd = Files.createDirectories(dir.resolve(window));
+            com.fasterxml.jackson.databind.node.ObjectNode params = json.createObjectNode().put("cwd", cwd.toString());
+            params.putObject("_meta").put("jawata/window", window).putArray("jawata/folders").add(cwd.toString());
+            int id = ++ids;
+            server.receive(org.jawata.mcp.protocol.JsonRpcMessage.request(id, "session/new", params));
+            String chat = said.stream().filter(m -> m.path("id").asInt(-1) == id).findFirst().orElseThrow().path("result").path("sessionId").asText();
+            long deadline = System.currentTimeMillis() + 30_000;
+            while (System.currentTimeMillis() < deadline && said.stream().noneMatch(m -> chat.equals(m.path("params").path("sessionId").asText())
+                    && "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText()))) {
+                Thread.sleep(20);
+            }
+            return chat;
+        }
+
+        /** Sends one prompt to the chat as the person's message, which the server answers when the turn ends; answers the text the brain wrote in that turn. */
+        String prompt(String chat, String text) {
+            int before = said.size();
+            int id = ++ids;
+            com.fasterxml.jackson.databind.node.ObjectNode params = json.createObjectNode().put("sessionId", chat);
+            params.putArray("prompt").addObject().put("type", "text").put("text", text);
+            server.receive(org.jawata.mcp.protocol.JsonRpcMessage.request(id, "session/prompt", params));
+            assertTrue(said.stream().anyMatch(m -> m.path("id").asInt(-1) == id && m.path("result").has("stopReason")), "the prompt was not answered: " + said);
+            StringBuilder written = new StringBuilder();
+            said.stream().skip(before).filter(m -> chat.equals(m.path("params").path("sessionId").asText())
+                && "agent_message_chunk".equals(m.path("params").path("update").path("sessionUpdate").asText()))
+                .forEach(m -> written.append(m.path("params").path("update").path("content").path("text").asText()));
+            return written.toString();
+        }
+
+        /** The door the stand-in was told in the turn of {@code chat}, read from what it answered to SERVERS. */
+        TheDoorOfMain doorOf(String chat, String answered) throws java.io.IOException {
+            assertTrue(answered.contains("[{"), "the stand-in answered no tool servers: " + answered);
+            return new TheDoorOfMain(chat, principal.toolSessionKey().orElseThrow(), json.readTree(answered.substring(answered.indexOf("[{"))));
+        }
+
+        @Override
+        public void close() {
+            server.closed();
+            principal.close();
+        }
+    }
+
+    private void assertTheDoorNames(TheDoorOfMain door, String chat, String window, String javaWorkspace) {
+        assertEquals(chat, door.env("JAWATA_DOOR_CHAT_SESSION"), "the door does not name the chat prompted: " + door.servers());
+        assertEquals(window, door.env("JAWATA_DOOR_WINDOW"), "the door does not name the window of the chat prompted: " + door.servers());
+        assertEquals(dir.resolve(window).toString(), door.env("JAWATA_DOOR_CWD"), "the door does not name the cwd of the chat prompted: " + door.servers());
+        assertEquals(javaWorkspace, door.env("JAWATA_DOOR_JAVA_WORKSPACE"), "the door does not name the Java workspace of the chat prompted: " + door.servers());
+    }
+
+    @Test
+    @DisplayName("B1FIX2: two chats opened on one connection, the first prompt of the connection goes to the second chat: the door the brain works under names the second chat, its window, cwd and Java workspace")
+    void theFirstPromptToASecondChatGetsTheDoorOfThatChat() throws Exception {
+        try (OneConnection connection = new OneConnection()) {
+            connection.open("win-a", "ws-a");
+            String second = connection.open("win-b", "ws-b");
+
+            assertTheDoorNames(connection.doorOf(second, connection.prompt(second, "SERVERS")), second, "win-b", "ws-b");
+        }
+    }
+
+    @Test
+    @DisplayName("B1FIX2: after the second chat's turn, a prompt to the first chat gets the door of the first chat, its window, cwd and Java workspace")
+    void aPromptToTheFirstChatAfterwardsGetsTheDoorOfTheFirstChat() throws Exception {
+        try (OneConnection connection = new OneConnection()) {
+            String first = connection.open("win-a", "ws-a");
+            String second = connection.open("win-b", "ws-b");
+            assertTheDoorNames(connection.doorOf(second, connection.prompt(second, "SERVERS")), second, "win-b", "ws-b");
+
+            assertTheDoorNames(connection.doorOf(first, connection.prompt(first, "DOORNOW")), first, "win-a", "ws-a");
+        }
+    }
+
+    @Test
+    @DisplayName("B1FIX2, control: two prompts to the same single chat do not rebuild the conversation, so what the first was told the second still knows")
+    void twoPromptsToOneChatKeepTheConversation() throws Exception {
+        try (OneConnection connection = new OneConnection()) {
+            String chat = connection.open("win-a", "ws-a");
+            connection.prompt(chat, "REMEMBER:bluebird");
+
+            assertEquals("bluebird", connection.prompt(chat, "RECALL"), "the second prompt of the same chat did not know what the first was told");
+        }
+    }
+
     @Test
     @DisplayName("S10 (F7): the key the principal brain reports for its tool calls is the session id it presents to the resident, and a brain that cannot call the resident reports none")
     void theBrainReportsTheKeyItsCallsCarry() {

@@ -542,6 +542,8 @@ public final class PrincipalBrain implements AgentBrain {
         TreeAttribution census = null;
         String refusal;
         try {
+            // B1FIX2: a prompt for a chat other than the one the open door was built under starts the conversation again, with its door built after the tie
+            closeWhenTheChatMoved();
             AcpBrainSession.Conversation brain = conversation();
             // A model picked while the last turn ran moves the session now, between two turns, when the brain answers at once.
             pendingModel.ifPresent(model -> {
@@ -703,6 +705,9 @@ public final class PrincipalBrain implements AgentBrain {
                 } else {
                     org.jawata.mcp.execution.PrincipalGrant.set(sessionKey, mode);
                 }
+                // B1FIX2: the chat this door is built under, so that a prompt after the tie moved can see it has moved
+                String tiedTo = org.jawata.mcp.execution.HireRegistry.shared().rootOf(sessionKey);
+                doorChat = tiedTo == null || tiedTo.equals(sessionKey) ? null : tiedTo;
                 AcpBrainSession.Conversation started = AcpBrainSession.Conversation.start(host, program.get(), siteWithAutonomyFile(),
                     self == null ? null : self.forSession(sessionKey), consult ? engineTools : org.jawata.mcp.execution.PrincipalGrant.mainTools(on
                         ? hirer.allowlist("main", engineTools) : engineTools, mode), resume, ceilings,
@@ -1013,6 +1018,18 @@ public final class PrincipalBrain implements AgentBrain {
 
     /** Whether the switch moved since the conversation opened, so the next turn reopens it with the other tools (28h-bugfixes 1a M2). */
     private volatile boolean toolsChanged;
+
+    /** The chat the open conversation's door was built under, null when the key had no chat tie yet (B1FIX2); read to see that the tie has moved since. */
+    private String doorChat;
+
+    /** Marks the open conversation to be closed and started again when the key speaks for another chat than its door was built under (B1FIX2); never from prepare or warm, which could cut a running turn. */
+    private void closeWhenTheChatMoved() {
+        synchronized (starting) {
+            if (conversation != null && doorChat != null && !doorChat.equals(org.jawata.mcp.execution.HireRegistry.shared().rootOf(sessionKey))) {
+                toolsChanged = true;
+            }
+        }
+    }
 
     /** The file the brain's process is named in {@link AutonomyFile#VARIABLE}, made when the process is first started. */
     private AutonomyFile autonomyFile;

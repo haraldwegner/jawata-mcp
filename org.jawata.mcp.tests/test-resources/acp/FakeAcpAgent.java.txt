@@ -5,6 +5,7 @@
 //   REMEMBER:<word>  keeps <word> for the session (a file under $FAKE_ACP_STATE)    -> "noted"
 //   RECALL           answers the word kept for the session, or "nothing"
 //   SERVERS          answers the mcpServers it was given for the session
+//   DOORNOW          the same, for a prompt that comes behind a note
 //   TOOL / WRITE     makes a tool call (mcp__jawata__inspect / Edit) and asks permission; answers "permission:<option chosen>"
 //   CALL:<title>     the same for a tool of that name
 //   SPEND            makes five tool calls, each with a usage update that raises the cost
@@ -433,6 +434,9 @@ public class FakeAcpAgent {
             chunk(session, "noted");
         } else if (text.startsWith("RECALL")) {
             chunk(session, Files.exists(memory) ? Files.readString(memory) : "nothing");
+        } else if (text.contains("DOORNOW")) {
+            // B1FIX2: the same answer as SERVERS, for a prompt that reaches the stand-in behind a handover note, where startsWith no longer holds
+            chunk(session, servers.getOrDefault(session, "none"));
         } else if (text.startsWith("SERVERS")) {
             chunk(session, servers.getOrDefault(session, "none"));
         } else if (text.startsWith("TOOL") || text.startsWith("WRITE") || text.startsWith("CALL:")) {
