@@ -218,10 +218,12 @@ class LeadLoopTest {
         java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> asked = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> afterwards = new java.util.concurrent.atomic.AtomicReference<>(java.util.Map.of());
         java.util.concurrent.atomic.AtomicBoolean hireStillOut = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.CountDownLatch askedNow = new java.util.concurrent.CountDownLatch(1);
         Thread asker = new Thread(() -> {
             try {
                 untilWaiting(lead);
                 asked.set(HireRegistry.shared().askTeam("h4-main-a", "main", "what are you doing?", 30_000));
+                askedNow.countDown();
                 Thread.sleep(300);
                 afterwards.set(HireRegistry.shared().factsOf(lead).orElse(java.util.Map.of()));
                 hireStillOut.set(HireRegistry.shared().isRunningPlan("h4-child-a"));
@@ -233,10 +235,11 @@ class LeadLoopTest {
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
-            aHireIsOut(lead, "h4-child-a", "the code is written", 5_000, null);
+            aHireIsOut(lead, "h4-child-a", "the code is written", 5_000, askedNow);
             asker.start();
             outcome = runAsLead("REMEMBER:bluebird", HiredBrain.Ceilings.of(Duration.ofSeconds(60)), lead, watching);
         } finally {
+            askedNow.countDown();
             asker.join(15_000);
             children.get(children.size() - 1).join(10_000);
             leadRun.close();
@@ -404,19 +407,22 @@ class LeadLoopTest {
                 }
             }
         });
+        java.util.concurrent.CountDownLatch askedNow = new java.util.concurrent.CountDownLatch(1);
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
-            aHireIsOut(lead, "h4-child-b", "the code is written", 5_000, null);
+            aHireIsOut(lead, "h4-child-b", "the code is written", 5_000, askedNow);
             looker.start();
             // asked while its first turn streams, from the brain's own text: the lead is inside a turn, and so is its hire
             AcpBrainSession.runAsLead(host, agent, HireSite.in(dir), "STREAM", null, List.of(), Optional.empty(),
                 HiredBrain.Ceilings.of(Duration.ofSeconds(60)), text -> {
                     if (asked.get() == null) {
                         asked.set(HireRegistry.shared().askTeam("h4-main-b", "main", "what are you doing?", 30_000));
+                        askedNow.countDown();
                     }
                 }, null, update -> { }, watching, lead, null, text -> java.util.Optional.empty(), null);
         } finally {
+            askedNow.countDown();
             looking.set(false);
             looker.join(5_000);
             children.get(children.size() - 1).join(10_000);
