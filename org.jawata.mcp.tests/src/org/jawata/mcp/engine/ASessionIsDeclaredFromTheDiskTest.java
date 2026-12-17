@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import org.jawata.mcp.agent.AcpServer;
@@ -22,6 +23,7 @@ import org.jawata.mcp.agent.AgentBrain;
 import org.jawata.mcp.agent.AgentFace;
 import org.jawata.mcp.contract.FakeHost;
 import org.jawata.mcp.execution.HireRegistry;
+import org.jawata.mcp.execution.SelfEndpoint;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.protocol.JsonRpcMessage;
@@ -190,6 +192,28 @@ class ASessionIsDeclaredFromTheDiskTest {
         }
     }
 
+    /**
+     * A stand-in main brain that, when its session is prepared, asks the engine for the door of its own key and records it. The door is
+     * what the main brain's agent is given; the chat it names is the one the registry ties the key to at that time.
+     */
+    private record DoorBrain(String key, Function<String, SelfEndpoint.Door> doors, List<SelfEndpoint.Door> seen) implements AgentBrain {
+        @Override
+        public void answer(String prompt, Consumer<String> chunks) {
+            chunks.accept("ok");
+        }
+
+        @Override
+        public Optional<String> toolSessionKey() {
+            return Optional.of(key);
+        }
+
+        @Override
+        public void prepare(Runnable whenReady) {
+            seen.add(doors.apply(key));
+            whenReady.run();
+        }
+    }
+
     @BeforeEach
     void layOutTwoWorkspaceFoldersAndAssembleTheEngineOfB() throws Exception {
         Path cache = Files.createDirectories(Path.of(System.getProperty("user.home"), ".cache"));
@@ -212,7 +236,9 @@ class ASessionIsDeclaredFromTheDiskTest {
         Files.writeString(data.resolve("access-policy.json"), "{\"allow\":[\"${workspace}\"],\"deny\":[]}");
         FakeHost inner = new FakeHost(Files.createDirectories(root.resolve("host")), Map.of(
             SettingKeys.EXPERIENCE_STORE.name(), "memory",
-            SettingKeys.EMBED_DISABLED.name(), "true"));
+            SettingKeys.EMBED_DISABLED.name(), "true",
+            DoorSource.PROGRAM_SETTING, "/opt/door/jawata-forwarder",
+            DoorSource.ROUTES_SETTING, "/opt/door/routes.json"));
         engine = JawataEngine.assemble(new HostOfB(inner, data, b, bProject));
         EngineState.current().booted();
         face = new AgentFace();
@@ -237,6 +263,12 @@ class ASessionIsDeclaredFromTheDiskTest {
 
     private AcpServer connection(String mainKey) {
         AcpServer server = face.open(new StandIn(mainKey), message -> said.add(JSON.valueToTree(message)), null);
+        opened.add(server);
+        return server;
+    }
+
+    private AcpServer connectionOf(AgentBrain brain) {
+        AcpServer server = face.open(brain, message -> said.add(JSON.valueToTree(message)), null);
         opened.add(server);
         return server;
     }
@@ -444,5 +476,64 @@ class ASessionIsDeclaredFromTheDiskTest {
 
         assertFalse(refused(key, bProject), "B's own project is still refused after the connection closed");
         assertTrue(refused(key, window), "A's window is still allowed after the connection closed");
+    }
+
+    @Test
+    @DisplayName("before any prompt the main brain's door carries the chat it opened: the chat session, the window name and the cwd the chat declared")
+    void theDoorOfMainBeforeAnyPromptCarriesItsChatsWindowAndCwd() throws Exception {
+        String key = newKey();
+        List<SelfEndpoint.Door> seen = new CopyOnWriteArrayList<>();
+        AcpServer server = connectionOf(new DoorBrain(key, engine.doorSource(), seen));
+        String chat = sessionNew(server, params(window, "win-a", List.of(window)));
+
+        assertEquals(1, seen.size(), "the brain was not prepared once for the chat");
+        assertEquals(chat, seen.get(0).chatSession(), "the door of main carries main's own key, not the chat it opened");
+        assertEquals("win-a", seen.get(0).window(), "the door of main names no window of the chat");
+        assertEquals(window.toString(), seen.get(0).cwd(), "the door of main names no cwd of the chat");
+    }
+
+    @Test
+    @DisplayName("the door of main names the Java workspace of its chat's window when another workspace holds it, and none where the host holds it or there is no window")
+    void theDoorOfMainNamesTheJavaWorkspaceOfItsChatOnlyWhenAnotherWorkspaceHoldsIt() throws Exception {
+        String key = newKey();
+        List<SelfEndpoint.Door> seen = new CopyOnWriteArrayList<>();
+        AcpServer server = connectionOf(new DoorBrain(key, engine.doorSource(), seen));
+        sessionNew(server, params(window, "win-a", List.of(window)));
+        sessionNew(server, params(ownWindow, "win-b", List.of(ownWindow)));
+        sessionNew(server, params(noList, null, List.of()));
+
+        assertFalse(seen.get(0).javaWorkspace().isEmpty(), "the window whose Java another workspace holds has no Java workspace in its door");
+        assertEquals("B", seen.get(1).javaWorkspace(), "the window whose Java workspace B holds did not name B in its door");
+        assertEquals("", seen.get(2).javaWorkspace(), "a chat with no window names a Java workspace in its door");
+    }
+
+    @Test
+    @DisplayName("a second chat opened on the same main brain gets its own window in the door built at its session/new, and a prompt in it leaves the tie as it is")
+    void aSecondChatOnTheSameMainBrainGetsItsOwnWindowInItsDoor() throws Exception {
+        String key = newKey();
+        List<SelfEndpoint.Door> seen = new CopyOnWriteArrayList<>();
+        AcpServer server = connectionOf(new DoorBrain(key, engine.doorSource(), seen));
+        sessionNew(server, params(window, "win-a", List.of(window)));
+        String second = sessionNew(server, params(ownWindow, "win-b", List.of(ownWindow)));
+
+        assertEquals(2, seen.size(), "the brain was not prepared once for each chat");
+        assertEquals(second, seen.get(1).chatSession(), "the door built for the second chat does not carry the second chat");
+        assertEquals("win-b", seen.get(1).window(), "the door built for the second chat does not name the second chat's window");
+        prompt(server, second, key);
+        assertEquals(second, HireRegistry.shared().rootOf(key), "a prompt in the second chat changed the tie made at its session/new");
+    }
+
+    @Test
+    @DisplayName("a side session is not tied: the main brain is not prepared for it and the registry keeps no entry for main's key")
+    void aSideSessionIsNotTiedToMainsKey() throws Exception {
+        String key = newKey();
+        List<SelfEndpoint.Door> seen = new CopyOnWriteArrayList<>();
+        AcpServer server = connectionOf(new DoorBrain(key, engine.doorSource(), seen));
+        ObjectNode side = params(window, "win-a", List.of(window));
+        side.with("_meta").put("jawata/side", true);
+        sessionNew(server, side);
+
+        assertTrue(seen.isEmpty(), "a side session prepared the main brain");
+        assertEquals(key, HireRegistry.shared().rootOf(key), "the registry has an entry for main's key after a side session");
     }
 }

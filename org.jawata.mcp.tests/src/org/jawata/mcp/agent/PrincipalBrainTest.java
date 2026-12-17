@@ -533,6 +533,96 @@ class PrincipalBrainTest {
         assertFalse(second.contains(id.group()), "two brains presented the same id: " + second);
     }
 
+    private static final String THE_HOST_WORKSPACE = "host-ws";
+
+    /** What a real principal brain, opened through an AcpServer as the main brain of a chat, was told as its tool servers by its session/new; the door of main. */
+    private record TheDoorOfMain(String chat, String key, com.fasterxml.jackson.databind.JsonNode servers) {
+        String env(String name) {
+            for (JsonNode entry : servers.get(0).path("env")) {
+                if (name.equals(entry.path("name").asText())) {
+                    return entry.path("value").asText();
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Opens one chat on a real PrincipalBrain (the stand-in program) behind an AcpServer, as the engine does: the chat's session/new carries its window,
+     * folders and cwd, the server declares them into a SessionFolders, and the brain's endpoint builds its door from DoorSource over that. It waits until
+     * the brain's own thread has opened the stand-in's session, and answers what the stand-in received. No prompt goes through the server.
+     */
+    private TheDoorOfMain theDoorOfMainForAChatOfWindow(String window, String javaWorkspace) throws Exception {
+        org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
+        java.util.function.Function<String, String> rootOf = org.jawata.mcp.execution.HireRegistry.shared()::rootOf;
+        folders.useLineage(rootOf);
+        Map<String, String> settings = Map.of(org.jawata.mcp.engine.DoorSource.PROGRAM_SETTING, "/opt/door/jawata-forwarder",
+            org.jawata.mcp.engine.DoorSource.ROUTES_SETTING, "/opt/door/routes.json");
+        SelfEndpoint endpoint = new SelfEndpoint("http://127.0.0.1:1/mcp", "key").withDoors(
+            org.jawata.mcp.engine.DoorSource.over(key -> Optional.ofNullable(settings.get(key)), folders, rootOf, () -> THE_HOST_WORKSPACE));
+        PrincipalBrain principal = new PrincipalBrain(HostProcesses.system(), Optional.of(fake), HireSite.in(dir), endpoint, List.of("inspect"),
+            new Hirer(SeatTree.standard(), Map.of(), java.util.Set.of()), HiredBrain.Ceilings.of(Duration.ofSeconds(60)));
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
+        AcpServer server = new AcpServer(principal, () -> List.of(), message -> said.add(json.valueToTree(message)));
+        server.offerSessionWindows(new SessionWindows() {
+            @Override
+            public void declare(String session, String cwd, JsonNode params) {
+                folders.declare(session, List.of(Path.of(cwd)), false, Optional.ofNullable(javaWorkspace),
+                    params.path("_meta").path("jawata/window").asText(), cwd);
+            }
+
+            @Override
+            public void forget(String session) {
+                folders.forget(session);
+            }
+        });
+        try {
+            com.fasterxml.jackson.databind.node.ObjectNode params = json.createObjectNode().put("cwd", dir.toString());
+            params.putObject("_meta").put("jawata/window", window).putArray("jawata/folders").add(dir.toString());
+            server.receive(org.jawata.mcp.protocol.JsonRpcMessage.request(1, "session/new", params));
+            String chat = said.stream().filter(m -> m.path("id").asInt(-1) == 1).findFirst().orElseThrow().path("result").path("sessionId").asText();
+            // the brain's own thread opens the stand-in's session beside the session/new; its update to the host says it is done
+            long deadline = System.currentTimeMillis() + 30_000;
+            while (System.currentTimeMillis() < deadline && said.stream().noneMatch(m -> chat.equals(m.path("params").path("sessionId").asText())
+                    && "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText()))) {
+                Thread.sleep(20);
+            }
+            String echoed = ask(principal, "SERVERS", new ArrayList<>());
+            assertTrue(echoed.contains("[{"), "the stand-in answered no tool servers: " + echoed);
+            return new TheDoorOfMain(chat, principal.toolSessionKey().orElseThrow(), json.readTree(echoed.substring(echoed.indexOf("[{"))));
+        } finally {
+            server.closed();
+            principal.close();
+        }
+    }
+
+    @Test
+    @DisplayName("B1FIX: a real principal brain, opened as the main brain of a chat, is given at its session/new a door that carries the chat it was opened for: the chat's session, window and cwd")
+    void theDoorOfARealMainBrainCarriesItsChatBeforeAnyPrompt() throws Exception {
+        TheDoorOfMain door = theDoorOfMainForAChatOfWindow("win-a", "other-ws");
+
+        assertEquals(1, door.servers().size(), "the brain was not given exactly one tool server: " + door.servers());
+        assertEquals("jawata", door.servers().get(0).path("name").asText(), door.servers().toString());
+        assertEquals("/opt/door/jawata-forwarder", door.servers().get(0).path("command").asText(), door.servers().toString());
+        assertEquals(door.key(), door.env("JAWATA_DOOR_SESSION"), "the door does not carry the brain's own key: " + door.servers());
+        assertEquals(door.chat(), door.env("JAWATA_DOOR_CHAT_SESSION"), "the door of main does not carry the chat it was opened for: " + door.servers());
+        assertEquals("win-a", door.env("JAWATA_DOOR_WINDOW"), "the door of main names no window of its chat: " + door.servers());
+        assertEquals(dir.toString(), door.env("JAWATA_DOOR_CWD"), "the door of main names no cwd of its chat: " + door.servers());
+    }
+
+    @Test
+    @DisplayName("B1FIX: the door of a real main brain names the Java workspace of its chat's window when another workspace holds it, and none where the host holds it")
+    void theDoorOfARealMainBrainNamesTheJavaWorkspaceOnlyWhenAnotherHoldsIt() throws Exception {
+        TheDoorOfMain another = theDoorOfMainForAChatOfWindow("win-a", "other-ws");
+        TheDoorOfMain theHost = theDoorOfMainForAChatOfWindow("win-host", THE_HOST_WORKSPACE);
+
+        assertEquals("other-ws", another.env("JAWATA_DOOR_JAVA_WORKSPACE"), "the Java workspace another workspace holds is not in the door: " + another.servers());
+        assertEquals("", theHost.env("JAWATA_DOOR_JAVA_WORKSPACE"), "the host's own Java workspace is named in the door: " + theHost.servers());
+        assertEquals("win-host", theHost.env("JAWATA_DOOR_WINDOW"), "the door of the host's chat names no window: " + theHost.servers());
+        assertEquals(theHost.chat(), theHost.env("JAWATA_DOOR_CHAT_SESSION"), "the door of the host's chat does not carry its chat: " + theHost.servers());
+    }
+
     @Test
     @DisplayName("S10 (F7): the key the principal brain reports for its tool calls is the session id it presents to the resident, and a brain that cannot call the resident reports none")
     void theBrainReportsTheKeyItsCallsCarry() {

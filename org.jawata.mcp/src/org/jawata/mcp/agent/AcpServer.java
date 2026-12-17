@@ -547,6 +547,8 @@ public final class AcpServer {
         result.put("sessionId", session.id());
         if (!session.side()) {
             sessionWindows.declare(session.id(), cwd, params);
+            // B1FIX: the main brain's door is built when the brain is prepared, and reads its chat through this tie, so the tie is made first.
+            brain.toolSessionKey().ifPresent(key -> HireRegistry.shared().speaksFor(key, session.id()));
             result.set("configOptions", configOptions(session));
             brain.workIn(cwd);
             // 28h-bugfixes H14: opening a conversation no longer tells the shared brain its grant; its first turn does (conductTurn), so a
