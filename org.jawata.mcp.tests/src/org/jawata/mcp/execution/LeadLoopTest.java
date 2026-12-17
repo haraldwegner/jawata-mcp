@@ -449,6 +449,7 @@ class LeadLoopTest {
         HireRegistry.Registration leadRun = HireRegistry.shared().begin("pm", "h4 a lead's claim is checked", "", "h4-main-c", Optional.empty());
         java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> afterRed = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicReference<java.util.Map<String, Object>> afterGreen = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.CountDownLatch askedTwice = new java.util.concurrent.CountDownLatch(1);
         Thread asker = new Thread(() -> {
             try {
                 untilWaiting(lead);
@@ -456,6 +457,7 @@ class LeadLoopTest {
                 afterRed.set(HireRegistry.shared().askTeam("h4-main-c", "main", "are the tests green?", 30_000));
                 HireRegistry.shared().noteTestResult(lead, 13, 13, 0);
                 afterGreen.set(HireRegistry.shared().askTeam("h4-main-c", "main", "are the tests green?", 30_000));
+                askedTwice.countDown();
             } catch (InterruptedException ended) {
                 Thread.currentThread().interrupt();
             }
@@ -463,10 +465,11 @@ class LeadLoopTest {
         try {
             HireRegistry.shared().planOpened(lead);
             HireRegistry.Inbox watching = HireRegistry.shared().inboxFor(lead);
-            aHireIsOut(lead, "h4-child-c", "the code is written", 6_000, null);
+            aHireIsOut(lead, "h4-child-c", "the code is written", 6_000, askedTwice);
             asker.start();
             runAsLead("REMEMBER:bluebird", HiredBrain.Ceilings.of(Duration.ofSeconds(60)), lead, watching);
         } finally {
+            askedTwice.countDown();
             asker.join(15_000);
             children.get(children.size() - 1).join(10_000);
             leadRun.close();
