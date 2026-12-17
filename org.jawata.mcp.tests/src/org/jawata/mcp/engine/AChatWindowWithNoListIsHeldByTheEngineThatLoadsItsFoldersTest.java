@@ -357,6 +357,19 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
         return engine.getToolRegistry().sessionFolders().workspaceOf(key, List.of(project), List.of(), List.of());
     }
 
+    /**
+     * Whether the workspace of the chat holds the project. The access check keeps its places in lower case where the file system ignores case (macOS, Windows),
+     * so a place is the project when it is the same file, not when it is the same spelling (CI run 50122442643, macOS).
+     */
+    private boolean workspaceOfTheChatHoldsTheProject(String key) throws IOException {
+        for (Path place : workspaceOfTheChat(key)) {
+            if (Files.exists(place) && Files.isSameFile(place, project)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Test
     @DisplayName("L4 (1): a chat that names a folder a loaded project lies inside, to an engine with no list for its window, is held: its Java tool answers and its workspace holds the project")
     void aChatWhoseFolderHoldsALoadedProjectIsHeldByThisEngine() throws Exception {
@@ -369,7 +382,7 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
 
         assertTrue(java.isSuccess(), "a Java tool refused a chat whose folder holds a project loaded in this engine: "
             + (java.getError() == null ? "" : java.getError().getMessage()));
-        assertTrue(workspaceOfTheChat(key).contains(project), "the chat's workspace does not hold the loaded project's root: " + workspaceOfTheChat(key));
+        assertTrue(workspaceOfTheChatHoldsTheProject(key), "the chat's workspace does not hold the loaded project's root: " + workspaceOfTheChat(key));
     }
 
     @Test
@@ -384,7 +397,7 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
 
         assertFalse(java.isSuccess(), "a Java tool answered a chat whose folders no loaded project of this engine touches");
         assertEquals("This window has no Java project.", java.getError().getMessage());
-        assertFalse(workspaceOfTheChat(key).contains(project), "the chat's workspace holds a project its folders do not touch: " + workspaceOfTheChat(key));
+        assertFalse(workspaceOfTheChatHoldsTheProject(key), "the chat's workspace holds a project its folders do not touch: " + workspaceOfTheChat(key));
     }
 
     @Test
@@ -400,7 +413,7 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
 
         assertFalse(java.isSuccess(), "a Java tool answered a chat that named only a window");
         assertEquals("This window has no Java project.", java.getError().getMessage());
-        assertFalse(workspaceOfTheChat(namedKey).contains(project), "the workspace of a chat that named only a window holds the project");
+        assertFalse(workspaceOfTheChatHoldsTheProject(namedKey),"the workspace of a chat that named only a window holds the project");
 
         // only a working folder that holds the project, no window and no folders: nothing is declared, the chat is not held
         String cwdKey = newKey();
