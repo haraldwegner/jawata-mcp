@@ -70,19 +70,14 @@ public class ProjectTool implements Tool {
         return "project";
     }
 
-    /** The tool as a whole names no language and is not Java: its record actions are the Project Manager's record, which the host holds. */
+    /**
+     * The tool as a whole names no language and is not Java: its record actions are the Project Manager's record, which the host holds. Its
+     * actions {@code list}, {@code add} and {@code remove} concern the workspace's Java projects; the door that routes them by the Java rule
+     * keeps that list itself (the studio forwarder's {@code is_java_project_action}, pinned by its own test), and no engine code reads it.
+     */
     @Override
     public boolean answersAboutJava() {
         return false;
-    }
-
-    /** The actions that are about the Java projects of the workspace; every other action is the project record. */
-    private static final List<String> ABOUT_JAVA = List.of("list", "add", "remove");
-
-    /** Only {@code list}, {@code add} and {@code remove} concern the Java projects of the workspace (28hb-292, R2F2); a call with no action is not Java. */
-    @Override
-    public boolean answersAboutJava(JsonNode arguments) {
-        return arguments != null && arguments.hasNonNull("action") && ABOUT_JAVA.contains(arguments.get("action").asText());
     }
 
     @Override

@@ -222,12 +222,4 @@ public interface Tool {
     default boolean answersAboutJava() {
         return false;
     }
-
-    /**
-     * Whether this call's answer concerns Java code: the question per call, owned by the tool, which knows its own actions. The access choke
-     * asks it, and a tool whose actions differ answers it itself; the default is the answer of the tool as a whole.
-     */
-    default boolean answersAboutJava(com.fasterxml.jackson.databind.JsonNode arguments) {
-        return answersAboutJava();
-    }
 }
