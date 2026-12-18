@@ -568,8 +568,7 @@ class PrincipalBrainTest {
         server.offerSessionWindows(new SessionWindows() {
             @Override
             public void declare(String session, String cwd, JsonNode params) {
-                folders.declare(session, List.of(Path.of(cwd)), false, Optional.ofNullable(javaWorkspace),
-                    params.path("_meta").path("jawata/window").asText(), cwd);
+                folders.declare(session, List.of(Path.of(cwd)), Optional.ofNullable(javaWorkspace), params.path("_meta").path("jawata/window").asText(), cwd);
             }
 
             @Override
@@ -647,7 +646,7 @@ class PrincipalBrainTest {
                 @Override
                 public void declare(String session, String cwd, JsonNode params) {
                     String window = params.path("_meta").path("jawata/window").asText();
-                    folders.declare(session, List.of(Path.of(cwd)), false, Optional.ofNullable(javaOfWindow.get(window)), window, cwd);
+                    folders.declare(session, List.of(Path.of(cwd)), Optional.ofNullable(javaOfWindow.get(window)), window, cwd);
                 }
 
                 @Override

@@ -32,7 +32,7 @@ class AHireGatedOnJavaOnAWindowWithoutJavaTest {
 
     private final AtomicInteger compiled = new AtomicInteger();
 
-    private ToolRegistry registryWithADeclaredChat(boolean held) {
+    private ToolRegistry registryWithADeclaredChat() {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new Tool() {
             @Override public String getName() {
@@ -53,7 +53,7 @@ class AHireGatedOnJavaOnAWindowWithoutJavaTest {
             }
         });
         registry.sessionFolders().useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
-        registry.sessionFolders().declare("chat-1", List.of(Path.of("/tmp")), held, java.util.Optional.of("other-ws"), "", "");
+        registry.sessionFolders().declare("chat-1", List.of(Path.of("/tmp")), java.util.Optional.of("other-ws"), "", "");
         return registry;
     }
 
@@ -64,7 +64,7 @@ class AHireGatedOnJavaOnAWindowWithoutJavaTest {
     @Test
     @DisplayName("28hb-304 (replaces E4): a hire under a chat whose window names a Java workspace elsewhere has its compile gate answered like any other, and the gate's tool runs")
     void theGateOfAHireOfAChatWhoseJavaIsNamedElsewhereIsAnsweredLikeAnyOther() {
-        ToolRegistry registry = registryWithADeclaredChat(false);
+        ToolRegistry registry = registryWithADeclaredChat();
 
         GateOutcome outcome = new ToolGateRunner(registry, java.util.Set::of, () -> "hire-7").run(compileStep());
 
@@ -76,8 +76,8 @@ class AHireGatedOnJavaOnAWindowWithoutJavaTest {
     @Test
     @DisplayName("E4 parity: the gate of a hire under a chat this engine holds, and a gate run for no hire, are answered as before")
     void theGateOfAHireOfAHeldChatAndOfNoHireAnswersAsBefore() {
-        GateOutcome held = new ToolGateRunner(registryWithADeclaredChat(true), java.util.Set::of, () -> "hire-7").run(compileStep());
-        GateOutcome noHire = new ToolGateRunner(registryWithADeclaredChat(false), java.util.Set::of).run(compileStep());
+        GateOutcome held = new ToolGateRunner(registryWithADeclaredChat(), java.util.Set::of, () -> "hire-7").run(compileStep());
+        GateOutcome noHire = new ToolGateRunner(registryWithADeclaredChat(), java.util.Set::of).run(compileStep());
 
         assertAll(
             () -> assertTrue(held.succeeded(), String.valueOf(held.notAnsweredBecause())),

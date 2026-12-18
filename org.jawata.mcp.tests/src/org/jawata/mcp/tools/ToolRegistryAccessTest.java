@@ -294,9 +294,9 @@ class ToolRegistryAccessTest {
     @DisplayName("28hb-304 (replaces the 28hb-292 E4 refusals): a Java tool called by a chat of a window with no Java, or a window whose Java is named elsewhere, is answered like any other tool: no refusal, its body runs")
     void aJavaToolOfAChatWithNoJavaIsAnsweredLikeAnyOtherToolAndRuns() throws Exception {
         ToolRegistry registry = registryWithAJavaTool();
-        registry.sessionFolders().declare("chat-none", List.of(project), false, java.util.Optional.empty(), "", "");
-        registry.sessionFolders().declare("chat-plain", List.of(project), false, java.util.Optional.of("windows-without-java"), "", "");
-        registry.sessionFolders().declare("chat-else", List.of(project), false, java.util.Optional.of("other-ws"), "", "");
+        registry.sessionFolders().declare("chat-none", List.of(project), java.util.Optional.empty(), "", "");
+        registry.sessionFolders().declare("chat-plain", List.of(project), java.util.Optional.of("windows-without-java"), "", "");
+        registry.sessionFolders().declare("chat-else", List.of(project), java.util.Optional.of("other-ws"), "", "");
 
         ToolResponse none = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-none"));
         ToolResponse plain = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-plain"));
@@ -313,7 +313,7 @@ class ToolRegistryAccessTest {
     @DisplayName("E4 parity: a Java tool called by a chat this engine holds, and by a caller that is no declared chat, answers as before")
     void aJavaToolOfAHeldChatAndOfNoChatAnswersAsBefore() throws Exception {
         ToolRegistry registry = registryWithAJavaTool();
-        registry.sessionFolders().declare("chat-held", List.of(project), true, java.util.Optional.empty(), "", "");
+        registry.sessionFolders().declare("chat-held", List.of(project), java.util.Optional.empty(), "", "");
 
         ToolResponse held = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-held"));
         ToolResponse noChat = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("a-persons-client"));
@@ -328,7 +328,7 @@ class ToolRegistryAccessTest {
     @DisplayName("E4: a tool that is not Java (files, health_check) called by a chat whose Java is elsewhere answers as before")
     void aToolThatIsNotJavaIsNeverRefusedForWhereTheJavaIs() throws Exception {
         ToolRegistry registry = registryWithAJavaTool();
-        registry.sessionFolders().declare("chat-1", List.of(project), false, java.util.Optional.of("other-ws"), "", "");
+        registry.sessionFolders().declare("chat-1", List.of(project), java.util.Optional.of("other-ws"), "", "");
 
         ToolResponse response = registry.callTool("read_something", NO_ARGUMENTS, CallerIdentity.supplied("chat-1"));
 

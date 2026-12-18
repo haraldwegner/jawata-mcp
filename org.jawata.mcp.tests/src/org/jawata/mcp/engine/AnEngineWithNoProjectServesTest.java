@@ -92,7 +92,7 @@ class AnEngineWithNoProjectServesTest {
         String javaTool = registry.getTool("search_symbols").isPresent() ? "search_symbols"
             : registry.getToolNames().stream().sorted().filter(name -> registry.getTool(name).orElseThrow().answersAboutJava()).findFirst().orElse("");
         assertFalse(javaTool.isEmpty(), "the engine holds no tool marked as Java, so no Java tool could be refused");
-        registry.sessionFolders().declare("chat-m1", List.of(window), false, java.util.Optional.of("windows-without-java"), "", "");
+        registry.sessionFolders().declare("chat-m1", List.of(window), java.util.Optional.of("windows-without-java"), "", "");
         org.jawata.mcp.models.CallerIdentity chat = org.jawata.mcp.models.CallerIdentity.supplied("chat-m1");
 
         ToolResponse java = registry.callTool(javaTool, JSON.createObjectNode(), chat);
@@ -120,7 +120,7 @@ class AnEngineWithNoProjectServesTest {
     void aWindowWithoutJavaIsServedEveryActionOfTheProjectTool() throws Exception {
         org.jawata.mcp.tools.ToolRegistry registry = engine.getToolRegistry();
         assertTrue(registry.getTool("project").isPresent(), "this engine holds no project tool, so no project action could be judged");
-        registry.sessionFolders().declare("chat-r2f2", List.of(window), false, java.util.Optional.of("windows-without-java"), "", "");
+        registry.sessionFolders().declare("chat-r2f2", List.of(window), java.util.Optional.of("windows-without-java"), "", "");
         org.jawata.mcp.models.CallerIdentity chat = org.jawata.mcp.models.CallerIdentity.supplied("chat-r2f2");
 
         ToolResponse status = registry.callTool("project", JSON.createObjectNode().put("action", "status"), chat);
@@ -136,7 +136,7 @@ class AnEngineWithNoProjectServesTest {
     @Test
     @DisplayName("a chat declared on a project-less engine may write inside its window's folder, and is refused a file outside it")
     void aDeclaredChatWritesItsWindowAndIsRefusedOutside() throws Exception {
-        folders.declare("chat-m1", List.of(window), false, Optional.empty(), "", "");
+        folders.declare("chat-m1", List.of(window), Optional.empty(), "", "");
         AccessCheck check = new AccessCheck(policy,
             session -> folders.workspaceOf(session, List.of(), List.of(), List.of()), home, temp);
         Path outside = Files.createDirectories(scratch.resolve("elsewhere"));

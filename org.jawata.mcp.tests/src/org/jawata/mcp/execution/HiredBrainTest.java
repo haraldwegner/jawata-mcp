@@ -133,7 +133,7 @@ class HiredBrainTest {
         // a shell script is the stand-in brain: it says what it was told and starts no agent
         HostCommand command = script("echo \"file=$JAWATA_ACCESS_FOLDERS_FILE\"\necho \"lists=${JAWATA_EDITOR_FOLDERS_DIR:-unset}\"");
         org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
-        folders.declare("e3b-chat-4", List.of(Files.createDirectories(dir.resolve("window"))), false, Optional.empty(), "", "");
+        folders.declare("e3b-chat-4", List.of(Files.createDirectories(dir.resolve("window"))), Optional.empty(), "", "");
         try {
             org.jawata.mcp.access.BrainAccess.publish(() -> List.of(dir.resolve("Projects")), dir.resolve("editor-folders"));
             org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(root -> folders.isDeclared(root)

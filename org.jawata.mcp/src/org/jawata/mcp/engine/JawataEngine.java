@@ -676,11 +676,11 @@ public class JawataEngine {
 	}
 
 	/**
-	 * A chat session declares its editor window (28hb-292, step E2). W is the named window, else the list that holds the working folder; where
-	 * this engine's own workspace folder holds W the chat gets W's folders and this engine's projects, otherwise W's folders and what the
-	 * engine of W's workspace folder publishes and none of this engine's. With no window found, none named and no folder given, nothing is
-	 * declared and the chat keeps the engine's union (his decision 2026-12-16), a declaration made earlier for this session being taken back.
-	 * The decision about what the declared folders allow stays in {@code SessionFolders}.
+	 * A chat session declares its editor window (28hb-292, step E2). W is the named window, else the list that holds the working folder; the
+	 * chat is declared with W's folders and, where W's list lies in another workspace's folder, with what the engine of that workspace publishes.
+	 * With no window found, none named and no folder given, nothing is declared and the chat keeps the engine's union (his decision
+	 * 2026-12-16), a declaration made earlier for this session being taken back. What the declared folders allow, this engine's own
+	 * workspace included (only where it shares a folder with them, 28hb-304), is decided in {@code SessionFolders}.
 	 */
 	private void declareWindowOf(String chatSession, String window, java.nio.file.Path cwd, java.util.List<java.nio.file.Path> extra) {
 		org.jawata.mcp.access.WindowWorkspace reader = this.windows;
@@ -701,19 +701,7 @@ public class JawataEngine {
 		java.util.Optional<String> javaWorkspace = found.workspaceFolder().map(org.jawata.mcp.access.PlaceNames::realOf)
 			.map(java.nio.file.Path::getFileName).map(java.nio.file.Path::toString);
 		String windowName = found.window().orElse(named ? window.strip() : "");
-		// L4: with no list for the window, a chat that names folders a project loaded in this engine lies inside (or is) is held by this engine
-		boolean held = found.held() || (found.window().isEmpty() && aLoadedProjectLiesInside(extra));
-		this.getToolRegistry().sessionFolders().declare(chatSession, folders, held, javaWorkspace, windowName, cwd == null ? "" : cwd.toString());
-	}
-
-	/** Whether the root of a project loaded in this engine is one of {@code folders} or lies inside one; false for no folder. */
-	private boolean aLoadedProjectLiesInside(java.util.List<java.nio.file.Path> folders) {
-		if (folders.isEmpty()) {
-			return false;
-		}
-		java.util.List<java.nio.file.Path> places = folders.stream().map(org.jawata.mcp.access.PlaceNames::realOf).toList();
-		return this.loadedProjectRoots.get().stream().map(org.jawata.mcp.access.PlaceNames::realOf)
-				.anyMatch(root -> places.stream().anyMatch(root::startsWith));
+		this.getToolRegistry().sessionFolders().declare(chatSession, folders, javaWorkspace, windowName, cwd == null ? "" : cwd.toString());
 	}
 
 	/**

@@ -13,15 +13,15 @@ import java.util.function.Function;
  * The workspace the access policy hands to a session (Sprint 28h, S13, D20, ACL4, replaced by Stage 27 (p) on his rulings 2026-11-18 and
  * 2026-11-20), and by interim cut B1 (28hb-292) made per declared chat: a chat session that declared its window (at session/new or
  * session/load, or by the window a tools/call carries) and every hire below it, found through the lineage, sees that window's folders, and
- * the projects this engine publishes only where this engine holds the window's Java. A session that traces back to no declared chat, such as
+ * this engine's workspace when the window and the workspace share a folder (28hb-304, his rule 2026-12-18). A session that traces back to no declared chat, such as
  * a person's own client, sees the union of the projects the engine loaded and the folders the editor windows hold (a TypeScript or documents
  * folder is not a Java project, and the windows name it). A folder a hire is told
  * to work in is never added, so naming one is never a way to reach a place the workspace does not hold.
  */
 public final class SessionFolders {
 
-    /** What a chat session declared when it opened: the folders of its editor window, and whether this engine holds that window's Java. */
-    private record Declared(List<Path> folders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace, String window, String cwd) {
+    /** What a chat session declared when it opened: the folders of its editor window, the workspace that holds the window's Java, the window's name and the chat's working folder. */
+    private record Declared(List<Path> folders, Optional<String> javaWorkspace, String window, String cwd) {
     }
 
     /** The name of the workspace that holds the Java of windows that have none; a window it holds has no Java project. */
@@ -58,9 +58,8 @@ public final class SessionFolders {
     }
 
     /** The same, and the window's name and the chat's working folder, so that the door of an agent below this chat can say them. */
-    public void declare(String chatSession, List<Path> windowFolders, boolean engineHoldsTheWindow, Optional<String> javaWorkspace,
-            String window, String cwd) {
-        chats.put(chatSession, new Declared(List.copyOf(windowFolders), engineHoldsTheWindow, javaWorkspace,
+    public void declare(String chatSession, List<Path> windowFolders, Optional<String> javaWorkspace, String window, String cwd) {
+        chats.put(chatSession, new Declared(List.copyOf(windowFolders), javaWorkspace,
             window == null ? "" : window, cwd == null ? "" : cwd));
         synchronized (byCall) {
             byCall.remove(chatSession);

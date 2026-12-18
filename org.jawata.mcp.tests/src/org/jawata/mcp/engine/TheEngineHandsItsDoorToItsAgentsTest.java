@@ -55,7 +55,7 @@ class TheEngineHandsItsDoorToItsAgentsTest {
         String chat = "chat-" + UUID.randomUUID();
         String hire = "hire-" + UUID.randomUUID();
         HireRegistry.shared().speaksFor(hire, chat);
-        engine.getToolRegistry().sessionFolders().declare(chat, List.of(), false, Optional.of("java-ws"), "win-a", "/w");
+        engine.getToolRegistry().sessionFolders().declare(chat, List.of(), Optional.of("java-ws"), "win-a", "/w");
         return hire;
     }
 

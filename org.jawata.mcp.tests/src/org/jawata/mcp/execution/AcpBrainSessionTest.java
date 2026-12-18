@@ -348,7 +348,7 @@ class AcpBrainSessionTest {
         java.util.function.Function<String, String> rootOf = session -> session.startsWith("hire-") ? "chat-1" : session;
         folders.useLineage(rootOf);
         if (javaWorkspace != null) {
-            folders.declare("chat-1", List.of(), false, Optional.of(javaWorkspace), "win-a", "/w");
+            folders.declare("chat-1", List.of(), Optional.of(javaWorkspace), "win-a", "/w");
         }
         SelfEndpoint endpoint = new SelfEndpoint("http://127.0.0.1:41234/mcp", "secret-key")
             .withDoors(org.jawata.mcp.engine.DoorSource.over(key -> Optional.ofNullable(settings.get(key)), folders, rootOf, () -> "host-ws"))
@@ -1110,7 +1110,7 @@ class AcpBrainSessionTest {
      */
     private org.jawata.mcp.access.SessionFolders declareChat(String chat, Path window, Path trading, Path otherWindow) throws IOException {
         org.jawata.mcp.access.SessionFolders folders = new org.jawata.mcp.access.SessionFolders();
-        folders.declare(chat, List.of(Files.createDirectories(window)), false, Optional.empty(), "", "");
+        folders.declare(chat, List.of(Files.createDirectories(window)), Optional.empty(), "", "");
         org.jawata.mcp.access.BrainAccess.publish(() -> List.of(trading), dir.resolve("editor-folders"));
         org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(root -> folders.isDeclared(root)
             ? Optional.of(folders.workspaceOf(root, List.of(trading), List.of(), List.of(otherWindow))) : Optional.empty());
