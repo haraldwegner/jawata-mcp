@@ -114,13 +114,16 @@ public final class SessionFolders {
         LinkedHashSet<Path> workspace = new LinkedHashSet<>();
         Declared chat = chats.get(lineage.apply(session));
         if (chat != null) {
-            // 28hb-292 (his words: "jawata gets the union of the vscode workspace and what is published by the jawata engine"): a chat session
-            // that declared its window has that window's folders for itself and for every agent below it, and what this engine publishes only
-            // where this engine holds the window's Java; no other window's folders and no other session's
+            // 28hb-304 (his rule 2026-12-18): a chat session that declared its window has that window's folders, for itself and for every
+            // agent below it, and the workspace of this engine (the loaded and the configured projects) when the two share at least one
+            // folder; a workspace the window shares no folder with gives nothing, whoever holds the window. No tool is held back for a
+            // folder with no Java: a folder with no Java contains no Java.
             chat.folders().forEach(folder -> workspace.add(PlaceNames.normalise(folder)));
-            if (chat.engineHoldsTheWindow()) {
-                loadedProjects.forEach(project -> workspace.add(PlaceNames.normalise(project)));
-                configuredProjects.forEach(project -> workspace.add(PlaceNames.normalise(project)));
+            LinkedHashSet<Path> engineWorkspace = new LinkedHashSet<>();
+            loadedProjects.forEach(project -> engineWorkspace.add(PlaceNames.normalise(project)));
+            configuredProjects.forEach(project -> engineWorkspace.add(PlaceNames.normalise(project)));
+            if (sharesAFolder(workspace, engineWorkspace)) {
+                workspace.addAll(engineWorkspace);
             }
             return List.copyOf(workspace);
         }
@@ -130,20 +133,9 @@ public final class SessionFolders {
         return List.copyOf(workspace);
     }
 
-    /**
-     * The sentence a Java tool answers instead of its answer, when {@code session} traces back to a declared chat whose window's Java this
-     * engine does not hold: the workspace that holds it, or that the window has no Java project. Empty for a session that is no declared
-     * chat's, and for a chat this engine holds, which keep their answers.
-     */
-    public Optional<String> javaRefusal(String session) {
-        Declared chat = chats.get(lineage.apply(session));
-        if (chat == null || (chat.engineHoldsTheWindow() && !chat.javaWorkspace().filter(WORKSPACE_WITHOUT_JAVA::equals).isPresent())) {
-            return Optional.empty();
-        }
-        return Optional.of(chat.javaWorkspace()
-            .filter(name -> !name.isBlank() && !WORKSPACE_WITHOUT_JAVA.equals(name))
-            .map(name -> "This window's Java is held by workspace " + name + ".")
-            .orElse("This window has no Java project."));
+    /** Whether a folder of the window and a folder of the workspace are one place, or one lies inside the other. */
+    private static boolean sharesAFolder(java.util.Collection<Path> window, java.util.Collection<Path> workspace) {
+        return window.stream().anyMatch(inWindow -> workspace.stream().anyMatch(inWorkspace -> inWindow.startsWith(inWorkspace) || inWorkspace.startsWith(inWindow)));
     }
 
     /**

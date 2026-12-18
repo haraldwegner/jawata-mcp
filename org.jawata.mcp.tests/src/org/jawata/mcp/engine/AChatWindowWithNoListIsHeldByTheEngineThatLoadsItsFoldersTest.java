@@ -386,8 +386,8 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
     }
 
     @Test
-    @DisplayName("L4 (2) control: a chat that names a folder no loaded project touches, with no list, is not held: its Java tool answers that the window has no Java project")
-    void aChatWhoseFolderNoLoadedProjectTouchesIsNotHeld() throws Exception {
+    @DisplayName("28hb-304 (replaces L4 (2)): a chat that names a folder no loaded project touches, with no list, is served its folders and not the project, and its Java tool is not refused")
+    void aChatWhoseFolderNoLoadedProjectTouchesIsServedItsFoldersAndNotTheProject() throws Exception {
         String key = newKey();
         AcpServer server = connection(key);
         String chat = sessionNew(server, params(elsewhere, null, List.of(elsewhere)));
@@ -395,14 +395,14 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
 
         ToolResponse java = javaToolOf(key);
 
-        assertFalse(java.isSuccess(), "a Java tool answered a chat whose folders no loaded project of this engine touches");
-        assertEquals("This window has no Java project.", java.getError().getMessage());
+        assertTrue(java.isSuccess() || !String.valueOf(java.getError().getMessage()).contains("This window has no Java project."),
+            "THE CLAIM: a Java tool was refused a chat whose folders no loaded project of this engine touches");
         assertFalse(workspaceOfTheChatHoldsTheProject(key), "the chat's workspace holds a project its folders do not touch: " + workspaceOfTheChat(key));
     }
 
     @Test
-    @DisplayName("L4 (3) control: a chat that names only a window, or only a working folder, and no folder, with no list, is not held")
-    void aChatThatNamesNoFolderIsNotHeld() throws Exception {
+    @DisplayName("28hb-304 (replaces L4 (3)): a chat that names only a window, or only a working folder, and no folder, with no list, is served no project of this engine, and its Java tool is not refused")
+    void aChatThatNamesNoFolderIsServedNoProjectOfThisEngine() throws Exception {
         // only a window name, no working folder and no folders: declared, not held, told the window has no Java project
         String namedKey = newKey();
         AcpServer namedServer = connection(namedKey);
@@ -411,8 +411,8 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
 
         ToolResponse java = javaToolOf(namedKey);
 
-        assertFalse(java.isSuccess(), "a Java tool answered a chat that named only a window");
-        assertEquals("This window has no Java project.", java.getError().getMessage());
+        assertTrue(java.isSuccess() || !String.valueOf(java.getError().getMessage()).contains("This window has no Java project."),
+            "THE CLAIM: a Java tool was refused a chat that named only a window");
         assertFalse(workspaceOfTheChatHoldsTheProject(namedKey),"the workspace of a chat that named only a window holds the project");
 
         // only a working folder that holds the project, no window and no folders: nothing is declared, the chat is not held

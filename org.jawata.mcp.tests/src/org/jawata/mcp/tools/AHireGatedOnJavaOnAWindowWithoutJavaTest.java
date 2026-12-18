@@ -62,17 +62,15 @@ class AHireGatedOnJavaOnAWindowWithoutJavaTest {
     }
 
     @Test
-    @DisplayName("E4: a hire under a chat whose Java is held by another workspace has its compile gate reported as not answered, with the sentence, and the gate's tool never runs")
-    void theGateOfAHireOfAChatWhoseJavaIsElsewhereDoesNotAnswer() {
+    @DisplayName("28hb-304 (replaces E4): a hire under a chat whose window names a Java workspace elsewhere has its compile gate answered like any other, and the gate's tool runs")
+    void theGateOfAHireOfAChatWhoseJavaIsNamedElsewhereIsAnsweredLikeAnyOther() {
         ToolRegistry registry = registryWithADeclaredChat(false);
 
         GateOutcome outcome = new ToolGateRunner(registry, java.util.Set::of, () -> "hire-7").run(compileStep());
 
         assertAll(
-            () -> assertFalse(outcome.succeeded(), "the gate answered from this engine's projects for a window whose Java is elsewhere"),
-            () -> assertTrue(String.valueOf(outcome.notAnsweredBecause()).contains("This window's Java is held by workspace other-ws."),
-                String.valueOf(outcome.notAnsweredBecause())),
-            () -> assertEquals(0, compiled.get(), "the compile tool must not have run"));
+            () -> assertTrue(outcome.succeeded(), "THE CLAIM: the gate of a hire was refused for a window whose Java is named elsewhere: " + outcome.notAnsweredBecause()),
+            () -> assertEquals(1, compiled.get(), "the compile tool must have run"));
     }
 
     @Test

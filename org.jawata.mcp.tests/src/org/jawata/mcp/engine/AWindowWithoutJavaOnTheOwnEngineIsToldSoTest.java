@@ -257,8 +257,8 @@ class AWindowWithoutJavaOnTheOwnEngineIsToldSoTest {
     }
 
     @Test
-    @DisplayName("R2F3: a chat of a window whose list lies in the own folder windows-without-java is refused Java with the no-Java sentence, and a non-Java tool still answers")
-    void aChatOfAWindowOfTheOwnEngineIsToldItHasNoJava() throws Exception {
+    @DisplayName("28hb-304 (replaces R2F3): a chat of a window whose list lies in the own folder windows-without-java is answered by a Java tool like by any other tool, with no refusal sentence, and a non-Java tool answers too")
+    void aChatOfAWindowOfTheOwnEngineIsAnsweredByItsJavaToolLikeAnyOtherTool() throws Exception {
         String key = newKey();
         AcpServer server = connection(key);
         String chat = sessionNew(server, params(ownWindow, "win-own"));
@@ -287,8 +287,8 @@ class AWindowWithoutJavaOnTheOwnEngineIsToldSoTest {
         ToolResponse java = engine.api().tools().callTool("search_symbols", JSON.createObjectNode().put("query", "*"), CallerIdentity.supplied(key));
         ToolResponse health = engine.api().tools().callTool("health_check", JSON.createObjectNode(), CallerIdentity.supplied(key));
 
-        assertTrue(!java.isSuccess(), "a Java tool answered a chat of a window of the own engine that has no Java");
-        assertEquals("This window has no Java project.", java.getError().getMessage());
+        String said = java.isSuccess() ? "" : String.valueOf(java.getError().getMessage());
+        assertTrue(!said.contains("This window has no Java project."), "THE CLAIM: a Java tool was refused for a chat of a window of the own engine that has no Java: " + said);
         assertTrue(health.isSuccess(), "CONTROL: a tool that is not Java was refused");
     }
 }

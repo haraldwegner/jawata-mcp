@@ -291,35 +291,22 @@ class ToolRegistryAccessTest {
     private static final JsonNode NO_ARGUMENTS = OM.createObjectNode();
 
     @Test
-    @DisplayName("E4: a Java tool called by a chat whose window's Java is held by another workspace answers the held-elsewhere sentence and never runs")
-    void aJavaToolOfAChatWhoseJavaIsElsewhereAnswersWhereItIs() throws Exception {
-        ToolRegistry registry = registryWithAJavaTool();
-        registry.sessionFolders().declare("chat-1", List.of(project), false, java.util.Optional.of("other-ws"), "", "");
-
-        ToolResponse response = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-1"));
-
-        assertAll(
-            () -> assertFalse(response.isSuccess(), "the host's projects were answered to a window whose Java is elsewhere"),
-            () -> assertEquals("This window's Java is held by workspace other-ws.", response.isSuccess() ? "" : response.getError().getMessage()),
-            () -> assertEquals(0, executed.get(), "the tool's body must not run"));
-    }
-
-    @Test
-    @DisplayName("E4: the same, where the window has no Java (no workspace named, or the one for windows without Java), answers the no-Java sentence")
-    void aJavaToolOfAChatWithNoJavaAnswersThatThereIsNone() throws Exception {
+    @DisplayName("28hb-304 (replaces the 28hb-292 E4 refusals): a Java tool called by a chat of a window with no Java, or a window whose Java is named elsewhere, is answered like any other tool: no refusal, its body runs")
+    void aJavaToolOfAChatWithNoJavaIsAnsweredLikeAnyOtherToolAndRuns() throws Exception {
         ToolRegistry registry = registryWithAJavaTool();
         registry.sessionFolders().declare("chat-none", List.of(project), false, java.util.Optional.empty(), "", "");
         registry.sessionFolders().declare("chat-plain", List.of(project), false, java.util.Optional.of("windows-without-java"), "", "");
+        registry.sessionFolders().declare("chat-else", List.of(project), false, java.util.Optional.of("other-ws"), "", "");
 
         ToolResponse none = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-none"));
         ToolResponse plain = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-plain"));
+        ToolResponse elsewhere = registry.callTool("search_symbols", NO_ARGUMENTS, CallerIdentity.supplied("chat-else"));
 
         assertAll(
-            () -> assertFalse(none.isSuccess()),
-            () -> assertEquals("This window has no Java project.", none.isSuccess() ? "" : none.getError().getMessage()),
-            () -> assertFalse(plain.isSuccess()),
-            () -> assertEquals("This window has no Java project.", plain.isSuccess() ? "" : plain.getError().getMessage()),
-            () -> assertEquals(0, executed.get()));
+            () -> assertTrue(none.isSuccess(), "THE CLAIM: a Java tool was refused for a window with no Java"),
+            () -> assertTrue(plain.isSuccess(), "a Java tool was refused for a window of the workspace for windows without Java"),
+            () -> assertTrue(elsewhere.isSuccess(), "a Java tool was refused for a window whose Java is named elsewhere"),
+            () -> assertEquals(3, executed.get(), "every call's body must run"));
     }
 
     @Test

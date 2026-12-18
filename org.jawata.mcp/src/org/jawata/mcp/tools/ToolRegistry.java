@@ -799,16 +799,6 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             }
         }
 
-        // 28hb-292, step E4: a Java tool asked by a chat whose window's Java this engine does not hold answers where that Java is, never
-        // this engine's projects; the decision is the session folders', non-Java tools and callers that are no declared chat pass.
-        if (tool.answersAboutJava(arguments)) {
-            java.util.Optional<String> elsewhere = sessionFolders.javaRefusal(caller.id());
-            if (elsewhere.isPresent()) {
-                return stamped(name, arguments, ToolResponse.error("WINDOW_JAVA_ELSEWHERE", elsewhere.get(),
-                    "Ask the workspace named, or open a window that holds Java."), caller);
-            }
-        }
-
         // v3.3.1 (D2 enforcement): LEVY the justification-cost. If a negative
         // precedent for this (tool, target) was already surfaced in this session,
         // using the tool anyway costs a written reason — refused BEFORE dispatch,

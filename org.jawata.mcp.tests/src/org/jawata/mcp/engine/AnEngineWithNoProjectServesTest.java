@@ -85,8 +85,8 @@ class AnEngineWithNoProjectServesTest {
     }
 
     @Test
-    @DisplayName("E4, M1's missing proof: a chat of a window held by the workspace for windows without Java is told it has no Java project by the engine's own Java tool, while health_check and files still answer")
-    void aChatOfAWindowWithoutJavaIsToldSoAndIsServedTheRest() throws Exception {
+    @DisplayName("28hb-304 (replaces E4, M1's proof): a chat of a window held by the workspace for windows without Java gets from a Java tool what an engine with no project answers, and no refusal; health_check and files answer too")
+    void aChatOfAWindowWithoutJavaIsServedTheRestAndItsJavaToolAnswersAsAnyEngineWithoutAProject() throws Exception {
         // the engine's own tool list decides which Java tool it holds with no project: search_symbols where it is there, else the first marked one
         org.jawata.mcp.tools.ToolRegistry registry = engine.getToolRegistry();
         String javaTool = registry.getTool("search_symbols").isPresent() ? "search_symbols"
@@ -101,8 +101,7 @@ class AnEngineWithNoProjectServesTest {
             .put("path", window.resolve("note.md").toString()).put("content", "x"), chat);
 
         org.junit.jupiter.api.Assertions.assertAll(
-            () -> assertFalse(java.isSuccess(), javaTool + " answered a chat of a window without Java"),
-            () -> org.junit.jupiter.api.Assertions.assertEquals("This window has no Java project.", java.isSuccess() ? "" : java.getError().getMessage()),
+            () -> assertFalse(isTheJavaRefusal(java), "THE CLAIM: " + javaTool + " was refused a chat of a window without Java: " + java.getError()),
             () -> assertTrue(health.isSuccess(), "health_check was refused: " + health.getError()),
             () -> assertTrue(files.isSuccess(), "files in the window's folder was refused: " + files.getError()));
     }
@@ -117,8 +116,8 @@ class AnEngineWithNoProjectServesTest {
     }
 
     @Test
-    @DisplayName("R2F2: a chat of a window without Java is answered by project(status) and project(order_done) as the Project Manager's record, and is told it has no Java project by project(list)")
-    void aWindowWithoutJavaIsServedTheRecordActionsOfProjectAndNotItsJavaActions() throws Exception {
+    @DisplayName("28hb-304 (replaces R2F2): a chat of a window without Java is answered by every action of the project tool, project(list) included, and none is refused by a Java rule")
+    void aWindowWithoutJavaIsServedEveryActionOfTheProjectTool() throws Exception {
         org.jawata.mcp.tools.ToolRegistry registry = engine.getToolRegistry();
         assertTrue(registry.getTool("project").isPresent(), "this engine holds no project tool, so no project action could be judged");
         registry.sessionFolders().declare("chat-r2f2", List.of(window), false, java.util.Optional.of("windows-without-java"), "", "");
@@ -130,8 +129,7 @@ class AnEngineWithNoProjectServesTest {
 
         org.junit.jupiter.api.Assertions.assertAll(
             () -> assertFalse(isTheJavaRefusal(status), "project(status), a record action, was refused by the Java rule: " + status.getError()),
-            () -> assertFalse(list.isSuccess(), "project(list) was answered for a window without Java"),
-            () -> org.junit.jupiter.api.Assertions.assertEquals("This window has no Java project.", list.isSuccess() ? "" : list.getError().getMessage()),
+            () -> assertFalse(isTheJavaRefusal(list), "THE CLAIM: project(list) was refused for a window without Java: " + list.getError()),
             () -> assertFalse(isTheJavaRefusal(orderDone), "project(order_done), a record action, was refused by the Java rule: " + orderDone.getError()));
     }
 

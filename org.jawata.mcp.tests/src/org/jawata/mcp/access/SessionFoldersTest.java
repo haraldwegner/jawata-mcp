@@ -97,11 +97,12 @@ class SessionFoldersTest {
     }
 
     @Test
-    @DisplayName("28hb-292 (E1): where the engine holds the chat's window, what the engine publishes is added, and still no other window's folder")
-    void aDeclaredChatOfAWindowTheEngineHoldsGetsTheUnionOfItsWindowAndWhatTheEnginePublishes() throws IOException {
+    @DisplayName("28hb-304 (replaces the 28hb-292 E1 case): an engine that holds the chat's window gives the workspace only when the window shares a folder with it; a window that shares none gets its own folders alone")
+    void aDeclaredChatOfAWindowTheEngineHoldsButThatSharesNoFolderWithItsWorkspaceGetsTheWindowAlone() throws IOException {
         Path window = declareTheChatWithAWindowOfItsOwn(true);
-        assertEquals(List.of(PlaceNames.normalise(window), PlaceNames.normalise(alpha), PlaceNames.normalise(beta)),
-            folders.workspaceOf("hire-2", List.of(alpha, beta), List.of(), List.of(docs)));
+        assertEquals(List.of(PlaceNames.normalise(window)),
+            folders.workspaceOf("hire-2", List.of(alpha, beta), List.of(), List.of(docs)),
+            "THE CLAIM: holding the window does not give a workspace the window shares no folder with");
     }
 
     @Test
@@ -132,36 +133,32 @@ class SessionFoldersTest {
     }
 
     @Test
+    @DisplayName("28hb-304: a declared chat whose window shares a folder with the engine's workspace gets that workspace, whoever holds the window, and its own non-Java folder too")
+    void aWindowThatSharesAFolderWithTheWorkspaceGetsTheWholeWorkspaceAndItsOwnFolders() throws IOException {
+        Path website = Files.createDirectories(root.resolve("website"));
+        folders.declare("chat-1", List.of(alpha, website), false, Optional.empty(), "", "");
+        assertEquals(List.of(PlaceNames.normalise(alpha), PlaceNames.normalise(website), PlaceNames.normalise(beta)),
+            folders.workspaceOf("chat-1", List.of(alpha, beta), List.of(), List.of(docs)),
+            "THE CLAIM: a window that shares alpha with the workspace is served the workspace (beta) and keeps its own folder (website)");
+    }
+
+    @Test
+    @DisplayName("28hb-304, the control: a declared chat whose window shares no folder with the engine's workspace gets its window's folders and nothing of the workspace, held or not")
+    void aWindowThatSharesNoFolderWithTheWorkspaceGetsNothingOfIt() throws IOException {
+        Path website = Files.createDirectories(root.resolve("website"));
+        folders.declare("chat-held", List.of(website), true, Optional.of("windows-without-java"), "", "");
+        folders.declare("chat-else", List.of(website), false, Optional.empty(), "", "");
+        assertAll(
+            () -> assertEquals(List.of(PlaceNames.normalise(website)), folders.workspaceOf("chat-held", List.of(alpha, beta), List.of(), List.of(docs)),
+                "a chat of a window of its own was given a workspace it shares no folder with"),
+            () -> assertEquals(List.of(PlaceNames.normalise(website)), folders.workspaceOf("chat-else", List.of(alpha, beta), List.of(), List.of(docs))));
+    }
+
+    @Test
     @DisplayName("(p): a folder the projects and the editor both hold is listed once, projects first")
     void eachFolderIsListedOnce() {
         assertEquals(List.of(PlaceNames.normalise(alpha), PlaceNames.normalise(beta), PlaceNames.normalise(docs)),
             folders.workspaceOf("nobody", List.of(alpha, beta), List.of(), List.of(docs, alpha)));
-    }
-
-    @Test
-    @DisplayName("E4: javaRefusal is empty for a session that is no declared chat's, and for a chat this engine holds")
-    void noJavaRefusalForAnUndeclaredSessionAndForAHeldChat() throws IOException {
-        Path window = Files.createDirectories(root.resolve("window"));
-        folders.declare("chat-held", List.of(window), true, java.util.Optional.of("this-ws"), "", "");
-        assertAll(
-            () -> assertEquals(java.util.Optional.empty(), folders.javaRefusal("a-persons-client"), "an undeclared session was refused Java"),
-            () -> assertEquals(java.util.Optional.empty(), folders.javaRefusal("chat-held"), "a chat this engine holds was refused Java"));
-    }
-
-    @Test
-    @DisplayName("E4: javaRefusal says which workspace holds the Java, or that the window has none")
-    void javaRefusalSaysWhereTheJavaIsOrThatThereIsNone() throws IOException {
-        Path window = Files.createDirectories(root.resolve("window"));
-        folders.declare("chat-else", List.of(window), false, java.util.Optional.of("other-ws"), "", "");
-        folders.declare("chat-none", List.of(window), false, java.util.Optional.empty(), "", "");
-        folders.declare("chat-plain", List.of(window), false, java.util.Optional.of("windows-without-java"), "", "");
-        folders.declare("chat-old", List.of(window), false, Optional.empty(), "", "");
-        assertAll(
-            () -> assertEquals(java.util.Optional.of("This window's Java is held by workspace other-ws."), folders.javaRefusal("chat-else")),
-            () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-none")),
-            () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-plain")),
-            () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-old"),
-                "the three-argument declare means no J is known"));
     }
 
     @Test
@@ -195,19 +192,6 @@ class SessionFoldersTest {
     }
 
     @Test
-    @DisplayName("R2F3: javaRefusal answers the no-Java sentence for a held window whose workspace is windows-without-java, and no refusal for a control")
-    void aHeldWindowOfTheOwnEngineIsToldItHasNoJava() throws IOException {
-        Path window = Files.createDirectories(root.resolve("window"));
-        folders.declare("chat-own", List.of(window), true, java.util.Optional.of("windows-without-java"), "win-own", "/o");
-        folders.declare("chat-held", List.of(window), true, java.util.Optional.empty(), "win-held", "/h");
-        assertAll(
-            () -> assertEquals(java.util.Optional.of("This window has no Java project."), folders.javaRefusal("chat-own"),
-                "a held window of the own engine was not told it has no Java project"),
-            () -> assertEquals(java.util.Optional.empty(), folders.javaRefusal("chat-held"),
-                "a held window with no Java workspace got a refusal"));
-    }
-
-    @Test
     @DisplayName("E6b: an undeclared chat answers no window")
     void anUndeclaredChatAnswersNoWindow() throws IOException {
         Path window = Files.createDirectories(root.resolve("window"));
@@ -229,16 +213,5 @@ class SessionFoldersTest {
             () -> assertEquals(java.util.Optional.of(new SessionFolders.ChatWindow("win-a", "/w")), before),
             () -> assertEquals(java.util.Optional.empty(), folders.windowOf("hire-2"), "a forgotten chat still answered a window"),
             () -> assertEquals(java.util.Optional.empty(), folders.windowOf("chat-1"), "a forgotten chat still answered a window"));
-    }
-
-    @Test
-    @DisplayName("E4: a hire of a hire of such a chat gets the same sentence as the chat")
-    void aHireOfAHireGetsTheChatsSentence() throws IOException {
-        Path window = Files.createDirectories(root.resolve("window"));
-        folders.useLineage(caller -> caller.startsWith("hire-") ? "chat-1" : caller);
-        folders.declare("chat-1", List.of(window), false, java.util.Optional.of("other-ws"), "", "");
-        assertAll(
-            () -> assertEquals(folders.javaRefusal("chat-1"), folders.javaRefusal("hire-2")),
-            () -> assertEquals(java.util.Optional.of("This window's Java is held by workspace other-ws."), folders.javaRefusal("hire-2")));
     }
 }
