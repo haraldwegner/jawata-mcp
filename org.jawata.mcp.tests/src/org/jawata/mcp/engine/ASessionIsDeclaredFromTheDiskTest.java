@@ -397,15 +397,15 @@ class ASessionIsDeclaredFromTheDiskTest {
     }
 
     @Test
-    @DisplayName("a window whose list lies in B itself: the chat gets its folders and B's own project, and not another window's folders")
-    void aWindowHeldByBGetsItsFoldersAndBsProject() throws Exception {
+    @DisplayName("a window whose list lies in B itself but whose folders share no folder with B's workspace: the chat gets its own folders only, not B's own project and not another window's folders (28hb-304: the workspace is added only where the window and the workspace share a folder)")
+    void aWindowHeldByBThatSharesNoFolderWithItGetsItsFoldersAndNotBsProject() throws Exception {
         String key = newKey();
         AcpServer server = connection(key);
         String chat = sessionNew(server, params(ownWindow, "win-b", List.of()));
         prompt(server, chat, key);
 
         assertFalse(refused(key, ownWindow), "a write in the held window's folder was refused");
-        assertFalse(refused(key, bProject), "B's own project was refused to the chat of a window B holds");
+        assertTrue(refused(key, bProject), "B's own project was allowed to the chat of a window that shares no folder with B's workspace");
         assertTrue(refused(key, otherWindow), "the folder of another window of B was allowed to the chat of this one");
         assertTrue(refused(key, window), "the folder of A's window was allowed to the chat of B's");
     }
@@ -424,8 +424,8 @@ class ASessionIsDeclaredFromTheDiskTest {
     }
 
     @Test
-    @DisplayName("E4: a chat of a window whose list lies in a sibling workspace folder named other-ws is refused Java, with the sentence that names other-ws, and a non-Java tool still answers")
-    void aChatOfAWindowOfASiblingIsRefusedJavaAndToldWhere() throws Exception {
+    @DisplayName("a chat of a window whose list lies in a sibling workspace folder named other-ws is answered by a Java tool like by any other tool: nothing is refused for a window whose Java lies elsewhere (28hb-304)")
+    void aChatOfAWindowOfASiblingIsAnsweredByAJavaToolLikeAnyOther() throws Exception {
         Path otherWs = Files.createDirectories(root.resolve("other-ws"));
         Path elsewhere = Files.createDirectories(root.resolve("elsewhere-window"));
         Files.createDirectories(otherWs.resolve("editor-folders"));
@@ -458,8 +458,7 @@ class ASessionIsDeclaredFromTheDiskTest {
         ToolResponse java = engine.api().tools().callTool("search_symbols", JSON.createObjectNode().put("query", "*"), CallerIdentity.supplied(key));
         ToolResponse health = engine.api().tools().callTool("health_check", JSON.createObjectNode(), CallerIdentity.supplied(key));
 
-        assertFalse(java.isSuccess(), "a Java tool answered a chat whose window's Java is elsewhere");
-        assertEquals("This window's Java is held by workspace other-ws.", java.getError().getMessage());
+        assertTrue(java.isSuccess(), "a Java tool was refused to a chat whose window's Java is elsewhere, which is no longer a rule: " + java);
         assertTrue(health.isSuccess(), "CONTROL: a tool that is not Java was refused");
     }
 

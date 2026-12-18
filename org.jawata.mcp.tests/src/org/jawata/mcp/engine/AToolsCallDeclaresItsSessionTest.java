@@ -333,8 +333,8 @@ class AToolsCallDeclaresItsSessionTest {
     }
 
     @Test
-    @DisplayName("a Java tool called with the _meta of a window whose list lies in a sibling workspace folder named other-ws answers the sentence that names other-ws, and a tool that is not Java still answers")
-    void aJavaToolCalledWithTheMetaOfAWindowHeldElsewhereSaysWhere() throws Exception {
+    @DisplayName("a Java tool called with the _meta of a window whose list lies in a sibling workspace folder named other-ws runs like any other tool and is not refused with a sentence about where the window's Java is held")
+    void aJavaToolCalledWithTheMetaOfAWindowHeldElsewhereRunsLikeAnyOtherTool() throws Exception {
         Path otherWs = Files.createDirectories(root.resolve("other-ws"));
         Path elsewhere = Files.createDirectories(root.resolve("elsewhere-window"));
         Files.createDirectories(otherWs.resolve("editor-folders"));
@@ -365,7 +365,8 @@ class AToolsCallDeclaresItsSessionTest {
         String java = call(caller, "search_symbols", JSON.createObjectNode().put("query", "*"), meta);
         String health = call(caller, "health_check", JSON.createObjectNode(), meta);
 
-        assertTrue(java.contains("This window's Java is held by workspace other-ws."), "a Java tool did not answer the held-elsewhere sentence: " + java);
+        assertTrue(java.contains("this engine's"), "a Java tool of a window whose Java lies elsewhere did not run like any other tool: " + java);
+        assertFalse(java.contains("This window's Java is held by"), "a Java tool was refused with the held-elsewhere sentence, which is no longer a rule: " + java);
         assertFalse(health.contains("This window's Java is held by"), "CONTROL: a tool that is not Java was refused: " + health);
     }
 
@@ -408,8 +409,8 @@ class AToolsCallDeclaresItsSessionTest {
     }
 
     @Test
-    @DisplayName("E4 over the HTTP transport: a Java tool sent with a client's Mcp-Session-Id and the _meta of a window held by other-ws is refused with that sentence, a tool that is not Java still answers, and the same call with no client id is not refused with it")
-    void aJavaToolOverHttpWithTheMetaOfAWindowHeldElsewhereSaysWhere() throws Exception {
+    @DisplayName("E4 over the HTTP transport: a Java tool sent with a client's Mcp-Session-Id and the _meta of a window held by other-ws runs like any other tool, a tool that is not Java answers, and the same call with no client id is not refused either")
+    void aJavaToolOverHttpWithTheMetaOfAWindowHeldElsewhereRunsLikeAnyOtherTool() throws Exception {
         Path otherWs = Files.createDirectories(root.resolve("other-ws"));
         Path elsewhere = Files.createDirectories(root.resolve("elsewhere-window"));
         Files.createDirectories(otherWs.resolve("editor-folders"));
@@ -435,8 +436,10 @@ class AToolsCallDeclaresItsSessionTest {
             String health = httpCall(port, client, "health_check", meta);
             String unnamed = httpCall(port, null, "search_symbols", meta);
 
-            assertTrue(java.contains("This window's Java is held by workspace other-ws."),
-                "a Java tool sent over HTTP with the client's id did not answer the held-elsewhere sentence: " + java);
+            assertTrue(java.contains("this engine's"),
+                "a Java tool sent over HTTP with the client's id and the _meta of a window whose Java lies elsewhere did not run like any other tool: " + java);
+            assertFalse(java.contains("This window's Java is held by"),
+                "a Java tool sent over HTTP was refused with the held-elsewhere sentence, which is no longer a rule: " + java);
             assertTrue(health.contains("\"result\""), "a tool that is not Java was not answered over HTTP: " + health);
             assertFalse(health.contains("This window's Java is held by"), "CONTROL: a tool that is not Java was refused: " + health);
             assertFalse(unnamed.contains("This window's Java is held by"),
