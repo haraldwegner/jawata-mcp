@@ -187,6 +187,16 @@ public final class FakeHost implements EngineHost {
         languages = List.of(names);
     }
 
+    /**
+     * Says the workspace was started with one more project folder, which the engine reads afresh from {@code directories().declared()}
+     * at each call (step 5.5: a project added while the engine runs).
+     *
+     * @param folder the project folder
+     */
+    public void declaresProject(Path folder) {
+        directories.declare(folder);
+    }
+
     /** A person's channel that writes down what it is told. */
     public static final class Recording implements PersonChannel {
         private final List<Notice> notices = new CopyOnWriteArrayList<>();
@@ -376,8 +386,21 @@ public final class FakeHost implements EngineHost {
     public static final class Folders implements EngineDirectories {
         private final Path root;
 
+        private final List<Path> declaredProjects = new CopyOnWriteArrayList<>();
+
         Folders(Path root) {
             this.root = root;
+        }
+
+        void declare(Path folder) {
+            declaredProjects.add(folder);
+        }
+
+        /** Nothing until a project folder is declared; then the declaration holds the folders declared so far. */
+        @Override
+        public Optional<org.jawata.spi.host.DeclaredWorkspace> declared() {
+            return declaredProjects.isEmpty() ? Optional.empty()
+                : Optional.of(new org.jawata.spi.host.DeclaredWorkspace(null, declaredProjects));
         }
 
         @Override

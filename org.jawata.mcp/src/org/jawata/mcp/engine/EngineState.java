@@ -1,5 +1,7 @@
 package org.jawata.mcp.engine;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * WHETHER THE ENGINE HAS A WORKSPACE, in one place: loading, loaded, or failed with a reason (Sprint 28k, E13; contract §4.3).
  *
@@ -17,7 +19,7 @@ public final class EngineState {
     private static final EngineState CURRENT = new EngineState();
 
     private volatile boolean booted;
-    private volatile boolean awaitingLanguage;
+    private volatile BooleanSupplier awaitingLanguage = () -> false;
     private volatile ProjectLoadingState loading = ProjectLoadingState.NOT_LOADED;
     private volatile String loadingError;
 
@@ -35,20 +37,22 @@ public final class EngineState {
     }
 
     /**
-     * Whether the language the host serves has not bound yet (Sprint 28k, E19). Until it does the engine answers LOADING, whatever
-     * the workspace load says, because a tool that needs a language cannot be answered before one is there; the set of tools it
-     * publishes is also incomplete. Cleared when the language provider arrives.
+     * How to ask whether a language the workspace's projects need has not bound yet (Sprint 28k, E19; 28i step 5.5). The question is
+     * asked at each {@link #loading()} call, never answered once and kept: while it holds the engine answers LOADING, whatever the
+     * workspace load says, because a tool that needs a language cannot be answered before one is there. A workspace with no project
+     * needs none, so it is never loading because of a language, and a project added while the engine runs makes it so until the
+     * language binds.
      */
-    public void awaitingLanguage(boolean awaiting) {
+    public void awaitingLanguage(BooleanSupplier awaiting) {
         awaitingLanguage = awaiting;
     }
 
-    /** Where the workspace load stands; LOADING while a language is awaited; NOT_LOADED while the engine has not booted. */
+    /** Where the workspace load stands; LOADING while a needed language is unbound; NOT_LOADED while the engine has not booted. */
     public ProjectLoadingState loading() {
         if (!booted) {
             return ProjectLoadingState.NOT_LOADED;
         }
-        return awaitingLanguage ? ProjectLoadingState.LOADING : loading;
+        return awaitingLanguage.getAsBoolean() ? ProjectLoadingState.LOADING : loading;
     }
 
     /** Why the load failed, or null; null while the engine has not booted. */
@@ -100,7 +104,7 @@ public final class EngineState {
     /** Back to a JVM with no engine: NOT_LOADED, no error, not booted. The application's test hook is the one caller. */
     void reset() {
         booted = false;
-        awaitingLanguage = false;
+        awaitingLanguage = () -> false;
         loading = ProjectLoadingState.NOT_LOADED;
         loadingError = null;
     }

@@ -638,12 +638,18 @@ public class JawataEngine {
 					? java.util.Optional.of(workspaceOf.apply(chat)) : java.util.Optional.empty());
 		});
 
-		// A host that serves Java is loading until the Java provider binds; the neutral set is published now, and each language's tools
-		// when it arrives. A host that serves none waits for no language.
+		// The neutral set is published now, and each language's tools when it arrives. The engine is loading only while a language its
+		// workspace's projects need has not bound: a workspace that holds no project needs none, and a project added while the engine
+		// runs (a folder the host declares, or a project a bound language has loaded) is asked about at each call. The languages the
+		// host serves still decide when the published-surface check runs.
 		new LanguagePublisher(whiteboard, neutral, published -> {
 			getToolRegistry().publish(published.tools());
 			setFindQualityIssueTool(published.quality());
-		}, java.util.Set.copyOf(this.host().capabilities().languages()), EngineState.current(), this::verifyPublishedSurface);
+		}, java.util.Set.copyOf(this.host().capabilities().languages()), () -> {
+			boolean declared = this.host().directories().declared().map(workspace -> !workspace.projects().isEmpty()).orElse(false);
+			boolean loaded = !ports.workspace().get().projects().isEmpty();
+			return declared || loaded ? java.util.Set.copyOf(this.host().capabilities().languages()) : java.util.Set.of();
+		}, EngineState.current(), this::verifyPublishedSurface);
 	}
 
 	/**

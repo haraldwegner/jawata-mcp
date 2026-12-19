@@ -89,9 +89,10 @@ class EngineSpeaksToThePersonTest {
     }
 
     @Test
-    @DisplayName("the engine waits for the languages the host says it serves, and is ready when they have all bound")
-    void theEngineAwaitsWhatTheHostServes() {
+    @DisplayName("the engine waits for the languages the host says it serves once its workspace holds a project, and is ready when they have all bound")
+    void theEngineAwaitsWhatTheHostServes() throws Exception {
         assemble(Map.of(SettingKeys.EXPERIENCE_STORE.name(), "memory", SettingKeys.EMBED_DISABLED.name(), "true"), "fake");
+        host.declaresProject(Files.createDirectories(scratch.resolve("a-project")));
 
         EngineState.current().booted();
         ProjectLoadingState before = EngineState.current().loading();
