@@ -1221,6 +1221,11 @@ public class HireTool extends NeutralTool {
         } catch (InvalidPathException e) {
             return ToolResponse.invalidParameter("workingDirectory", e.getMessage());
         }
+        Path workingFolder = Path.of(getStringParam(call.getArguments(), "workingDirectory")).toAbsolutePath().normalize();
+        if (!Files.isDirectory(workingFolder)) {
+            return ToolResponse.invalidParameter("workingDirectory", "the working folder '" + workingFolder
+                    + "' does not exist or is not a folder; create it before the hire or name another folder");
+        }
 
         // D4: a later hire of the same seat in the same principal session continues the brain's own session. Only a caller that sent a session
         // id of its own has one: callers with none share a transport's anonymous bucket, and continuing one of them for another would hand a
