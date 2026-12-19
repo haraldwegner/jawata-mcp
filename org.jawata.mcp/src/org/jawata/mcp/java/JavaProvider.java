@@ -157,7 +157,19 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
     /** Java's loaded workspace is its own service: the one object answers type queries and the neutral project questions. */
     @Override
     public Optional<LoadedWorkspace> workspace(ProviderContext context) {
-        return Optional.ofNullable(model.get());
+        IJdtService loaded = model.get();
+        if (loaded != null) {
+            return Optional.of(loaded);
+        }
+        // No model yet: a project added now is opened through the model source, as load_project does (R1.1 5.5b).
+        ModelSource from = modelSource();
+        return from == null ? Optional.empty() : Optional.of(new OpensOnAddWorkspace(from));
+    }
+
+    /** Where a project comes into the model: the source of a provider built directly, else the host's Java binding; null when neither. */
+    private ModelSource modelSource() {
+        return source != null ? source
+            : host == null ? null : host.binding(JavaBinding.class).map(JavaBinding::model).orElse(null);
     }
 
     /** Java's problems in a source file: JDT's reconcile, or the last build's markers for a file that is not open. */
@@ -208,8 +220,7 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
 
         // load_project brings a Java project into the model: the verb is Java's, and the host supplies where the model comes from and
         // whether the engine owns the workspace (a provider built directly brings its own).
-        ModelSource loadFrom = source != null ? source
-            : host == null ? null : host.binding(JavaBinding.class).map(JavaBinding::model).orElse(null);
+        ModelSource loadFrom = modelSource();
         HostWorkspace owns = owner != null ? owner : host == null ? null : host.workspace();
         if (loadFrom != null && owns != null) {
             tools.add(new LoadProjectTool(loadFrom, owns));
