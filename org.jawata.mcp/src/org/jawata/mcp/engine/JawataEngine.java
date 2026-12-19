@@ -570,7 +570,7 @@ public class JawataEngine {
 		this.getToolRegistry().setLanguages(() -> BoundLanguages.over(whiteboard, languageContext));
 		this.loadedProjectRoots = () -> ports.workspace().get().projects().stream().map(project -> project.root()).toList();
 		Built neutral = ShippedTools.neutral(new Wiring(this.host().workspace(),
-				() -> ports.workspace().get() != org.jawata.spi.lang.LoadedWorkspace.NONE, () -> this.getToolRegistry().getToolCount(),
+				() -> !ports.workspace().get().projects().isEmpty(), () -> this.getToolRegistry().getToolCount(),
 				() -> EngineState.current().loading(), () -> EngineState.current().loadingError(),
 				() -> this.host().directories().fieldDir(), () -> this.getToolRegistry().inFlight(),
 				this.getRefactoringChangeCache(), this.getExperienceStore(), () -> this.getExperienceStore(),
