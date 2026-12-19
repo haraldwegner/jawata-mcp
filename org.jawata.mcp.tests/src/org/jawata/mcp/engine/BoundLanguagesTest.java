@@ -271,4 +271,65 @@ class BoundLanguagesTest {
         assertEquals("java", second.bounds().get(0).language());
         assertEquals(Set.of("pom.xml", "build.gradle", "MANIFEST.MF"), second.bounds().get(0).buildFiles());
     }
+
+    @Test
+    void loadingWithAProjectOfTheToolsLanguageStillApplies() {
+        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
+                .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADING);
+        assertEquals(Applicability.Kind.APPLIES, answer.kind());
+        assertEquals(List.of("java"), answer.languagesHere());
+    }
+
+    @Test
+    void failedWithAProjectOfTheToolsLanguageStillApplies() {
+        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
+                .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.FAILED);
+        assertEquals(Applicability.Kind.APPLIES, answer.kind());
+        assertEquals(List.of("java"), answer.languagesHere());
+    }
+
+    @Test
+    void loadingWithAnExistingPlaceOutsideTheOnlyProjectIsLoading() throws IOException {
+        Path root = tempFolder();
+        Path elsewhere = tempFolder();
+        Path scratch = file(elsewhere, "Scratch.java");
+        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+                .verdictFor(Set.of("java"), true, List.of(scratch), ProjectLoadingState.LOADING);
+        assertEquals(Applicability.Kind.LOADING, answer.kind());
+    }
+
+    @Test
+    void aToolThatDoesNotRequireAProjectAppliesWhileLoading() {
+        Applicability answer = BoundLanguages.of(List.of())
+                .verdictFor(Set.of("java"), false, List.of(), ProjectLoadingState.LOADING);
+        assertEquals(Applicability.Kind.APPLIES, answer.kind());
+    }
+
+    @Test
+    void anExistingFolderAboveTheOnlyProjectRootApplies() throws IOException {
+        Path root = tempFolder();
+        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+                .verdictFor(Set.of("java"), true, List.of(root.getParent()), ProjectLoadingState.LOADED);
+        assertEquals(Applicability.Kind.APPLIES, answer.kind());
+    }
+
+    @Test
+    void anExistingFolderEqualToTheOnlyProjectRootApplies() throws IOException {
+        Path root = tempFolder();
+        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+                .verdictFor(Set.of("java"), true, List.of(root), ProjectLoadingState.LOADED);
+        assertEquals(Applicability.Kind.APPLIES, answer.kind());
+    }
+
+    @Test
+    void anExistingFileUnderNoRootAndNotAboveOneIsOutsideEveryProjectAtThatFile() throws IOException {
+        Path root = tempFolder();
+        Path elsewhere = tempFolder();
+        Path scratch = file(elsewhere, "Scratch.java");
+        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+                .verdictFor(Set.of("java"), true, List.of(scratch), ProjectLoadingState.LOADED);
+        assertEquals(Applicability.Kind.NOT_APPLICABLE, answer.kind());
+        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", answer.reason());
+        assertEquals(scratch.toString(), answer.place());
+    }
 }

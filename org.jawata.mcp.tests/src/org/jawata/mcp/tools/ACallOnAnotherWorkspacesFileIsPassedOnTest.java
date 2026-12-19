@@ -82,8 +82,8 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
 
                 @Override
                 public ToolResponse execute(JsonNode arguments) {
-                    return ToolResponse.error("NOT_A_JAVA_PROJECT", "'" + arguments.path("filePath").asText() + "' exists on disk but is not a Java "
-                        + "project file here: it lies outside every loaded Java project.", "Read or change it with the document and file tools.");
+                    return org.jawata.mcp.engine.Applicability.outsideEveryProject("java", arguments.path("filePath").asText(), java.util.List.of("java"))
+                        .refusal(null, java.util.Map.of()).orElseThrow();
                 }
             });
         }
@@ -140,7 +140,7 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
 
         assertAll(
             () -> assertFalse(answer.path("success").asBoolean(true), "a call that changes code was answered by another workspace's engine: " + answer),
-            () -> assertEquals("NOT_A_JAVA_PROJECT", answer.path("error").path("code").asText(), "this engine's own answer was replaced: " + answer),
+            () -> assertEquals("NOT_APPLICABLE", answer.path("error").path("code").asText(), "this engine's own answer was replaced: " + answer),
             () -> assertTrue(answer.toString().contains("'patterns' workspace holds this file"), "the answer does not say which workspace holds the file: " + answer),
             () -> assertFalse(asked.contains("patterns rename_symbol 1"), "the call that changes code was sent to the sibling: " + asked));
     }
@@ -156,9 +156,33 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
         JsonNode heldByNobody = JSON.valueToTree(registry.callTool("inspect", JSON.createObjectNode().put("filePath", TOP + "work/elsewhere/A.java")));
 
         assertAll(
-            () -> assertEquals("NOT_A_JAVA_PROJECT", fromASibling.path("error").path("code").asText(), "a call from a sibling was passed on: " + fromASibling),
+            () -> assertEquals("NOT_APPLICABLE", fromASibling.path("error").path("code").asText(), "a call from a sibling was passed on: " + fromASibling),
             () -> assertEquals(List.of(), askedWhileServingASibling, "a sibling was asked while this engine served a sibling's call"),
-            () -> assertEquals("NOT_A_JAVA_PROJECT", heldByNobody.path("error").path("code").asText(), "a file no sibling holds was answered by one: " + heldByNobody),
+            () -> assertEquals("NOT_APPLICABLE", heldByNobody.path("error").path("code").asText(), "a file no sibling holds was answered by one: " + heldByNobody),
             () -> assertEquals(List.of("orb-strategy project 1", "patterns project 1"), asked, "for a file nobody holds each sibling is asked once for its projects"));
+    }
+
+    @Test
+    @DisplayName("28hb-255: a window without Java passes a sibling's file on: its own answer names no place, the call names one a sibling holds, and the sibling's answer is given back; a call naming no place keeps this engine's answer and asks no sibling")
+    void aWindowWithoutJavaPassesASiblingsFileOn() throws Exception {
+        ToolResponse here = org.jawata.mcp.engine.BoundLanguages.of(List.of())
+                .verdictFor(java.util.Set.of("java"), true, List.of(), org.jawata.mcp.engine.ProjectLoadingState.LOADED)
+                .refusal("inspect", java.util.Map.of()).orElseThrow();
+        assertAll(
+            () -> assertEquals("NOT_APPLICABLE", here.getError().getCode(), "the window's own answer"),
+            () -> assertEquals("NO_PROJECT_OF_LANGUAGE", ((java.util.Map<?, ?>) here.getData()).get("reason"), "the window has no Java project"));
+
+        int askedBefore = asked.size();
+        JsonNode passedOn = JSON.valueToTree(org.jawata.mcp.models.SiblingPassOn.instead("inspect",
+                JSON.createObjectNode().put("filePath", THEIR_FILE), here, false));
+        assertAll(
+            () -> assertTrue(passedOn.toString().contains("'patterns' workspace"), "the sibling's answer was not given back: " + passedOn),
+            () -> assertTrue(asked.size() > askedBefore, "no sibling was asked for a file it holds"));
+
+        int askedAfterPassOn = asked.size();
+        ToolResponse noPlace = org.jawata.mcp.models.SiblingPassOn.instead("inspect", JSON.createObjectNode(), here, false);
+        assertAll(
+            () -> assertEquals("NOT_APPLICABLE", noPlace.getError().getCode(), "a call naming no place lost this engine's answer"),
+            () -> assertEquals(askedAfterPassOn, asked.size(), "a call naming no place asked a sibling"));
     }
 }

@@ -6,7 +6,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -43,14 +42,11 @@ public final class SiblingPassOn {
     private static final Logger log = LoggerFactory.getLogger(SiblingPassOn.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** The error code of this engine's own answer for a file outside every project it loaded, built in {@code UnresolvedFile}. */
-    static final String OUTSIDE_EVERY_PROJECT = "NOT_A_JAVA_PROJECT";
+    /** The error code of this engine's applicability refusal (Applicability.refusal), whatever its reason: no project of the tool's language here, or a file outside every project of it. */
+    static final String NOT_APPLICABLE = "NOT_APPLICABLE";
 
     /** How long the sibling that holds the file has for the call itself: a read over a large workspace takes its time. */
     static final Duration ANSWER_LIMIT = Duration.ofSeconds(120);
-
-    /** The arguments that name a file or folder, as the studio's router reads them for the same question (route.rs, PATH_NAMES). */
-    private static final List<String> PATH_NAMES = List.of("filePath", "path", "folder");
 
     private static volatile Supplier<List<SiblingRegistry.Sibling>> siblings;
     private static volatile HttpClient client;
@@ -75,11 +71,11 @@ public final class SiblingPassOn {
         Supplier<List<SiblingRegistry.Sibling>> known = siblings;
         HttpClient with = client;
         if (known == null || with == null || here == null || here.isSuccess() || here.getError() == null
-                || !OUTSIDE_EVERY_PROJECT.equals(here.getError().getCode()) || SiblingPeek.servingAPeek()) {
+                || !NOT_APPLICABLE.equals(here.getError().getCode()) || SiblingPeek.servingAPeek()) {
             return here;
         }
         try {
-            List<Path> named = pathsNamedBy(arguments);
+            List<Path> named = org.jawata.mcp.access.CallPlaces.absolute(arguments);
             Optional<SiblingRegistry.Sibling> holder = named.isEmpty() ? Optional.empty() : holderOf(named, known.get(), with);
             if (holder.isEmpty()) {
                 return here;
@@ -105,28 +101,6 @@ public final class SiblingPassOn {
             log.warn("the call of {} could not be passed on to a sibling workspace", tool, failed);
             return here;
         }
-    }
-
-    /** The absolute places the call names, under the argument names that name a file or folder, {@code filePaths} and {@code scope.filePath}. */
-    static List<Path> pathsNamedBy(JsonNode arguments) {
-        List<String> texts = new ArrayList<>();
-        if (arguments != null) {
-            PATH_NAMES.forEach(name -> texts.add(arguments.path(name).asText("")));
-            arguments.path("filePaths").forEach(one -> texts.add(one.asText("")));
-            texts.add(arguments.path("scope").path("filePath").asText(""));
-        }
-        List<Path> places = new ArrayList<>();
-        for (String text : texts) {
-            try {
-                Path place = text.isBlank() ? null : Path.of(text);
-                if (place != null && place.isAbsolute()) {
-                    places.add(place.normalize());
-                }
-            } catch (RuntimeException notAPath) {
-                // a text that is no path names no place
-            }
-        }
-        return places;
     }
 
     /**

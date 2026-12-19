@@ -29,9 +29,11 @@ class ToolResponseNotAJavaProjectTest {
         ToolResponse missing = UnresolvedFile.fileNotFound(java.util.List.of(), folder.resolve("Missing.java").toString());
 
         assertAll(
-            () -> assertEquals("NOT_A_JAVA_PROJECT", theFile.getError().getCode(), "an existing file outside the Java projects"),
-            () -> assertTrue(theFile.getError().getMessage().contains("not a Java project"), theFile.getError().getMessage()),
-            () -> assertEquals("NOT_A_JAVA_PROJECT", theFolder.getError().getCode(), "an existing folder outside the Java projects"),
+            () -> assertEquals("NOT_APPLICABLE", theFile.getError().getCode(), "an existing file outside the Java projects"),
+            () -> assertTrue(theFile.getError().getMessage().contains("belongs to no Java project"), theFile.getError().getMessage()),
+            () -> assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", ((java.util.Map<?, ?>) theFile.getData()).get("reason"), "its reason"),
+            () -> assertEquals(file.toString(), ((java.util.Map<?, ?>) theFile.getData()).get("place"), "its place is the file"),
+            () -> assertEquals("NOT_APPLICABLE", theFolder.getError().getCode(), "an existing folder outside the Java projects"),
             () -> assertEquals("FILE_NOT_FOUND", missing.getError().getCode(), "CONTROL: a path that is not there was answered as a non-Java project"));
     }
 
@@ -48,7 +50,7 @@ class ToolResponseNotAJavaProjectTest {
 
         assertAll(
             () -> assertEquals("NOT_A_JAVA_SOURCE", inside.getError().getCode(), inside.getError().getMessage()),
-            () -> assertEquals("NOT_A_JAVA_PROJECT", beside.getError().getCode(), "CONTROL: a file outside the project's root was decided by the project"));
+            () -> assertEquals("NOT_APPLICABLE", beside.getError().getCode(), "CONTROL: a file outside the project's root was decided by the project"));
     }
 
     @Test
@@ -61,7 +63,7 @@ class ToolResponseNotAJavaProjectTest {
 
             assertAll(
                 () -> assertEquals("FILE_NOT_FOUND", relative.getError().getCode(), "a relative name was resolved against the engine's folder: " + relative.getError().getMessage()),
-                () -> assertEquals("NOT_A_JAVA_PROJECT", absolute.getError().getCode(), "CONTROL: the same file named in full was not found"));
+                () -> assertEquals("NOT_APPLICABLE", absolute.getError().getCode(), "CONTROL: the same file named in full was not found"));
         } finally {
             Files.deleteIfExists(here);
         }

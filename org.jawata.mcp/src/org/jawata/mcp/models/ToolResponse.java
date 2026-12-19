@@ -396,4 +396,19 @@ public class ToolResponse {
         copy.meta = meta;
         return copy;
     }
+
+    /**
+     * Sprint 28i (5.4-6): stamp what a read-only language tool searched onto this answer's meta, creating the meta when there is none.
+     * A null or empty map sets nothing.
+     */
+    public ToolResponse withSearched(java.util.Map<String, Object> searched) {
+        if (searched == null || searched.isEmpty()) {
+            return this;
+        }
+        if (meta == null) {
+            meta = ResponseMeta.builder().build();
+        }
+        meta.setSearched(searched);
+        return this;
+    }
 }

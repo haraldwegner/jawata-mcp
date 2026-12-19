@@ -25,6 +25,11 @@ public class ResponseMeta {
      * defaulting to grep / a hand-edit.
      */
     private String steering;
+    /**
+     * Sprint 28i (5.4-6): what a read-only language tool searched, by language: {@code {"java": {"projects": ["a", "b"]}}}. Filled by the
+     * registry from the verdict that let the call through; null (and so absent from the answer) on every answer that had none.
+     */
+    private java.util.Map<String, Object> searched;
 
     private ResponseMeta() {
         // Use builder
@@ -57,6 +62,15 @@ public class ResponseMeta {
     /** Package-private: central steering injection onto an already-built meta. */
     void setSteering(String steering) {
         this.steering = steering;
+    }
+
+    public java.util.Map<String, Object> getSearched() {
+        return searched;
+    }
+
+    /** Package-private: the registry's stamp of what was searched, set through {@link ToolResponse#withSearched}. */
+    void setSearched(java.util.Map<String, Object> searched) {
+        this.searched = searched;
     }
 
     public static Builder builder() {

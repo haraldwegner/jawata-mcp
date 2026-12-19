@@ -61,10 +61,7 @@ public final class UnresolvedFile {
      */
     public static ToolResponse ofTheFileNamed(org.jawata.core.IJdtService service, com.fasterxml.jackson.databind.JsonNode arguments) {
         String filePath = arguments.path("filePath").asText("");
-        boolean namesASymbol = !arguments.path("symbol").asText("").isBlank() || !arguments.path("typeName").asText("").isBlank();
-        // an explicit position wins over the symbol (FqnTarget.materializePosition), so a file with a position is a file the request is about
-        boolean explicitPosition = arguments.path("line").asInt(-1) >= 0 && arguments.path("column").asInt(-1) >= 0;
-        if (filePath.isBlank() || (namesASymbol && !explicitPosition)) {
+        if (filePath.isBlank() || namesASymbolWithoutAPosition(arguments)) {
             return null;
         }
         try {
@@ -85,9 +82,8 @@ public final class UnresolvedFile {
                 "'" + path + "' exists inside a loaded project but is not a Java source file of it: the Java tools answer for the Java sources a project declares, and this is a build file, a resource, a folder, or a source the project does not declare.",
                 "Read or change it with the document and file tools; a Java tool answers for a Java source file of a loaded project.");
         }
-        return ToolResponse.error("NOT_A_JAVA_PROJECT",
-            "'" + path + "' exists on disk but is not a Java project file here: it lies outside every loaded Java project.",
-            "Read or change it with the document and file tools; a Java tool answers for a file of a loaded Java project.");
+        return org.jawata.mcp.engine.Applicability.outsideEveryProject("java", place.toString(), java.util.List.of("java"))
+                .refusal(null, java.util.Map.of()).orElseThrow();
     }
 
     /** The path in full and normalised, or null when it is not given, is invalid, or is relative (a relative path has no place of its own). */
@@ -101,5 +97,16 @@ public final class UnresolvedFile {
         } catch (RuntimeException invalidPath) {
             return null;
         }
+    }
+
+    /**
+     * Whether a request names a symbol ({@code symbol} or {@code typeName}, not blank) and carries no explicit position: {@code line} and
+     * {@code column} both at least zero. Such a request is about the symbol and not about the file it also carries; a position beside the
+     * symbol wins over the symbol, so the file is then what the request is about. Both coordinates are needed, so a line alone is no position.
+     */
+    public static boolean namesASymbolWithoutAPosition(com.fasterxml.jackson.databind.JsonNode arguments) {
+        boolean namesASymbol = !arguments.path("symbol").asText("").isBlank() || !arguments.path("typeName").asText("").isBlank();
+        boolean explicitPosition = arguments.path("line").asInt(-1) >= 0 && arguments.path("column").asInt(-1) >= 0;
+        return namesASymbol && !explicitPosition;
     }
 }

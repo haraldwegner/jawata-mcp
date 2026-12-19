@@ -567,6 +567,7 @@ public class JawataEngine {
 		};
 		// What the tools that name no language hold of the languages, read at call time from whichever has bound.
 		ProviderPorts ports = ProviderPorts.over(whiteboard, languageContext);
+		this.getToolRegistry().setLanguages(() -> BoundLanguages.over(whiteboard, languageContext));
 		this.loadedProjectRoots = () -> ports.workspace().get().projects().stream().map(project -> project.root()).toList();
 		Built neutral = ShippedTools.neutral(new Wiring(this.host().workspace(),
 				() -> ports.workspace().get() != org.jawata.spi.lang.LoadedWorkspace.NONE, () -> this.getToolRegistry().getToolCount(),

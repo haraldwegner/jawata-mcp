@@ -96,7 +96,9 @@ public final class Applicability {
             hint = "Read or change it with the file tools.";
         }
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("tool", toolName);
+        if (toolName != null) {
+            data.put("tool", toolName);
+        }
         data.put("toolLanguages", toolLanguages);
         data.put("languagesServed", languagesServed);
         data.put("languagesHere", languagesHere);
@@ -159,5 +161,11 @@ public final class Applicability {
 
     private static String capitalise(String text) {
         return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    }
+
+    public static Applicability outsideEveryProject(String language, String place, List<String> languagesServed) {
+        String reason = "OUTSIDE_EVERY_PROJECT_OF_LANGUAGE";
+        return new Applicability(Kind.NOT_APPLICABLE, List.of(language), languagesServed.stream().sorted().toList(), List.of(),
+                reason, place, Map.of(language, Map.<String, Object>of("applies", false, "reason", reason)), Map.of());
     }
 }

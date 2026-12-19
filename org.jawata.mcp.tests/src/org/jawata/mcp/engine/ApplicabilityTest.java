@@ -1,6 +1,7 @@
 package org.jawata.mcp.engine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,6 +27,40 @@ class ApplicabilityTest {
     private static Applicability noJavaProject() {
         return BoundLanguages.of(List.of(BoundLanguagesTest.bound("java", BoundLanguagesTest.workspace())))
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADED);
+    }
+
+    @Test
+    void theOutsideEveryProjectVerdictIsNotApplicableWithItsReasonAndPlace() {
+        Applicability verdict = Applicability.outsideEveryProject("java", "/x/Scratch.java", List.of("java"));
+        assertEquals(Applicability.Kind.NOT_APPLICABLE, verdict.kind());
+        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", verdict.reason());
+        assertEquals("/x/Scratch.java", verdict.place());
+        assertEquals(List.of(), verdict.languagesHere());
+    }
+
+    @Test
+    void theOutsideRefusalNamesItsCodeReasonPlaceAndLanguagesAndNoTool() {
+        ToolResponse response = Applicability.outsideEveryProject("java", "/x/Scratch.java", List.of("java"))
+                .refusal(null, Map.of()).orElseThrow();
+        assertEquals("NOT_APPLICABLE", response.getError().getCode());
+        String message = response.getError().getMessage();
+        assertTrue(message.contains("/x/Scratch.java"), message);
+        assertTrue(message.contains("belongs to no Java project"), message);
+        assertTrue(message.contains("Languages with a project here: none (jawata serves: java)"), message);
+
+        Map<?, ?> data = (Map<?, ?>) response.getData();
+        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", data.get("reason"));
+        assertEquals("/x/Scratch.java", data.get("place"));
+        assertEquals(List.of("java"), data.get("toolLanguages"));
+        assertEquals(List.of("java"), data.get("languagesServed"));
+        assertFalse(data.containsKey("tool"));
+    }
+
+    @Test
+    void aRefusalNamingAToolStillCarriesItsTool() {
+        ToolResponse response = Applicability.outsideEveryProject("java", "/x/Scratch.java", List.of("java"))
+                .refusal("search_symbols", Map.of("java", Set.of("pom.xml"))).orElseThrow();
+        assertEquals("search_symbols", ((Map<?, ?>) response.getData()).get("tool"));
     }
 
     @Test

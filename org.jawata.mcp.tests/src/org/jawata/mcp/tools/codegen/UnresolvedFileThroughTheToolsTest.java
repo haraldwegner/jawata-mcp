@@ -70,7 +70,7 @@ class UnresolvedFileThroughTheToolsTest {
 
             assertAll(kind,
                 () -> assertEquals("NOT_A_JAVA_SOURCE", inside.getError().getCode(), kind + " on a non-Java file inside the project: " + inside.getError().getMessage()),
-                () -> assertEquals("NOT_A_JAVA_PROJECT", beside.getError().getCode(), kind + " on a file outside every loaded project: " + beside.getError().getMessage()),
+                () -> assertEquals("NOT_APPLICABLE", beside.getError().getCode(), kind + " on a file outside every loaded project: " + beside.getError().getMessage()),
                 () -> assertEquals("FILE_NOT_FOUND", missing.getError().getCode(), "CONTROL: " + kind + " on a path that is not there"));
         }
     }
@@ -86,7 +86,7 @@ class UnresolvedFileThroughTheToolsTest {
 
         for (String kind : new String[] {"file", "method", "control_flow", "data_flow", "javadocs", "nullness"}) {
             java.util.Map<String, String> expected = java.util.Map.of(
-                pom.toString(), "NOT_A_JAVA_SOURCE", outside.toString(), "NOT_A_JAVA_PROJECT", missing.toString(), "FILE_NOT_FOUND");
+                pom.toString(), "NOT_A_JAVA_SOURCE", outside.toString(), "NOT_APPLICABLE", missing.toString(), "FILE_NOT_FOUND");
             for (java.util.Map.Entry<String, String> place : expected.entrySet()) {
                 ObjectNode arguments = json.createObjectNode().put("kind", kind).put("filePath", place.getKey()).put("line", 0).put("column", 0);
                 if (kind.equals("javadocs") || kind.equals("nullness")) {
@@ -132,7 +132,7 @@ class UnresolvedFileThroughTheToolsTest {
         Path missing = elsewhere.resolve("Missing.java");
         java.util.Map<String, String> expected = new java.util.LinkedHashMap<>();
         expected.put(pom.toString(), "NOT_A_JAVA_SOURCE");
-        expected.put(outside.toString(), "NOT_A_JAVA_PROJECT");
+        expected.put(outside.toString(), "NOT_APPLICABLE");
         expected.put(missing.toString(), "FILE_NOT_FOUND");
         String position = "\"line\":0,\"column\":0";
         String range = "\"startLine\":0,\"startColumn\":0,\"endLine\":1,\"endColumn\":0";
@@ -228,7 +228,7 @@ class UnresolvedFileThroughTheToolsTest {
 
         assertAll(
             () -> assertEquals("NOT_A_JAVA_SOURCE", code(inside), "a non-Java file inside the project"),
-            () -> assertEquals("NOT_A_JAVA_PROJECT", code(beside), "a file outside every loaded project"),
+            () -> assertEquals("NOT_APPLICABLE", code(beside), "a file outside every loaded project"),
             () -> assertEquals("FILE_NOT_FOUND", code(missing), "CONTROL: a path that is not there"));
     }
 
@@ -247,7 +247,7 @@ class UnresolvedFileThroughTheToolsTest {
             ObjectNode arguments = (ObjectNode) json.readTree((String) row[1]);
             arguments.put("filePath", stale);
             String answered = code(doorOf((Class<?>) row[0]).execute(arguments));
-            if (answered.equals("FILE_NOT_FOUND") || answered.equals("NOT_A_JAVA_SOURCE") || answered.equals("NOT_A_JAVA_PROJECT")) {
+            if (answered.equals("FILE_NOT_FOUND") || answered.equals("NOT_A_JAVA_SOURCE") || answered.equals("NOT_APPLICABLE")) {
                 refused.add(((Class<?>) row[0]).getSimpleName() + " " + row[1] + " answered " + answered);
             }
         }
@@ -296,7 +296,7 @@ class UnresolvedFileThroughTheToolsTest {
 
         assertAll(
             () -> assertEquals("NOT_A_JAVA_SOURCE", inside.getError().getCode(), "a non-Java file inside the project: " + inside.getError().getMessage()),
-            () -> assertEquals("NOT_A_JAVA_PROJECT", beside.getError().getCode(), "a file outside every loaded project: " + beside.getError().getMessage()),
+            () -> assertEquals("NOT_APPLICABLE", beside.getError().getCode(), "a file outside every loaded project: " + beside.getError().getMessage()),
             () -> assertEquals("FILE_NOT_FOUND", missing.getError().getCode(), "CONTROL: a path that is not there"));
     }
 }

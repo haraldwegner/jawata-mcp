@@ -168,6 +168,13 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         this.accessCheck = check;
     }
 
+    /** Sprint 28i 5.4: the languages the engine has bound, read at each call; the one installer is the engine. */
+    public void setLanguages(java.util.function.Supplier<org.jawata.mcp.engine.BoundLanguages> languages) {
+        this.applicability = new ToolApplicability(languages);
+    }
+
+    private volatile ToolApplicability applicability;
+
     /**
      * Sprint 28h, S13 (D20, ACL4): the folder each hired session works in, which narrows the workspace the access policy hands that
      * session. One per registry, shared by the engine's access wiring and the hire path.
@@ -424,7 +431,7 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         meta.put("jawata/changesCode", tool.changesCode());
         // 28hb-292 (E5a): the door that forwards a call reads from here whether the tool needs the engine that holds the window's
         // Java; a tool that is not about Java code carries no key, so its absence is the answer
-        if (tool.answersAboutJava()) {
+        if (tool.languages().contains("java")) {
             meta.put("jawata/code", "java");
         }
         return meta;
@@ -833,6 +840,16 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             }
         }
 
+        // Sprint 28i 5.4-4, step 5: whether the tool applies to this workspace. After acceptance and before the in-flight ticket, for the
+        // same reason as the two refusals above: a refusal returned after the ticket is taken would leak it.
+        ToolApplicability check = applicability;
+        if (check != null) {
+            java.util.Optional<ToolResponse> notApplicable = check.refusalFor(tool, arguments);
+            if (notApplicable.isPresent()) {
+                return stamped(name, arguments, notApplicable.get(), caller);
+            }
+        }
+
         // mcp#42: mark the call in flight. The recorder fires on the RESPONSE, so a call
         // that never returns produced no row and no shape — the worst failure mode was the
         // one the recording could not see. Released in the finally below, so no return
@@ -876,6 +893,10 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             }
             // Sprint 22 (POST layer): central steering injection — every success
             // result names the next grounded step (see steeringFor).
+            // 5.4-6: what a read-only language tool searched rides its successful answer, the empty ones too
+            if (check != null && response.isSuccess() && isReadOnly(name)) {
+                response.withSearched(check.searchedFor(tool, toolArguments));
+            }
             response.applySteering(steeringFor(name, tool.changesCode()));
             // Sprint 28h S14 (item d): a build file that changed on disk since the last call is NAMED here, with the next step. Not on
             // refresh_workspace's own answer, which is the step. The project is not re-imported: the caller decides.

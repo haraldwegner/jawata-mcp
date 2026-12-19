@@ -232,4 +232,18 @@ final class ToolPaths {
             }
         }
     }
+
+    /**
+     * The absolute places a call names, read by {@link #of} with no bases, so the keys are the ones it keeps. A relative path names no
+     * place here: with no base it is unresolved, not a place, and it is left out.
+     */
+    public static java.util.List<java.nio.file.Path> absolutePlacesOf(com.fasterxml.jackson.databind.JsonNode arguments) {
+        List<Path> absolute = new ArrayList<>();
+        for (Path place : of(arguments, List.of(), null).places()) {
+            if (place.isAbsolute()) {
+                absolute.add(place);
+            }
+        }
+        return absolute;
+    }
 }

@@ -124,36 +124,6 @@ class LoadFailureSeamTest {
     }
 
     @Test
-    @DisplayName("a load-failed workspace answers PROJECT_LOAD_FAILED with the reason — never an NPE")
-    void aLoadFailedWorkspaceIsRefusedWithItsReason() {
-        EngineState.current().set(ProjectLoadingState.FAILED, "all 1 workspace project(s) FAILED to load — first: jawata-mcp: Maven resolution failed");
-        ProbeTool tool = new ProbeTool(emptyService(), true);
-
-        ToolResponse response = tool.execute(OM.createObjectNode());
-
-        assertFalse(response.isSuccess(), "an empty model cannot answer about code");
-        assertFalse(tool.bodyRan,
-            "the tool body must not run against an empty model — that is where the null "
-                + "search service was dereferenced (mcp#28)");
-        assertEquals("PROJECT_LOAD_FAILED", response.getError().getCode(),
-            "the answer names the real state instead of INTERNAL_ERROR 'this may be a bug'");
-        String said = response.getError().getMessage() + " " + response.getError().getHint();
-        assertTrue(said.contains("Maven resolution failed"),
-            "and it carries the load failure so the agent can tell the user what to fix: " + said);
-    }
-
-    @Test
-    @DisplayName("an empty workspace with no failure reads as not-loaded, not as failed")
-    void anEmptyWorkspaceWithoutAFailureSaysNotLoaded() {
-        ProbeTool tool = new ProbeTool(emptyService(), true);
-
-        ToolResponse response = tool.execute(OM.createObjectNode());
-
-        assertFalse(response.isSuccess());
-        assertEquals("PROJECT_NOT_LOADED", response.getError().getCode());
-    }
-
-    @Test
     @DisplayName("the RUNTIME tools still answer on a failed workspace — debug needs a JVM, not a model")
     void runtimeToolsAreNotGatedOnProjects() {
         EngineState.current().set(ProjectLoadingState.FAILED, "Maven resolution failed");
@@ -208,20 +178,6 @@ class LoadFailureSeamTest {
         assertTrue(tool.sawNullService,
             "and the body is handed a NULL service: that is the contract every "
                 + "project-independent tool has to be written against");
-    }
-
-    @Test
-    @DisplayName("null service x requires a project: PROJECT_NOT_LOADED, and the body never runs")
-    void aNullServiceRefusesAToolThatRequiresAProject() {
-        ProbeTool tool = new ProbeTool(null, true);
-
-        ToolResponse response = tool.execute(OM.createObjectNode());
-
-        assertFalse(response.isSuccess());
-        assertEquals("PROJECT_NOT_LOADED", response.getError().getCode(),
-            "the ordinary tool is still gated — opening the null column for the runtime "
-                + "tools must not open it for everyone");
-        assertFalse(tool.bodyRan);
     }
 
     @Test

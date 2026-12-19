@@ -5,24 +5,19 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-import org.jawata.mcp.engine.EngineState;
-import org.jawata.mcp.engine.ProjectLoadingState;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.spi.lang.LoadedWorkspace;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * A tool that answers about the projects a language has loaded (Sprint 28k, Stage 9): the one place the gate "is there a project to
- * answer from" and the optional {@code projectKey} scoping are done, over whatever workspace the language holds. The tools that name no
+ * A tool that answers about the projects a language has loaded (Sprint 28k, Stage 9): the optional {@code projectKey} scoping is done
+ * here, over whatever workspace the language holds. The tools that name no
  * language extend it over {@link LoadedWorkspace}; Java's tools reach it through {@link AbstractTool}, whose workspace is Java's own
  * service.
  *
- * <p><b>The gate is "are there projects to answer from", not "is the workspace object present" (mcp#28).</b> A workspace whose every
- * project FAILED to load still has a workspace, empty, and a tool that ran against nothing answered INTERNAL_ERROR "this may be a bug"
- * on exactly the path a redirected agent lands on. Reading emptiness rather than the loading enum also heals itself, because a later
- * successful load makes the predicate false without anyone clearing a flag. The loading state still chooses the WORDS: loading,
- * failed-with-reason, or nothing-loaded.</p>
+ * <p>The check that the workspace holds a project is made once, by the registry's seam (ToolApplicability), before the tool runs;
+ * this class only narrows to {@code projectKey} and answers a dropped or unknown key.</p>
  *
  * @param <W> the kind of workspace the tool is given
  */
@@ -112,14 +107,6 @@ public abstract class WorkspaceTool<W extends LoadedWorkspace> extends NeutralTo
             }
         }
 
-        if (requiresProject() && (workspace == null || workspace.projects().isEmpty())) {
-            ProjectLoadingState loadingState = EngineState.current().loading();
-            return switch (loadingState) {
-                case LOADING -> ToolResponse.projectLoading();
-                case FAILED -> ToolResponse.projectLoadFailed(EngineState.current().loadingError());
-                default -> ToolResponse.projectNotLoaded();
-            };
-        }
         if (workspace == null) {
             // Only reachable for a tool that DECLARED it needs no project: it runs, with a null workspace it never reads. Sprint 28b:
             // this used to answer PROJECT_NOT_LOADED anyway, which silently undid the override for debug, profile and field.

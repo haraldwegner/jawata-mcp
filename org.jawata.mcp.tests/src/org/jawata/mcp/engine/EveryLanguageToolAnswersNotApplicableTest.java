@@ -188,6 +188,7 @@ class EveryLanguageToolAnswersNotApplicableTest {
 
         List<String> failures = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
+        List<String> refused = new ArrayList<>();
         int checked = 0;
         for (Tool tool : tools) {
             String key = placeKeyOf(tool);
@@ -197,37 +198,50 @@ class EveryLanguageToolAnswersNotApplicableTest {
             }
             checked++;
             JsonNode answer = call(tool.getName(), withRequired(tool, JSON.createObjectNode().put(key, outsideFile.toString())));
+            if ("INVALID_PARAMETER".equals(codeOf(answer))) {
+                refused.add(tool.getName() + " (its schema fill is still refused: " + answer.path("error").path("message").asText("") + ")");
+                continue;
+            }
             if (!"OUTSIDE_EVERY_PROJECT_OF_LANGUAGE".equals(answer.path("data").path("reason").asText(""))) {
-                failures.add(tool.getName() + "(" + key + "): error.code=" + codeOf(answer) + " data.reason=" + answer.path("data").path("reason"));
+                failures.add(tool.getName() + "(" + key + "): error.code=" + codeOf(answer) + " data.reason=" + answer.path("data").path("reason")
+                    + " error.message=" + answer.path("error").path("message").asText(""));
             }
         }
         assertTrue(checked > 0, "CHECKED " + checked + " tools, SKIPPED " + skipped.size() + " for lacking a place key " + skipped);
-        assertTrue(failures.isEmpty(), "CHECKED " + checked + " tools, SKIPPED " + skipped.size() + " for lacking a place key " + skipped
-            + "; " + failures.size() + " were not answered OUTSIDE_EVERY_PROJECT_OF_LANGUAGE: " + failures);
+        assertTrue(failures.isEmpty() && refused.isEmpty(), "CHECKED " + checked + " tools, SKIPPED " + skipped.size() + " for lacking a place key " + skipped
+            + "; " + failures.size() + " were not answered OUTSIDE_EVERY_PROJECT_OF_LANGUAGE: " + failures
+            + "; " + refused.size() + " refused by the schema fill, named: " + refused);
     }
 
     /** The arguments the schema requires besides the place, filled with the first enum value or a plain value of the declared type. */
     private static com.fasterxml.jackson.databind.node.ObjectNode withRequired(Tool tool, com.fasterxml.jackson.databind.node.ObjectNode arguments) {
-        Object required = tool.getInputSchema().get("required");
-        Object properties = tool.getInputSchema().get("properties");
+        fillRequired(tool.getInputSchema(), arguments);
+        return arguments;
+    }
+
+    /** Fills each required property of {@code schema} that {@code arguments} lacks; an object-typed one is filled from its own required list. */
+    private static void fillRequired(Map<?, ?> schema, com.fasterxml.jackson.databind.node.ObjectNode arguments) {
+        Object required = schema.get("required");
+        Object properties = schema.get("properties");
         if (required instanceof java.util.Collection<?> names && properties instanceof Map<?, ?> props) {
             for (Object name : names) {
-                if (arguments.has(String.valueOf(name)) || !(props.get(name) instanceof Map<?, ?> schema)) {
+                if (arguments.has(String.valueOf(name)) || !(props.get(name) instanceof Map<?, ?> property)) {
                     continue;
                 }
-                Object enumeration = schema.get("enum");
+                Object enumeration = property.get("enum");
                 if (enumeration instanceof java.util.Collection<?> values && !values.isEmpty()) {
                     arguments.put(String.valueOf(name), String.valueOf(values.iterator().next()));
-                } else if ("boolean".equals(schema.get("type"))) {
+                } else if ("boolean".equals(property.get("type"))) {
                     arguments.put(String.valueOf(name), false);
-                } else if ("integer".equals(schema.get("type"))) {
+                } else if ("integer".equals(property.get("type"))) {
                     arguments.put(String.valueOf(name), 1);
+                } else if ("object".equals(property.get("type"))) {
+                    fillRequired(property, arguments.putObject(String.valueOf(name)));
                 } else {
                     arguments.put(String.valueOf(name), "x");
                 }
             }
         }
-        return arguments;
     }
 
     private static String placeKeyOf(Tool tool) {

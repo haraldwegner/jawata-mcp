@@ -1,6 +1,10 @@
 package org.jawata.mcp.tools;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
@@ -11,10 +15,7 @@ import org.jawata.core.IJdtService;
 import org.jawata.mcp.change.RefactoringChangeCache;
 import org.jawata.mcp.models.ToolResponse;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Supplier;
+import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Sprint 11 Phase E — {@code move_package}: rename / relocate a whole
@@ -124,9 +125,6 @@ public class MovePackageTool extends AbstractRefactoringTool
 
         try {
             IJavaProject jp = service.getJavaProject();
-            if (jp == null) {
-                return ToolResponse.projectNotLoaded();
-            }
             IPackageFragment fragment = findPackage(jp, packageName);
             if (fragment == null) {
                 return ToolResponse.symbolNotFound("Package not found: " + packageName);

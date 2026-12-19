@@ -61,9 +61,11 @@ public final class BoundLanguages {
     }
 
     /**
-     * The verdict for a tool call. A tool with no language, or one that does not require a project, applies. Otherwise a loading or failed
-     * state is answered first. Then each tool language is judged: no project means no project of that language; with projects, a place
-     * that exists and is absolute narrows the answer to the projects whose root holds it, and a place under no root is refused.
+     * The verdict for a tool call. A tool with no language, or one that does not require a project, applies. Otherwise each tool language
+     * is judged: no project means no project of that language; with projects, a place that exists and is absolute narrows the answer to
+     * the projects whose root holds it, and a place under no root is refused. A loading or failed state replaces only a refusal: when
+     * some language applies the verdict is APPLIES whatever the state is. The engine's loading state is also LOADING while a language is
+     * unbound or while the boot still loads with projects already present, so a Java window with projects must be answered, not held.
      */
     public Applicability verdictFor(Set<String> toolLanguages, boolean requiresProject, List<Path> places,
             ProjectLoadingState loading) {
@@ -71,12 +73,6 @@ public final class BoundLanguages {
         List<String> served = bounds.stream().map(Bound::language).sorted().toList();
         if (tools.isEmpty() || !requiresProject) {
             return new Applicability(Applicability.Kind.APPLIES, tools, served, List.of(), null, null, Map.of(), Map.of());
-        }
-        if (loading == ProjectLoadingState.LOADING) {
-            return new Applicability(Applicability.Kind.LOADING, tools, served, List.of(), null, null, Map.of(), Map.of());
-        }
-        if (loading == ProjectLoadingState.FAILED) {
-            return new Applicability(Applicability.Kind.FAILED, tools, served, List.of(), null, null, Map.of(), Map.of());
         }
         List<Path> existing = places.stream().filter(Path::isAbsolute).filter(p -> Files.exists(p)).toList();
         Map<String, Map<String, Object>> perLanguage = new LinkedHashMap<>();
@@ -106,11 +102,21 @@ public final class BoundLanguages {
         if (!here.isEmpty()) {
             return new Applicability(Applicability.Kind.APPLIES, tools, served, here, null, null, perLanguage, searched);
         }
+        if (loading == ProjectLoadingState.LOADING) {
+            return new Applicability(Applicability.Kind.LOADING, tools, served, List.of(), null, null, perLanguage, searched);
+        }
+        if (loading == ProjectLoadingState.FAILED) {
+            return new Applicability(Applicability.Kind.FAILED, tools, served, List.of(), null, null, perLanguage, searched);
+        }
         return new Applicability(Applicability.Kind.NOT_APPLICABLE, tools, served, List.of(), firstReason, firstPlace,
                 perLanguage, searched);
     }
 
-    /** Null when a language with these projects applies to these places, otherwise the reason it does not. */
+    /**
+     * Null when a language with these projects applies to these places, otherwise the reason it does not. A place applies when it lies
+     * under a project's root, or when it holds one: a folder above a project (a Java tool called with the folder a project lies in) must
+     * not be refused as outside, and a place equal to a root applies already.
+     */
     private static String reasonFor(List<ProjectInfo> projects, List<Path> existing) {
         if (projects.isEmpty()) {
             return "NO_PROJECT_OF_LANGUAGE";
@@ -120,7 +126,7 @@ public final class BoundLanguages {
         }
         for (Path place : existing) {
             for (ProjectInfo project : projects) {
-                if (place.startsWith(project.root())) {
+                if (place.startsWith(project.root()) || project.root().startsWith(place)) {
                     return null;
                 }
             }

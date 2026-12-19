@@ -1,13 +1,14 @@
 package org.jawata.mcp.tools;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import org.jawata.core.IJdtService;
-import org.jawata.mcp.models.ToolResponse;
-
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+
+import org.jawata.core.IJdtService;
+import org.jawata.mcp.models.ToolResponse;
+
+import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Sprint 16b/A (v1.1.1) — parametric front door over the nine read-only
@@ -261,10 +262,7 @@ public class InspectTool extends AbstractTool {
                     "Unknown projectKey '" + projectKey + "'. Use project(action=list).");
             }
         } else {
-            project = service.allProjects().stream().findFirst().orElse(null);
-            if (project == null) {
-                return ToolResponse.projectNotLoaded();
-            }
+            project = service.allProjects().stream().findFirst().orElseThrow();
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("projectKey", project.projectKey());
