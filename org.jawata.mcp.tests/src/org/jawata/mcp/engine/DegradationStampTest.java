@@ -64,7 +64,7 @@ class DegradationStampTest {
         }
 
         @Override
-        protected boolean requiresLoadedProject() {
+        public boolean requiresProject() {
             return false;
         }
 

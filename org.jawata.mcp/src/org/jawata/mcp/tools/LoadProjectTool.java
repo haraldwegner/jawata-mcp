@@ -46,8 +46,14 @@ public class LoadProjectTool implements Tool {
 
     /** The one tool of the Java provider that is not built on the Java model's base class: it brings the model in (28hb-292, E5a). */
     @Override
-    public boolean answersAboutJava() {
-        return true;
+    public java.util.Set<String> languages() {
+        return java.util.Set.of("java");
+    }
+
+    /** Loading a project is what a workspace with none needs: it requires none to be there. */
+    @Override
+    public boolean requiresProject() {
+        return false;
     }
 
     @Override

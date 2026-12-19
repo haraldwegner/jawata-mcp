@@ -68,8 +68,8 @@ public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
 
     /** It names no language, but the build it runs is of the Java of the loaded projects (28hb-292, E5a). */
     @Override
-    public boolean answersAboutJava() {
-        return true;
+    public java.util.Set<String> languages() {
+        return java.util.Set.of("java");
     }
 
     /**

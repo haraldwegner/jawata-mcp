@@ -90,7 +90,7 @@ class AnEngineWithNoProjectServesTest {
         // the engine's own tool list decides which Java tool it holds with no project: search_symbols where it is there, else the first marked one
         org.jawata.mcp.tools.ToolRegistry registry = engine.getToolRegistry();
         String javaTool = registry.getTool("search_symbols").isPresent() ? "search_symbols"
-            : registry.getToolNames().stream().sorted().filter(name -> registry.getTool(name).orElseThrow().answersAboutJava()).findFirst().orElse("");
+            : registry.getToolNames().stream().sorted().filter(name -> !registry.getTool(name).orElseThrow().languages().isEmpty()).findFirst().orElse("");
         assertFalse(javaTool.isEmpty(), "the engine holds no tool marked as Java, so no Java tool could be refused");
         registry.sessionFolders().declare("chat-m1", List.of(window), java.util.Optional.of("windows-without-java"), "", "");
         org.jawata.mcp.models.CallerIdentity chat = org.jawata.mcp.models.CallerIdentity.supplied("chat-m1");

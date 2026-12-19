@@ -101,7 +101,7 @@ class InFlightCallsTest {
         }
 
         @Override
-        protected boolean requiresLoadedProject() {
+        public boolean requiresProject() {
             return false;
         }
 

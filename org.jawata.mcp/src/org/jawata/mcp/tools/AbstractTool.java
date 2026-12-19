@@ -45,7 +45,7 @@ import com.fasterxml.jackson.databind.JsonNode;
  * <p><b>Is {@code service} non-null? It depends on what the tool DECLARED.</b>
  * For a tool that requires a loaded project — nearly all of them — yes: the
  * gate in {@link #execute} answers for every empty case before the body runs.
- * For a tool that overrides {@link #requiresLoadedProject()} to {@code false}
+ * For a tool that overrides {@link #requiresProject()} to {@code false}
  * ({@code debug}, {@code profile}, {@code field}), NO: declaring independence
  * buys the body the right to RUN, not a service to run against, and the seam
  * hands it whatever the supplier holds — including {@code null}, which is
@@ -69,8 +69,8 @@ public abstract class AbstractTool extends WorkspaceTool<IJdtService> {
 
     /** A tool built on the Java model answers about Java code (28hb-292, E5a); the registry publishes that in {@code tools/list}. */
     @Override
-    public boolean answersAboutJava() {
-        return true;
+    public java.util.Set<String> languages() {
+        return java.util.Set.of("java");
     }
 
     /**
@@ -203,7 +203,7 @@ public abstract class AbstractTool extends WorkspaceTool<IJdtService> {
      * @param service The IJdtService — non-null for a tool that requires a
      *                loaded project (the gate answered for every empty case
      *                first), but possibly {@code null} for one that overrode
-     *                {@link #requiresLoadedProject()} to {@code false}. Such a
+     *                {@link #requiresProject()} to {@code false}. Such a
      *                tool must guard any read and answer its own typed
      *                refusal; see the class javadoc.
      * @param arguments The tool arguments

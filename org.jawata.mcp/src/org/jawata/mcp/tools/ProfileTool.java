@@ -152,7 +152,7 @@ public class ProfileTool extends AbstractTool {
      * is empty.
      */
     @Override
-    protected boolean requiresLoadedProject() {
+    public boolean requiresProject() {
         return false;
     }
 

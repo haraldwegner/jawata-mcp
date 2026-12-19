@@ -277,8 +277,8 @@ class ToolRegistryAccessTest {
             @Override public Map<String, Object> getInputSchema() {
                 return Map.of();
             }
-            @Override public boolean answersAboutJava() {
-                return true;
+            @Override public java.util.Set<String> languages() {
+                return java.util.Set.of("java");
             }
             @Override public ToolResponse execute(JsonNode arguments) {
                 executed.incrementAndGet();

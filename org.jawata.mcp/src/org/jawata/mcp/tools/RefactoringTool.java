@@ -57,8 +57,8 @@ public class RefactoringTool extends WorkspaceTool<LoadedWorkspace> implements F
 
     /** It names no language, but the plans, applies and undos it serves are of changes to Java code (28hb-292, E5a). */
     @Override
-    public boolean answersAboutJava() {
-        return true;
+    public java.util.Set<String> languages() {
+        return java.util.Set.of("java");
     }
 
     /**

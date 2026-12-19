@@ -52,7 +52,7 @@ public class DebugTool extends AbstractTool {
      * model does not.
      */
     @Override
-    protected boolean requiresLoadedProject() {
+    public boolean requiresProject() {
         return false;
     }
 

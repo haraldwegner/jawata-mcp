@@ -46,8 +46,8 @@ public class GetDiagnosticsTool extends WorkspaceTool<LoadedWorkspace> {
 
     /** It names no language, but the diagnostics it answers are the compiler's problems in the Java of the loaded projects (28hb-292, E5a). */
     @Override
-    public boolean answersAboutJava() {
-        return true;
+    public java.util.Set<String> languages() {
+        return java.util.Set.of("java");
     }
 
     /**

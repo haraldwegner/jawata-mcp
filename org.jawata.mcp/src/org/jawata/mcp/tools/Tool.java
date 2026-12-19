@@ -220,6 +220,25 @@ public interface Tool {
      * other tool answers {@code false}, so a call of it needs no Java at all.</p>
      */
     default boolean answersAboutJava() {
-        return false;
+        return !languages().isEmpty();
+    }
+
+    /**
+     * The languages whose projects this tool answers about, by the name a language provider publishes (R1.1, stage 5.4).
+     *
+     * <p>A tool that names none is never checked against a language: a call of it needs no project of any language to be there. A tool
+     * built on the Java model says {@code {"java"}} through its base class, and the few that name no language but answer about Java
+     * code say it themselves.</p>
+     */
+    default java.util.Set<String> languages() {
+        return java.util.Set.of();
+    }
+
+    /**
+     * Whether a call of this tool needs at least one readable project in the workspace. Nearly every tool does: it answers about code.
+     * The exceptions load a project, or discover and attach to running JVMs, which is meaningful with none loaded at all.
+     */
+    default boolean requiresProject() {
+        return true;
     }
 }

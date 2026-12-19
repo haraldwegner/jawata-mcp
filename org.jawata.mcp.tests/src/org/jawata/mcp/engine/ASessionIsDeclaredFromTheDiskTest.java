@@ -447,8 +447,8 @@ class ASessionIsDeclaredFromTheDiskTest {
                 @Override public java.util.Map<String, Object> getInputSchema() {
                     return java.util.Map.of();
                 }
-                @Override public boolean answersAboutJava() {
-                    return true;
+                @Override public java.util.Set<String> languages() {
+                    return java.util.Set.of("java");
                 }
                 @Override public ToolResponse execute(JsonNode arguments) {
                     return ToolResponse.success(java.util.Map.of("projects", "this engine's"));

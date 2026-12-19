@@ -71,7 +71,7 @@ class LoadFailureSeamTest {
         }
 
         @Override
-        protected boolean requiresLoadedProject() {
+        public boolean requiresProject() {
             return needsProjects;
         }
 

@@ -61,7 +61,8 @@ public abstract class WorkspaceTool<W extends LoadedWorkspace> extends NeutralTo
      * Whether this tool needs at least one readable project. Nearly every tool does: it answers about code. The exceptions are the
      * RUNTIME tools, which discover and attach to JVMs or read a crash log, both meaningful with no project loaded at all.
      */
-    protected boolean requiresLoadedProject() {
+    @Override
+    public boolean requiresProject() {
         return true;
     }
 
@@ -111,7 +112,7 @@ public abstract class WorkspaceTool<W extends LoadedWorkspace> extends NeutralTo
             }
         }
 
-        if (requiresLoadedProject() && (workspace == null || workspace.projects().isEmpty())) {
+        if (requiresProject() && (workspace == null || workspace.projects().isEmpty())) {
             ProjectLoadingState loadingState = EngineState.current().loading();
             return switch (loadingState) {
                 case LOADING -> ToolResponse.projectLoading();
