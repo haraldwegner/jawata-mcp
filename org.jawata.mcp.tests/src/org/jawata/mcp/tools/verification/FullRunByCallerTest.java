@@ -47,7 +47,7 @@ class FullRunByCallerTest {
     }
 
     private ToolResponse asCaller(String callerId, ObjectNode args) {
-        RunTestsTool tool = new RunTestsTool(() -> null, () -> null, new CoverageService(new CoverageStore(dir)));
+        RunTestsTool tool = new RunTestsTool(() -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, new CoverageService(new CoverageStore(dir)));
         return CallerIdentity.supplied(callerId).speaking(() -> tool.execute(args));
     }
 

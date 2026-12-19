@@ -458,7 +458,8 @@ class ASessionIsDeclaredFromTheDiskTest {
         ToolResponse java = engine.api().tools().callTool("search_symbols", JSON.createObjectNode().put("query", "*"), CallerIdentity.supplied(key));
         ToolResponse health = engine.api().tools().callTool("health_check", JSON.createObjectNode(), CallerIdentity.supplied(key));
 
-        assertTrue(java.isSuccess(), "a Java tool was refused to a chat whose window's Java is elsewhere, which is no longer a rule: " + java);
+        assertEquals("NOT_APPLICABLE", java.getError().getCode(), "a Java tool in an engine with no Java project is refused by the one check as NOT_APPLICABLE, not by ACCESS: " + java);
+        assertEquals(List.of("java"), ((Map<?, ?>) java.getData()).get("toolLanguages"), "the NOT_APPLICABLE answer names the language it applies to: " + java);
         assertTrue(health.isSuccess(), "CONTROL: a tool that is not Java was refused");
     }
 
