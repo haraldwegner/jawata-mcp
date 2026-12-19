@@ -3,7 +3,6 @@ package org.jawata.mcp.tools.shared;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
-import java.util.List;
 
 import org.jawata.core.LoadedProject;
 import org.jawata.mcp.models.ErrorInfo;
@@ -14,9 +13,9 @@ import org.jawata.spi.lang.LoadedWorkspace;
  * The answer for a path that no loaded Java project resolved to a file (28h-C27-27). It lives with the tools and not in the response envelope
  * because the answer is a decision about the workspace: whether the place is there, and whether a loaded project holds it.
  *
- * <p>Three answers, and only these three: the place is not there ({@code FILE_NOT_FOUND}); it is there inside a loaded project but is no Java
- * source of it ({@code NOT_A_JAVA_SOURCE}); it is there outside every loaded project ({@code NOT_A_JAVA_PROJECT}). A relative path is judged by
- * no folder at all, because the engine's working folder is no folder of the workspace, so it is never answered as present.</p>
+ * <p>Two answers within a language: the place is not there ({@code FILE_NOT_FOUND}); it is there but no loaded project resolved it to a Java source
+ * ({@code NOT_A_JAVA_SOURCE}). Whether a place lies outside every project of a language is judged by the registry's applicability seam alone.
+ * A relative path is judged by no folder at all, because the engine's working folder is no folder of the workspace, so it is never answered as present.</p>
  */
 public final class UnresolvedFile {
 
@@ -24,25 +23,27 @@ public final class UnresolvedFile {
     }
 
     /**
-     * The answer for a path a Java tool could not resolve, decided against the projects the tool's workspace service holds.
+     * The answer for a path a Java tool could not resolve: {@code FILE_NOT_FOUND} when the place is not there, {@code NOT_A_JAVA_SOURCE} when it is.
      *
-     * @param projects the loaded projects, whose roots say what lies inside the workspace
+     * @param projects the loaded projects of the tool's workspace service; not consulted, because whether a place lies outside every project is
+     *                 the registry's applicability seam's judgement alone; kept so the tool call sites stay unchanged
      * @param path     the path as the caller gave it
-     * @return the error response naming which of the three cases the path is
+     * @return the error response naming which of the two answers the path is
      */
     public static ToolResponse fileNotFound(Collection<LoadedProject> projects, String path) {
-        return decide(projects.stream().map(LoadedProject::projectRoot).toList(), path);
+        return decide(path);
     }
 
     /**
      * The same answer for a tool that holds the language-neutral workspace and not a Java service.
      *
-     * @param workspace the loaded workspace, whose projects' roots say what lies inside it
+     * @param workspace the loaded workspace; not consulted, because whether a place lies outside every project is the registry's applicability
+     *                  seam's judgement alone; kept so the tool call sites stay unchanged
      * @param path      the path as the caller gave it
-     * @return the error response naming which of the three cases the path is
+     * @return the error response naming which of the two answers the path is
      */
     public static ToolResponse fileNotFound(LoadedWorkspace workspace, String path) {
-        return decide(workspace.projects().stream().map(LoadedWorkspace.ProjectInfo::root).toList(), path);
+        return decide(path);
     }
 
     /**
@@ -71,19 +72,14 @@ public final class UnresolvedFile {
         }
     }
 
-    private static ToolResponse decide(List<Path> roots, String path) {
+    private static ToolResponse decide(String path) {
         Path place = absolutePlace(path);
         if (place == null || !Files.exists(place)) {
             return ToolResponse.error(ErrorInfo.fileNotFound(path));
         }
-        boolean insideAProject = roots.stream().anyMatch(root -> place.startsWith(root.toAbsolutePath().normalize()));
-        if (insideAProject) {
-            return ToolResponse.error("NOT_A_JAVA_SOURCE",
-                "'" + path + "' exists inside a loaded project but is not a Java source file of it: the Java tools answer for the Java sources a project declares, and this is a build file, a resource, a folder, or a source the project does not declare.",
-                "Read or change it with the document and file tools; a Java tool answers for a Java source file of a loaded project.");
-        }
-        return org.jawata.mcp.engine.Applicability.outsideEveryProject("java", place.toString(), java.util.List.of("java"))
-                .refusal(null, java.util.Map.of()).orElseThrow();
+        return ToolResponse.error("NOT_A_JAVA_SOURCE",
+            "'" + path + "' exists but is no Java source file of a loaded project: the Java tools answer for the Java sources a project declares, and this is a build file, a resource, a folder, or a file no loaded project declares.",
+            "Read or change it with the document and file tools; a Java tool answers for a Java source file of a loaded project.");
     }
 
     /** The path in full and normalised, or null when it is not given, is invalid, or is relative (a relative path has no place of its own). */

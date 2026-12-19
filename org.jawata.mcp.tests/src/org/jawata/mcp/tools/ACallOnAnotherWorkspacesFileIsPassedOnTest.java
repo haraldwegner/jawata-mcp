@@ -54,9 +54,12 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
     /** What each stand-in was asked, in order: "workspace tool peek-header". */
     private final List<String> asked = new CopyOnWriteArrayList<>();
     private ToolRegistry registry;
+    /** An existing file that lies under no root of the one Java project this engine holds: the seam judges only a place that exists. */
+    private java.nio.file.Path scratchUnderNoProjectRoot;
 
     @BeforeEach
     void thisEngineAndItsTwoSiblings() throws IOException {
+        scratchUnderNoProjectRoot = java.nio.file.Files.createTempFile("passed-on-", ".java");
         registry = new ToolRegistry();
         for (boolean changes : new boolean[] {false, true}) {
             registry.register(new Tool() {
@@ -82,7 +85,13 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
 
                 @Override
                 public ToolResponse execute(JsonNode arguments) {
-                    return org.jawata.mcp.engine.Applicability.outsideEveryProject("java", arguments.path("filePath").asText(), java.util.List.of("java"))
+                    org.jawata.mcp.engine.EngineWhiteboard board = new org.jawata.mcp.engine.EngineWhiteboard();
+                    board.bindProvider(new org.jawata.mcp.engine.BoundLanguagesTest.StandProvider("java",
+                        org.jawata.mcp.engine.BoundLanguagesTest.workspace(org.jawata.mcp.engine.BoundLanguagesTest.project("app",
+                            java.nio.file.Path.of(TOP + "work/this-engines-project"))),
+                        java.util.Set.of()));
+                    return org.jawata.mcp.engine.BoundLanguages.over(board, null)
+                        .verdictFor(java.util.Set.of("java"), List.of(scratchUnderNoProjectRoot), org.jawata.mcp.engine.ProjectLoadingState.LOADED)
                         .refusal(null, java.util.Map.of()).orElseThrow();
                 }
             });
@@ -111,7 +120,8 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
     }
 
     @AfterEach
-    void stopTheSiblings() {
+    void stopTheSiblings() throws IOException {
+        java.nio.file.Files.deleteIfExists(scratchUnderNoProjectRoot);
         SiblingPassOn.install(null, null);
         SiblingPeek.servingAPeek(false);
         servers.forEach(server -> server.stop(0));
@@ -171,7 +181,7 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
     @DisplayName("28hb-255: a window without Java passes a sibling's file on: its own answer names no place, the call names one a sibling holds, and the sibling's answer is given back; a call naming no place keeps this engine's answer and asks no sibling")
     void aWindowWithoutJavaPassesASiblingsFileOn() throws Exception {
         ToolResponse here = boundWithNone()
-                .verdictFor(java.util.Set.of("java"), true, List.of(), org.jawata.mcp.engine.ProjectLoadingState.LOADED)
+                .verdictFor(java.util.Set.of("java"), List.of(), org.jawata.mcp.engine.ProjectLoadingState.LOADED)
                 .refusal("inspect", java.util.Map.of()).orElseThrow();
         assertAll(
             () -> assertEquals("NOT_APPLICABLE", here.getError().getCode(), "the window's own answer"),

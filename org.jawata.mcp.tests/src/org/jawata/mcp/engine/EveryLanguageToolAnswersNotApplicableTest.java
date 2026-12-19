@@ -273,6 +273,9 @@ class EveryLanguageToolAnswersNotApplicableTest {
             @Override public Set<String> languages() {
                 return Set.of("java");
             }
+            @Override public boolean stampsWhatItSearched(JsonNode arguments) {
+                return true;
+            }
             @Override public ToolResponse execute(JsonNode arguments) {
                 return ToolResponse.success(Map.of("matches", List.of()));
             }

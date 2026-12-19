@@ -21,20 +21,45 @@ public final class Applicability {
         APPLIES,
         LOADING,
         FAILED,
-        NOT_APPLICABLE
+        NOT_APPLICABLE,
+        /** The verdict could not be computed; the call is refused and the refusal says so. */
+        UNDECIDED
+    }
+
+    /** Why a language does not apply; each constant carries the string the refusal publishes, which the studio also reads. */
+    public enum Reason {
+        NO_PROJECT_OF_LANGUAGE,
+        OUTSIDE_EVERY_PROJECT_OF_LANGUAGE;
+
+        public String published() {
+            return name();
+        }
     }
 
     private final Kind kind;
     private final List<String> toolLanguages;
     private final List<String> languagesServed;
     private final List<String> languagesHere;
-    private final String reason;
+    private final Reason reason;
     private final String place;
     private final Map<String, Map<String, Object>> perLanguage;
     private final Map<String, List<String>> projectsSearched;
+    private final String undecidedMessage;
 
-    Applicability(Kind kind, List<String> toolLanguages, List<String> languagesServed, List<String> languagesHere, String reason,
+    /** The verdict of a judgement that could not be made: it refuses the call of the tool and names the failure. */
+    public static Applicability undecided(String toolName, RuntimeException cause) {
+        return new Applicability(Kind.UNDECIDED, List.of(), List.of(), List.of(), null, null, Map.of(), Map.of(),
+                "The applicability of " + toolName + " could not be judged (" + cause + "), so the call is refused.");
+    }
+
+    Applicability(Kind kind, List<String> toolLanguages, List<String> languagesServed, List<String> languagesHere, Reason reason,
             String place, Map<String, Map<String, Object>> perLanguage, Map<String, List<String>> projectsSearched) {
+        this(kind, toolLanguages, languagesServed, languagesHere, reason, place, perLanguage, projectsSearched, null);
+    }
+
+    private Applicability(Kind kind, List<String> toolLanguages, List<String> languagesServed, List<String> languagesHere, Reason reason,
+            String place, Map<String, Map<String, Object>> perLanguage, Map<String, List<String>> projectsSearched, String undecidedMessage) {
+        this.undecidedMessage = undecidedMessage;
         this.kind = kind;
         this.toolLanguages = List.copyOf(toolLanguages);
         this.languagesServed = List.copyOf(languagesServed);
@@ -49,22 +74,14 @@ public final class Applicability {
         return kind;
     }
 
-    public List<String> toolLanguages() {
-        return toolLanguages;
-    }
-
-    public List<String> languagesServed() {
-        return languagesServed;
-    }
-
-    public Map<String, Map<String, Object>> perLanguage() {
-        return perLanguage;
-    }
-
     /**
      * The refusal as the NOT_APPLICABLE answer, or empty for any other kind. The build-file names come from the caller, per language.
      */
     public Optional<ToolResponse> refusal(String toolName, Map<String, Set<String>> buildFilesByLanguage) {
+        if (kind == Kind.UNDECIDED) {
+            return Optional.of(ToolResponse.error("APPLICABILITY_UNDECIDED", undecidedMessage,
+                    "The engine could not read which languages hold a project; ask again, or read health_check."));
+        }
         if (kind != Kind.NOT_APPLICABLE) {
             return Optional.empty();
         }
@@ -74,11 +91,11 @@ public final class Applicability {
         String hint;
         if (place == null) {
             message = "This tool answers about " + names + "; this workspace has no " + names + " project. "
-                    + "Languages with a project here: " + hereText() + " (jawata serves: " + String.join(", ", languagesServed) + ").";
+                    + "Languages with a project here: " + hereText() + servesText() + ".";
             hint = capitalise(buildSentence) + " makes a folder a " + names + " project; the file tools answer for any file.";
         } else {
             message = "'" + place + "' belongs to no " + names + " project; " + buildSentence + " makes it one. "
-                    + "Languages with a project here: " + hereText() + " (jawata serves: " + String.join(", ", languagesServed) + ").";
+                    + "Languages with a project here: " + hereText() + servesText() + ".";
             hint = "Read or change it with the file tools.";
         }
         Map<String, Object> data = new LinkedHashMap<>();
@@ -88,7 +105,7 @@ public final class Applicability {
         data.put("toolLanguages", toolLanguages);
         data.put("languagesServed", languagesServed);
         data.put("languagesHere", languagesHere);
-        data.put("reason", reason);
+        data.put("reason", reason == null ? null : reason.published());
         data.put("place", place);
         data.put("perLanguage", perLanguage);
         return Optional.of(ToolResponse.error("NOT_APPLICABLE", message, hint, data));
@@ -112,6 +129,25 @@ public final class Applicability {
             }
         }
         return out;
+    }
+
+    /**
+     * What the call searched when it was asked about one project: with a blank key the same as {@link #searched()}, with a key every
+     * applying language narrowed to that one project. Empty unless the verdict applies.
+     */
+    public Map<String, Object> searched(String projectKey) {
+        Map<String, Object> searched = searched();
+        if (projectKey == null || projectKey.isBlank()) {
+            return searched;
+        }
+        Map<String, Object> narrowed = new LinkedHashMap<>();
+        searched.keySet().forEach(language -> narrowed.put(language, Map.of("projects", List.of(projectKey))));
+        return narrowed;
+    }
+
+    /** The " (jawata serves: ...)" clause of the refusal text; none at all when no language is bound. */
+    private String servesText() {
+        return languagesServed.isEmpty() ? "" : " (jawata serves: " + String.join(", ", languagesServed) + ")";
     }
 
     private String toolNames() {
@@ -147,11 +183,5 @@ public final class Applicability {
 
     private static String capitalise(String text) {
         return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
-    }
-
-    public static Applicability outsideEveryProject(String language, String place, List<String> languagesServed) {
-        String reason = "OUTSIDE_EVERY_PROJECT_OF_LANGUAGE";
-        return new Applicability(Kind.NOT_APPLICABLE, List.of(language), languagesServed.stream().sorted().toList(), List.of(),
-                reason, place, Map.of(language, Map.<String, Object>of("applies", false, "reason", reason)), Map.of());
     }
 }

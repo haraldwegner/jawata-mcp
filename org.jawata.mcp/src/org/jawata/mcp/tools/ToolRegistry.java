@@ -801,8 +801,8 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
                 forbidden = java.util.Optional.of("Access policy: it could not be applied to this call (" + e + "), so the call is refused.");
             }
             if (forbidden.isPresent()) {
-                return stamped(name, arguments, ToolResponse.error("ACCESS_DENIED", forbidden.get(),
-                    "Name only places the access policy allows; the person changes the policy file, or approves the call."), caller);
+                return refused(name, arguments, ToolResponse.error("ACCESS_DENIED", forbidden.get(),
+                    "Name only places the access policy allows; the person changes the policy file, or approves the call."), caller, startTime);
             }
         }
 
@@ -816,7 +816,7 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         boolean editor = caller.origin() == CallerIdentity.Origin.EDITOR;
         ToolResponse unpaid = editor ? null : precedentCharge(caller, name, arguments);
         if (unpaid != null) {
-            return stamped(name, arguments, unpaid, caller);
+            return refused(name, arguments, unpaid, caller, startTime);
         }
         // A paid override is a meta-argument of the CHOKE, not of the tool.
         arguments = withoutOverride(arguments);
@@ -836,18 +836,19 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             ToolResponse refused = serverChecks.acceptance(caller, name, arguments,
                 eventTap.ledger());
             if (refused != null) {
-                return stamped(name, arguments, refused, caller);
+                return refused(name, arguments, refused, caller, startTime);
             }
         }
 
         // Sprint 28i 5.4-4, step 5: whether the tool applies to this workspace. After acceptance and before the in-flight ticket, for the
         // same reason as the two refusals above: a refusal returned after the ticket is taken would leak it.
+        // The verdict is asked for once and held: its refusal is answered here, its stamp is taken from it after the tool ran.
         ToolApplicability check = applicability;
-        if (check != null) {
-            java.util.Optional<ToolResponse> notApplicable = check.refusalFor(tool, arguments);
+        java.util.Optional<ToolApplicability.Held> verdict = check == null ? java.util.Optional.empty() : check.judge(tool, arguments);
+        if (verdict.isPresent()) {
+            java.util.Optional<ToolResponse> notApplicable = verdict.get().refusal(tool);
             if (notApplicable.isPresent()) {
-                tap(caller, name, arguments, notApplicable.get(), System.currentTimeMillis() - startTime);
-                return stamped(name, arguments, notApplicable.get(), caller);
+                return refused(name, arguments, notApplicable.get(), caller, startTime);
             }
         }
 
@@ -894,9 +895,10 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
             }
             // Sprint 22 (POST layer): central steering injection — every success
             // result names the next grounded step (see steeringFor).
-            // 5.4-6: what a read-only language tool searched rides its successful answer, the empty ones too
-            if (check != null && response.isSuccess() && isReadOnly(name)) {
-                response.withSearched(check.searchedFor(tool, toolArguments));
+            // 5.4-6: what a language tool that only searches or reads searched rides its successful answer, the empty ones too. The tool
+            // declares it for these arguments (Tool#stampsWhatItSearched); the name set isReadOnly serves the published order and hint only.
+            if (check != null && response.isSuccess() && tool.stampsWhatItSearched(toolArguments)) {
+                response.withSearched(verdict.map(held -> held.searched(toolArguments)).orElse(java.util.Map.of()));
             }
             response.applySteering(steeringFor(name, tool.changesCode()));
             // Sprint 28h S14 (item d): a build file that changed on disk since the last call is NAMED here, with the next step. Not on
@@ -1511,6 +1513,22 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         } catch (Exception e) {
             log.error("Event tap failed after {} — the label stream missed this outcome", name, e);
         }
+    }
+
+    /**
+     * The one exit of a call refused before it ran (28i R1.1 stage 5 repair, M3; architect F2): it is a finished call, so it reaches the field
+     * pile, and it is stamped like every answer. It is NOT an outcome of a tool, so it writes no learner label, no tool experience and no line
+     * into the session ledger acceptance reads, which is what {@link #tap} would write; the caller gets the answer and nothing else changes.
+     */
+    private ToolResponse refused(String name, JsonNode arguments, ToolResponse response, CallerIdentity caller, long startTime) {
+        if (eventTap != null) {
+            try {
+                eventTap.onRefusal(caller, name, arguments, response, System.currentTimeMillis() - startTime);
+            } catch (Exception e) {
+                log.error("Event tap failed after the refusal of {} — the field pile missed it", name, e);
+            }
+        }
+        return stamped(name, arguments, response, caller);
     }
 
     /** Sprint 26: install the learner event tap (application wiring). */

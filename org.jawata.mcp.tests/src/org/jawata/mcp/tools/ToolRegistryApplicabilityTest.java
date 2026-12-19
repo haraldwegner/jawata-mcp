@@ -302,19 +302,6 @@ class ToolRegistryApplicabilityTest {
             () -> assertEquals(0, executed.get()));
     }
 
-    @Test
-    @DisplayName("a supplier that throws lets the tool run: the tool's own gate still answers")
-    void aSupplierThatThrowsLetsTheToolRun() throws Exception {
-        ToolRegistry registry = registryWith("x_tool", Set.of("x"), true);
-        registry.setLanguages(() -> {
-            throw new IllegalStateException("the providers cannot be read");
-        });
-
-        ToolResponse response = registry.callTool("x_tool", NO_ARGUMENTS);
-
-        assertAll(() -> assertTrue(response.isSuccess(), String.valueOf(response.getError())), () -> assertEquals(1, executed.get()));
-    }
-
     /** A registry whose one language x is bound with one project at the given root. */
     private ToolRegistry registryBoundAt(Path root) {
         ToolRegistry registry = registryWith("x_tool", Set.of("x"), true);
@@ -408,6 +395,9 @@ class ToolRegistryApplicabilityTest {
             }
             @Override public Set<String> languages() {
                 return languages;
+            }
+            @Override public boolean stampsWhatItSearched(JsonNode arguments) {
+                return ToolRegistry.isReadOnly(name);
             }
             @Override public ToolResponse execute(JsonNode arguments) {
                 executed.incrementAndGet();

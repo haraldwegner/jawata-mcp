@@ -22,6 +22,12 @@ import java.util.function.Supplier;
  */
 public class AnalyzeTool extends AbstractTool {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final List<String> KINDS = List.of(
         "file", "type", "method", "javadocs", "naming", "nullness",
         "change_impact", "control_flow", "data_flow", "symbol", "encapsulation");

@@ -29,6 +29,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public class SearchSymbolsTool extends AbstractTool {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(SearchSymbolsTool.class);
 
     public SearchSymbolsTool(Supplier<IJdtService> serviceSupplier) {

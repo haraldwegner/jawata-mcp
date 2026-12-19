@@ -46,6 +46,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public class FindModernizationTool extends AbstractTool {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(FindModernizationTool.class);
 
     // a List, not Set.of: the published enum keeps this order on every start (Set.of iterates in a per-process order; 28k C0)

@@ -36,6 +36,12 @@ import java.util.function.Supplier;
  */
 public class FindQualityIssueTool extends AbstractTool {
 
+    /** True for a search; false for baseline=save, which writes the baseline file: the published tool stays one tool. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return arguments == null || !"save".equals(arguments.path("baseline").asText(null));
+    }
+
     /** Sprint 22a 2.6.1 (#1) — default cap on a family sweep's findings; the full total stays in `count`. */
     private static final int DEFAULT_FINDINGS_LIMIT = 100;
     private static final int DEFAULT_TOP_FINDINGS = 10;

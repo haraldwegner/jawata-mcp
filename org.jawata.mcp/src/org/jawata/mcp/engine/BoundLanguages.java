@@ -56,24 +56,23 @@ public final class BoundLanguages {
     }
 
     /**
-     * The verdict for a tool call. A tool with no language, or one that does not require a project, applies. Otherwise each tool language
+     * The verdict for a tool call. A tool with no language applies; whether a tool needs a project at all is decided before the question is asked. Otherwise each tool language
      * is judged: no project means no project of that language; with projects, a place that exists and is absolute narrows the answer to
      * the projects whose root holds it, and a place under no root is refused. A loading or failed state replaces only a refusal: when
      * some language applies the verdict is APPLIES whatever the state is. The engine's loading state is also LOADING while a language is
      * unbound or while the boot still loads with projects already present, so a Java window with projects must be answered, not held.
      */
-    public Applicability verdictFor(Set<String> toolLanguages, boolean requiresProject, List<Path> places,
-            ProjectLoadingState loading) {
+    public Applicability verdictFor(Set<String> toolLanguages, List<Path> places, ProjectLoadingState loading) {
         List<String> tools = toolLanguages.stream().sorted().toList();
         List<String> served = bounds.stream().map(Bound::language).sorted().toList();
-        if (tools.isEmpty() || !requiresProject) {
+        if (tools.isEmpty()) {
             return new Applicability(Applicability.Kind.APPLIES, tools, served, List.of(), null, null, Map.of(), Map.of());
         }
         List<Path> existing = places.stream().filter(Path::isAbsolute).filter(p -> Files.exists(p)).toList();
         Map<String, Map<String, Object>> perLanguage = new LinkedHashMap<>();
         Map<String, List<String>> searched = new LinkedHashMap<>();
         List<String> here = new ArrayList<>();
-        String firstReason = null;
+        Applicability.Reason firstReason = null;
         String firstPlace = null;
         for (String tool : tools) {
             List<ProjectInfo> projects = bounds.stream()
@@ -81,16 +80,16 @@ public final class BoundLanguages {
                     .findFirst()
                     .map(b -> b.workspace().projects())
                     .orElse(List.of());
-            String reason = reasonFor(projects, existing);
-            if (reason == null) {
+            java.util.Optional<Applicability.Reason> reason = reasonFor(projects, existing);
+            if (reason.isEmpty()) {
                 here.add(tool);
                 perLanguage.put(tool, Map.of("applies", true));
                 searched.put(tool, projects.stream().map(ProjectInfo::key).toList());
             } else {
-                perLanguage.put(tool, Map.of("applies", false, "reason", reason));
+                perLanguage.put(tool, Map.of("applies", false, "reason", reason.get().published()));
                 if (firstReason == null) {
-                    firstReason = reason;
-                    firstPlace = "OUTSIDE_EVERY_PROJECT_OF_LANGUAGE".equals(reason) ? existing.get(0).toString() : null;
+                    firstReason = reason.get();
+                    firstPlace = firstReason == Applicability.Reason.OUTSIDE_EVERY_PROJECT_OF_LANGUAGE ? existing.get(0).toString() : null;
                 }
             }
         }
@@ -108,24 +107,24 @@ public final class BoundLanguages {
     }
 
     /**
-     * Null when a language with these projects applies to these places, otherwise the reason it does not. A place applies when it lies
+     * Empty when a language with these projects applies to these places, otherwise the reason it does not. A place applies when it lies
      * under a project's root, or when it holds one: a folder above a project (a Java tool called with the folder a project lies in) must
      * not be refused as outside, and a place equal to a root applies already.
      */
-    private static String reasonFor(List<ProjectInfo> projects, List<Path> existing) {
+    private static java.util.Optional<Applicability.Reason> reasonFor(List<ProjectInfo> projects, List<Path> existing) {
         if (projects.isEmpty()) {
-            return "NO_PROJECT_OF_LANGUAGE";
+            return java.util.Optional.of(Applicability.Reason.NO_PROJECT_OF_LANGUAGE);
         }
         if (existing.isEmpty()) {
-            return null;
+            return java.util.Optional.empty();
         }
         for (Path place : existing) {
             for (ProjectInfo project : projects) {
                 if (place.startsWith(project.root()) || project.root().startsWith(place)) {
-                    return null;
+                    return java.util.Optional.empty();
                 }
             }
         }
-        return "OUTSIDE_EVERY_PROJECT_OF_LANGUAGE";
+        return java.util.Optional.of(Applicability.Reason.OUTSIDE_EVERY_PROJECT_OF_LANGUAGE);
     }
 }

@@ -32,49 +32,40 @@ final class ToolApplicability {
     }
 
     /**
-     * The answer that refuses the call of the tool, or empty when the tool runs. A failure to read the bound languages or to judge them
-     * is logged and the call goes on: the tool's own gate still answers.
+     * The one verdict of a call, asked for once and held: its refusal comes before the call's ticket and its stamp after the tool ran. Empty
+     * for a tool with no language or one that needs no project, which is never asked about. A verdict that cannot be computed is not
+     * skipped: it is the undecided verdict, which refuses the call and says so.
      */
-    Optional<ToolResponse> refusalFor(Tool tool, JsonNode arguments) {
+    Optional<Held> judge(Tool tool, JsonNode arguments) {
         if (tool.languages().isEmpty() || !tool.requiresProject()) {
             return Optional.empty();
         }
         try {
             BoundLanguages snapshot = languages.get();
-            Applicability verdict = verdictOf(snapshot, tool, arguments);
-            return switch (verdict.kind()) {
-                case LOADING -> Optional.of(ToolResponse.projectLoading());
-                case FAILED -> Optional.of(ToolResponse.projectLoadFailed(EngineState.current().loadingError()));
-                case NOT_APPLICABLE -> verdict.refusal(tool.getName(), buildFilesByLanguage(snapshot));
-                case APPLIES -> Optional.empty();
-            };
+            return Optional.of(new Held(verdictOf(snapshot, tool, arguments), buildFilesByLanguage(snapshot)));
         } catch (RuntimeException e) {
-            log.error("The applicability of {} could not be judged; the call goes on to the tool's own gate", tool.getName(), e);
-            return Optional.empty();
+            log.error("The applicability of {} could not be judged; the call is refused", tool.getName(), e);
+            return Optional.of(new Held(Applicability.undecided(tool.getName(), e), Map.of()));
         }
     }
 
-    /** What the call searched, by language, for the answer's meta; empty where nothing was searched. */
-    Map<String, Object> searchedFor(Tool tool, JsonNode arguments) {
-        if (tool.languages().isEmpty() || !tool.requiresProject()) {
-            return Map.of();
+    /** The verdict of one call, with the build-file names its refusal needs. */
+    record Held(Applicability verdict, Map<String, Set<String>> buildFiles) {
+
+        /** The answer that refuses the call of the tool, or empty when the tool runs. */
+        Optional<ToolResponse> refusal(Tool tool) {
+            return switch (verdict.kind()) {
+                case LOADING -> Optional.of(ToolResponse.projectLoading());
+                case FAILED -> Optional.of(ToolResponse.projectLoadFailed(EngineState.current().loadingError()));
+                case NOT_APPLICABLE, UNDECIDED -> verdict.refusal(tool.getName(), buildFiles);
+                case APPLIES -> Optional.empty();
+            };
         }
-        try {
-            Applicability verdict = verdictOf(languages.get(), tool, arguments);
-            if (verdict.kind() != Applicability.Kind.APPLIES) {
-                return Map.of();
-            }
-            Map<String, Object> searched = verdict.searched();
+
+        /** What the call searched, by language, for the answer's meta: narrowed to the call's projectKey when it names one. */
+        Map<String, Object> searched(JsonNode arguments) {
             String key = arguments != null && arguments.hasNonNull("projectKey") ? arguments.get("projectKey").asText() : "";
-            if (key.isBlank()) {
-                return searched;
-            }
-            Map<String, Object> narrowed = new LinkedHashMap<>();
-            searched.keySet().forEach(language -> narrowed.put(language, Map.of("projects", List.of(key))));
-            return narrowed;
-        } catch (RuntimeException e) {
-            log.error("What {} searched could not be told; the answer goes out without it", tool.getName(), e);
-            return Map.of();
+            return verdict.searched(key);
         }
     }
 
@@ -83,7 +74,7 @@ final class ToolApplicability {
         // a request naming a symbol without a position is about the symbol, not its file: no place is judged for it
         List<java.nio.file.Path> places = org.jawata.mcp.tools.shared.UnresolvedFile.namesASymbolWithoutAPosition(arguments)
             ? List.of() : org.jawata.mcp.access.CallPlaces.absolute(arguments);
-        return snapshot.verdictFor(tool.languages(), true, places, EngineState.current().loading());
+        return snapshot.verdictFor(tool.languages(), places, EngineState.current().loading());
     }
 
     private static Map<String, Set<String>> buildFilesByLanguage(BoundLanguages snapshot) {

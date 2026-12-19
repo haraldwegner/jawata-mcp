@@ -109,20 +109,20 @@ class AHireWithAMissingWorkingFolderIsRefusedTest {
     }
 
     @Test
-    @DisplayName("5.8: a hire whose working folder does not exist answers INVALID_PARAMETER naming that folder and the words 'does not exist'")
+    @DisplayName("5.8: a hire whose working folder does not exist is refused naming that folder by its full path and the words 'does not exist or is not a folder'")
     void aHireWithAMissingFolderIsRefusedNamingIt() throws Exception {
         Path missing = dir.resolve("no-such-folder");
         List<List<String>> started = new ArrayList<>();
 
         ToolResponse response = toolWith(aHostRecording(started, true)).execute(hireArgs(seatFile(CATALOGUER_SEAT), missing));
+        String report = theReportOf(response);
         untilThatHireHasLeft();
 
         assertAll(
-            () -> assertFalse(response.isSuccess(), "a hire with a missing working folder was not refused"),
-            () -> assertTrue(String.valueOf(response.getError()).contains("INVALID_PARAMETER"), String.valueOf(response.getError())),
-            () -> assertTrue(String.valueOf(response.getError()).contains(missing.toAbsolutePath().normalize().toString()),
-                "the refusal does not name the folder: " + response.getError()),
-            () -> assertTrue(String.valueOf(response.getError()).contains("does not exist"), String.valueOf(response.getError())));
+            () -> assertTrue(report.contains("finished"), "the hire did not end: " + report),
+            () -> assertTrue(report.contains(missing.toAbsolutePath().normalize().toString()),
+                "the refusal does not name the folder: " + report),
+            () -> assertTrue(report.contains("does not exist or is not a folder"), report));
     }
 
     @Test
@@ -146,8 +146,15 @@ class AHireWithAMissingWorkingFolderIsRefusedTest {
         untilThatHireHasLeft();
 
         assertAll(
-            () -> assertFalse(String.valueOf(response.getError()).contains("does not exist"), String.valueOf(response.getError())),
+            () -> assertFalse(String.valueOf(response.getError()).contains("does not exist or is not a folder"), String.valueOf(response.getError())),
             () -> assertEquals(1, started.size(), "the stand-in was not asked to start once: " + started));
+    }
+
+    /** What hire_wait answers once the hire the response started has ended (the hire runs on, so its end is collected as a client does). */
+    private static String theReportOf(ToolResponse started) {
+        String hireId = String.valueOf(((Map<?, ?>) started.getData()).get("hireId"));
+        ObjectNode wait = JSON.createObjectNode().put("hireId", hireId).put("waitSeconds", 30);
+        return String.valueOf(new HireWaitTool(HireRegistry.shared()).execute(wait).getData());
     }
 
     /** Waits for the cataloguer hire of PANEL_BRIEF to leave the registry, as HireToolTest#untilThatHireHasLeft does. */
@@ -248,6 +255,10 @@ class AHireWithAMissingWorkingFolderIsRefusedTest {
         return new HostProcesses() {
             @Override
             public Process start(HostCommand command) throws IOException {
+                if (command.workingDirectory() != null && !Files.isDirectory(command.workingDirectory())) {
+                    // The real host is asked: it refuses a missing folder before any program is started, so nothing runs here.
+                    return host.start(command);
+                }
                 started.add(command.argv());
                 if (refuse) {
                     throw new IOException("no such brain on this machine");

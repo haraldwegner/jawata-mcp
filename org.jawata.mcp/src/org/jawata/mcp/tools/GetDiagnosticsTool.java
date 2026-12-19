@@ -25,6 +25,12 @@ import java.util.function.Supplier;
  */
 public class GetDiagnosticsTool extends WorkspaceTool<LoadedWorkspace> {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(GetDiagnosticsTool.class);
 
     /** The language's per-file check, read at call time because a language may arrive after the tool is built. */

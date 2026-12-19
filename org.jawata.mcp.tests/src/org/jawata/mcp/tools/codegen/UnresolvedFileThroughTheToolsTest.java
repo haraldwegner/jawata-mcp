@@ -2,6 +2,7 @@ package org.jawata.mcp.tools.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,7 +59,7 @@ class UnresolvedFileThroughTheToolsTest {
     }
 
     @Test
-    @DisplayName("the generate door answers a non-Java file inside a loaded project as not a Java source, one outside every loaded project as not a Java project, and a missing path as not found, for four of its kinds")
+    @DisplayName("the generate door answers a non-Java file inside a loaded project as not a Java source, one outside every loaded project, called directly, also as not a Java source, and a missing path as not found, for four of its kinds")
     void theGenerateDoorHandsItsLoadedProjectsToTheAnswer(@TempDir Path elsewhere) throws Exception {
         Path pom = helper.getFixturePath("simple-maven").resolve("pom.xml");
         Path outside = Files.writeString(elsewhere.resolve("notes.txt"), "x");
@@ -70,7 +71,8 @@ class UnresolvedFileThroughTheToolsTest {
 
             assertAll(kind,
                 () -> assertEquals("NOT_A_JAVA_SOURCE", inside.getError().getCode(), kind + " on a non-Java file inside the project: " + inside.getError().getMessage()),
-                () -> assertEquals("NOT_APPLICABLE", beside.getError().getCode(), kind + " on a file outside every loaded project: " + beside.getError().getMessage()),
+                () -> assertEquals("NOT_A_JAVA_SOURCE", beside.getError().getCode(), kind + " on a file outside every loaded project: " + beside.getError().getMessage()),
+                () -> assertTrue(beside.getError().getMessage().contains(outside.toString()), kind + " names the path as given: " + beside.getError().getMessage()),
                 () -> assertEquals("FILE_NOT_FOUND", missing.getError().getCode(), "CONTROL: " + kind + " on a path that is not there"));
         }
     }
@@ -86,7 +88,7 @@ class UnresolvedFileThroughTheToolsTest {
 
         for (String kind : new String[] {"file", "method", "control_flow", "data_flow", "javadocs", "nullness"}) {
             java.util.Map<String, String> expected = java.util.Map.of(
-                pom.toString(), "NOT_A_JAVA_SOURCE", outside.toString(), "NOT_APPLICABLE", missing.toString(), "FILE_NOT_FOUND");
+                pom.toString(), "NOT_A_JAVA_SOURCE", outside.toString(), "NOT_A_JAVA_SOURCE", missing.toString(), "FILE_NOT_FOUND");
             for (java.util.Map.Entry<String, String> place : expected.entrySet()) {
                 ObjectNode arguments = json.createObjectNode().put("kind", kind).put("filePath", place.getKey()).put("line", 0).put("column", 0);
                 if (kind.equals("javadocs") || kind.equals("nullness")) {
@@ -132,7 +134,7 @@ class UnresolvedFileThroughTheToolsTest {
         Path missing = elsewhere.resolve("Missing.java");
         java.util.Map<String, String> expected = new java.util.LinkedHashMap<>();
         expected.put(pom.toString(), "NOT_A_JAVA_SOURCE");
-        expected.put(outside.toString(), "NOT_APPLICABLE");
+        expected.put(outside.toString(), "NOT_A_JAVA_SOURCE");
         expected.put(missing.toString(), "FILE_NOT_FOUND");
         String position = "\"line\":0,\"column\":0";
         String range = "\"startLine\":0,\"startColumn\":0,\"endLine\":1,\"endColumn\":0";
@@ -228,7 +230,7 @@ class UnresolvedFileThroughTheToolsTest {
 
         assertAll(
             () -> assertEquals("NOT_A_JAVA_SOURCE", code(inside), "a non-Java file inside the project"),
-            () -> assertEquals("NOT_APPLICABLE", code(beside), "a file outside every loaded project"),
+            () -> assertEquals("NOT_A_JAVA_SOURCE", code(beside), "a file outside every loaded project"),
             () -> assertEquals("FILE_NOT_FOUND", code(missing), "CONTROL: a path that is not there"));
     }
 
@@ -280,6 +282,15 @@ class UnresolvedFileThroughTheToolsTest {
         assertEquals(java.util.List.of(), wrong, "requests answered otherwise than the audit says they must be");
     }
 
+    @Test
+    @DisplayName("a folder above a loaded project root, called directly on an analysis tool, is an existing place that is no Java source of a loaded project: not a Java source, not outside every project")
+    void aFolderAboveALoadedProjectRootIsNotAJavaSource() throws Exception {
+        Path above = service.allProjects().iterator().next().projectRoot().getParent();
+        ToolResponse answer = analyze.execute(json.createObjectNode().put("filePath", above.toString()));
+
+        assertEquals("NOT_A_JAVA_SOURCE", code(answer), "a folder above a loaded project root: " + above);
+    }
+
     private static String code(ToolResponse answer) {
         return answer.getError() == null ? "(no error)" : answer.getError().getCode();
     }
@@ -296,7 +307,7 @@ class UnresolvedFileThroughTheToolsTest {
 
         assertAll(
             () -> assertEquals("NOT_A_JAVA_SOURCE", inside.getError().getCode(), "a non-Java file inside the project: " + inside.getError().getMessage()),
-            () -> assertEquals("NOT_APPLICABLE", beside.getError().getCode(), "a file outside every loaded project: " + beside.getError().getMessage()),
+            () -> assertEquals("NOT_A_JAVA_SOURCE", beside.getError().getCode(), "a file outside every loaded project: " + beside.getError().getMessage()),
             () -> assertEquals("FILE_NOT_FOUND", missing.getError().getCode(), "CONTROL: a path that is not there"));
     }
 }

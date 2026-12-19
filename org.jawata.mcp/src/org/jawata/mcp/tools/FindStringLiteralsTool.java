@@ -32,6 +32,12 @@ import java.util.regex.PatternSyntaxException;
  */
 public class FindStringLiteralsTool extends AbstractTool {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     public FindStringLiteralsTool(Supplier<IJdtService> serviceSupplier) {
         super(serviceSupplier);
     }

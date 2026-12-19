@@ -94,6 +94,25 @@ public class EventTap {
         return ledger;
     }
 
+    /**
+     * Called for a call the registry refused before it ran (the access policy, an unpaid precedent charge, a failed acceptance, a tool that
+     * does not apply here): it is a finished call, so it lands as one shape in the field pile, and nothing else is written. A refusal is no
+     * outcome of a tool, so it is no line in the session ledger acceptance reads, no tool experience, no learner label. Its own try:
+     * recording never fails the call.
+     * @param durationMs wall-clock duration of the call, for the field recording's latency bucket
+     */
+    public void onRefusal(CallerIdentity caller, String name, JsonNode arguments,
+            ToolResponse response, long durationMs) {
+        if (fieldRecorder == null) {
+            return;
+        }
+        try {
+            fieldRecorder.onCall(caller.id(), name, arguments, response, durationMs);
+        } catch (Exception e) {
+            // FieldPile counts its own drops; this guards recorder bugs.
+        }
+    }
+
     /** Called after every completed tool call (success or structured error).
      * @param durationMs wall-clock duration of the call, for the field
      *        recording's latency bucket (Sprint 28b) */

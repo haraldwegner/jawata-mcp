@@ -241,4 +241,17 @@ public interface Tool {
     default boolean requiresProject() {
         return true;
     }
+
+    /**
+     * Whether the registry names what this call searched in {@code meta.searched} when it succeeds, an empty answer too (28i, R1.1 stage 5
+     * repair, finding 15). It is the tool's own declaration, and it is NOT derived from the tool's name: it is true when the call, with these
+     * arguments, only searches or reads, so it writes no source, no project file, no store and no process state. A tool that answers an empty
+     * search without saying what it searched leaves the caller guessing whether the thing is absent or was never looked for.
+     *
+     * @param arguments the arguments the call carries, since one tool can read for some of them and write for another (a quality sweep that
+     *        saves a baseline)
+     */
+    default boolean stampsWhatItSearched(JsonNode arguments) {
+        return false;
+    }
 }

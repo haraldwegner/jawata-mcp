@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 class ToolResponseNotAJavaProjectTest {
 
     @Test
-    @DisplayName("a file or a folder that exists but is no part of a loaded Java project is answered as not a Java project, and a path that is not there is still not found")
+    @DisplayName("a file or a folder that exists but no loaded Java project resolved to a file is answered as not a Java source, and a path that is not there is still not found")
     void anExistingPlaceOutsideTheJavaProjectsIsNotAJavaProject(@TempDir Path folder) throws Exception {
         Path file = Files.writeString(folder.resolve("package.json"), "{}");
 
@@ -29,16 +29,15 @@ class ToolResponseNotAJavaProjectTest {
         ToolResponse missing = UnresolvedFile.fileNotFound(java.util.List.of(), folder.resolve("Missing.java").toString());
 
         assertAll(
-            () -> assertEquals("NOT_APPLICABLE", theFile.getError().getCode(), "an existing file outside the Java projects"),
-            () -> assertTrue(theFile.getError().getMessage().contains("belongs to no Java project"), theFile.getError().getMessage()),
-            () -> assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", ((java.util.Map<?, ?>) theFile.getData()).get("reason"), "its reason"),
-            () -> assertEquals(file.toString(), ((java.util.Map<?, ?>) theFile.getData()).get("place"), "its place is the file"),
-            () -> assertEquals("NOT_APPLICABLE", theFolder.getError().getCode(), "an existing folder outside the Java projects"),
+            () -> assertEquals("NOT_A_JAVA_SOURCE", theFile.getError().getCode(), "an existing file outside the Java projects"),
+            () -> assertTrue(theFile.getError().getMessage().contains(file.toString()), theFile.getError().getMessage()),
+            () -> assertTrue(theFile.getError().getMessage().contains("no Java source file of a loaded project"), theFile.getError().getMessage()),
+            () -> assertEquals("NOT_A_JAVA_SOURCE", theFolder.getError().getCode(), "an existing folder outside the Java projects"),
             () -> assertEquals("FILE_NOT_FOUND", missing.getError().getCode(), "CONTROL: a path that is not there was answered as a non-Java project"));
     }
 
     @Test
-    @DisplayName("C27-27: a file that exists inside a loaded project but is no Java source of it is answered as not a Java source, one outside every loaded project as not a Java project")
+    @DisplayName("C27-27: a file that exists inside a loaded project but is no Java source of it is answered as not a Java source, and one outside every loaded project, called without the registry, is answered the same way")
     void aPlaceInsideALoadedProjectIsDecidedByTheProjectsRoot(@TempDir Path folder) throws Exception {
         Path root = Files.createDirectory(folder.resolve("project"));
         Path pom = Files.writeString(root.resolve("pom.xml"), "<project/>");
@@ -50,7 +49,7 @@ class ToolResponseNotAJavaProjectTest {
 
         assertAll(
             () -> assertEquals("NOT_A_JAVA_SOURCE", inside.getError().getCode(), inside.getError().getMessage()),
-            () -> assertEquals("NOT_APPLICABLE", beside.getError().getCode(), "CONTROL: a file outside the project's root was decided by the project"));
+            () -> assertEquals("NOT_A_JAVA_SOURCE", beside.getError().getCode(), "a file outside the project's root is no Java source of a loaded project either"));
     }
 
     @Test
@@ -63,7 +62,7 @@ class ToolResponseNotAJavaProjectTest {
 
             assertAll(
                 () -> assertEquals("FILE_NOT_FOUND", relative.getError().getCode(), "a relative name was resolved against the engine's folder: " + relative.getError().getMessage()),
-                () -> assertEquals("NOT_APPLICABLE", absolute.getError().getCode(), "CONTROL: the same file named in full was not found"));
+                () -> assertEquals("NOT_A_JAVA_SOURCE", absolute.getError().getCode(), "CONTROL: the same file named in full was not found"));
         } finally {
             Files.deleteIfExists(here);
         }

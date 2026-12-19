@@ -3,6 +3,7 @@ package org.jawata.core.host;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -138,6 +139,10 @@ final class SystemHostProcesses implements HostProcesses {
 
     @Override
     public Process start(HostCommand command) throws IOException {
+        if (command.workingDirectory() != null && !Files.isDirectory(command.workingDirectory())) {
+            throw new IOException("the working folder " + command.workingDirectory().toAbsolutePath().normalize()
+                + " does not exist or is not a folder, so " + command.argv().get(0) + " was not started");
+        }
         ProcessBuilder builder = new ProcessBuilder(command.argv());
         if (command.workingDirectory() != null) {
             builder.directory(command.workingDirectory().toFile());

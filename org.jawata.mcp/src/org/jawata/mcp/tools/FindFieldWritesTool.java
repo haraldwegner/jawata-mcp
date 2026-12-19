@@ -36,6 +36,12 @@ import java.util.function.Supplier;
  */
 public class FindFieldWritesTool extends AbstractTool {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(FindFieldWritesTool.class);
 
     public FindFieldWritesTool(Supplier<IJdtService> serviceSupplier) {

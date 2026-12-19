@@ -70,6 +70,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public class FindDuplicateCodeTool extends AbstractTool {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(FindDuplicateCodeTool.class);
 
     private static final int DEFAULT_MIN_TOKENS = 50;

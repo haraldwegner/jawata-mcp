@@ -16,6 +16,12 @@ import java.util.function.Supplier;
  */
 public class FindRefsTool extends AbstractTool {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final List<String> KINDS = List.of("references", "implementations", "method_references");
 
     private final FindReferencesTool references;

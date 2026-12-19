@@ -41,6 +41,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(CompileWorkspaceTool.class);
 
     /** The host's reconciler, which refreshes and builds; read at call time (28k E6). */

@@ -81,6 +81,14 @@ answered() {   # answered <probe-name> <response>
 FAILED=0
 PASSED=0
 
+# JAWATA_E2E_ONLY=<check name> runs that one check and nothing else. The name is validated here, before anything starts.
+KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused"
+if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
+    case " $KNOWN_CHECKS " in
+        *" $JAWATA_E2E_ONLY "*) ;;
+        *) echo "unknown check '$JAWATA_E2E_ONLY'; known checks: $KNOWN_CHECKS" >&2; exit 3 ;;
+    esac
+fi
 [ -f "$JAR" ] || { echo "no artifact at $JAR — build first" >&2; exit 2; }
 [ -f "$FIXTURE" ] || { echo "no fixture at $FIXTURE" >&2; exit 2; }
 FIXTURE_SHA_BEFORE="$(sha256sum "$FIXTURE" | cut -d' ' -f1)"
@@ -122,6 +130,68 @@ call() {   # call <tool> <json-args> -> the tool's answer, UNESCAPED
         -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",
              \"params\":{\"name\":\"$1\",\"arguments\":$2}}" \
         | sed 's/\\"/"/g'
+}
+
+# R1.1 5.4 (M8): the three checks of the one applicability answer. Each is one function, so JAWATA_E2E_ONLY can run it alone.
+# (a) a Java tool in an engine with NO Java project answers NOT_APPLICABLE and names the languages. Must run before any project is loaded.
+check_no_java_project_not_applicable() {
+    local r
+    r="$(call search_symbols '{"query":"NoSuchThingAnywhere"}')"
+    answered "no-java-project-not-applicable" "$r" || return 0
+    if printf '%s' "$r" | grep -q 'NOT_APPLICABLE' \
+        && printf '%s' "$r" | grep -Eq '"toolLanguages" *: *\[[^]]*"java"' \
+        && printf '%s' "$r" | grep -Eq '"languagesHere" *: *\[ *\]'; then
+        pass "no-java-project-not-applicable a Java tool with no Java project answers NOT_APPLICABLE naming java, languagesHere empty"
+    else
+        fail "no-java-project-not-applicable expected NOT_APPLICABLE with toolLanguages [java] and languagesHere []: $(printf '%s' "$r" | head -c 500)"
+    fi
+}
+
+# (b) a successful search that finds nothing still says what it searched: meta.searched.java.projects is not empty.
+# With an argument the caller says a Java project is already loaded; without, the check gives the resident its own.
+check_empty_search_carries_searched() {
+    local r lp
+    if [ "${1:-}" != "loaded" ]; then
+        cp -r "${REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/org.jawata.core.tests/test-resources/sample-projects/compile-clean" "$WS/proj-searched"
+        lp="$(call load_project "{\"projectPath\":\"$WS/proj-searched\"}")"
+        case "$lp" in
+            *'"success":true'*|*sourceFiles*|*packages*) ;;
+            *) fail "empty-search-carries-searched the tiny project did not load: $(printf '%s' "$lp" | head -c 300)"; return 0 ;;
+        esac
+    fi
+    r="$(call search_symbols '{"query":"NoSuchThingAnywhere"}')"
+    answered "empty-search-carries-searched" "$r" || return 0
+    if printf '%s' "$r" | grep -q '"success":true' \
+        && printf '%s' "$r" | grep -Eq '"searched" *: *\{.*"java" *: *\{.*"projects" *: *\[ *"[^"]'; then
+        pass "empty-search-carries-searched a successful empty search carries meta.searched.java.projects"
+    else
+        fail "empty-search-carries-searched expected success with meta.searched.java.projects not empty: $(printf '%s' "$r" | head -c 500)"
+    fi
+}
+
+# (c) a hire whose working folder does not exist is refused, naming the folder by its full path; its program is never started.
+check_hire_missing_folder_refused() {
+    local missing="$WS/no-such-working-folder-e2e" hired hid waited text
+    rm -rf "$missing"
+    rm -f "$WS/ground-argv"
+    printf -- '---\nname: e2e-ground-code\nabout: The e2e seat that changes code.\nbrain: claude-code\ntools: [@editors]\naccepts_uncontained_writes: true\nttl_secs: 30\n---\n\nYou are the e2e ground seat.\n' > "$WS/e2e-missing-folder-seat.md"
+    hired="$(call hire "{\"hirer\":\"main\",\"seat\":\"e2e-ground-code\",\"seatFile\":\"$WS/e2e-missing-folder-seat.md\",\"task\":\"the end-to-end check\",\"brief\":\"Change nothing.\",\"steps\":[{\"tool\":\"health_check\",\"arguments\":{}}],\"workingDirectory\":\"$missing\"}")"
+    answered "hire-missing-folder-refused" "$hired" || return 0
+    text="$hired"
+    hid="$(printf '%s' "$hired" | sed -n 's/.*"hireId":"\([^"]*\)".*/\1/p')"
+    if [ -n "$hid" ]; then
+        for _ in 1 2 3 4 5 6; do
+            waited="$(call hire_wait "{\"hireId\":\"$hid\",\"waitSeconds\":50}")"
+            case "$waited" in *'"state":"finished"'*) break ;; esac
+        done
+        text="$text $waited"
+    fi
+    if printf '%s' "$text" | grep -qF "$missing" && printf '%s' "$text" | grep -qF 'does not exist or is not a folder' \
+        && [ ! -e "$WS/ground-argv" ]; then
+        pass "hire-missing-folder-refused a hire with a missing working folder is refused naming the folder, and its program was not started"
+    else
+        fail "hire-missing-folder-refused expected the full path $missing and 'does not exist or is not a folder', no program started: $(printf '%s' "$text" | head -c 700)"
+    fi
 }
 
 call_file() {   # call_file <tool> <file-with-json-args> — for large payloads
@@ -217,8 +287,20 @@ export JAWATA_AGENT_HIRE_BRAINS="{\"cursor\":{\"command\":[\"$(command -v java)\
 printf '%s' 'e2e-ground-code=claude-code/Haiku 5.5;e2e-ground-read=claude-code/Haiku 5.5;e2e-allow=cursor/standin;e2e-scheduled=script/script;e2e-adhoc=script/script;worker=claude-code/Haiku 5.5' > "$WS/seats-brains"
 export SEATS_BRAINS_FILE="$WS/seats-brains"
 
+# JAWATA_E2E_ONLY (validated above): one resident, that one check, its ok/FAIL line, and the exit code of that check alone.
+if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
+    start_resident
+    "check_$(printf '%s' "$JAWATA_E2E_ONLY" | tr - _)"
+    stop_resident
+    printf '%s checks ok, %s failed (only %s)\n' "$PASSED" "$FAILED" "$JAWATA_E2E_ONLY"
+    [ "$FAILED" -eq 0 ] && [ "$PASSED" -gt 0 ] && exit 0
+    exit 1
+fi
+
 # ============================ lifecycle 1 ====================================
 start_resident
+check_no_java_project_not_applicable   # R1.1 5.4 (M8): before any project is loaded
+check_hire_missing_folder_refused
 
 # --- embedder-loaded: the embedder is loaded AND says which backend actually won ---------
 H="$(call health_check '{}')"
@@ -2219,6 +2301,7 @@ case "$LP" in
     *'"success":true'*|*sourceFiles*|*packages*) pass "choke-gate a real project loads in the throwaway resident" ;;
     *) fail "choke-gate load_project failed: $(printf '%s' "$LP" | head -c 200)" ;;
 esac
+check_empty_search_carries_searched loaded   # R1.1 5.4 (M8): the project just loaded is the Java project searched
 
 # --- extract-class-stages: 28d Stage 7 (S7.5), the new operation at the front door
 # C7 requires the E2E to add "a front-door refactoring(action=plan) staging each new

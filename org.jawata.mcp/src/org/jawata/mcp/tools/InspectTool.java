@@ -23,6 +23,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public class InspectTool extends AbstractTool {
 
+    /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
+    @Override
+    public boolean stampsWhatItSearched(com.fasterxml.jackson.databind.JsonNode arguments) {
+        return true;
+    }
+
     private static final List<String> KINDS = List.of(
         "type_hierarchy", "document_symbols", "type_members", "classpath",
         "project_structure", "type_usage", "complexity", "dependency_graph",
