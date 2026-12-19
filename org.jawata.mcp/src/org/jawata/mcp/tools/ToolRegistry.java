@@ -846,6 +846,7 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
         if (check != null) {
             java.util.Optional<ToolResponse> notApplicable = check.refusalFor(tool, arguments);
             if (notApplicable.isPresent()) {
+                tap(caller, name, arguments, notApplicable.get(), System.currentTimeMillis() - startTime);
                 return stamped(name, arguments, notApplicable.get(), caller);
             }
         }

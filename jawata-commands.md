@@ -15,6 +15,7 @@ ones; a run of more than one class is the tester's; the release gate is the rele
 | suite | . | `bash build/run-suite.sh 4 --full` | tester | Every class, in four parts side by side. At a checkpoint or a release, not per step. |
 | clean-worktree | . | `git worktree add --detach <folder> main` | worker | A clean checkout of main beside this one. Remove it with `git worktree remove --force <folder>`. |
 | worktree-build | `<folder>` | `./mvnw -q -f build/pom.xml clean package -DskipTests -Djawata.studio=<the jawata-studio checkout>` | worker | The build in a worktree. The build reads the seat files from the jawata-studio checkout beside the repository; a worktree has none beside it, so it is named. |
+| e2e | . | `bash build/end-to-end-test.sh` | tester | The end-to-end checks alone (the gate `build/run-suite.sh` runs before its shards, usage `build/end-to-end-test.sh [path/to/dist]`), against the dist the `build` or `worktree-build` row made; to see a failed end-to-end check again without the whole suite. Its output goes into a file under /tmp. |
 | release-gate | . | `bash build/release-gate.sh` | release manager | The whole local gate before a release: the version being released installed clean, the end-to-end gate, the whole suite twice. |
 
 Not in the table on purpose: `mvn test` and `./mvnw test`. The tests run inside the built product (`-runTests`), not in
