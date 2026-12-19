@@ -365,7 +365,9 @@ class AToolsCallDeclaresItsSessionTest {
         String java = call(caller, "search_symbols", JSON.createObjectNode().put("query", "*"), meta);
         String health = call(caller, "health_check", JSON.createObjectNode(), meta);
 
-        assertTrue(java.contains("this engine's"), "a Java tool of a window whose Java lies elsewhere did not run like any other tool: " + java);
+        JsonNode javaAnswer = JSON.readTree(java);
+        assertEquals("NOT_APPLICABLE", javaAnswer.path("error").path("code").asText(), "a Java tool of a window whose Java lies elsewhere must be refused by the one check as NOT_APPLICABLE, not by access: " + java);
+        assertEquals("[\"java\"]", javaAnswer.path("data").path("toolLanguages").toString(), "the NOT_APPLICABLE answer names the language java: " + java);
         assertFalse(java.contains("This window's Java is held by"), "a Java tool was refused with the held-elsewhere sentence, which is no longer a rule: " + java);
         assertFalse(health.contains("This window's Java is held by"), "CONTROL: a tool that is not Java was refused: " + health);
     }
@@ -436,8 +438,11 @@ class AToolsCallDeclaresItsSessionTest {
             String health = httpCall(port, client, "health_check", meta);
             String unnamed = httpCall(port, null, "search_symbols", meta);
 
-            assertTrue(java.contains("this engine's"),
-                "a Java tool sent over HTTP with the client's id and the _meta of a window whose Java lies elsewhere did not run like any other tool: " + java);
+            JsonNode javaAnswer = JSON.readTree(JSON.readTree(java).path("result").path("content").get(0).path("text").asText());
+            assertEquals("NOT_APPLICABLE", javaAnswer.path("error").path("code").asText(),
+                "a Java tool sent over HTTP with the client's id and the _meta of a window whose Java lies elsewhere must be refused by the one check as NOT_APPLICABLE, not by access: " + java);
+            assertEquals("[\"java\"]", javaAnswer.path("data").path("toolLanguages").toString(),
+                "the NOT_APPLICABLE answer sent over HTTP names the language java: " + java);
             assertFalse(java.contains("This window's Java is held by"),
                 "a Java tool sent over HTTP was refused with the held-elsewhere sentence, which is no longer a rule: " + java);
             assertTrue(health.contains("\"result\""), "a tool that is not Java was not answered over HTTP: " + health);

@@ -98,7 +98,7 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
     private record WithOneProject(FakeLanguageProvider inner, Path projectRoot) implements LanguageProvider, ToolSource {
         @Override
         public String language() {
-            return inner.language();
+            return "java";
         }
 
         @Override
