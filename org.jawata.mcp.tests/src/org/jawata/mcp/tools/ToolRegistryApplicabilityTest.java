@@ -13,16 +13,24 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jawata.mcp.access.AccessCheck;
 import org.jawata.mcp.engine.BoundLanguages;
 import org.jawata.mcp.engine.EngineStateStandIn;
+import org.jawata.mcp.engine.EngineWhiteboard;
 import org.jawata.mcp.engine.ProjectLoadingState;
 import org.jawata.mcp.models.ToolResponse;
+import org.jawata.spi.lang.BuildVerdict;
+import org.jawata.spi.lang.ChangePaths;
+import org.jawata.spi.lang.LanguageProvider;
 import org.jawata.spi.lang.LoadedWorkspace;
 import org.jawata.spi.lang.LoadedWorkspace.ProjectInfo;
+import org.jawata.spi.lang.ProviderContext;
+import org.jawata.spi.lang.SymbolAnchors;
+import org.jawata.spi.lang.TestRuntime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -91,13 +99,70 @@ class ToolRegistryApplicabilityTest {
             });
     }
 
+    /** The bound languages built the way production builds them: one stand-in provider per bound, its build files as its extensions. */
+    private static BoundLanguages boundLanguages(List<BoundLanguages.Bound> bounds) {
+        EngineWhiteboard board = new EngineWhiteboard();
+        for (BoundLanguages.Bound bound : bounds) {
+            board.bindProvider(new StandProvider(bound.language(), bound.workspace(), bound.buildFiles()));
+        }
+        return BoundLanguages.over(board, null);
+    }
+
+    /** A language provider that answers only its language, its workspace and its source extensions. */
+    private static final class StandProvider implements LanguageProvider {
+        private final String language;
+        private final LoadedWorkspace workspace;
+        private final Set<String> extensions;
+
+        StandProvider(String language, LoadedWorkspace workspace, Set<String> extensions) {
+            this.language = language;
+            this.workspace = workspace;
+            this.extensions = extensions;
+        }
+
+        @Override
+        public String language() {
+            return language;
+        }
+
+        @Override
+        public BuildVerdict verdict(ProviderContext context) {
+            return null;
+        }
+
+        @Override
+        public ChangePaths paths(ProviderContext context) {
+            return null;
+        }
+
+        @Override
+        public SymbolAnchors anchors(ProviderContext context) {
+            return null;
+        }
+
+        @Override
+        public Optional<TestRuntime> tests(ProviderContext context) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<LoadedWorkspace> workspace(ProviderContext context) {
+            return Optional.ofNullable(workspace);
+        }
+
+        @Override
+        public Set<String> sourceExtensions() {
+            return extensions;
+        }
+    }
+
     private static BoundLanguages boundWithAProject(String language) {
         ProjectInfo project = new ProjectInfo("p", Path.of("/tmp/p"), "stand", 1, 1, 1, 0, Instant.EPOCH, "p");
-        return BoundLanguages.of(List.of(new BoundLanguages.Bound(language, workspaceOf(project), Set.of("x.build"))));
+        return boundLanguages(List.of(new BoundLanguages.Bound(language, workspaceOf(project), Set.of("x.build"))));
     }
 
     private static BoundLanguages boundWithNone() {
-        return BoundLanguages.of(List.of());
+        return boundLanguages(List.of());
     }
 
     private static String codeOf(ToolResponse response) {
@@ -254,7 +319,7 @@ class ToolRegistryApplicabilityTest {
     private ToolRegistry registryBoundAt(Path root) {
         ToolRegistry registry = registryWith("x_tool", Set.of("x"), true);
         ProjectInfo project = new ProjectInfo("p", root, "stand", 1, 1, 1, 0, Instant.EPOCH, "p");
-        registry.setLanguages(() -> BoundLanguages.of(List.of(new BoundLanguages.Bound("x", workspaceOf(project), Set.of("x.build")))));
+        registry.setLanguages(() -> boundLanguages(List.of(new BoundLanguages.Bound("x", workspaceOf(project), Set.of("x.build")))));
         return registry;
     }
 
@@ -358,7 +423,7 @@ class ToolRegistryApplicabilityTest {
         for (int i = 0; i < keys.length; i++) {
             projects[i] = new ProjectInfo(keys[i], Path.of("/tmp/" + keys[i]), "stand", 1, 1, 1, 0, Instant.EPOCH, keys[i]);
         }
-        return BoundLanguages.of(List.of(new BoundLanguages.Bound(language, workspaceOf(projects), Set.of("x.build"))));
+        return boundLanguages(List.of(new BoundLanguages.Bound(language, workspaceOf(projects), Set.of("x.build"))));
     }
 
     private static JsonNode searchedOf(ToolResponse response) {

@@ -31,11 +31,6 @@ public final class BoundLanguages {
         this.bounds = List.copyOf(bounds);
     }
 
-    /** The bound languages given. */
-    public static BoundLanguages of(List<Bound> bounds) {
-        return new BoundLanguages(bounds);
-    }
-
     /**
      * The languages the board's providers are bound to at the moment of the call. A provider's build-file names are its declared
      * source extensions that do not start with a dot.

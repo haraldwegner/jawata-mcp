@@ -162,10 +162,15 @@ class ACallOnAnotherWorkspacesFileIsPassedOnTest {
             () -> assertEquals(List.of("orb-strategy project 1", "patterns project 1"), asked, "for a file nobody holds each sibling is asked once for its projects"));
     }
 
+    /** The empty bound languages, built the way production builds them: over a board that binds no provider. */
+    private static org.jawata.mcp.engine.BoundLanguages boundWithNone() {
+        return org.jawata.mcp.engine.BoundLanguages.over(new org.jawata.mcp.engine.EngineWhiteboard(), null);
+    }
+
     @Test
     @DisplayName("28hb-255: a window without Java passes a sibling's file on: its own answer names no place, the call names one a sibling holds, and the sibling's answer is given back; a call naming no place keeps this engine's answer and asks no sibling")
     void aWindowWithoutJavaPassesASiblingsFileOn() throws Exception {
-        ToolResponse here = org.jawata.mcp.engine.BoundLanguages.of(List.of())
+        ToolResponse here = boundWithNone()
                 .verdictFor(java.util.Set.of("java"), true, List.of(), org.jawata.mcp.engine.ProjectLoadingState.LOADED)
                 .refusal("inspect", java.util.Map.of()).orElseThrow();
         assertAll(

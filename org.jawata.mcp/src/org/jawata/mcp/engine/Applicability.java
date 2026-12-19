@@ -57,20 +57,6 @@ public final class Applicability {
         return languagesServed;
     }
 
-    public List<String> languagesHere() {
-        return languagesHere;
-    }
-
-    /** The reason of a refusal, or null for an answer that is not one. */
-    public String reason() {
-        return reason;
-    }
-
-    /** The place the refusal names, or null when no place is named. */
-    public String place() {
-        return place;
-    }
-
     public Map<String, Map<String, Object>> perLanguage() {
         return perLanguage;
     }

@@ -24,8 +24,17 @@ class ApplicabilityTest {
     private static final Map<String, Set<String>> JAVA_BUILD_FILES =
             Map.of("java", Set.of("pom.xml", "build.gradle", "MANIFEST.MF"));
 
+    /** The languages bound as a workspace binds them: one provider per bound language, read through the whiteboard. */
+    static BoundLanguages boundLanguages(List<BoundLanguages.Bound> bounds) {
+        EngineWhiteboard board = new EngineWhiteboard();
+        for (BoundLanguages.Bound bound : bounds) {
+            board.bindProvider(new BoundLanguagesTest.StandProvider(bound.language(), bound.workspace(), bound.buildFiles()));
+        }
+        return BoundLanguages.over(board, null);
+    }
+
     private static Applicability noJavaProject() {
-        return BoundLanguages.of(List.of(BoundLanguagesTest.bound("java", BoundLanguagesTest.workspace())))
+        return boundLanguages(List.of(BoundLanguagesTest.bound("java", BoundLanguagesTest.workspace())))
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADED);
     }
 
@@ -33,9 +42,10 @@ class ApplicabilityTest {
     void theOutsideEveryProjectVerdictIsNotApplicableWithItsReasonAndPlace() {
         Applicability verdict = Applicability.outsideEveryProject("java", "/x/Scratch.java", List.of("java"));
         assertEquals(Applicability.Kind.NOT_APPLICABLE, verdict.kind());
-        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", verdict.reason());
-        assertEquals("/x/Scratch.java", verdict.place());
-        assertEquals(List.of(), verdict.languagesHere());
+        Map<?, ?> refused = (Map<?, ?>) verdict.refusal("any_tool", Map.of("java", Set.of())).get().getData();
+        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", refused.get("reason"));
+        assertEquals("/x/Scratch.java", refused.get("place"));
+        assertEquals(List.of(), refused.get("languagesHere"));
     }
 
     @Test
@@ -65,12 +75,12 @@ class ApplicabilityTest {
 
     @Test
     void theRefusalIsEmptyForAppliesLoadingAndFailed() {
-        Applicability applies = BoundLanguages.of(List.of(BoundLanguagesTest.bound("java",
+        Applicability applies = boundLanguages(List.of(BoundLanguagesTest.bound("java",
                         BoundLanguagesTest.workspace(BoundLanguagesTest.project("app", Path.of("/x/app"))))))
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADED);
-        Applicability loading = BoundLanguages.of(List.of())
+        Applicability loading = boundLanguages(List.of())
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADING);
-        Applicability failed = BoundLanguages.of(List.of())
+        Applicability failed = boundLanguages(List.of())
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.FAILED);
         assertTrue(applies.refusal("search_symbols", JAVA_BUILD_FILES).isEmpty());
         assertTrue(loading.refusal("search_symbols", JAVA_BUILD_FILES).isEmpty());
@@ -101,7 +111,7 @@ class ApplicabilityTest {
         Path root = BoundLanguagesTest.tempFolder();
         Path elsewhere = BoundLanguagesTest.tempFolder();
         Path scratch = BoundLanguagesTest.file(elsewhere, "Scratch.java");
-        Applicability answer = BoundLanguages.of(List.of(BoundLanguagesTest.bound("java",
+        Applicability answer = boundLanguages(List.of(BoundLanguagesTest.bound("java",
                         BoundLanguagesTest.workspace(BoundLanguagesTest.project("app", root)))))
                 .verdictFor(Set.of("java"), true, List.of(scratch), ProjectLoadingState.LOADED);
         ToolResponse response = answer.refusal("read_file", JAVA_BUILD_FILES).orElseThrow();
@@ -115,7 +125,7 @@ class ApplicabilityTest {
 
     @Test
     void theBuildFileNamesInTheWordingAreTheOnesGiven() {
-        Applicability answer = BoundLanguages.of(List.of(BoundLanguagesTest.bound("cpp", LoadedWorkspace.NONE)))
+        Applicability answer = boundLanguages(List.of(BoundLanguagesTest.bound("cpp", LoadedWorkspace.NONE)))
                 .verdictFor(Set.of("cpp"), true, List.of(), ProjectLoadingState.LOADED);
         ToolResponse response = answer.refusal("search_symbols", Map.of("cpp", Set.of("CMakeLists.txt"))).orElseThrow();
         assertTrue(response.getError().getHint().contains("CMakeLists.txt makes a folder a Cpp project"),
@@ -124,7 +134,7 @@ class ApplicabilityTest {
 
     @Test
     void searchedNamesTheProjectsOfAnAppliedLanguageAndCollapsesAboveTwenty() {
-        Applicability three = BoundLanguages.of(List.of(BoundLanguagesTest.bound("java", BoundLanguagesTest.workspace(
+        Applicability three = boundLanguages(List.of(BoundLanguagesTest.bound("java", BoundLanguagesTest.workspace(
                         BoundLanguagesTest.project("a", Path.of("/x/a")),
                         BoundLanguagesTest.project("b", Path.of("/x/b")),
                         BoundLanguagesTest.project("c", Path.of("/x/c"))))))
@@ -135,7 +145,7 @@ class ApplicabilityTest {
         for (int i = 0; i < many.length; i++) {
             many[i] = BoundLanguagesTest.project("p" + i, Path.of("/x/p" + i));
         }
-        Applicability thirtyThree = BoundLanguages.of(List.of(BoundLanguagesTest.bound("java",
+        Applicability thirtyThree = boundLanguages(List.of(BoundLanguagesTest.bound("java",
                         BoundLanguagesTest.workspace(many))))
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADED);
         assertEquals(Map.of("java", Map.of("projectCount", 33, "projects", "all loaded")), thirtyThree.searched());

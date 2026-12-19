@@ -166,23 +166,38 @@ class BoundLanguagesTest {
         return file;
     }
 
+    /** The bounds as the engine would hold them: one provider per bound, its build files as its extensions. */
+    static BoundLanguages boundLanguages(List<BoundLanguages.Bound> bounds) {
+        EngineWhiteboard board = new EngineWhiteboard();
+        for (BoundLanguages.Bound bound : bounds) {
+            board.bindProvider(new StandProvider(bound.language(), bound.workspace(), bound.buildFiles()));
+        }
+        return BoundLanguages.over(board, null);
+    }
+
+    /** The data of the NOT_APPLICABLE answer, read from its public refusal. */
+    @SuppressWarnings("unchecked")
+    static java.util.Map<String, Object> refusalData(Applicability answer) {
+        return (java.util.Map<String, Object>) answer.refusal("any_tool", java.util.Map.of("java", Set.of())).get().getData();
+    }
+
     @Test
     void toolWithNoLanguageAppliesWhateverElseHolds() {
-        Applicability answer = BoundLanguages.of(List.of())
+        Applicability answer = boundLanguages(List.of())
                 .verdictFor(Set.of(), true, List.of(), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
     }
 
     @Test
     void toolThatDoesNotRequireAProjectAppliesWhateverElseHolds() {
-        Applicability answer = BoundLanguages.of(List.of())
+        Applicability answer = boundLanguages(List.of())
                 .verdictFor(Set.of("java"), false, List.of(), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
     }
 
     @Test
     void loadingAndFailedAreAnsweredBeforeAnyProjectQuestion() {
-        BoundLanguages none = BoundLanguages.of(List.of(bound("java", workspace())));
+        BoundLanguages none = boundLanguages(List.of(bound("java", workspace())));
         assertEquals(Applicability.Kind.LOADING,
                 none.verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADING).kind());
         assertEquals(Applicability.Kind.FAILED,
@@ -191,35 +206,35 @@ class BoundLanguagesTest {
 
     @Test
     void noProjectOfTheToolsLanguageGivesNotApplicableWithNoLanguageHere() {
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace())))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace())))
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.NOT_APPLICABLE, answer.kind());
-        assertEquals("NO_PROJECT_OF_LANGUAGE", answer.reason());
-        assertTrue(answer.languagesHere().isEmpty());
+        assertEquals("NO_PROJECT_OF_LANGUAGE", refusalData(answer).get("reason"));
+        assertTrue(((List<?>) refusalData(answer).get("languagesHere")).isEmpty());
     }
 
     @Test
     void aLanguageNotBoundGivesTheSameNoProjectAnswer() {
-        Applicability answer = BoundLanguages.of(List.of())
+        Applicability answer = boundLanguages(List.of())
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.NOT_APPLICABLE, answer.kind());
-        assertEquals("NO_PROJECT_OF_LANGUAGE", answer.reason());
-        assertTrue(answer.languagesHere().isEmpty());
+        assertEquals("NO_PROJECT_OF_LANGUAGE", refusalData(answer).get("reason"));
+        assertTrue(((List<?>) refusalData(answer).get("languagesHere")).isEmpty());
     }
 
     @Test
     void oneProjectAndNoPlaceAppliesAndNamesJava() {
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
-        assertEquals(List.of("java"), answer.languagesHere());
+        assertEquals(List.of("java"), List.copyOf(answer.searched().keySet()));
     }
 
     @Test
     void oneProjectAndAnExistingFileUnderItsRootApplies() throws IOException {
         Path root = tempFolder();
         Path scratch = file(root, "src/Scratch.java");
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", root)))))
                 .verdictFor(Set.of("java"), true, List.of(scratch), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
     }
@@ -229,33 +244,33 @@ class BoundLanguagesTest {
         Path root = tempFolder();
         Path elsewhere = tempFolder();
         Path scratch = file(elsewhere, "Scratch.java");
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", root)))))
                 .verdictFor(Set.of("java"), true, List.of(scratch), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.NOT_APPLICABLE, answer.kind());
-        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", answer.reason());
-        assertEquals(scratch.toString(), answer.place());
+        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", refusalData(answer).get("reason"));
+        assertEquals(scratch.toString(), refusalData(answer).get("place"));
     }
 
     @Test
     void aRelativePathAndAPathThatDoesNotExistAreIgnored() throws IOException {
         Path root = tempFolder();
         List<Path> places = List.of(Path.of("relative/Scratch.java"), Path.of("/no/such/folder/Scratch.java"));
-        Applicability withProject = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+        Applicability withProject = boundLanguages(List.of(bound("java", workspace(project("app", root)))))
                 .verdictFor(Set.of("java"), true, places, ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.APPLIES, withProject.kind());
 
-        Applicability withoutProject = BoundLanguages.of(List.of(bound("java", workspace())))
+        Applicability withoutProject = boundLanguages(List.of(bound("java", workspace())))
                 .verdictFor(Set.of("java"), true, places, ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.NOT_APPLICABLE, withoutProject.kind());
-        assertEquals("NO_PROJECT_OF_LANGUAGE", withoutProject.reason());
+        assertEquals("NO_PROJECT_OF_LANGUAGE", refusalData(withoutProject).get("reason"));
     }
 
     @Test
     void twoToolLanguagesOfWhichOneHasAProjectAppliesWithThatOneHere() {
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
                 .verdictFor(Set.of("cpp", "java"), true, List.of(), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
-        assertEquals(List.of("java"), answer.languagesHere());
+        assertEquals(List.of("java"), List.copyOf(answer.searched().keySet()));
     }
 
     @Test
@@ -274,18 +289,18 @@ class BoundLanguagesTest {
 
     @Test
     void loadingWithAProjectOfTheToolsLanguageStillApplies() {
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.LOADING);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
-        assertEquals(List.of("java"), answer.languagesHere());
+        assertEquals(List.of("java"), List.copyOf(answer.searched().keySet()));
     }
 
     @Test
     void failedWithAProjectOfTheToolsLanguageStillApplies() {
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", Path.of("/x/app"))))))
                 .verdictFor(Set.of("java"), true, List.of(), ProjectLoadingState.FAILED);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
-        assertEquals(List.of("java"), answer.languagesHere());
+        assertEquals(List.of("java"), List.copyOf(answer.searched().keySet()));
     }
 
     @Test
@@ -293,14 +308,14 @@ class BoundLanguagesTest {
         Path root = tempFolder();
         Path elsewhere = tempFolder();
         Path scratch = file(elsewhere, "Scratch.java");
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", root)))))
                 .verdictFor(Set.of("java"), true, List.of(scratch), ProjectLoadingState.LOADING);
         assertEquals(Applicability.Kind.LOADING, answer.kind());
     }
 
     @Test
     void aToolThatDoesNotRequireAProjectAppliesWhileLoading() {
-        Applicability answer = BoundLanguages.of(List.of())
+        Applicability answer = boundLanguages(List.of())
                 .verdictFor(Set.of("java"), false, List.of(), ProjectLoadingState.LOADING);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
     }
@@ -308,7 +323,7 @@ class BoundLanguagesTest {
     @Test
     void anExistingFolderAboveTheOnlyProjectRootApplies() throws IOException {
         Path root = tempFolder();
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", root)))))
                 .verdictFor(Set.of("java"), true, List.of(root.getParent()), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
     }
@@ -316,7 +331,7 @@ class BoundLanguagesTest {
     @Test
     void anExistingFolderEqualToTheOnlyProjectRootApplies() throws IOException {
         Path root = tempFolder();
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", root)))))
                 .verdictFor(Set.of("java"), true, List.of(root), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.APPLIES, answer.kind());
     }
@@ -326,10 +341,10 @@ class BoundLanguagesTest {
         Path root = tempFolder();
         Path elsewhere = tempFolder();
         Path scratch = file(elsewhere, "Scratch.java");
-        Applicability answer = BoundLanguages.of(List.of(bound("java", workspace(project("app", root)))))
+        Applicability answer = boundLanguages(List.of(bound("java", workspace(project("app", root)))))
                 .verdictFor(Set.of("java"), true, List.of(scratch), ProjectLoadingState.LOADED);
         assertEquals(Applicability.Kind.NOT_APPLICABLE, answer.kind());
-        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", answer.reason());
-        assertEquals(scratch.toString(), answer.place());
+        assertEquals("OUTSIDE_EVERY_PROJECT_OF_LANGUAGE", refusalData(answer).get("reason"));
+        assertEquals(scratch.toString(), refusalData(answer).get("place"));
     }
 }
