@@ -11,6 +11,7 @@ ones; a run of more than one class is the tester's; the release gate is the rele
 |---|---|---|---|---|
 | build | . | `flock /tmp/jawata-mcp-build.lock ./mvnw -q -f build/pom.xml clean package -DskipTests` | worker | Builds the dist every test run uses, about a minute. Under the build lock, so a second build in this checkout waits and two never write the same dist. Do not change source files while it runs. |
 | one-class | . | `bash build/run-class.sh <fully qualified test class>` | worker | One test class on the built dist. It refuses a dist that is older than the source: build first. The smallest run here is one class; there is no run of one method. |
+| classlist | . | `bash build/run-classlist.sh <class list file>` | tester | The classes of a class list file (one fully qualified test class per line), in the order given, as ONE JVM, the way a shard of the suite is run; to repeat a shard or a prefix of it. It refuses a dist that is older than the source: build first. |
 | impacted | . | `bash build/run-suite.sh` | tester | The classes the coverage record says the change reaches. |
 | suite | . | `bash build/run-suite.sh 4 --full` | tester | Every class, in four parts side by side. At a checkpoint or a release, not per step. |
 | clean-worktree | . | `git worktree add --detach <folder> main` | worker | A clean checkout of main beside this one. Remove it with `git worktree remove --force <folder>`. |
