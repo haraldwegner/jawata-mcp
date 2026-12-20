@@ -84,15 +84,33 @@ class AcpServerRunStartsTurnTest {
         final Brain brain = new Brain();
         final Plan plan = new Plan();
         final AcpServer server;
+        /** A boundary of the make the server holds, not yet used: it writes the report a chat's turn ends with, as the server stores it for the next prompt. */
+        final Supplier<TurnBoundary> boundaryOfThisMake;
         private int ids = 100;
 
         Wire(Path scratch) {
             ProjectRecord record = ResumableRunFixture.markedStageWithWork(scratch);
             Supplier<ProjectRecord> supplier = ResumableRunFixture.supplying(record);
-            server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)),
-                new TurnBoundary(plan, new AttemptLedger(), s -> false, s -> Optional.empty(), supplier), AgentRecorder.off(), null);
+            boundaryOfThisMake = () -> new TurnBoundary(plan, new AttemptLedger(), s -> false, s -> Optional.empty(), supplier);
+            server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOfThisMake.get(), AgentRecorder.off(), null);
             opened.add(server);
             ServerRunFixture.offer(server, supplier);
+        }
+
+        /**
+         * The report the boundary writes for {@code chat} as the chat stands now, from a boundary of the same make that has not reported yet: since
+         * fix-turnline (a) the server keeps it as the note that main's next prompt in the chat starts with, and never sends it to the person.
+         */
+        String reportNow(String chat) {
+            TurnBoundary reference = boundaryOfThisMake.get();
+            PrincipalSession held = session(chat);
+            for (int tries = 0; tries < 6; tries++) {
+                TurnBoundary.Verdict verdict = reference.atTurnEnd(held);
+                if (verdict.kind() == TurnBoundary.Kind.REPORT) {
+                    return verdict.text();
+                }
+            }
+            throw new AssertionError("CONTROL: the boundary wrote no report for the chat as it stands");
         }
 
         String chat() {
@@ -260,13 +278,13 @@ class AcpServerRunStartsTurnTest {
             () -> assertEquals(org.jawata.mcp.execution.Mode.SINGLE, wire.session(chat).mode(), "CONTROL: the chat is not in Single"),
             () -> assertEquals(3, wire.brain.prompts.size(), "one answer and two resumptions are expected: " + wire.brain.prompts),
             () -> assertFalse(wire.session(chat).run().paused(), "the turn the run started paused the run in Single"));
+        String note = wire.reportNow(chat);
 
         wire.type(chat, "next");
 
         assertAll(
             () -> assertEquals(4, wire.brain.prompts.size(), "the brain was sent on after the person's message in Single: " + wire.brain.prompts),
-            () -> assertEquals("next", wire.brain.prompts.get(3), "the message did not reach the brain as typed"),
-            () -> assertTrue(wire.session(chat).run().paused(), "the person's later message did not pause the run"));
+            () -> assertEquals(note + "\n\nnext", wire.brain.prompts.get(3), "the message did not reach the brain as the report's note and then the message as typed"),            () -> assertTrue(wire.session(chat).run().paused(), "the person's later message did not pause the run"));
     }
 
     @Test
@@ -278,6 +296,7 @@ class AcpServerRunStartsTurnTest {
         wire.type(chat, "hello");
         assertTrue(wire.session(chat).run().paused(), "CONTROL: the message did not pause the run");
         assertEquals(List.of("hello"), wire.brain.prompts, "CONTROL: the brain was sent on after the message");
+        String note = wire.reportNow(chat);
 
         ServerRunFixture.runCommandOn(wire.server, chat);
 
@@ -285,7 +304,8 @@ class AcpServerRunStartsTurnTest {
         pause(300);
         assertAll(
             () -> assertFalse(wire.session(chat).run().paused(), "the command did not clear the pause, or the turn paused the run"),
-            () -> assertTrue(wire.brain.prompts.get(1).startsWith("[jawata] run: started"), "the turn is not the run's: " + wire.brain.prompts.get(1)),
+            () -> assertTrue(wire.brain.prompts.get(1).startsWith(note + "\n\n[jawata] run: started"),
+                "the turn is not the run's, or does not start with the report's note: " + wire.brain.prompts.get(1)),
             () -> assertEquals(4, wire.brain.prompts.size(), "one answer to hello, then the run's turn and its two resumptions: " + wire.brain.prompts));
     }
 

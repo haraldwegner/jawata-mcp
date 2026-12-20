@@ -55,6 +55,8 @@ class AcpServerRunPauseTest {
         final List<String> brainSaw = new CopyOnWriteArrayList<>();
         final ProjectRecord record;
         final AcpServer server;
+        /** A boundary of the make the server holds, not yet used: it writes the report a chat's turn ends with, as the server stores it for the next prompt. */
+        final Supplier<TurnBoundary> boundaryOfThisMake;
         /** What the brain does while it answers, for a test that must act in the middle of a turn. */
         volatile Runnable duringTheAnswer = () -> { };
         private final AtomicInteger ids = new AtomicInteger(100);
@@ -71,9 +73,25 @@ class AcpServerRunPauseTest {
                 chunks.accept("ok");
             };
             StepLedger oneStepWaiting = session -> List.of(new StepLedger.Pending("plan", 0, "compile_workspace"));
-            server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)),
-                new TurnBoundary(oneStepWaiting, new AttemptLedger(), s -> false, s -> Optional.empty(), supplier), AgentRecorder.off(), null);
+            boundaryOfThisMake = () -> new TurnBoundary(oneStepWaiting, new AttemptLedger(), s -> false, s -> Optional.empty(), supplier);
+            server = new AcpServer(brain, List::of, message -> said.add(JSON.valueToTree(message)), boundaryOfThisMake.get(), AgentRecorder.off(), null);
             ServerRunFixture.offer(server, supplier);
+        }
+
+        /**
+         * The report the boundary writes for {@code chat} as the chat stands now, from a boundary of the same make that has not reported yet: since
+         * fix-turnline (a) the server keeps it as the note that main's next prompt in the chat starts with, and never sends it to the person.
+         */
+        String reportNow(String chat) {
+            TurnBoundary reference = boundaryOfThisMake.get();
+            PrincipalSession held = server.sessionById(chat);
+            for (int tries = 0; tries < 6; tries++) {
+                TurnBoundary.Verdict verdict = reference.atTurnEnd(held);
+                if (verdict.kind() == TurnBoundary.Kind.REPORT) {
+                    return verdict.text();
+                }
+            }
+            throw new AssertionError("CONTROL: the boundary wrote no report for the chat as it stands");
         }
 
         /** Opens a chat and answers its id. */
@@ -169,12 +187,13 @@ class AcpServerRunPauseTest {
             String chat = wire.chatWithARun();
             wire.prompt(chat, "hello");
             assertTrue(wire.runOf(chat).paused(), "CONTROL (" + mode + "): the message did not pause the run");
+            String note = wire.reportNow(chat);
             wire.setMode(chat, mode);
 
             wire.prompt(chat, "go on");
 
             assertFalse(wire.runOf(chat).paused(), "go on did not end the pause (" + mode + ")");
-            assertEquals("go on", wire.brainSaw.get(1), "the message did not reach the brain as typed (" + mode + ")");
+            assertEquals(note + "\n\ngo on", wire.brainSaw.get(1), "the message did not reach the brain as the report's note and then the message as typed (" + mode + ")");
             assertEquals(4, wire.brainSaw.size(), "the loop did not go on after go on (" + mode + "): " + wire.brainSaw);
             assertTrue(wire.brainSaw.get(2).startsWith("[jawata]"), "the second prompt is not the loop's own (" + mode + "): " + wire.brainSaw);
         }
@@ -187,11 +206,13 @@ class AcpServerRunPauseTest {
         String chat = wire.chatWithARun();
         wire.prompt(chat, "hello");
         assertTrue(wire.runOf(chat).paused(), "CONTROL: the message did not pause the run");
+        String note = wire.reportNow(chat);
 
         wire.prompt(chat, "please go on with it");
 
         assertTrue(wire.runOf(chat).paused(), "a message that only contains go on ended the pause");
-        assertEquals(List.of("hello", "please go on with it"), wire.brainSaw, "the brain was sent on after the message, or did not get it as typed");
+        assertEquals(List.of("hello", note + "\n\nplease go on with it"), wire.brainSaw,
+            "the brain was sent on after the message, or did not get the report's note and then the message as typed");
 
         Wire fresh = new Wire(folder(scratch, "fresh"));
         String other = fresh.chatWithARun();
@@ -217,12 +238,17 @@ class AcpServerRunPauseTest {
     void theModeHoldsAcrossMessages(@TempDir Path scratch) {
         Wire single = new Wire(scratch);
         String chat = single.chatWithARun();
+        String note = null;
         for (String text : List.of("one", "two", "three")) {
             single.prompt(chat, text);
             assertEquals(Mode.SINGLE, single.modeOf(chat), "the mode did not hold after '" + text + "'");
             assertTrue(single.runOf(chat).paused(), "the run was not paused after '" + text + "'");
+            if (note == null) {
+                note = single.reportNow(chat);
+            }
         }
-        assertEquals(List.of("one", "two", "three"), single.brainSaw, "the brain was sent on after a message in Single");
+        assertEquals(List.of("one", note + "\n\ntwo", "three"), single.brainSaw,
+            "the brain was sent on after a message in Single, or did not get the report's note once in front of the second message");
 
         Wire team = new Wire(folder(scratch, "team"));
         String teamChat = team.chatWithARun();

@@ -1012,6 +1012,9 @@ public final class AcpServer {
      */
     private final Map<String, java.util.concurrent.locks.ReentrantLock> turnLocks = new ConcurrentHashMap<>();
 
+    /** fix-turnline (a): the one note per session that a REPORT verdict left for main's agent; it goes in front of the session's next prompt and is then removed. */
+    private final Map<String, String> pendingNotes = new ConcurrentHashMap<>();
+
     /**
      * How many messages of the person wait for a session's turn. A report that is only queued gives way to them: the person is answered after the
      * turn that is running, not after every report in line (Stage 24, D55). A turn already running is not cut short.
@@ -1511,6 +1514,11 @@ public final class AcpServer {
     private String answerUntilTheTurnEnds(PrincipalSession session, String text, Consumer<String> chunks,
             Consumer<JsonNode> toolCalls, String stopReason, boolean pausesTheRun) {
         while (true) {
+            // fix-turnline (a): the note a REPORT verdict left for main's agent goes in front of this prompt, once, and is cleared in the same step
+            String note = pendingNotes.remove(session.id());
+            if (note != null) {
+                text = note + "\n\n" + text;
+            }
             brain.answer(text, chunks, toolCalls, thought -> update(session.id(), ((ObjectNode) thought).deepCopy()));
             // 1.5 C2a-2 (D3): the person's message in Single pauses the run once the brain has answered it, whether the turn ended by the answer
             // or by Stop, and before the boundary asks whether the run goes on; the resumptions that follow are the engine's own, not his
@@ -1533,7 +1541,8 @@ public final class AcpServer {
                 continue;
             }
             if (verdict.kind() == TurnBoundary.Kind.REPORT) {
-                chunks.accept("\n\n" + verdict.text());
+                // fix-turnline (a): the report is a note for main's agent, never a line in the person's chat; a newer note replaces the older
+                pendingNotes.put(session.id(), verdict.text());
             }
             break;
         }
