@@ -82,7 +82,7 @@ FAILED=0
 PASSED=0
 
 # JAWATA_E2E_ONLY=<check name> runs that one check and nothing else. The name is validated here, before anything starts.
-KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused"
+KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused workspace-json-add-listed"
 if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
     case " $KNOWN_CHECKS " in
         *" $JAWATA_E2E_ONLY "*) ;;
@@ -191,6 +191,63 @@ check_hire_missing_folder_refused() {
         pass "hire-missing-folder-refused a hire with a missing working folder is refused naming the folder, and its program was not started"
     else
         fail "hire-missing-folder-refused expected the full path $missing and 'does not exist or is not a folder', no program started: $(printf '%s' "$text" | head -c 700)"
+    fi
+}
+
+# E1 (R1.1 C1.1-6 repair; audit F3/F5): a dependency-free stand-in written into workspace.json after the engine started is listed
+# by `project` and its type is found by `search_symbols`, both within 10 s of the write. The check is run by its own name through
+# JAWATA_E2E_ONLY=workspace-json-add-listed (the dispatch names the function from the check name).
+check_workspace_json_add_listed() {
+    local root a b wj lr sr t0 deadline now pok="" sok="" last_p="" last_s="" i
+    root="${REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+    a="$WS/proj-a"
+    b="$WS/proj-b"
+    wj="$WS/ws/workspace.json"
+    mkdir -p "$WS/ws"
+    cp -r "$root/org.jawata.core.tests/test-resources/sample-projects/compile-clean" "$a"
+    # the window's workspace.json first lists A alone and exists before the engine starts, as a window's file does: the engine
+    # arms its watcher only for a workspace.json present at start, so the resident is restarted over the file
+    printf '{"name":"e2e-workspace-json","projects":["%s"]}\n' "$a" > "$wj.tmp" && mv -f "$wj.tmp" "$wj"
+    stop_resident
+    start_resident
+    lr=""
+    for i in $(seq 1 60); do
+        lr="$(call project '{"action":"list"}')"
+        printf '%s' "$lr" | grep -qF "$a" && break
+        sleep 0.5
+    done
+    if ! printf '%s' "$lr" | grep -qF "$a"; then
+        fail "workspace-json-add-listed the first stand-in A was never listed by project before the add: $(printf '%s' "$lr" | head -c 400)"
+        return 0
+    fi
+    # the add: B is copied in and workspace.json lists A and B; the clock starts at the write
+    cp -r "$root/org.jawata.core.tests/test-resources/sample-projects/compile-clean" "$b"
+    printf '{"name":"e2e-workspace-json","projects":["%s","%s"]}\n' "$a" "$b" > "$wj.tmp" && mv -f "$wj.tmp" "$wj"
+    t0="$(date +%s%N)"
+    deadline=$((t0 + 10000000000))
+    while :; do
+        now="$(date +%s%N)"
+        [ "$now" -ge "$deadline" ] && break
+        if [ -z "$pok" ]; then
+            last_p="$(call project '{"action":"list"}')"
+            printf '%s' "$last_p" | grep -qF "$b" && pok="$(( ($(date +%s%N) - t0) / 1000000 ))"
+        fi
+        if [ -z "$sok" ]; then
+            last_s="$(call search_symbols '{"query":"Clean"}')"
+            printf '%s' "$last_s" | grep -Eq "\"filePath\" *: *\"[^\"]*proj-b[^\"]*Clean\\.java\"" && sok="$(( ($(date +%s%N) - t0) / 1000000 ))"
+        fi
+        [ -n "$pok" ] && [ -n "$sok" ] && break
+        sleep 0.5
+    done
+    if [ -n "$pok" ] && [ -n "$sok" ]; then
+        pass "workspace-json-add-listed the stand-in $b (a copy of compile-clean, no dependency, type Clean in src/main/java) is listed by project at ${pok} ms and its type Clean is found by search_symbols at ${sok} ms, both within 10 s of the write"
+    else
+        if [ -z "$pok" ]; then
+            fail "workspace-json-add-listed $b NOT LISTED by project within 10 s of the write: $(printf '%s' "$last_p" | head -c 400)"
+        fi
+        if [ -z "$sok" ]; then
+            fail "workspace-json-add-listed Clean in $b NOT FOUND by search_symbols within 10 s of the write: $(printf '%s' "$last_s" | head -c 400)"
+        fi
     fi
 }
 
@@ -2729,6 +2786,11 @@ case "$A3" in
     *) fail "admission-gate-degraded the admission gate needs the embedder (it must not)" ;;
 esac
 
+stop_resident
+
+# E1 (C1.1-6 repair): the check runs last, with its own resident over its own workspace.json (the stand-in projects it loads
+# would otherwise be loaded by every later start over the same data folder, and counted by the checks that list projects).
+check_workspace_json_add_listed        # a stand-in listed into workspace.json is listed and searchable within 10 s of the write
 stop_resident
 
 # --- the fixture is PRISTINE ------------------------------------------------
