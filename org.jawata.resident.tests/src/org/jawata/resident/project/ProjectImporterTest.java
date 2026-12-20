@@ -447,6 +447,100 @@ class ProjectImporterTest {
         assertTrue(dirs.srcTest().isEmpty());
     }
 
+    // ========== build-helper-maven-plugin add-source / add-test-source (R1.1 Stage 6, S11) ==========
+
+    /** One build-helper execution of {@code goal}, its configuration listing {@code paths} as {@code <source>}. */
+    private static String buildHelperExecution(String goal, String... paths) {
+        StringBuilder sources = new StringBuilder();
+        for (String path : paths) {
+            sources.append("<source>").append(path).append("</source>");
+        }
+        return "<execution><id>" + goal + "</id><phase>generate-sources</phase><goals><goal>" + goal + "</goal></goals>"
+            + "<configuration><sources>" + sources + "</sources></configuration></execution>";
+    }
+
+    /** A build-helper-maven-plugin {@code <plugin>} (any groupId) holding the given executions. */
+    private static String buildHelperPlugin(String... executions) {
+        return "<plugin><groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId>"
+            + "<executions>" + String.join("", executions) + "</executions></plugin>";
+    }
+
+    /** A pom whose {@code <build>} holds {@code buildBody}. */
+    private static String pomWithBuild(String buildBody) {
+        return "<?xml version=\"1.0\"?>\n<project><modelVersion>4.0.0</modelVersion>"
+            + "<groupId>g</groupId><artifactId>a</artifactId><version>1</version>"
+            + "<build>" + buildBody + "</build></project>\n";
+    }
+
+    @Test
+    @DisplayName("readPomSourceDirs reports build-helper add-source folders as extra main and add-test-source folders as extra test, resolved against the pom dir")
+    void readPomSourceDirs_readsBuildHelperAddSourceAndAddTestSource(@TempDir Path tempDir) throws IOException {
+        Files.createDirectories(tempDir.resolve("extra/gen"));
+        Files.createDirectories(tempDir.resolve("extra/gen2"));
+        Files.createDirectories(tempDir.resolve("extra/gentest"));
+        Files.writeString(tempDir.resolve("pom.xml"), pomWithBuild("<plugins>" + buildHelperPlugin(
+            buildHelperExecution("add-source", "extra/gen", "${project.basedir}/extra/gen2"),
+            buildHelperExecution("add-test-source", "extra/gentest")) + "</plugins>"));
+
+        ProjectImporter.SourceDirs dirs = ProjectImporter.readPomSourceDirs(tempDir.resolve("pom.xml"));
+
+        assertEquals(List.of(tempDir.resolve("extra/gen").normalize(), tempDir.resolve("extra/gen2").normalize()),
+            dirs.extraMain(), "the add-source folders, in the pom's relative and ${project.basedir} spellings, resolved against the pom dir");
+        assertEquals(List.of(tempDir.resolve("extra/gentest").normalize()), dirs.extraTest(),
+            "the add-test-source folder");
+        assertTrue(dirs.srcMain().isEmpty() && dirs.srcTest().isEmpty(), "and the pom declares no <sourceDirectory>");
+    }
+
+    @Test
+    @DisplayName("isTestSourceRoot is false for a build-helper add-source folder and true for an add-test-source folder, whatever they are called")
+    void isTestSourceRoot_followsTheBuildHelperGoalWhateverTheFolderIsCalled(@TempDir Path tempDir) throws IOException {
+        Path addSource = Files.createDirectories(tempDir.resolve("src/test/shared"));    // named like a test folder
+        Path addTestSource = Files.createDirectories(tempDir.resolve("src/main/gentest"));   // named like a main folder
+        Files.writeString(tempDir.resolve("pom.xml"), pomWithBuild("<plugins>" + buildHelperPlugin(
+            buildHelperExecution("add-source", "src/test/shared"),
+            buildHelperExecution("add-test-source", "src/main/gentest")) + "</plugins>"));
+
+        assertFalse(importer.isTestSourceRoot(addSource, tempDir), "an add-source folder is main, though its name says test");
+        assertTrue(importer.isTestSourceRoot(addTestSource, tempDir), "an add-test-source folder is test, though its name says main");
+    }
+
+    @Test
+    @DisplayName("a build-helper plugin declared only under <pluginManagement>, and an execution of another goal, add no folder")
+    void readPomSourceDirs_ignoresPluginManagementAndOtherGoals(@TempDir Path tempDir) throws IOException {
+        Files.createDirectories(tempDir.resolve("extra/managed"));
+        Files.createDirectories(tempDir.resolve("extra/other"));
+        Files.writeString(tempDir.resolve("pom.xml"), pomWithBuild(
+            "<pluginManagement><plugins>" + buildHelperPlugin(
+                buildHelperExecution("add-source", "extra/managed"),
+                buildHelperExecution("add-test-source", "extra/managed")) + "</plugins></pluginManagement>"
+            + "<plugins>" + buildHelperPlugin(buildHelperExecution("add-resource", "extra/other")) + "</plugins>"));
+
+        ProjectImporter.SourceDirs dirs = ProjectImporter.readPomSourceDirs(tempDir.resolve("pom.xml"));
+
+        assertTrue(dirs.extraMain().isEmpty(), "pluginManagement declares no execution, and add-resource is no source goal: " + dirs.extraMain());
+        assertTrue(dirs.extraTest().isEmpty(), "likewise for test folders: " + dirs.extraTest());
+    }
+
+    @Test
+    @DisplayName("a project with the default layout and a build-helper add-source folder has both src/main/java and the extra folder as source folders")
+    void configureJavaProject_keepsTheDefaultFolderAndAddsTheBuildHelperFolder() throws Exception {
+        Path pom = mavenFixturePath.resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("</project>",
+            "<build><plugins>" + buildHelperPlugin(buildHelperExecution("add-source", "extra/gen")) + "</plugins></build></project>"));
+        Files.createDirectories(mavenFixturePath.resolve("extra/gen/com/example"));
+        Files.writeString(mavenFixturePath.resolve("extra/gen/com/example/Generated.java"),
+            "package com.example;\npublic class Generated {\n}\n");
+
+        IProject project = workspaceManager.createLinkedProject("build-helper-src", mavenFixturePath);
+        IJavaProject javaProject = importer.configureJavaProject(project, mavenFixturePath, workspaceManager, null).javaProject();
+
+        List<String> roots = Arrays.stream(javaProject.getRawClasspath())
+            .filter(entry -> entry.getEntryKind() == IClasspathEntry.CPE_SOURCE)
+            .map(entry -> entry.getPath().toString()).toList();
+        assertTrue(roots.stream().anyMatch(root -> root.endsWith("src-main-java")), "the default folder src/main/java is not lost: " + roots);
+        assertTrue(roots.stream().anyMatch(root -> root.endsWith("extra-gen")), "the build-helper folder extra/gen is a source folder: " + roots);
+    }
+
     @Test
     @DisplayName("readEclipseClasspath returns src, lib, output entries")
     void readEclipseClasspath_returnsAllKinds(@TempDir Path tempDir) throws IOException {

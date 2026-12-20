@@ -95,6 +95,21 @@ class ABuildFileChangedOnDiskIsNamedTest {
         Files.writeString(type, "package com.example;\npublic class AddedByBuildFile {\n}\n");
     }
 
+    /** The pom gains a build-helper-maven-plugin {@code add-source} folder ({@code extra/helper}) holding a type; the default folders stay. */
+    private void addABuildHelperSourceFolderToThePom() throws Exception {
+        Path pom = root().resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("</project>",
+            "    <build>\n        <plugins>\n            <plugin>\n                <groupId>org.codehaus.mojo</groupId>\n"
+                + "                <artifactId>build-helper-maven-plugin</artifactId>\n                <executions>\n"
+                + "                    <execution>\n                        <id>add-source</id>\n                        <phase>generate-sources</phase>\n"
+                + "                        <goals><goal>add-source</goal></goals>\n                        <configuration>\n"
+                + "                            <sources><source>extra/helper</source></sources>\n                        </configuration>\n"
+                + "                    </execution>\n                </executions>\n            </plugin>\n        </plugins>\n    </build>\n</project>"));
+        Path type = root().resolve("extra/helper/com/example/AddedByBuildHelper.java");
+        Files.createDirectories(type.getParent());
+        Files.writeString(type, "package com.example;\npublic class AddedByBuildHelper {\n}\n");
+    }
+
     private static String said(ToolResponse answer) {
         return answer.getMeta() == null || answer.getMeta().getSteering() == null ? "" : answer.getMeta().getSteering();
     }
@@ -264,6 +279,21 @@ class ABuildFileChangedOnDiskIsNamedTest {
         assertTrue(found(find("AddedByBuildFile"), "AddedByBuildFile"), "the next search finds the type of the source folder the default project's pom gained");
         assertEquals(defaultBefore, service.defaultProjectKey().orElse(null),"the re-imported project is still the default");
         assertEquals(2, service.allProjects().size(), "and both projects are still loaded");
+    }
+
+    @Test
+    @DisplayName("a pom.xml that gains a build-helper add-source folder, in a project with no open buffer, is re-imported: the next search finds the type of that folder and the pom.xml is not named")
+    void aBuildHelperSourceFolderAddedInThePomIsFoundOnTheNextCall() throws Exception {
+        wire();
+        assertFalse(found(find("AddedByBuildHelper"), "AddedByBuildHelper"), "CONTROL: the type does not exist before the change");
+
+        addABuildHelperSourceFolderToThePom();
+        ToolResponse answer = find("AddedByBuildHelper");
+
+        assertTrue(found(answer, "AddedByBuildHelper"), "the next search finds the type of the build-helper source folder the pom gained");
+        assertFalse(said(answer).contains(root().resolve("pom.xml").toAbsolutePath().normalize().toString()),
+            "and the pom.xml is not named: the project was re-imported: " + said(answer));
+        assertTrue(found(find("Calculator"), "Calculator"), "while the type of the default source folder is still found");
     }
 
     @Test

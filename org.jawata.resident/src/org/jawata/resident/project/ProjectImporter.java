@@ -867,6 +867,7 @@ public class ProjectImporter {
         List<java.nio.file.Path> found = new ArrayList<>();
         if (!pomPackaged) {
             addSourcePathsFromDirectory(dir, found);
+            addBuildHelperSourcePaths(dir, found);
         }
         for (java.nio.file.Path src : found) {
             if (!sourcePaths.contains(src)) {
@@ -930,6 +931,22 @@ public class ProjectImporter {
     }
 
     /**
+     * Adds, IN ADDITION to what {@link #addSourcePathsFromDirectory} discovered, the existing folders the pom's build-helper-maven-plugin
+     * {@code add-source} and {@code add-test-source} executions declare. They never make the discovery stop early: a pom with the
+     * default layout plus an add-source folder keeps src/main/java and src/test/java.
+     */
+    private void addBuildHelperSourcePaths(java.nio.file.Path projectPath, List<java.nio.file.Path> sourcePaths) {
+        SourceDirs pomDirs = readPomSourceDirs(projectPath.resolve("pom.xml"));
+        List<java.nio.file.Path> extra = new ArrayList<>(pomDirs.extraMain());
+        extra.addAll(pomDirs.extraTest());
+        for (java.nio.file.Path folder : extra) {
+            if (Files.isDirectory(folder) && !sourcePaths.contains(folder)) {
+                sourcePaths.add(folder);
+            }
+        }
+    }
+
+    /**
      * Is this source root TEST code?
      *
      * <p>Sprint 28 Stage 2 (D-UNWIRED's producer). The importer has always
@@ -983,6 +1000,12 @@ public class ProjectImporter {
                 return true;
             }
             if (pomDirs.srcMain().map(srcPath::equals).orElse(false)) {
+                return false;
+            }
+            if (pomDirs.extraTest().contains(srcPath)) {
+                return true;
+            }
+            if (pomDirs.extraMain().contains(srcPath)) {
                 return false;
             }
             // Rule 1c — the .classpath test flag; an entry WITHOUT it is
@@ -2174,10 +2197,14 @@ public class ProjectImporter {
     // LSP-based standalone server.
     // ============================================================
 
-    /** pom.xml &lt;sourceDirectory&gt; / &lt;testSourceDirectory&gt; overrides. */
-    record SourceDirs(Optional<java.nio.file.Path> srcMain, Optional<java.nio.file.Path> srcTest) {
+    /**
+     * pom.xml &lt;sourceDirectory&gt; / &lt;testSourceDirectory&gt; overrides, and the folders the build-helper-maven-plugin's
+     * {@code add-source} ({@code extraMain}) and {@code add-test-source} ({@code extraTest}) executions add.
+     */
+    record SourceDirs(Optional<java.nio.file.Path> srcMain, Optional<java.nio.file.Path> srcTest,
+            List<java.nio.file.Path> extraMain, List<java.nio.file.Path> extraTest) {
         static SourceDirs empty() {
-            return new SourceDirs(Optional.empty(), Optional.empty());
+            return new SourceDirs(Optional.empty(), Optional.empty(), List.of(), List.of());
         }
     }
 
@@ -2274,7 +2301,9 @@ public class ProjectImporter {
             java.nio.file.Path pomDir = pomXml.toAbsolutePath().getParent();
             return new SourceDirs(
                 readBuildPath(doc, "sourceDirectory", pomDir),
-                readBuildPath(doc, "testSourceDirectory", pomDir)
+                readBuildPath(doc, "testSourceDirectory", pomDir),
+                readBuildHelperPaths(doc, "add-source", pomDir),
+                readBuildHelperPaths(doc, "add-test-source", pomDir)
             );
         } catch (Exception e) {
             log.warn("Failed to parse pom.xml at {}: {}", pomXml, e.getMessage());
@@ -2294,13 +2323,73 @@ public class ProjectImporter {
                     // poms write ${project.basedir}/../..; resolving the literal text
                     // produced a path with a ${...} component that silently failed
                     // the isDirectory filter.
-                    text = text.replace("${project.basedir}", pomDir.toString())
-                               .replace("${basedir}", pomDir.toString());
-                    return Optional.of(pomDir.resolve(text).normalize());
+                    return Optional.of(declaredPath(text, pomDir));
                 }
             }
         }
         return Optional.empty();
+    }
+
+    /** A path as a pom declares it: {@code ${project.basedir}} and {@code ${basedir}} interpolated, resolved against the pom's directory, normalised. */
+    private static java.nio.file.Path declaredPath(String text, java.nio.file.Path pomDir) {
+        return pomDir.resolve(text.replace("${project.basedir}", pomDir.toString())
+                                  .replace("${basedir}", pomDir.toString())).normalize();
+    }
+
+    /** The direct child elements of {@code parent} named {@code name}. */
+    private static List<Element> childElements(Element parent, String name) {
+        List<Element> found = new ArrayList<>();
+        NodeList kids = parent.getChildNodes();
+        for (int i = 0; i < kids.getLength(); i++) {
+            if (kids.item(i) instanceof Element el && name.equals(el.getTagName())) {
+                found.add(el);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * The {@code <configuration><sources><source>} paths of the executions of {@code goal} (add-source or add-test-source) of the
+     * build-helper-maven-plugin (any groupId) declared in the project's own {@code <build><plugins>}. Nothing under
+     * {@code <pluginManagement>} or a profile is read: they declare no execution of this project's build.
+     */
+    private static List<java.nio.file.Path> readBuildHelperPaths(Document doc, String goal, java.nio.file.Path pomDir) {
+        List<java.nio.file.Path> found = new ArrayList<>();
+        Element project = doc.getDocumentElement();
+        if (project == null) {
+            return found;
+        }
+        for (Element build : childElements(project, "build")) {
+            for (Element plugins : childElements(build, "plugins")) {
+                for (Element plugin : childElements(plugins, "plugin")) {
+                    if (!childElements(plugin, "artifactId").stream()
+                            .anyMatch(id -> "build-helper-maven-plugin".equals(id.getTextContent().trim()))) {
+                        continue;
+                    }
+                    for (Element executions : childElements(plugin, "executions")) {
+                        for (Element execution : childElements(executions, "execution")) {
+                            boolean runsGoal = childElements(execution, "goals").stream()
+                                .flatMap(goals -> childElements(goals, "goal").stream())
+                                .anyMatch(g -> goal.equals(g.getTextContent().trim()));
+                            if (!runsGoal) {
+                                continue;
+                            }
+                            for (Element configuration : childElements(execution, "configuration")) {
+                                for (Element sources : childElements(configuration, "sources")) {
+                                    for (Element source : childElements(sources, "source")) {
+                                        String text = source.getTextContent().trim();
+                                        if (!text.isEmpty()) {
+                                            found.add(declaredPath(text, pomDir));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return found;
     }
 
     /** The {@code test} flag of one {@code <classpathentry>}, in either spelling. */
