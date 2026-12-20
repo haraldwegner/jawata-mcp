@@ -27,8 +27,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Sprint 28h S14, item d: when a build file ({@code pom.xml}, {@code build.gradle}, {@code .classpath}, {@code MANIFEST.MF}) changed on disk,
- * the answer of the next tool call NAMES that file and says {@code refresh_workspace} is the next step. The engine still never re-imports a
- * project by itself: it tells, and the caller decides, because a re-import discards open buffers and can take minutes.
+ * a project that holds no unsaved buffer is re-imported before the next tool call is answered, so that call sees the changed build
+ * file; a project that holds an unsaved buffer is not re-imported (a re-import discards open buffers): the answer of the next tool call
+ * NAMES the changed file and says {@code refresh_workspace} is the next step, and the caller decides.
  */
 class ABuildFileChangedOnDiskIsNamedTest {
 
@@ -48,8 +49,9 @@ class ABuildFileChangedOnDiskIsNamedTest {
         registry.setReconciler(new LanguageAwareReconciler(host, () -> List.of(new JavaProvider())));
     }
 
+    /** The root of the default project (the only project unless a test added another one). */
     private Path root() {
-        return service.allProjects().iterator().next().projectRoot();
+        return service.getProject(service.defaultProjectKey().orElseThrow()).orElseThrow().projectRoot();
     }
 
     private ToolResponse call(String tool) throws Exception {
@@ -60,6 +62,37 @@ class ABuildFileChangedOnDiskIsNamedTest {
         ToolResponse answer = registry.callTool(tool, args);
         assertTrue(answer.isSuccess(), tool + " must succeed; got: " + answer.getError());
         return answer;
+    }
+
+    /** The answer of a {@code search_symbols} for exactly this name. */
+    private ToolResponse find(String name) throws Exception {
+        ObjectNode args = mapper.createObjectNode();
+        args.put("query", name);
+        ToolResponse answer = registry.callTool("search_symbols", args);
+        assertTrue(answer.isSuccess(), "search_symbols must succeed; got: " + answer.getError());
+        return answer;
+    }
+
+    /** Whether the answer's results hold a symbol of that name (the echoed query is not looked at). */
+    private boolean found(ToolResponse answer, String name) {
+        return mapper.valueToTree(answer).path("data").path("results").toString().contains("\"" + name + "\"");
+    }
+
+    /** Opens a Java file of the project in the workspace's buffer store with text that differs from the file on disk: an unsaved buffer. */
+    private void openAnUnsavedBuffer() throws Exception {
+        org.eclipse.jdt.core.ICompilationUnit unit = service.allProjects().iterator().next().javaProject()
+            .findType("com.example.Calculator").getCompilationUnit();
+        service.buffers().orElseThrow().open(unit, unit.getSource() + "\n// unsaved\n");
+    }
+
+    /** The pom gains a source folder (the importer reads {@code <build><sourceDirectory>} and {@code <testSourceDirectory>}) holding a type. */
+    private void addASourceFolderToThePom() throws Exception {
+        Path pom = root().resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("</project>",
+            "    <build>\n        <sourceDirectory>src/main/java</sourceDirectory>\n        <testSourceDirectory>extra/java</testSourceDirectory>\n    </build>\n</project>"));
+        Path type = root().resolve("extra/java/com/example/AddedByBuildFile.java");
+        Files.createDirectories(type.getParent());
+        Files.writeString(type, "package com.example;\npublic class AddedByBuildFile {\n}\n");
     }
 
     private static String said(ToolResponse answer) {
@@ -73,6 +106,7 @@ class ABuildFileChangedOnDiskIsNamedTest {
     /** Write the file (when the fixture does not hold it), let the first call take its baseline, change it, and return the next answer's words. */
     private String sayingAfterAChangeTo(String relative) throws Exception {
         wire();
+        openAnUnsavedBuffer();
         Path file = root().resolve(relative);
         if (!Files.exists(file)) {
             Files.createDirectories(file.getParent());
@@ -119,6 +153,7 @@ class ABuildFileChangedOnDiskIsNamedTest {
     @DisplayName("a build file that appears after the first look is named too")
     void aBuildFileThatAppearsIsNamed() throws Exception {
         wire();
+        openAnUnsavedBuffer();
         call("search_symbols");
         Path appeared = root().resolve("build.gradle");
         Files.writeString(appeared, "plugins { id 'java' }\n");
@@ -132,6 +167,7 @@ class ABuildFileChangedOnDiskIsNamedTest {
     @DisplayName("a changed source file and a file that is no build file say nothing about a build file, and the call after a named change says nothing either")
     void anUnrelatedChangeIsNotNamed() throws Exception {
         wire();
+        openAnUnsavedBuffer();
         Path source = root().resolve("src/main/java/com/example/Unrelated.java");
         Files.createDirectories(source.getParent());
         Files.writeString(source, "package com.example;\npublic class Unrelated {\n}\n");
@@ -154,9 +190,10 @@ class ABuildFileChangedOnDiskIsNamedTest {
     }
 
     @Test
-    @DisplayName("the engine does not re-import on its own: the sync after a changed pom.xml builds and refreshes nothing")
+    @DisplayName("a project with an unsaved buffer is not re-imported: the sync after a changed pom.xml names it, builds and refreshes nothing")
     void aChangedBuildFileIsNotReimportedOrBuilt() throws Exception {
         wire();
+        openAnUnsavedBuffer();
         OwnedReconciler sync = new OwnedReconciler(() -> service);
         sync.syncBeforeCall(new JavaProvider().sourceExtensions());   // the baseline
         edit(root().resolve("pom.xml"));
@@ -167,6 +204,66 @@ class ABuildFileChangedOnDiskIsNamedTest {
             "the report names the changed build file");
         assertEquals(0, report.refreshedFiles(), "and refreshes no file of the model");
         assertEquals(0, report.builtProjects(), "and builds no project: a build over the old classpath would only report the stale answer more slowly");
+    }
+
+    @Test
+    @DisplayName("a pom.xml that gains a source folder, in a project with no open buffer, is re-imported: the next search finds the type of the new folder")
+    void aSourceFolderAddedInThePomIsFoundOnTheNextCall() throws Exception {
+        wire();
+        assertFalse(found(find("AddedByBuildFile"), "AddedByBuildFile"), "CONTROL: the type does not exist before the change");
+
+        addASourceFolderToThePom();
+
+        assertTrue(found(find("AddedByBuildFile"), "AddedByBuildFile"), "the next search finds the type of the source folder the pom gained");
+    }
+
+    @Test
+    @DisplayName("the same change with an unsaved buffer of the project open is named, and nothing is re-imported: the new type is not found")
+    void anUnsavedBufferKeepsTheProjectFromBeingReimported() throws Exception {
+        wire();
+        openAnUnsavedBuffer();
+        assertFalse(found(find("AddedByBuildFile"), "AddedByBuildFile"), "CONTROL: the type does not exist before the change");
+
+        addASourceFolderToThePom();
+        ToolResponse answer = find("AddedByBuildFile");
+
+        Path pom = root().resolve("pom.xml").toAbsolutePath().normalize();
+        assertTrue(said(answer).contains(pom.toString()) && said(answer).contains("refresh_workspace"),
+            "the answer names the changed pom.xml and refresh_workspace: " + said(answer));
+        assertFalse(found(answer, "AddedByBuildFile"), "and nothing was re-imported, so the type of the new folder is not found");
+    }
+
+    @Test
+    @DisplayName("after a re-import the changed pom.xml is not named, the project key is the same and the type of the original source folder is still found")
+    void aReimportNamesNothingAndKeepsTheKeyAndTheOldTypes() throws Exception {
+        wire();
+        String keyBefore = service.allProjects().iterator().next().projectKey();
+        assertTrue(found(find("Calculator"), "Calculator"), "CONTROL: the type of the original source folder is found before the change");
+
+        addASourceFolderToThePom();
+        ToolResponse answer = find("AddedByBuildFile");
+
+        assertFalse(said(answer).contains("refresh_workspace"), "a re-imported project leaves the caller nothing to decide: " + said(answer));
+        assertFalse(said(answer).contains(root().resolve("pom.xml").toAbsolutePath().normalize().toString()), "and the pom.xml is not named: " + said(answer));
+        assertEquals(1, service.allProjects().size(), "the project is still the only one loaded");
+        assertEquals(keyBefore, service.allProjects().iterator().next().projectKey(), "under the same key");
+        assertTrue(found(find("Calculator"), "Calculator"), "and the type of the original source folder is still found");
+    }
+
+    @Test
+    @DisplayName("re-importing the default project of several loaded projects keeps it the default, and both projects stay loaded")
+    void aReimportOfTheDefaultProjectKeepsItTheDefault() throws Exception {
+        wire();
+        service.addProject(helper.copyFixture("simple-maven-b"));
+        String defaultBefore = service.defaultProjectKey().orElseThrow();
+        assertEquals(2, service.allProjects().size(), "CONTROL: two projects are loaded");
+        assertFalse(found(find("AddedByBuildFile"), "AddedByBuildFile"), "CONTROL: the type does not exist before the change");
+
+        addASourceFolderToThePom();
+
+        assertTrue(found(find("AddedByBuildFile"), "AddedByBuildFile"), "the next search finds the type of the source folder the default project's pom gained");
+        assertEquals(defaultBefore, service.defaultProjectKey().orElse(null),"the re-imported project is still the default");
+        assertEquals(2, service.allProjects().size(), "and both projects are still loaded");
     }
 
     @Test

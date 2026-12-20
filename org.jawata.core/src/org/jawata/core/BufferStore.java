@@ -116,6 +116,16 @@ public final class BufferStore {
         return entry != null && !entry.copy.getSource().equals(savedText(saved));
     }
 
+    /** Whether any open file of the project holds text that differs from its saved file: the project has changes a re-import would discard. */
+    public synchronized boolean holdsUnsavedBuffer(org.eclipse.jdt.core.IJavaProject project) throws JavaModelException {
+        for (Entry entry : open.values()) {
+            if (project.equals(entry.copy.getJavaProject()) && isDirty(entry.copy)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** What the file holds on disk now; the unit itself answers with the open text while the file is open. */
     private static String savedText(ICompilationUnit unit) throws JavaModelException {
         try {

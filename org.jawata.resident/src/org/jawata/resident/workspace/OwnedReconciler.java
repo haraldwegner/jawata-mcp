@@ -135,14 +135,16 @@ public class OwnedReconciler implements Reconciler {
                 toBuild.add(prj);
             }
         }
-        // A build file the scan saw (28h S14, item d) is NAMED in the report and nothing more: it is not refreshed and it triggers no build,
-        // because a build over the classpath already imported could not apply the edit, and re-importing a project on its own discards open
-        // buffers. The caller is told, in the next answer, and decides.
+        // A build file the scan saw is neither refreshed nor built: a build over the classpath already imported could not apply the edit.
+        // Its project is re-imported once the loops are done, when it holds no unsaved buffer (a re-import discards open buffers); a
+        // project that does hold one, or that cannot be found, has the file NAMED in the report (28h S14, item d) and the caller decides.
         java.util.List<String> changedBuildFiles = new java.util.ArrayList<>();
+        java.util.List<Path> buildFiles = new java.util.ArrayList<>();
         java.util.List<Path> sourceAdded = new java.util.ArrayList<>();
         java.util.List<Path> sourceDeleted = new java.util.ArrayList<>();
         for (Path p : scan.changed()) {
-            if (isBuildFile(p, changedBuildFiles)) {
+            if (isBuildFile(p)) {
+                buildFiles.add(p);
                 continue;
             }
             int r = refreshExisting(byRoot, p, toBuild, monitor);
@@ -152,14 +154,16 @@ public class OwnedReconciler implements Reconciler {
             }
         }
         for (Path p : scan.deleted()) {
-            if (isBuildFile(p, changedBuildFiles)) {
+            if (isBuildFile(p)) {
+                buildFiles.add(p);
                 continue;
             }
             sourceDeleted.add(p);
             refreshed += refreshExisting(byRoot, p, toBuild, monitor);
         }
         for (Path p : scan.added()) {
-            if (isBuildFile(p, changedBuildFiles)) {
+            if (isBuildFile(p)) {
+                buildFiles.add(p);
                 continue;
             }
             sourceAdded.add(p);
@@ -197,6 +201,7 @@ public class OwnedReconciler implements Reconciler {
                 }
             }
         }
+        refreshed += reimportOrName(s, byRoot, buildFiles, toBuild, changedBuildFiles, refreshedPaths);
         boolean full = decideFullBuild(!sourceAdded.isEmpty() || !sourceDeleted.isEmpty(), toBuild);
         int buildKind = full ? IncrementalProjectBuilder.FULL_BUILD
                              : IncrementalProjectBuilder.INCREMENTAL_BUILD;
@@ -210,19 +215,91 @@ public class OwnedReconciler implements Reconciler {
     }
 
     /**
-     * Whether a file the scan saw is a build file, and if it is, it is noted by its absolute path (up to {@link #MAX_REPORTED_PATHS}).
-     * A build file is told by its exact name in {@link org.jawata.core.project.BuildSystem#BUILD_CONFIGURATION_FILES}, whatever suffix the
-     * language declared to make the scan see it, so a source file whose name merely ends in a declared name is still a source file.
+     * Whether a file the scan saw is a build file. A build file is told by its exact name in
+     * {@link org.jawata.core.project.BuildSystem#BUILD_CONFIGURATION_FILES}, whatever suffix the language declared to make the scan see
+     * it, so a source file whose name merely ends in a declared name is still a source file.
      */
-    private static boolean isBuildFile(Path file, java.util.List<String> noted) {
+    private static boolean isBuildFile(Path file) {
         Path name = file.getFileName();
-        if (name == null || !org.jawata.core.project.BuildSystem.BUILD_CONFIGURATION_FILES.contains(name.toString())) {
-            return false;
-        }
+        return name != null && org.jawata.core.project.BuildSystem.BUILD_CONFIGURATION_FILES.contains(name.toString());
+    }
+
+    /** A build file the caller is told about, by its absolute path (up to {@link #MAX_REPORTED_PATHS}). */
+    private static void note(Path file, java.util.List<String> noted) {
         if (noted.size() < MAX_REPORTED_PATHS) {
             noted.add(file.toString());
         }
-        return true;
+    }
+
+    /**
+     * The build files a pass saw: the project that owns one is re-imported, once, when it holds no unsaved buffer, and the file is then not
+     * named (the caller has nothing left to decide); in every other case the file is named in {@code named} and nothing is done for it.
+     *
+     * @return how many projects were re-imported
+     */
+    private int reimportOrName(IJdtService s, Map<Path, LoadedProject> byRoot, java.util.List<Path> buildFiles,
+            Set<IProject> toBuild, java.util.List<String> named, java.util.List<String> refreshedPaths) {
+        Map<LoadedProject, java.util.List<Path>> byOwner = new LinkedHashMap<>();
+        for (Path file : buildFiles) {
+            LoadedProject owner = LoadedProject.owning(byRoot.values(), file);
+            if (owner == null || holdsUnsavedBuffer(s, owner)) {
+                note(file, named);
+            } else {
+                byOwner.computeIfAbsent(owner, k -> new java.util.ArrayList<>()).add(file);
+            }
+        }
+        int reimported = 0;
+        for (Map.Entry<LoadedProject, java.util.List<Path>> one : byOwner.entrySet()) {
+            IProject handle = one.getKey().javaProject().getProject();
+            if (reimport(s, one.getKey())) {
+                toBuild.remove(handle);
+                reimported++;
+                if (refreshedPaths.size() < MAX_REPORTED_PATHS) {
+                    refreshedPaths.add(one.getValue().get(0).toString());
+                }
+            } else {
+                one.getValue().forEach(file -> note(file, named));
+            }
+        }
+        return reimported;
+    }
+
+    /** Whether the project holds text an editor has not saved; when that cannot be told, it does (fail closed: name the file, do not re-import). */
+    private static boolean holdsUnsavedBuffer(IJdtService s, LoadedProject project) {
+        try {
+            java.util.Optional<org.jawata.core.BufferStore> store = s.buffers();
+            return store.isPresent() && store.get().holdsUnsavedBuffer(project.javaProject());
+        } catch (Exception e) {
+            java.util.logging.Logger.getLogger(OwnedReconciler.class.getName())
+                .warning("could not tell whether project '" + project.projectKey() + "' holds an unsaved buffer, so it is not re-imported: " + e.getMessage());
+            return true;
+        }
+    }
+
+    /**
+     * Removes the project and adds it again from its folder, under the same key and with the source folders its member declared, so a
+     * changed build file is read again; the default project stays the default (see {@link JdtServiceImpl#reimportProject}). When the add
+     * fails after the remove the project is gone from the workspace: that is logged with its path and answered false, so the caller
+     * names the build file and is told.
+     */
+    private static boolean reimport(IJdtService s, LoadedProject project) {
+        String key = project.projectKey();
+        Path root = project.projectRoot();
+        try {
+            if (s instanceof JdtServiceImpl impl) {
+                impl.reimportProject(key);
+                return true;
+            }
+            if (!s.removeProject(key)) {
+                return false;
+            }
+            s.addProject(root);
+            return true;
+        } catch (CoreException | RuntimeException e) {
+            java.util.logging.Logger.getLogger(OwnedReconciler.class.getName())
+                .warning("re-import of project '" + key + "' at " + root + " failed after its removal, so it is no longer loaded: " + e.getMessage());
+            return false;
+        }
     }
 
     /** Changed or deleted: refresh exactly the file handle (deletion drops it from the model). */

@@ -302,6 +302,36 @@ public class JdtServiceImpl implements IJdtService {
     }
 
     /**
+     * Removes the project and adds it again from its folder with the source folders its member declared (null when they were
+     * discovered), so a changed build file is read again; one step under the locks {@link #removeProject} and {@link #addProject} take.
+     * A project that was the default is the default again afterwards, however many projects are loaded.
+     *
+     * @param projectKey key of a loaded project
+     * @return the project as added again
+     * @throws CoreException if the add fails (the project is then no longer loaded)
+     * @throws IllegalStateException if no project with that key is loaded
+     */
+    public LoadedProject reimportProject(String projectKey) throws CoreException {
+        assertNoWorkspaceRuleHeld();
+        synchronized (resolveLock) {
+            LoadedProject loaded = projectsByKey.get(projectKey);
+            if (loaded == null) {
+                throw new IllegalStateException("no project '" + projectKey + "' is loaded");
+            }
+            Path root = loaded.projectRoot();
+            DeclaredSourceRoots declared = declaredByKey.get(projectKey);
+            boolean wasDefault = projectKey.equals(defaultProjectKey);
+            removeProject(projectKey);
+            LoadedProject added = addProject(root, declared);
+            if (wasDefault) {
+                defaultProjectKey = added.projectKey();
+                applyToLegacyFields(added);
+            }
+            return added;
+        }
+    }
+
+    /**
      * Remove a project from the workspace. If the removed project was the
      * default, the next available project (if any) becomes the default.
      *
