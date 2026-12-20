@@ -23,9 +23,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * E2 of the engine repair of checkpoint C1.1-6 (audit F4): the deleted-file loop of {@code OwnedReconciler#syncBeforeCall} has its own
- * effects, which no test observed. A file deleted outside the engine must leave its dependent unresolved on the NEXT compile_workspace
- * call, and the deleted file's handle must no longer exist. Expected green on today's code; under plant A (the loop's refresh of the
- * deleted file replaced by a no-op) it must go red.
+ * effects. The first test pins the end behaviour: a file deleted outside the engine leaves its dependent unresolved, that is, before the
+ * delete the dependent has no ERROR row, and after it the NEXT compile_workspace call reports an ERROR row for the dependent that names the
+ * deleted type. It makes no assertion on the deleted file's handle (that assertion could not be made in the headless workspace, repair
+ * evidence F4). The second test guards the loop itself: after a source file was deleted outside the engine, the reconciler's sync reports
+ * that it refreshed a file, built a project and ran a FULL build.
  */
 class ADeletedFileLeavesItsDependentUnresolvedTest {
 
@@ -67,7 +69,7 @@ class ADeletedFileLeavesItsDependentUnresolvedTest {
     }
 
     @Test
-    @DisplayName("E2 (audit F4): a file deleted outside the engine leaves its dependent unresolved on the next compile, and its handle is gone")
+    @DisplayName("E2 (audit F4): a file deleted outside the engine leaves its dependent unresolved: the next compile reports an error for the dependent that names the deleted type")
     void aDeletedFileLeavesItsDependentUnresolved() throws Exception {
         wire();
         Path a = root().resolve("src/main/java/com/example/ZzDepA.java");
