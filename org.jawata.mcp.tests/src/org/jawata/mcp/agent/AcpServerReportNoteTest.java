@@ -32,7 +32,7 @@ class AcpServerReportNoteTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** The start of the REPORT verdict's text for the one open step the ledger holds. */
-    private static final String NAMED = "The turn ended with step 0 of plan plan-1 (its gate is compile_workspace) still open. ";
+    private static final String NAMED = "The turn ended with step 0 of plan plan-1 (its gate is compile_workspace) still open. The run does not go on by itself: no project record. Tell it to go on, or answer what waits for you.";
 
     private final List<Wire> opened = new java.util.ArrayList<>();
 
@@ -68,6 +68,9 @@ class AcpServerReportNoteTest {
             JsonNode created = send("session/new", JSON.createObjectNode().put("cwd", "/workspace"));
             session = created.path("result").path("sessionId").asText();
             assertFalse(session.isEmpty(), "CONTROL: no session was opened: " + created);
+            // Team mode with no run: autonomy on, as the fix's rule for the note (the same switch AcpServerRunPauseTest uses)
+            ObjectNode team = JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", "team");
+            server.receive(JsonRpcMessage.request(++ids, "session/set_config_option", team), Channel.HOST);
         }
 
         JsonNode send(String method, ObjectNode params) {
