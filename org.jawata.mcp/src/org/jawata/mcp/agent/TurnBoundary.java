@@ -56,6 +56,9 @@ public final class TurnBoundary {
     private final StepLedger steps;
     private final AttemptLedger attempts;
 
+    /** The plans a report of "no run is started" was already written for (fix-turnline (c)): such a plan is forwarded from then on. */
+    private final java.util.Set<String> reportedPlans = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private final java.util.function.Predicate<PrincipalSession> ownHireRuns;
     private final java.util.function.Function<PrincipalSession, java.util.Optional<String>> managerFailed;
     private final java.util.function.Supplier<org.jawata.mcp.learn.ProjectRecord> record;
@@ -208,8 +211,18 @@ public final class TurnBoundary {
         }
         StepLedger.Pending step = waiting.get(0);
         String named = "step " + step.index() + " of plan " + step.planId() + " (its gate is " + step.gateTool() + ")";
+        // a hire of the session's own runs is the normal state of a lead with hires out: nothing is written and no try is spent (fix-turnline (b))
+        if (ownHireRuns.test(session)) {
+            // work moves while a hire of its own runs: a step resumed after it starts its count again (28hb-134)
+            attempts.startAgain(session.id());
+            return Verdict.FORWARD;
+        }
         java.util.Optional<String> stops = whyTheRunStops(session);
         if (stops.isPresent()) {
+            // the report for a plan is written once; the next end of turn for the same plan is forwarded (fix-turnline (c))
+            if (!reportedPlans.add(step.planId())) {
+                return Verdict.FORWARD;
+            }
             // 4.6.32, his words: "My agent I pay for ... tells me 'do it yourself then!'". The person is never told to do the agent's work: the
             // line says why the agent stopped and how it goes on.
             // Only a Single session with no run is told the mode is the reason: a Team session with no run gets the record's own reason (F8).
@@ -225,11 +238,6 @@ public final class TurnBoundary {
         if (yours.isPresent()) {
             return new Verdict(Kind.REPORT, org.jawata.mcp.execution.HireReport.standingLine(own.orElseThrow().planStanding())
                 + " Your step: " + yours.get() + ".");
-        }
-        if (ownHireRuns.test(session)) {
-            // work moves while a hire of its own runs: a step resumed after it starts its count again (28hb-134)
-            attempts.startAgain(session.id());
-            return Verdict.FORWARD;
         }
         java.util.Optional<String> failed = managerFailed.apply(session);
         if (failed.isPresent()) {

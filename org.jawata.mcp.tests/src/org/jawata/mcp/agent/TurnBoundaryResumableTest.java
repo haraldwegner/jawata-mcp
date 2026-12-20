@@ -292,4 +292,38 @@ class TurnBoundaryResumableTest {
             () -> assertEquals(TurnBoundary.Kind.REPORT, withNullSupplier.kind(), withNullSupplier.text()),
             () -> assertEquals(TurnBoundary.Kind.REPORT, withNullAnswer.kind(), withNullAnswer.text()));
     }
+
+    @Test
+    @DisplayName("a hire of the session's own runs: the pending step is forwarded, and no report saying no run is started is written")
+    void aHireOfTheSessionsOwnRunsForwardsWithoutAReport() {
+        ProjectRecord record = ResumableRunFixture.oneStage(scratch, false);
+        StepLedger onePending = session -> List.of(new StepLedger.Pending("plan-1", 0, "compile_workspace"));
+        TurnBoundary hireRuns = new TurnBoundary(onePending, new AttemptLedger(), session -> true, session -> Optional.empty(), () -> record);
+
+        TurnBoundary.Verdict verdict = hireRuns.atTurnEnd(plain("res-16"));
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.FORWARD, verdict.kind(), verdict.text()),
+            () -> assertFalse(verdict.text().contains("no run is started"), verdict.text()));
+    }
+
+    @Test
+    @DisplayName("a report for a plan is written once: the next end of turn for the same plan is forwarded, and another plan reports again")
+    void aReportForAPlanIsWrittenOnce() {
+        ProjectRecord record = ResumableRunFixture.oneStage(scratch, false);
+        java.util.concurrent.atomic.AtomicReference<String> plan = new java.util.concurrent.atomic.AtomicReference<>("plan-1");
+        StepLedger steps = session -> List.of(new StepLedger.Pending(plan.get(), 0, "compile_workspace"));
+        TurnBoundary boundary = new TurnBoundary(steps, new AttemptLedger(), session -> false, session -> Optional.empty(), () -> record);
+        PrincipalSession session = plain("res-17");
+
+        TurnBoundary.Verdict first = boundary.atTurnEnd(session);
+        TurnBoundary.Verdict second = boundary.atTurnEnd(session);
+        plan.set("plan-2");
+        TurnBoundary.Verdict other = boundary.atTurnEnd(session);
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.REPORT, first.kind(), first.text()),
+            () -> assertEquals(TurnBoundary.Kind.FORWARD, second.kind(), second.text()),
+            () -> assertEquals(TurnBoundary.Kind.REPORT, other.kind(), other.text()));
+    }
 }
