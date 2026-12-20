@@ -296,6 +296,73 @@ class ABuildFileChangedOnDiskIsNamedTest {
         assertTrue(found(find("Calculator"), "Calculator"), "while the type of the default source folder is still found");
     }
 
+    /** The unit of Calculator in the project as it is loaded now (after a re-import: the new project's unit, not the removed one's). */
+    private org.eclipse.jdt.core.ICompilationUnit calculatorUnit() throws Exception {
+        return service.allProjects().iterator().next().javaProject().findType("com.example.Calculator").getCompilationUnit();
+    }
+
+    @Test
+    @DisplayName("a clean open buffer survives the re-import: a change of that file through the buffer store is accepted and its new text is what the model then holds")
+    void aCleanOpenBufferSurvivesTheReimportAndTakesAChange() throws Exception {
+        wire();
+        org.eclipse.jdt.core.ICompilationUnit before = calculatorUnit();
+        service.buffers().orElseThrow().open(before, before.getSource());
+        assertFalse(service.buffers().orElseThrow().holdsUnsavedBuffer(before.getJavaProject()), "CONTROL: the buffer is clean, the text equals the file");
+        assertFalse(found(find("AddedByBuildFile"), "AddedByBuildFile"), "CONTROL: the type does not exist before the change");
+
+        addASourceFolderToThePom();
+        assertTrue(found(find("AddedByBuildFile"), "AddedByBuildFile"), "the re-import has run: the type of the new folder is found");
+
+        org.eclipse.jdt.core.ICompilationUnit after = calculatorUnit();
+        String text = after.getSource() + "\nclass AddedThroughTheBuffer {\n}\n";
+        service.buffers().orElseThrow().change(after, text);
+
+        assertEquals(text, service.buffers().orElseThrow().view(after).orElseThrow().getSource(), "the buffer holds the new text");
+        assertTrue(found(find("AddedThroughTheBuffer"), "AddedThroughTheBuffer"), "and the model holds it: the type only the new text declares is found");
+    }
+
+    @Test
+    @DisplayName("after the re-import no buffer entry points into the removed project: the open file's working copy belongs to the project as it is loaded now")
+    void noBufferEntryPointsIntoTheRemovedProject() throws Exception {
+        wire();
+        org.eclipse.jdt.core.ICompilationUnit before = calculatorUnit();
+        service.buffers().orElseThrow().open(before, before.getSource());
+        assertFalse(found(find("AddedByBuildFile"), "AddedByBuildFile"), "CONTROL: the type does not exist before the change");
+
+        addASourceFolderToThePom();
+        assertTrue(found(find("AddedByBuildFile"), "AddedByBuildFile"), "the re-import has run");
+
+        org.eclipse.jdt.core.ICompilationUnit after = calculatorUnit();
+        org.eclipse.jdt.core.IJavaProject current = after.getJavaProject();
+        org.eclipse.jdt.core.ICompilationUnit held = service.buffers().orElseThrow().view(after).orElse(null);
+        assertTrue(held == null || (held.exists() && held.isWorkingCopy() && held.getJavaProject().isOpen()),
+            "the entry for the open file, if there is one, is a live working copy, not what the removed project left: " + held);
+        assertTrue(held == null || held.getSource().equals(after.getSource()),
+            "and an entry that is there holds the file's text: " + held);
+        assertFalse(service.buffers().orElseThrow().holdsUnsavedBuffer(current), "the re-import left no dirty buffer behind");
+    }
+
+    @Test
+    @DisplayName("a build.gradle that gains a sourceSets srcDir, in a project with no open buffer, is re-imported: the next search finds the type of that folder")
+    void aSourceFolderAddedInTheBuildGradleIsFoundOnTheNextCall() throws Exception {
+        wire();
+        Path gradle = helper.getTempDirectory().resolve("gradle-stand-in");
+        Files.createDirectories(gradle.resolve("src/main/java/com/example"));
+        Files.writeString(gradle.resolve("build.gradle"), "plugins {\n    id 'java'\n}\n");
+        Files.writeString(gradle.resolve("src/main/java/com/example/GradleBase.java"), "package com.example;\npublic class GradleBase {\n}\n");
+        service.addProject(gradle);
+        assertTrue(found(find("GradleBase"), "GradleBase"), "CONTROL: the type of the default folder is found");
+        assertFalse(found(find("AddedByGradleSourceSet"), "AddedByGradleSourceSet"), "CONTROL: the type does not exist before the change");
+
+        Files.writeString(gradle.resolve("build.gradle"), "plugins {\n    id 'java'\n}\nsourceSets {\n    main {\n        java {\n            srcDir 'extra/gradle'\n        }\n    }\n}\n");
+        Path type = gradle.resolve("extra/gradle/com/example/AddedByGradleSourceSet.java");
+        Files.createDirectories(type.getParent());
+        Files.writeString(type, "package com.example;\npublic class AddedByGradleSourceSet {\n}\n");
+
+        assertTrue(found(find("AddedByGradleSourceSet"), "AddedByGradleSourceSet"), "the next search finds the type of the sourceSets folder the build.gradle gained");
+        assertTrue(found(find("GradleBase"), "GradleBase"), "while the type of the default folder is still found");
+    }
+
     @Test
     @DisplayName("refresh_workspace's own answer does not tell the caller to run refresh_workspace")
     void theRefreshAnswerDoesNotAskForARefresh() throws Exception {

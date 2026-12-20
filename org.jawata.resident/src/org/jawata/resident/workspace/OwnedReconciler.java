@@ -371,8 +371,9 @@ public class OwnedReconciler implements Reconciler {
      * A modify-only, green pass takes the fast incremental path. A changed build file ({@code pom.xml},
      * {@code build.gradle}, {@code .classpath}, {@code MANIFEST.MF}) is NOT a reason here: a build over the files already imported could
      * not apply such an edit, because the classpath comes from the importer (28k ledger C2b-16). The scan now SEES those four, since
-     * Java declares them (28h S14, item d), and {@link #syncBeforeCall(Set)} names them in its report instead of building; the caller is
-     * told to run {@code refresh_workspace} and the project is never re-imported unasked. (The remaining
+     * Java declares them (28h S14, item d), and {@link #syncBeforeCall(Set)} never builds for them: a project that holds no unsaved
+     * buffer is re-imported (R1.1 S9, {@code reimportOrName}) and the file is then not named; for a project that holds one the file is
+     * named in the report and the caller is told to run {@code refresh_workspace}, so an import never discards an open buffer. (The remaining
      * refinement — escalating a modify whose DECLARATION surface changed, to catch
      * signature edits that silently stale consumers, {@code bugs.md #8} — needs a
      * per-file declaration-hash cache and is a deliberate follow-up, kept out of this
