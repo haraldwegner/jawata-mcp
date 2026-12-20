@@ -133,6 +133,33 @@ class WorkspaceFileWatcherTest {
     }
 
     @Test
+    @DisplayName("a project added outside the watcher survives a workspace.json rewrite that does not list it")
+    void aProjectAddedOutsideTheWatcherSurvivesARewriteThatDoesNotListIt() throws Exception {
+        Path simpleMaven = helper.getFixturePath("simple-maven");
+        Path simpleMavenB = helper.getFixturePath("simple-maven-b");
+        Path compileClean = helper.getFixturePath("compile-clean");
+        writeWorkspaceJson(simpleMaven);
+
+        watcher = new WorkspaceFileWatcher(dataDir, service);
+        watcher.start();
+        assertEquals(1, service.allProjects().size());
+
+        // Added the way the project-add tool adds it: directly on the service, not through the watcher.
+        service.addProject(simpleMavenB);
+        assertEquals(2, service.allProjects().size());
+
+        // Rewrite workspace.json listing simple-maven and compile-clean, not simple-maven-b.
+        writeWorkspaceJson(simpleMaven, compileClean);
+
+        // Waiting for compile-clean proves the reconcile ran; removals run in the same pass.
+        boolean reconciled = waitUntil(Duration.ofSeconds(30), () -> service.projectKeys().contains("compile-clean"));
+        assertTrue(reconciled,
+            "Watcher should have added compile-clean within 30 s. Loaded: " + service.projectKeys());
+        assertTrue(service.projectKeys().contains("simple-maven-b"),
+            "a project the watcher did not load must survive the rewrite. Loaded: " + service.projectKeys());
+    }
+
+    @Test
     @DisplayName("bugs.md #6: non-atomic direct write to workspace.json (no tmp+rename) is still picked up")
     void picksUpNonAtomicDirectWrite() throws Exception {
         Path simpleMaven = helper.getFixturePath("simple-maven");

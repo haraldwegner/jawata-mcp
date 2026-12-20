@@ -506,7 +506,7 @@ public class WorkspaceFileWatcher implements AutoCloseable {
 
         // Removals: currently-loaded paths not in desired.
         for (var entry : currentByRoot.entrySet()) {
-            if (!desiredSet.contains(entry.getKey())) {
+            if (!desiredSet.contains(entry.getKey()) && loadedWith.containsKey(entry.getKey())) {
                 String key = entry.getValue();
                 if (service.removeProject(key)) {
                     loadedWith.remove(entry.getKey());
