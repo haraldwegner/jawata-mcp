@@ -2,6 +2,7 @@ package org.jawata.mcp.tools.smell;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.jawata.resident.workspace.JdtServiceImpl;
 import org.jawata.core.project.SourceRootClassifier;
 import org.jawata.mcp.fixtures.TestProjectHelper;
@@ -12,9 +13,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -291,5 +295,44 @@ class TestOnlyCallerDetectorTest {
         assertEquals(3, ((Number) byKind.getOrDefault("called_only_by_tests", -1)).intValue(),
             () -> "the family sweep must reach this detector unprompted, with the"
                 + " fixture's three findings: " + byKind);
+    }
+
+    @Test
+    @DisplayName("a parsed tree is unreachable while a later file is processed")
+    void aParsedTreeIsUnreachableWhileALaterFileIsProcessed() throws Exception {
+        JdtServiceImpl service = helper.loadProject("test-only-caller");
+        List<WeakReference<CompilationUnit>> trees = new ArrayList<>();
+        List<Boolean> clearedBeforeLaterFile = new ArrayList<>();
+        Consumer<CompilationUnit> parsed = ast -> {
+            if (!trees.isEmpty()) {
+                clearedBeforeLaterFile.add(clearedAfterGc(trees));
+            }
+            trees.add(new WeakReference<>(ast));
+        };
+
+        ToolResponse response = new TestOnlyCallerDetector().detect(service, kindArgs(), parsed);
+
+        assertTrue(response.isSuccess(), () -> "the walk must run to the end: " + response.getError());
+        assertEquals(4, trees.size(), "the fixture has four source files, each parsed once");
+        assertEquals(3, clearedBeforeLaterFile.size(), "a check runs before each later file");
+        assertTrue(clearedBeforeLaterFile.stream().allMatch(Boolean::booleanValue),
+            () -> "an earlier file's tree is still reachable while a later file is processed: " + clearedBeforeLaterFile);
+    }
+
+    // True when every tree's reference is cleared after at most ten rounds of garbage collection.
+    private static boolean clearedAfterGc(List<WeakReference<CompilationUnit>> refs) {
+        for (int round = 0; round < 10; round++) {
+            if (refs.stream().allMatch(ref -> ref.get() == null)) {
+                return true;
+            }
+            System.gc();
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return refs.stream().allMatch(ref -> ref.get() == null);
     }
 }

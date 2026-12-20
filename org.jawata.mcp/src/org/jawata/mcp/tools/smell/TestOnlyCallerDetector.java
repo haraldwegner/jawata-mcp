@@ -118,8 +118,20 @@ public final class TestOnlyCallerDetector implements Detector {
         boolean unknownRef;
     }
 
+    /** What the references to one key amount to, kept while the pass runs. */
+    private static final class Tally {
+        int testRefs;
+        boolean productionRef;
+        boolean unknownRef;
+    }
+
     @Override
     public ToolResponse detect(IJdtService service, JsonNode arguments) {
+        return detect(service, arguments, unit -> { });
+    }
+
+    ToolResponse detect(IJdtService service, JsonNode arguments,
+            java.util.function.Consumer<CompilationUnit> parsed) {
         long started = System.nanoTime();
         Map<String, MemberRecord> declared = new LinkedHashMap<>();
         List<String> unreadable = new ArrayList<>();
@@ -136,7 +148,7 @@ public final class TestOnlyCallerDetector implements Detector {
             // only harvested from MAIN files, references from every file — and
             // a reference seen before its declaration is kept until the
             // declaration arrives (the map entry is created lazily either way).
-            List<ParsedUnit> units = new ArrayList<>();
+            Map<String, Tally> tallies = new LinkedHashMap<>();
             for (Path path : files) {
                 ICompilationUnit cu = service.getCompilationUnit(path);
                 if (cu == null) {
@@ -149,23 +161,30 @@ public final class TestOnlyCallerDetector implements Detector {
                     continue;
                 }
                 examined++;
+                parsed.accept(ast);
                 SourceRootClassifier.Verdict verdict =
                     SourceRootClassifier.classify(cu.getResource());
-                units.add(new ParsedUnit(ast,
-                    service.getPathUtils().formatPath(path), verdict));
-            }
-
-            for (ParsedUnit unit : units) {
-                if (unit.verdict == SourceRootClassifier.Verdict.MAIN) {
+                ParsedUnit unit = new ParsedUnit(ast,
+                    service.getPathUtils().formatPath(path), verdict);
+                if (verdict == SourceRootClassifier.Verdict.MAIN) {
                     harvestDeclarations(unit, declared);
-                } else if (unit.verdict == SourceRootClassifier.Verdict.CROSS_CUTTING) {
+                } else if (verdict == SourceRootClassifier.Verdict.CROSS_CUTTING) {
                     // Not harvested — and that omission is a hole in the answer,
                     // not a fact about the code. Counted so it is visible.
                     unclassified.add(unit.filePath);
                 }
+                tallyReferences(unit, tallies);
             }
-            for (ParsedUnit unit : units) {
-                markReferences(unit, declared);
+
+            for (Map.Entry<String, MemberRecord> entry : declared.entrySet()) {
+                Tally tally = tallies.get(entry.getKey());
+                if (tally == null) {
+                    continue;
+                }
+                MemberRecord r = entry.getValue();
+                r.testRefs += tally.testRefs;
+                r.productionRef |= tally.productionRef;
+                r.unknownRef |= tally.unknownRef;
             }
         } catch (Exception e) {
             return ToolResponse.internalError(e);
@@ -338,7 +357,7 @@ public final class TestOnlyCallerDetector implements Detector {
      * mark the member UNKNOWN. Unknown is not "clean" and not "hollow": the
      * member is withheld and the scan declares itself incomplete.</p>
      */
-    private static void markReferences(ParsedUnit unit, Map<String, MemberRecord> declared) {
+    private static void tallyReferences(ParsedUnit unit, Map<String, Tally> tallies) {
         SourceRootClassifier.Verdict v = unit.verdict;
         unit.ast.accept(new ASTVisitor() {
             @Override
@@ -370,14 +389,11 @@ public final class TestOnlyCallerDetector implements Detector {
                 if (key == null) {
                     return;
                 }
-                MemberRecord r = declared.get(key);
-                if (r == null) {
-                    return;
-                }
+                Tally t = tallies.computeIfAbsent(key, k -> new Tally());
                 switch (attribute(v)) {
-                    case PRODUCTION -> r.productionRef = true;
-                    case TEST -> r.testRefs++;
-                    case UNKNOWN -> r.unknownRef = true;
+                    case PRODUCTION -> t.productionRef = true;
+                    case TEST -> t.testRefs++;
+                    case UNKNOWN -> t.unknownRef = true;
                 }
             }
         });
