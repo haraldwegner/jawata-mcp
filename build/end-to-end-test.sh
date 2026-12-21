@@ -623,11 +623,11 @@ check_b2_phases_front_door() {
     approved_b="$(s2_py "$WS/b2phases.json" '[p.get("approved") for s in R[2]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp")"
     approvals="$(s2_py "$WS/b2phases.json" '[h["name"] for h in R[2]["result"]["history"] if h["name"] == "approve_plan"]')"
     if [ "$phase_names" = "['A', 'B']" ] && [ "$stage_phase" = "['A']" ] && [ "$refused_ok" = "False" ] \
-        && printf '%s' "$refused_why" | grep -qF "the plan of phase B of $sp cannot be approved: its spec" && printf '%s' "$refused_why" | grep -qF "; /override $sp plan B" \
+        && printf '%s' "$refused_why" | grep -qF "the plan of phase B of $sp cannot be approved: its spec" && printf '%s' "$refused_why" | grep -qF ", or /override $sp plan B" \
         && [ "$approved_b" = "[False]" ] && [ "$approvals" = "[]" ]; then
         pass "$name the snapshot shows the phases $phase_names of $sp and stage b2p-1 in phase A; approve_plan of phase B was refused with the lock sentence ('$refused_why'), the snapshot shows phase B approved $approved_b and no approve_plan in the history"
     else
-        fail "$name wanted phases ['A', 'B'], stage b2p-1 in ['A'], approve_plan of phase B refused 'the plan of phase B of $sp cannot be approved: its spec' ... '; /override $sp plan B', phase B approved [False] and no approve_plan in the history; got phases '$phase_names' stage phase '$stage_phase' ok '$refused_ok' why '$refused_why' approved '$approved_b' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) stage_add: $(printf '%s' "$stage_b" | head -c 200) answers: $ans"
+        fail "$name wanted phases ['A', 'B'], stage b2p-1 in ['A'], approve_plan of phase B refused 'the plan of phase B of $sp cannot be approved: its spec' ... ', or /override $sp plan B', phase B approved [False] and no approve_plan in the history; got phases '$phase_names' stage phase '$stage_phase' ok '$refused_ok' why '$refused_why' approved '$approved_b' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) stage_add: $(printf '%s' "$stage_b" | head -c 200) answers: $ans"
     fi
     stop_resident
     start_resident
@@ -1609,7 +1609,7 @@ print(eval(sys.argv[2]))' "$@" 2>&1
 }
 
 s3_phase() {   # s3_phase <out file> <index of the snapshot answer> <sprint> <PHASE>: the state the snapshot gives that phase of that sprint
-    s3_py "$1" '[p["state"] for s in R[int(A[0])]["result"]["sprints"] if s["name"] == A[1] for p in s["phases"] if p["phase"] == A[2]][0]' "$2" "$3" "$4"
+    s3_py "$1" '[p["state"] for s in R[int(A[0])]["result"]["sprints"] if s["name"] == A[1] for p in s["documentSteps"] if p["documentStep"] == A[2]][0]' "$2" "$3" "$4"
 }
 # --- end of stage3-shared ---
 
@@ -1620,7 +1620,7 @@ s3_begin stage3-d17-spec-signoff-refused
 S3A_SP="28e2e-s3d17a"
 S3A_ADD="$(call project '{"action":"sprint_add","name":"'"$S3A_SP"'"}')"
 answered stage3-d17-spec-signoff-refused "$S3A_ADD" && true
-s3_run "$WS/s3-a.json" '[{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3A_SP"'","phase":"SPEC"}},{"op":"snapshot"}]'
+s3_run "$WS/s3-a.json" '[{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3A_SP"'","documentStep":"SPEC"}},{"op":"snapshot"}]'
 S3A_GOT="$(s3_py "$WS/s3-a.json" 'R[0]["result"].get("refused")')"
 S3A_WANT="the spec of $S3A_SP cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit={\"sprint\":\"$S3A_SP\",\"gate\":\"RAW_SPEC\"}, or /override $S3A_SP spec"
 S3A_STATE="$(s3_phase "$WS/s3-a.json" 1 "$S3A_SP" SPEC)"
@@ -1717,7 +1717,7 @@ s3_begin stage3-d18-override-lets-the-spec-through
 S3E_SP="28e2e-s3d18"
 S3E_ADD="$(call project '{"action":"sprint_add","name":"'"$S3E_SP"'"}')"
 answered stage3-d18-override-lets-the-spec-through "$S3E_ADD" && true
-s3_run "$WS/s3-e.json" '[{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3E_SP"'","phase":"SPEC"}},{"op":"prompt","text":"/override '"$S3E_SP"' spec"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3E_SP"'","phase":"SPEC"}},{"op":"snapshot"}]'
+s3_run "$WS/s3-e.json" '[{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3E_SP"'","documentStep":"SPEC"}},{"op":"prompt","text":"/override '"$S3E_SP"' spec"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3E_SP"'","documentStep":"SPEC"}},{"op":"snapshot"}]'
 S3E_BEFORE="$(s3_py "$WS/s3-e.json" 'R[0]["result"].get("refused")')"
 S3E_WANT="the spec of $S3E_SP cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit={\"sprint\":\"$S3E_SP\",\"gate\":\"RAW_SPEC\"}, or /override $S3E_SP spec"
 S3E_TEXT="$(s3_py "$WS/s3-e.json" 'R[1]["text"]')"
@@ -1746,7 +1746,7 @@ S3F_ADD="$(call project '{"action":"sprint_add","name":"'"$S3F_SP"'"}')$(call pr
 answered stage3-d19-audit-row-in-the-snapshot "$S3F_ADD" && true
 s3_run "$WS/s3-f.json" '[{"op":"command","name":"add_audit_from_file","arguments":{"sprint":"'"$S3F_SP"'","gate":"RAW_SPEC","file":"'"$S3F_FILE"'","round":1}},{"op":"snapshot"}]'
 s3_auditrow() {   # s3_auditrow <sprint> <PHASE> <key>: one key of the audit row the snapshot (answer 1) gives that phase of that sprint
-    s3_py "$WS/s3-f.json" '[p["audit"][A[2]] for s in R[1]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["phase"] == A[1]][0]' "$1" "$2" "$3"
+    s3_py "$WS/s3-f.json" '[p["audit"][A[2]] for s in R[1]["result"]["sprints"] if s["name"] == A[0] for p in s["documentSteps"] if p["documentStep"] == A[1]][0]' "$1" "$2" "$3"
 }
 S3F_ADDED="$(s3_py "$WS/s3-f.json" 'R[0]["result"]')"
 S3F_STATE="$(s3_auditrow "$S3F_SP" SPEC state)"
@@ -2034,7 +2034,7 @@ printf '# plan\nthe plan as it was approved\n' > "$S2E_DIR/plan.md"
 printf 'the spec audit of the sprint\nVERDICT: SIGN-OFF\n' > "$S2E_DIR/evidence/spec-audit.md"
 printf 'GATE 1: he signed the spec\n' > "$S2E_DIR/evidence/gate1-signoff.md"
 printf '# brainstorm of an old sprint\n' > "$S3_PLANS/$S2E_OLD/brainstorm.md"
-S2E_ADD="$(call project '{"action":"sprint_found","name":"'"$S2E_SP"'","documents":{"brainstorm":"'"$S2E_DIR"'/brainstorm.md","spec":"'"$S2E_DIR"'/spec.md","plan":"'"$S2E_DIR"'/plan.md"},"stages":[{"id":"s2d11-1","title":"first stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"},{"id":"s2d11-2","title":"second stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}],"audits":[{"gate":"RAW_SPEC","file":"'"$S2E_DIR"'/evidence/spec-audit.md"}],"signOffs":[{"phase":"SPEC","file":"'"$S2E_DIR"'/evidence/gate1-signoff.md"}]}')"
+S2E_ADD="$(call project '{"action":"sprint_found","name":"'"$S2E_SP"'","documents":{"brainstorm":"'"$S2E_DIR"'/brainstorm.md","spec":"'"$S2E_DIR"'/spec.md","plan":"'"$S2E_DIR"'/plan.md"},"stages":[{"id":"s2d11-1","title":"first stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"},{"id":"s2d11-2","title":"second stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}],"audits":[{"gate":"RAW_SPEC","file":"'"$S2E_DIR"'/evidence/spec-audit.md"}],"signOffs":[{"documentStep":"SPEC","file":"'"$S2E_DIR"'/evidence/gate1-signoff.md"}]}')"
 answered stage2-d11-import-enters-the-sprint "$S2E_ADD" && true
 S2E_OLD_ADD="$(call project '{"action":"sprint_found","name":"'"$S2E_OLD"'","documents":{"brainstorm":"'"$S3_PLANS/$S2E_OLD"'/brainstorm.md"}}')"
 answered stage2-d11-import-enters-the-sprint "$S2E_OLD_ADD" && true
@@ -2044,10 +2044,10 @@ s3_run "$WS/s2-e.json" '[{"op":"snapshot"},{"op":"command","name":"import_sprint
 S2E_G0="$(s3_py "$WS/s2-e.json" '([(r["name"], r["stageCount"], r["documents"]["spec"]) for r in R[0]["result"]["notInTheRecordYet"]["sprints"] if r["name"] == A[0]], [s["name"] for s in R[0]["result"]["sprints"]], R[0]["result"]["notInTheRecordYet"]["count"])' "$S2E_SP")"
 S2E_W0="([('$S2E_SP', 2, '$S2E_DIR/spec.md')], [], 2)"
 S2E_G1="$(s3_py "$WS/s2-e.json" 'R[1]["result"].get("ok")')"
-S2E_G2="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], len(s["stages"]), [(a["kind"], a["gate"], a["file"], a["signedAt"], a["verdict"], a["counts"]) for a in s["audits"]], [(p["audit"]["state"], p["audit"]["text"]) for p in s["phases"] if p["phase"] in ("SPEC", "PLAN")], [(p["phase"], p["document"]) for p in s["phases"] if p["phase"] in ("BRAINSTORM", "SPEC", "PLAN")]))([s for s in R[2]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
+S2E_G2="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], len(s["stages"]), [(a["kind"], a["gate"], a["file"], a["signedAt"], a["verdict"], a["counts"]) for a in s["audits"]], [(p["audit"]["state"], p["audit"]["text"]) for p in s["documentSteps"] if p["documentStep"] in ("SPEC", "PLAN")], [(p["documentStep"], p["document"]) for p in s["documentSteps"] if p["documentStep"] in ("BRAINSTORM", "SPEC", "PLAN")]))([s for s in R[2]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
 S2E_W2="('imported', 2, [('imported', 'RAW_SPEC', '$S2E_DIR/evidence/spec-audit.md', None, 'SIGN_OFF', False)], [('importedUnsigned', 'imported from $S2E_DIR/evidence/spec-audit.md, not yet signed'), ('missing', 'not audited')], [('BRAINSTORM', '$S2E_DIR/brainstorm.md'), ('SPEC', '$S2E_DIR/spec.md'), ('PLAN', '$S2E_DIR/plan.md')])"
 S2E_G3="$(s3_py "$WS/s2-e.json" 'R[3]["result"].get("ok")')"
-S2E_G4="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], [(a["signedAt"] is not None, a["counts"]) for a in s["audits"]], [(p["phase"], p["state"]) for p in s["phases"] if p["phase"] == "SPEC"], [(p["audit"]["state"], p["audit"]["text"]) for p in s["phases"] if p["phase"] == "SPEC"]))([s for s in R[4]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
+S2E_G4="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], [(a["signedAt"] is not None, a["counts"]) for a in s["audits"]], [(p["documentStep"], p["state"]) for p in s["documentSteps"] if p["documentStep"] == "SPEC"], [(p["audit"]["state"], p["audit"]["text"]) for p in s["documentSteps"] if p["documentStep"] == "SPEC"]))([s for s in R[4]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
 S2E_W4="('open', [(True, True)], [('SPEC', 'DONE')], [('imported', 'imported from $S2E_DIR/evidence/spec-audit.md, signed by you')])"
 S2E_G5="$(s3_py "$WS/s2-e.json" 'R[5]["result"].get("ok")')"
 S2E_G6="$(s3_py "$WS/s2-e.json" '([(s["standing"], "audits" in s) for s in R[6]["result"]["sprints"] if s["name"] == A[0]], R[6]["result"]["notInTheRecordYet"]["count"])' "$S2E_OLD")"
@@ -2102,14 +2102,15 @@ S2G_SP="28e2e-s2d14"
 S2G_ADD="$(call project '{"action":"sprint_add","name":"'"$S2G_SP"'"}')"
 answered stage2-d14-waiting-for-you-with-a-sign-off "$S2G_ADD" && true
 printf '# spec\nthe spec, written and waiting for his sign-off\n' > "$S3_PLANS/$S2G_SP/spec.md"
-s3_run "$WS/s2-g.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2G_SP"' spec"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2G_SP"'","phase":"SPEC"}},{"op":"snapshot"}]'
-S2G_BEFORE="$(s3_py "$WS/s2-g.json" '[(w["kind"], w["sprint"], w["phase"]) for w in R[0]["result"]["waitingForYou"]]')"
-S2G_OK="$(s3_py "$WS/s2-g.json" 'R[2]["result"].get("ok")')"
-S2G_AFTER="$(s3_py "$WS/s2-g.json" '([(w["kind"], w["sprint"]) for w in R[3]["result"]["waitingForYou"]], [p["state"] for s in R[3]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["phase"] == "SPEC"])' "$S2G_SP")"
-if [ "$S2G_BEFORE" = "[('signOff', '$S2G_SP', 'SPEC')]" ] && [ "$S2G_OK" = "True" ] && [ "$S2G_AFTER" = "([], ['DONE'])" ]; then
-    pass "stage2-d14-waiting-for-you-with-a-sign-off the snapshot's waitingForYou listed $S2G_BEFORE while the spec waited; after his sign_off (ok $S2G_OK) it reads $S2G_AFTER"
+s3_run "$WS/s2-g.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2G_SP"' spec"},{"op":"snapshot"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2G_SP"'","documentStep":"SPEC"}},{"op":"snapshot"}]'
+S2G_BEFORE="$(s3_py "$WS/s2-g.json" '[(w["kind"], w["sprint"], w["documentStep"]) for w in R[0]["result"]["waitingForYou"]]')"
+S2G_MID="$(s3_py "$WS/s2-g.json" '[(w["kind"], w["sprint"], w["documentStep"]) for w in R[2]["result"]["waitingForYou"]]')"
+S2G_OK="$(s3_py "$WS/s2-g.json" 'R[3]["result"].get("ok")')"
+S2G_AFTER="$(s3_py "$WS/s2-g.json" '([(w["kind"], w["sprint"]) for w in R[4]["result"]["waitingForYou"]], [p["state"] for s in R[4]["result"]["sprints"] if s["name"] == A[0] for p in s["documentSteps"] if p["documentStep"] == "SPEC"])' "$S2G_SP")"
+if [ "$S2G_BEFORE" = "[]" ] && [ "$S2G_MID" = "[('signOff', '$S2G_SP', 'SPEC')]" ] && [ "$S2G_OK" = "True" ] && [ "$S2G_AFTER" = "([], ['DONE'])" ]; then
+    pass "stage2-d14-waiting-for-you-with-a-sign-off the snapshot's waitingForYou listed $S2G_BEFORE before his /override (the spec's audit lock is closed) and $S2G_MID after it; after his sign_off (ok $S2G_OK) it reads $S2G_AFTER"
 else
-    fail "stage2-d14-waiting-for-you-with-a-sign-off wanted waitingForYou [('signOff', '$S2G_SP', 'SPEC')] before, an applied sign_off, and ([], ['DONE']) after; got before '$(printf '%s' "$S2G_BEFORE" | head -c 400)' ok '$S2G_OK' after '$(printf '%s' "$S2G_AFTER" | head -c 400)' sprint_add: $(printf '%s' "$S2G_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-g.json")"
+    fail "stage2-d14-waiting-for-you-with-a-sign-off wanted waitingForYou [] before his /override, [('signOff', '$S2G_SP', 'SPEC')] after it, an applied sign_off, and ([], ['DONE']) after; got before '$(printf '%s' "$S2G_BEFORE" | head -c 400)' mid '$(printf '%s' "$S2G_MID" | head -c 400)' ok '$S2G_OK' after '$(printf '%s' "$S2G_AFTER" | head -c 400)' sprint_add: $(printf '%s' "$S2G_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-g.json")"
 fi
 s3_end
 # --- end of stage2-d14-waiting-for-you-with-a-sign-off ---
@@ -2126,10 +2127,10 @@ S2H_ADD="$(call project '{"action":"sprint_add","name":"'"$S2H_SP"'"}')"
 answered stage2-d15-ask-twice "$S2H_ADD" && true
 printf '# spec\nthe spec, written and waiting for his sign-off\n' > "$S3_PLANS/$S2H_SP/spec.md"
 S2H_SHA="$(sha256sum "$S3_PLANS/$S2H_SP/spec.md" | cut -d' ' -f1)"
-s3_run "$WS/s2-h.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2H_SP"' spec"},{"op":"snapshot"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2H_SP"'","phase":"SPEC"}},{"op":"snapshot"}]'
-S2H_NOTHING="$(s3_py "$WS/s2-h.json" '[([h["name"] for h in R[i]["result"]["history"] if h["name"] == "sign_off"], [p["state"] for s in R[i]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["phase"] == "SPEC"]) for i in (0, 2)]' "$S2H_SP")"
+s3_run "$WS/s2-h.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2H_SP"' spec"},{"op":"snapshot"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2H_SP"'","documentStep":"SPEC"}},{"op":"snapshot"}]'
+S2H_NOTHING="$(s3_py "$WS/s2-h.json" '[([h["name"] for h in R[i]["result"]["history"] if h["name"] == "sign_off"], [p["state"] for s in R[i]["result"]["sprints"] if s["name"] == A[0] for p in s["documentSteps"] if p["documentStep"] == "SPEC"]) for i in (0, 2)]' "$S2H_SP")"
 S2H_OK="$(s3_py "$WS/s2-h.json" 'R[3]["result"].get("ok")')"
-S2H_KEPT="$(s3_py "$WS/s2-h.json" '([(h["name"], h["channel"], h["arguments"].get("document"), h["arguments"].get("contentSha256"), bool(h["at"]), bool(h["hash"])) for h in R[4]["result"]["history"] if h["name"] == "sign_off"], [p["state"] for s in R[4]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["phase"] == "SPEC"])' "$S2H_SP")"
+S2H_KEPT="$(s3_py "$WS/s2-h.json" '([(h["name"], h["channel"], h["arguments"].get("document"), h["arguments"].get("contentSha256"), bool(h["at"]), bool(h["hash"])) for h in R[4]["result"]["history"] if h["name"] == "sign_off"], [p["state"] for s in R[4]["result"]["sprints"] if s["name"] == A[0] for p in s["documentSteps"] if p["documentStep"] == "SPEC"])' "$S2H_SP")"
 S2H_KEPT_WANT="([('sign_off', 'HOST', '$S3_PLANS/$S2H_SP/spec.md', '$S2H_SHA', True, True)], ['DONE'])"
 if [ "$S2H_NOTHING" = "[([], ['IN_PROGRESS']), ([], ['IN_PROGRESS'])]" ] && [ "$S2H_OK" = "True" ] && [ "$S2H_KEPT" = "$S2H_KEPT_WANT" ]; then
     pass "stage2-d15-ask-twice before his command the snapshot showed no sign_off in the history and the spec in progress ($S2H_NOTHING); his one sign_off call applied (ok $S2H_OK) and the record kept it once with its time and the document's SHA-256: $S2H_KEPT. The page's Confirm/Cancel ask is the view's own (a page test): the engine has no confirm argument"
@@ -2150,13 +2151,13 @@ S2I_SP="28e2e-s2d16"
 S2I_ADD="$(call project '{"action":"sprint_add","name":"'"$S2I_SP"'"}')"
 answered stage2-d16-phases-move "$S2I_ADD" && true
 s2i_states() {   # s2i_states <out file> <index of the snapshot answer>: [(phase, state)] of SPEC, AUDIT and PLAN of the scratch sprint
-    s3_py "$1" '[(p["phase"], p["state"]) for s in R[int(A[0])]["result"]["sprints"] if s["name"] == A[1] for p in s["phases"] if p["phase"] in ("SPEC", "AUDIT", "PLAN")]' "$2" "$S2I_SP"
+    s3_py "$1" '[(p["documentStep"], p["state"]) for s in R[int(A[0])]["result"]["sprints"] if s["name"] == A[1] for p in s["documentSteps"] if p["documentStep"] in ("SPEC", "AUDIT", "PLAN")]' "$2" "$S2I_SP"
 }
 s3_run "$WS/s2-i0.json" '[{"op":"snapshot"}]'
 S2I_TEMPLATE="$(s2i_states "$WS/s2-i0.json" 0)"
 printf '# spec\nthe spec, written and not signed\n' > "$S3_PLANS/$S2I_SP/spec.md"
 printf '# plan\nthe plan, written and not approved\n' > "$S3_PLANS/$S2I_SP/plan.md"
-s3_run "$WS/s2-i1.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2I_SP"' spec"},{"op":"prompt","text":"/override '"$S2I_SP"' plan"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2I_SP"'","phase":"SPEC"}},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$S2I_SP"'"}},{"op":"snapshot"}]'
+s3_run "$WS/s2-i1.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2I_SP"' spec"},{"op":"prompt","text":"/override '"$S2I_SP"' plan"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2I_SP"'","documentStep":"SPEC"}},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$S2I_SP"'"}},{"op":"snapshot"}]'
 S2I_WRITTEN="$(s2i_states "$WS/s2-i1.json" 0)"
 S2I_SIGNED="$(s2i_states "$WS/s2-i1.json" 5)"
 S2I_OKS="$(s3_py "$WS/s2-i1.json" '(R[3]["result"].get("ok"), R[4]["result"].get("ok"))')"
