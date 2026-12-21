@@ -26,3 +26,4 @@ ones; a run of more than one class is the tester's; the release gate is the rele
 
 Not in the table on purpose: `mvn test` and `./mvnw test`. The tests run inside the built product (`-runTests`), not in
 Maven's test phase.
+
