@@ -292,4 +292,69 @@ class TurnBoundaryResumableTest {
             () -> assertEquals(TurnBoundary.Kind.REPORT, withNullSupplier.kind(), withNullSupplier.text()),
             () -> assertEquals(TurnBoundary.Kind.REPORT, withNullAnswer.kind(), withNullAnswer.text()));
     }
+
+    @Test
+    @DisplayName("a hire of the session's own runs: the pending step is forwarded, and no report saying no run is started is written")
+    void aHireOfTheSessionsOwnRunsForwardsWithoutAReport() {
+        ProjectRecord record = ResumableRunFixture.oneStage(scratch, false);
+        StepLedger onePending = session -> List.of(new StepLedger.Pending("plan-1", 0, "compile_workspace"));
+        TurnBoundary hireRuns = new TurnBoundary(onePending, new AttemptLedger(), session -> true, session -> Optional.empty(), () -> record);
+
+        TurnBoundary.Verdict verdict = hireRuns.atTurnEnd(granted("res-16t"));
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.FORWARD, verdict.kind(), verdict.text()),
+            () -> assertFalse(verdict.text().contains("no run is started"), verdict.text()));
+    }
+
+    @Test
+    @DisplayName("a report for a plan is written once: the next end of turn for the same plan is forwarded, and another plan reports again")
+    void aReportForAPlanIsWrittenOnce() {
+        ProjectRecord record = ResumableRunFixture.oneStage(scratch, false);
+        java.util.concurrent.atomic.AtomicReference<String> plan = new java.util.concurrent.atomic.AtomicReference<>("plan-1");
+        StepLedger steps = session -> List.of(new StepLedger.Pending(plan.get(), 0, "compile_workspace"));
+        TurnBoundary boundary = new TurnBoundary(steps, new AttemptLedger(), session -> false, session -> Optional.empty(), () -> record);
+        PrincipalSession session = granted("res-17t");
+
+        TurnBoundary.Verdict first = boundary.atTurnEnd(session);
+        TurnBoundary.Verdict second = boundary.atTurnEnd(session);
+        plan.set("plan-2");
+        TurnBoundary.Verdict other = boundary.atTurnEnd(session);
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.REPORT, first.kind(), first.text()),
+            () -> assertEquals(TurnBoundary.Kind.FORWARD, second.kind(), second.text()),
+            () -> assertEquals(TurnBoundary.Kind.REPORT, other.kind(), other.text()));
+    }
+
+    @Test
+    @DisplayName("fix-turnline round 2 (t1): with autonomy off a plan whose hire runs still gets the Single report, with its wording")
+    void autonomyOffKeepsTheSingleReportWhileAHireRuns() {
+        ProjectRecord record = ResumableRunFixture.oneStage(scratch, true);
+        StepLedger onePending = session -> List.of(new StepLedger.Pending("plan-1", 0, "compile_workspace"));
+        TurnBoundary boundary = new TurnBoundary(onePending, new AttemptLedger(), session -> true, session -> Optional.empty(), () -> record);
+
+        TurnBoundary.Verdict verdict = boundary.atTurnEnd(plain("res-t1"));
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.REPORT, verdict.kind(), verdict.text()),
+            () -> assertTrue(verdict.text().contains("still open"), verdict.text()),
+            () -> assertTrue(verdict.text().contains("The mode is Single"), verdict.text()));
+    }
+
+    @Test
+    @DisplayName("fix-turnline round 2 (t2): with autonomy off the same stopped plan is reported again at the next end of turn, not forwarded")
+    void autonomyOffReportsTheSamePlanAgain() {
+        ProjectRecord record = ResumableRunFixture.oneStage(scratch, true);
+        StepLedger onePending = session -> List.of(new StepLedger.Pending("plan-1", 0, "compile_workspace"));
+        TurnBoundary boundary = new TurnBoundary(onePending, new AttemptLedger(), session -> false, session -> Optional.empty(), () -> record);
+        PrincipalSession session = plain("res-t2");
+
+        TurnBoundary.Verdict first = boundary.atTurnEnd(session);
+        TurnBoundary.Verdict second = boundary.atTurnEnd(session);
+
+        assertAll(
+            () -> assertEquals(TurnBoundary.Kind.REPORT, first.kind(), first.text()),
+            () -> assertEquals(TurnBoundary.Kind.REPORT, second.kind(), second.text()));
+    }
 }

@@ -98,16 +98,31 @@ class TurnBoundaryTest {
     }
 
     /**
-     * Waits for the turn that the person's command {@code run} starts by itself to say {@code marker}, then lets it finish. The turn runs on the
-     * server's own thread, so what the brain was asked is counted only after it has ended.
+     * Waits for the turn that the person's command {@code run} starts by itself to ask the brain {@code count} times (one answer and two
+     * resumptions), then lets it finish. The turn runs on the server's own thread. The report it ends with is not said to the chat since
+     * fix-turnline (a): the server keeps it as the note of the session's next prompt, so there is no word of it to wait for.
      */
-    private static void awaitSaid(List<JsonNode> said, String marker) throws InterruptedException {
+    private static void awaitBrainAsked(List<String> brainSaw, int count) throws InterruptedException {
         long end = System.currentTimeMillis() + 10_000;
-        while (!textSaid(said).contains(marker) && System.currentTimeMillis() < end) {
+        while (brainSaw.size() < count && System.currentTimeMillis() < end) {
             Thread.sleep(25);
         }
-        assertTrue(textSaid(said).contains(marker), "the run's turn never said '" + marker + "': " + textSaid(said));
-        Thread.sleep(200);
+        assertTrue(brainSaw.size() >= count, "the run's turn did not ask the brain " + count + " times: " + brainSaw);
+        Thread.sleep(300);
+    }
+
+    /**
+     * The report {@code reference} writes for {@code session} as it stands now, asked of a boundary that has not reported before: since
+     * fix-turnline (a) the server keeps it as the note that main's next prompt in the session starts with, and never sends it to the person.
+     */
+    private static String reportOf(TurnBoundary reference, PrincipalSession session) {
+        for (int tries = 0; tries < 6; tries++) {
+            TurnBoundary.Verdict verdict = reference.atTurnEnd(session);
+            if (verdict.kind() == TurnBoundary.Kind.REPORT) {
+                return verdict.text();
+            }
+        }
+        throw new AssertionError("CONTROL: the boundary wrote no report for the session as it stands");
     }
 
     private static void pass(PlanLedger ledger, String... gates) {
@@ -263,6 +278,8 @@ class TurnBoundaryTest {
         final List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         final AcpServer server;
         private String session;
+        private final PlanLedger ledger;
+        private final Supplier<ProjectRecord> record;
 
         /** A server with no project record and no run: nothing is resumed under the run rule. */
         Run(PlanLedger ledger, boolean switchedOnDuringTurn, String says) {
@@ -271,7 +288,8 @@ class TurnBoundaryTest {
 
         /** A server offered a record with a marked stage with work kept in {@code scratch}, and a run started on its session by the person's {@code run} command. */
         Run(PlanLedger ledger, boolean switchedOnDuringTurn, String says, java.nio.file.Path scratch) {
-            Supplier<ProjectRecord> record = scratch == null ? () -> null : ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
+            this.ledger = ledger;
+            this.record = scratch == null ? () -> null : ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
             AcpServer[] self = new AcpServer[1];
             AgentBrain brain = new AgentBrain() {
                 @Override
@@ -334,12 +352,17 @@ class TurnBoundaryTest {
             return textSaid(said);
         }
 
-        /** Waits for the turn that the command run starts to end: two resumptions, then the step is reported as unable to move (28hb-134). */
+        /**
+         * Waits for the turn that the command run starts to end: two resumptions, then the step is reported as unable to move (28hb-134); the report
+         * is the note of the session's next prompt (fix-turnline (a)).
+         */
         void awaitTurnEnd() throws InterruptedException {
-            awaitSaid(said, CANNOT_MOVE);
-            for (int i = 0; i < 100 && brainSaw.size() < 3; i++) {
-                Thread.sleep(20);
-            }
+            awaitBrainAsked(brainSaw, 3);
+        }
+
+        /** The report the boundary writes for the session as it stands now: what the session's next prompt starts with, a blank line before the text typed. */
+        String theReportNow() {
+            return reportOf(boundaryOver(ledger, record), server.sessionById(session));
         }
     }
 
@@ -352,7 +375,13 @@ class TurnBoundaryTest {
 
         assertEquals("end_turn", result.path("result").path("stopReason").asText());
         assertEquals(1, run.brainSaw.size(), "with the grant off the brain was resumed");
-        assertTrue(run.answer().contains("step 0") && run.answer().contains("compile_workspace"), run.answer());
+        assertFalse(run.answer().contains("step 0") || run.answer().contains("compile_workspace"), "the report was sent to the person's chat: " + run.answer());
+        String note = run.theReportNow();
+        assertTrue(note.contains("step 0") && note.contains("compile_workspace"), note);
+
+        run.prompt("and now");
+
+        assertEquals(note + "\n\nand now", run.brainSaw.get(1), "the report was not the front of the brain's next prompt");
     }
 
     @Test
@@ -368,8 +397,14 @@ class TurnBoundaryTest {
         assertEquals(3, run.brainSaw.size(), "one turn and two resumptions: " + run.brainSaw);
         assertTrue(run.brainSaw.get(1).startsWith("[jawata] run: resumed\n"), "the resumption was not marked as the run's: " + run.brainSaw.get(1));
         assertTrue(run.brainSaw.stream().noneMatch(prompt -> prompt.contains("[jawata] autonomy")), "a prompt still names autonomy: " + run.brainSaw);
-        assertTrue(run.answer().contains("resumption 2 of this step") && run.answer().contains("compile_workspace")
-            && run.answer().contains(CANNOT_MOVE), run.answer());
+        assertTrue(run.answer().contains("resumption 2 of this step") && run.answer().contains("compile_workspace"), run.answer());
+        assertFalse(run.answer().contains(CANNOT_MOVE), "the report was sent to the person's chat: " + run.answer());
+        String note = run.theReportNow();
+        assertTrue(note.contains(CANNOT_MOVE), note);
+
+        run.prompt("next");
+
+        assertEquals(note + "\n\nnext", run.brainSaw.get(3), "the report was not the front of the brain's next prompt");
     }
 
     @Test
@@ -417,13 +452,15 @@ class TurnBoundaryTest {
         run.awaitTurnEnd();
         assertEquals(3, run.brainSaw.size(), "CONTROL: the switch-on did not start one turn and its two resumptions: " + run.brainSaw);
 
+        String note = run.theReportNow();
+
         run.prompt("Fix");
 
         assertFalse(run.answer().contains("Autonomy ended"), "a typed message ended the grant: " + run.answer());
         assertTrue(run.said.stream().noneMatch(m -> "config_option_update".equals(m.path("params").path("update").path("sessionUpdate").asText())
             && "single".equals(modeOptionOf(m.path("params").path("update").path("configOptions")).path("currentValue").asText())),
             "a typed message switched the mode to single: " + run.said);
-        assertEquals("Fix", run.brainSaw.get(3), "the brain was told something else than the message, or that the grant ended: " + run.brainSaw);
+        assertEquals(note + "\n\nFix", run.brainSaw.get(3), "the brain was told something else than the report's note and the message, or that the grant ended: " + run.brainSaw);
         assertEquals(6, run.brainSaw.size(), "the grant stood and the person's word started the count again, so the loop resumed the brain twice"
             + " after the message: " + run.brainSaw);
 
@@ -437,7 +474,7 @@ class TurnBoundaryTest {
         assertEquals(org.jawata.mcp.execution.Mode.SINGLE, run.server.sessionById(run.session).mode(), "the person's option (mode single) did not end the grant");
         assertEquals(Boolean.FALSE, run.told.get(run.told.size() - 1), "the brain was not told the grant ended: " + run.told);
         run.prompt("Next");
-        assertEquals("Next", run.brainSaw.get(6), "the brain was told something else than the message: " + run.brainSaw.get(6));
+        assertEquals(note + "\n\nNext", run.brainSaw.get(6), "the brain was told something else than the report's note and the message: " + run.brainSaw.get(6));
         assertEquals(7, run.brainSaw.size(), "with the grant ended the brain was resumed: " + run.brainSaw);
         assertTrue(run.server.sessionById(run.session).run().paused(), "the person's message in Single did not pause the run, so it is not why the brain was not resumed");
     }
@@ -448,9 +485,11 @@ class TurnBoundaryTest {
         Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
         List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> saw = new java.util.concurrent.CopyOnWriteArrayList<>();
         AgentBrain brain = new AgentBrain() {
             @Override
             public void answer(String prompt, java.util.function.Consumer<String> chunks) {
+                saw.add(prompt);
                 chunks.accept("ok");
             }
 
@@ -472,7 +511,7 @@ class TurnBoundaryTest {
         server.receive(JsonRpcMessage.request(2, "session/set_config_option",
             JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", "team")), Channel.HOST);
         ServerRunFixture.runCommandOn(server, session);
-        awaitSaid(said, CANNOT_MOVE);
+        awaitBrainAsked(saw, 3);
         server.receive(JsonRpcMessage.request(3, "session/set_config_option",
             JSON.createObjectNode().put("sessionId", session).put("configId", "mode").put("value", "single")), Channel.HOST);
 
@@ -485,9 +524,11 @@ class TurnBoundaryTest {
         Supplier<ProjectRecord> record = ResumableRunFixture.supplying(ResumableRunFixture.markedStageWithWork(scratch));
         List<Boolean> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<JsonNode> said = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> saw = new java.util.concurrent.CopyOnWriteArrayList<>();
         AgentBrain brain = new AgentBrain() {
             @Override
             public void answer(String prompt, java.util.function.Consumer<String> chunks) {
+                saw.add(prompt);
                 chunks.accept("ok");
             }
 
@@ -506,7 +547,7 @@ class TurnBoundaryTest {
         server.receive(JsonRpcMessage.request(2, "session/set_config_option",
             JSON.createObjectNode().put("sessionId", first).put("configId", "mode").put("value", "team")), Channel.HOST);
         ServerRunFixture.runCommandOn(server, first);
-        awaitSaid(said, CANNOT_MOVE);
+        awaitBrainAsked(saw, 3);
         told.clear();
 
         ObjectNode side = JSON.createObjectNode().put("cwd", "/w");
@@ -556,9 +597,11 @@ class TurnBoundaryTest {
         assertEquals(org.jawata.mcp.execution.Mode.TEAM, held.mode(), "CONTROL: the mode was not Team");
         org.jawata.mcp.execution.Mode modeWhileGranted = held.mode();
         int toldWhenGranted = granted.told.size();
+        String note = granted.theReportNow();
 
         granted.prompt("/autocontinue-off");
-        assertEquals("/autocontinue-off", granted.brainSaw.get(3), "a typed /autocontinue-off did not reach the brain as typed: " + granted.brainSaw);
+        assertEquals(note + "\n\n/autocontinue-off", granted.brainSaw.get(3),
+            "a typed /autocontinue-off did not reach the brain as the report's note and then as typed: " + granted.brainSaw);
         org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue-off with the grant on",
             () -> assertEquals(org.jawata.mcp.execution.Mode.TEAM, held.mode(), "a typed /autocontinue-off ended the grant"),
             () -> assertEquals(modeWhileGranted, held.mode(), "a typed /autocontinue-off changed the mode"),
@@ -568,7 +611,8 @@ class TurnBoundaryTest {
 
         int promptsBefore = granted.brainSaw.size();
         granted.prompt("/autocontinue");
-        assertEquals("/autocontinue", granted.brainSaw.get(promptsBefore),"a typed /autocontinue did not reach the brain as typed: " + granted.brainSaw);
+        assertEquals(note + "\n\n/autocontinue", granted.brainSaw.get(promptsBefore),
+            "a typed /autocontinue did not reach the brain as the report's note and then as typed: " + granted.brainSaw);
         org.junit.jupiter.api.Assertions.assertAll("after a typed /autocontinue with the grant on",
             () -> assertEquals(org.jawata.mcp.execution.Mode.TEAM, held.mode(), "a typed /autocontinue ended the grant"),
             () -> assertEquals(modeWhileGranted, held.mode(), "a typed /autocontinue changed the mode"));
@@ -584,6 +628,7 @@ class TurnBoundaryTest {
         assertEquals(3, run.brainSaw.size(), "CONTROL: the switch-on did not start one turn and its two resumptions: " + run.brainSaw);
         ObjectNode params = JSON.createObjectNode().put("sessionId", run.session);
         params.putArray("prompt").addObject().put("type", "text").put("text", "a subagent reports back");
+        String note = run.theReportNow();
 
         run.call(9, JsonRpcMessage.request(9, "session/prompt", params), Channel.BRAIN);
 
@@ -593,8 +638,11 @@ class TurnBoundaryTest {
         // the grant stood (so the turn was held on the waiting step), and the count was not restarted: the step, resumed twice already, is
         // reported at once and not resumed again; a restarted count would have resumed it twice more
         assertEquals(4, run.brainSaw.size(), "the hired agent's prompt restarted the count: " + run.brainSaw);
-        assertEquals("a subagent reports back", run.brainSaw.get(3));
-        assertTrue(run.answer().contains(CANNOT_MOVE), "the grant did not stand, or the count was restarted: " + run.answer());
+        assertEquals(note + "\n\na subagent reports back", run.brainSaw.get(3));
+        assertFalse(run.answer().contains(CANNOT_MOVE), "the report was sent to the person's chat: " + run.answer());
+        run.call(10, JsonRpcMessage.request(10, "session/prompt", promptParams(run.session, "a subagent reports again")), Channel.BRAIN);
+        assertEquals(5, run.brainSaw.size(), "the grant did not stand, or the count was restarted: " + run.brainSaw);
+        assertEquals(note + "\n\na subagent reports again", run.brainSaw.get(4), "the report of the earlier turn was not the front of the brain's next prompt");
 
         run.setMode("single", Channel.HOST);
         assertEquals(org.jawata.mcp.execution.Mode.SINGLE, run.server.sessionById(run.session).mode(), "CONTROL: the person's own option (mode single) must still end the grant");
@@ -628,11 +676,9 @@ class TurnBoundaryTest {
             JSON.createObjectNode().put("sessionId", main).put("configId", "mode").put("value", "team")), Channel.HOST);
         ServerRunFixture.runCommandOn(server, main);
         // the run command starts the main conversation's own turn (1.5 C2b): one turn and two resumptions
-        awaitSaid(said, CANNOT_MOVE);
-        for (int i = 0; i < 100 && mainSaw.size() < 3; i++) {
-            Thread.sleep(20);
-        }
+        awaitBrainAsked(mainSaw, 3);
         assertEquals(3, mainSaw.size(), "CONTROL: the switch-on did not start one turn and its two resumptions: " + mainSaw);
+        String note = reportOf(boundaryOver(ledger, record), server.sessionById(main));
         ObjectNode sideParams = JSON.createObjectNode().put("cwd", "/w");
         sideParams.putObject("_meta").put("jawata/side", true);
         said.clear();
@@ -658,7 +704,12 @@ class TurnBoundaryTest {
         server.receive(JsonRpcMessage.request(5, "session/prompt", build), Channel.BRAIN);
         // the grant stood and the count was as the turn left it: the step, resumed twice already, is reported at once and not resumed again
         assertEquals(4, mainSaw.size(), "the side question restarted the count: " + mainSaw);
-        assertTrue(textSaid(said).contains(CANNOT_MOVE), "the side question ended the grant or restarted the count: " + textSaid(said));
+        assertFalse(textSaid(said).contains(CANNOT_MOVE), "the report was sent to the person's chat: " + textSaid(said));
+        assertEquals(note + "\n\nbuild it", mainSaw.get(3), "the report of the run's turn was not the front of the brain's next prompt");
+        ObjectNode once = JSON.createObjectNode().put("sessionId", main);
+        once.putArray("prompt").addObject().put("type", "text").put("text", "once more");
+        server.receive(JsonRpcMessage.request(6, "session/prompt", once), Channel.BRAIN);
+        assertEquals(note + "\n\nonce more", mainSaw.get(4), "the report of the earlier turn was not the front of the brain's next prompt");
     }
 
     @Test
@@ -689,11 +740,9 @@ class TurnBoundaryTest {
         ServerRunFixture.runCommandOn(server, ids[0]);
 
         // the run command starts session one's own turn (1.5 C2b): one turn and two resumptions
-        awaitSaid(said, CANNOT_MOVE);
-        for (int i = 0; i < 100 && saw.size() < 3; i++) {
-            Thread.sleep(20);
-        }
+        awaitBrainAsked(saw, 3);
         assertEquals(3, saw.size(), "CONTROL: the switch-on did not start one turn and two resumptions: " + saw);
+        String note = reportOf(boundaryOver(ledger, record), server.sessionById(ids[0]));
 
         server.receive(JsonRpcMessage.request(31, "session/prompt", promptParams(ids[1], "the person speaks in session two")), Channel.HOST);
         int afterTwo = saw.size();
@@ -702,8 +751,12 @@ class TurnBoundaryTest {
 
         // session one's count was not restarted by the person's word in session two: its step, resumed twice already, is reported at once;
         // a restarted count would have resumed it twice more
-        assertTrue(saw.size() - afterTwo == 1 && textSaid(said).contains(CANNOT_MOVE),
-            "the person's message in session two restarted session one's count: " + saw);
+        assertEquals(1, saw.size() - afterTwo, "the person's message in session two restarted session one's count: " + saw);
+        assertFalse(textSaid(said).contains(CANNOT_MOVE), "the report was sent to the person's chat: " + textSaid(said));
+        assertEquals(note + "\n\na subagent reports back", saw.get(afterTwo), "the report of session one's run turn was not the front of its next prompt");
+        said.clear();
+        server.receive(JsonRpcMessage.request(33, "session/prompt", promptParams(ids[0], "once more")), Channel.BRAIN);
+        assertEquals(note + "\n\nonce more", saw.get(afterTwo + 1), "the report of the earlier turn was not the front of the session's next prompt");
     }
 
     private static ObjectNode promptParams(String session, String text) {
