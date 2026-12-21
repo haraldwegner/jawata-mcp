@@ -158,9 +158,9 @@ class RefreshMovesAStepTest {
         return row.path("step");
     }
 
-    /** main's call of a tool through the real mover, ServerChecks#ownCall, with no say over who answers for the plan's owner. */
+    /** main's call of a tool through the real mover, ServerChecks#ownCall, with the registry's own answer (HireRegistry#answersForEndedHire, as ToolRegistry hands it in) for who answers for the plan's owner. */
     private void mainCalls(String tool, JsonNode arguments) {
-        new ServerChecks(null, null, ShippedGates.registry(), record.ledger()).ownCall(CallerIdentity.supplied(MAIN), tool, arguments, passes, (callerId, owner) -> false);
+        new ServerChecks(null, null, ShippedGates.registry(), record.ledger()).ownCall(CallerIdentity.supplied(MAIN), tool, arguments, passes, HireRegistry.shared()::answersForEndedHire);
     }
 
     /** main's call of the gate the listed step declares, as the chat makes it. */

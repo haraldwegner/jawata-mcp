@@ -116,8 +116,8 @@ class AuditLockSignOffTest {
         assertAll(
             () -> assertFalse(answer.applied()),
             () -> assertEquals(specSentence("s", "not audited"), answer.reason()),
-            () -> assertFalse(answer.reason().contains("hire the spec-auditor")),
-            () -> assertFalse(answer.reason().contains("audit=")),
+            () -> assertTrue(answer.reason().contains("hire the spec-auditor with audit=")),
+            () -> assertTrue(answer.reason().contains("or /override s spec")),
             () -> assertFalse(answer.reason().contains("Override…")),
             () -> assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.SPEC).state()),
             () -> assertNull(sprint.documentStep(DocumentStep.SPEC).signed()),
