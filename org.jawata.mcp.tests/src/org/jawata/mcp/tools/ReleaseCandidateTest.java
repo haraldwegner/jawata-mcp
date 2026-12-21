@@ -424,6 +424,8 @@ class ReleaseCandidateTest {
         assertFalse(answer.isSuccess(), "a release whose prose file names an AI agent was accepted");
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
         assertTrue(answer.getError().getMessage().contains("credit lines naming an AI agent in files this release adds: "), answer.getError().getMessage());
+        assertTrue(answer.getError().getMessage().contains("; nothing was pushed; the release order stays open and the release goes on once they are scrubbed"), answer.getError().getMessage());
+        assertFalse(answer.getError().getMessage().contains("order the release again"), answer.getError().getMessage());
         assertEquals("", git(repo, "tag", "-l"), "a local tag was left by the refused release");
         assertEquals(before, git(upstream, "rev-parse", "main"), "the branch reached the upstream");
     }
@@ -443,6 +445,8 @@ class ReleaseCandidateTest {
         assertFalse(answer.isSuccess(), "a release whose notes name an AI agent was accepted");
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
         assertTrue(answer.getError().getMessage().contains("a credit line naming an AI agent in the release notes: "), answer.getError().getMessage());
+        assertTrue(answer.getError().getMessage().contains("; nothing was pushed; the release order stays open and the release goes on once it is scrubbed"), answer.getError().getMessage());
+        assertFalse(answer.getError().getMessage().contains("order the release again"), answer.getError().getMessage());
         assertEquals("", git(repo, "tag", "-l"), "a local tag was left by the refused release");
         assertEquals(before, git(upstream, "rev-parse", "main"), "the branch reached the upstream");
     }

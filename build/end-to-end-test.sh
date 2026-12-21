@@ -85,7 +85,7 @@ FAILED=0
 PASSED=0
 
 # JAWATA_E2E_ONLY=<check name> runs that one check and nothing else. The name is validated here, before anything starts.
-KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused workspace-json-add-listed stage2-retry-push-front-door stage2-awaits-signature-front-door b2-plans-folder-front-door b2-start-sprint-front-door b2-order-front-door b2-record-outside-change-front-door b2-phases-front-door b2-box-marks-stages-front-door b2-phase-plan-approval-front-door b2-order-done-hands-on-front-door stage1-no-resumption-without-a-mark stage3-d17-spec-signoff-refused stage3-d17-plan-approval-refused stage3-d17-stage-close-refused stage3-d17-release-order-refused stage3-d18-override-lets-the-spec-through stage3-d19-audit-row-in-the-snapshot stage3-d21-mark-moves-on-the-engines-answer stage3-d22-single-refuses-a-project-manager-hire stage3-d23-mode-held-into-a-new-chat stage2-d10-finding-added-pushed stage2-d10-stage-closed-pushed stage2-d10-sprint-imported-or-closed-pushed stage2-d10-chooser-plans-folder stage2-d11-import-enters-the-sprint stage2-d13b-start-up-document-cut stage2-d14-waiting-for-you-with-a-sign-off stage2-d15-ask-twice stage2-d16-phases-move stage2-d17-verdict-only-from-an-auditor-hire stage2-d17-auditor-hire-end-writes-the-row anchorless-lane"
+KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused workspace-json-add-listed stage2-retry-push-front-door stage2-awaits-signature-front-door b2-plans-folder-front-door b2-start-sprint-front-door b2-order-front-door b2-record-outside-change-front-door b2-phases-front-door b2-box-marks-stages-front-door b2-phase-plan-approval-front-door b2-order-done-hands-on-front-door stage1-no-resumption-without-a-mark stage3-d17-spec-signoff-refused stage3-d17-plan-approval-refused stage3-d17-stage-close-refused stage3-d17-release-order-refused stage3-d18-override-lets-the-spec-through stage3-d19-audit-row-in-the-snapshot stage3-d21-mark-moves-on-the-engines-answer stage3-d22-single-refuses-a-project-manager-hire stage3-d23-mode-held-into-a-new-chat stage2-d10-finding-added-pushed stage2-d10-stage-closed-pushed stage2-d10-sprint-imported-or-closed-pushed stage2-d10-chooser-plans-folder stage2-d11-import-enters-the-sprint stage2-d13b-start-up-document-cut stage2-d14-waiting-for-you-with-a-sign-off stage2-d15-ask-twice stage2-d16-phases-move stage2-d17-verdict-only-from-an-auditor-hire stage2-d17-auditor-hire-end-writes-the-row anchorless-lane stage1-host-release-order-lets-the-release-manager-publish stage1-red-gate-pushes-nothing"
 if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
     case " $KNOWN_CHECKS " in
         *" $JAWATA_E2E_ONLY "*) ;;
@@ -878,6 +878,10 @@ if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
     if [ "$JAWATA_E2E_ONLY" = "stage1-no-resumption-without-a-mark" ]; then
         # this check is a block of the sequence below, not a function: the text between its two marker lines is run here, in this shell
         eval "$(sed -n '/^# --- stage1-no-resumption-without-a-mark (T4b/,/^# --- end of stage1-no-resumption-without-a-mark/p' "$0")"
+    elif [ "$JAWATA_E2E_ONLY" = "stage1-host-release-order-lets-the-release-manager-publish" ] || [ "$JAWATA_E2E_ONLY" = "stage1-red-gate-pushes-nothing" ]; then
+        # these two checks are top-level blocks of the sequence below that use the shared driver of the hired release manager: the driver, then the check's own block
+        eval "$(sed -n '/^# --- shared driver (hired release manager)/,/^# --- end of shared driver (hired release manager) ---/p' "$0")"
+        eval "$(sed -n "/^# --- $JAWATA_E2E_ONLY (T4b/,/^# --- end of $JAWATA_E2E_ONLY ---/p" "$0")"
     elif [[ "$JAWATA_E2E_ONLY" == stage3-* || "$JAWATA_E2E_ONLY" == stage2-* ]]; then
         # the stage3 checks (F5a) and the stage2 checks (R2-1a) are blocks too: the helpers they share are the blocks between the two stage3-shared markers and the two
         # stage2-shared markers, then the check's own block
@@ -2498,6 +2502,8 @@ l_start_with_release_manager() {
     export SEATS_BRAINS_FILE="$old"
 }
 
+# --- end of shared driver (hired release manager) ---
+
 # --- stage1-host-release-order-lets-the-release-manager-publish (T4b, line 5) ---
 l_start_with_release_manager
 l_make_repo "$WS/l5" 0
@@ -2521,6 +2527,8 @@ if [ "$L5_ORDER_OK" = "1" ] && [ "$L5_PUBLISHED" = "1" ] && [ "$L5_ALREADY" = "0
 else
     fail "stage1-host-release-order-lets-the-release-manager-publish order-ok=$L5_ORDER_OK remote-has-head=$L5_PUBLISHED remote-had-it-before=$L5_ALREADY hire-ran-release=$L5_RAN order: $(printf '%s' "$L5_ORDER" | head -c 600) hire: $(printf '%s' "$L5_HIRE" | head -c 1500) calls: $(cut -c1-500 "$L5_LOG" 2>/dev/null | head -c 2000)"
 fi
+
+# --- end of stage1-host-release-order-lets-the-release-manager-publish ---
 
 # NEEDS: sprint 28e2e-l6 with stage 1 (releaseAdvice yes); a throwaway repository with a red build/release-gate.sh, bare remote and hire files under $WS/l6, $WS/rm-brain.sh, $WS/release-manager.md; restarts the resident once with a seats-brains copy ($WS/seats-brains-rm: release-manager=script/script) and -Djawata.plans.folder=$WS/plans, which stays running
 # --- stage1-red-gate-pushes-nothing (T4b, line 6). Uses the shared driver defined by the line-5 block above (not redefined here). ---
@@ -2564,6 +2572,8 @@ if [ "$L6_ORDER_OK" = "1" ] && [ "$L6_GATE_STARTED" = "1" ] && [ "$L6_GATE_RED" 
 else
     fail "stage1-red-gate-pushes-nothing order-ok=$L6_ORDER_OK gate-started=$L6_GATE_STARTED gate-red=$L6_GATE_RED release-refused-NO_GATE_RUN=$L6_REFUSED_NO_GATE order-ended=$L6_ORDER_ENDED refs-same=$L6_SAME hired-again-under-the-same-order=$L6_HIRED_AGAIN released-after-the-fix=$L6_RELEASED remote-has-the-fix=$L6_PUBLISHED refs-before: $L6_REFS_BEFORE refs-after: $L6_REFS_AFTER hire: $(printf '%s' "$L6_HIRE" | head -c 1200) calls: $(cut -c1-500 "$L6_LOG" 2>/dev/null | head -c 2000) hire after the fix: $(printf '%s' "$L6_HIRE_AFTER" | head -c 1200) calls after the fix: $(cut -c1-500 "$L6_LOG_AFTER" 2>/dev/null | head -c 2000)"
 fi
+
+# --- end of stage1-red-gate-pushes-nothing ---
 
 stop_resident
 start_resident

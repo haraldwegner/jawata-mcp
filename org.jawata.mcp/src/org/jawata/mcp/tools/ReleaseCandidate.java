@@ -98,12 +98,12 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
         List<String> credits = GitTool.agentCreditsInProse(folder, upstream());
         if (!credits.isEmpty()) {
             return Optional.of(GitTool.refused("AGENT_ATTRIBUTION", "credit lines naming an AI agent in files this release adds: " + credits
-                + "; nothing was pushed; scrub them and order the release again"));
+                + "; nothing was pushed; the release order stays open and the release goes on once they are scrubbed"));
         }
         Optional<String> notesCredit = GitTool.agentCreditIn(notes);
         if (notesCredit.isPresent()) {
             return Optional.of(GitTool.refused("AGENT_ATTRIBUTION", "a credit line naming an AI agent in the release notes: " + notesCredit.get()
-                + "; nothing was pushed; scrub it and order the release again"));
+                + "; nothing was pushed; the release order stays open and the release goes on once it is scrubbed"));
         }
         return Optional.empty();
     }
