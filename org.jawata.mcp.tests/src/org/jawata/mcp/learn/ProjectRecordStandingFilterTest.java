@@ -78,7 +78,7 @@ class ProjectRecordStandingFilterTest {
 
         assertTrue(record.openReleaseOrder(Channel.HOST, "", How.TYPED_WORD, AT).applied());
 
-        ReleaseOrder order = record.givenOrders().get(record.givenOrders().size() - 1);
+        ReleaseOrder order = record.releaseOrders().get(record.releaseOrders().size() - 1);
         assertEquals("28j U", order.sprint() + " " + order.stage());
     }
 

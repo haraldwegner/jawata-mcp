@@ -160,7 +160,7 @@ class RefreshMovesAStepTest {
 
     /** main's call of a tool through the real mover, ServerChecks#ownCall, with no say over who answers for the plan's owner. */
     private void mainCalls(String tool, JsonNode arguments) {
-        new ServerChecks(null, null, ShippedGates.registry(), record.ledger()).ownCall(CallerIdentity.supplied(MAIN), tool, arguments, passes);
+        new ServerChecks(null, null, ShippedGates.registry(), record.ledger()).ownCall(CallerIdentity.supplied(MAIN), tool, arguments, passes, (callerId, owner) -> false);
     }
 
     /** main's call of the gate the listed step declares, as the chat makes it. */
