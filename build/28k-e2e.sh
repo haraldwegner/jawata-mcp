@@ -389,7 +389,9 @@ P6_PORT=$((PORT + 1))
 P6_DIST="$(mktemp -d)"
 P6_STORE="$(mktemp -d)"
 P6_LOG="$WS/resident-p6.log"
-mkdir -p "$P6_DIST/bundles"
+mkdir -p "$P6_DIST/bundles" "$WS/ws-p6"
+# R1.1 5.5: an engine is loading only while a language its projects need has not bound, so the workspace declares one project (the sample, as P8 does)
+printf '{"version":1,"name":"p6","projects":["%s"]}\n' "$SAMPLE" > "$WS/ws-p6/workspace.json"
 for entry in "$DIST"/*; do
     [ "$(basename "$entry")" = "bundles" ] || ln -s "$entry" "$P6_DIST/$(basename "$entry")"
 done

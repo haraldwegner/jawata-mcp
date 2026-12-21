@@ -336,7 +336,7 @@ else:
 
 # Row 28hb-255, the same read with beta stopped: alpha's own answer, and no word that beta answered
 gone = call(PORT_A, TOKEN_A, "inspect", {"kind": "document_symbols", "filePath": their_file})
-if not gone.get("success") and (gone.get("error") or {}).get("code") == "NOT_A_JAVA_PROJECT" and "Answered by" not in json.dumps(gone):
+if not gone.get("success") and (gone.get("error") or {}).get("code") == "NOT_APPLICABLE" and (gone.get("data") or {}).get("reason") == "OUTSIDE_EVERY_PROJECT_OF_LANGUAGE" and "Answered by" not in json.dumps(gone):
     ok("with beta stopped the read of its file keeps alpha's own answer")
 else:
     bad("with beta stopped the read was not alpha's own answer: %s" % json.dumps(gone)[:400])
