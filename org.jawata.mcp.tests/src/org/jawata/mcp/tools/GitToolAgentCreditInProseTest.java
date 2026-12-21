@@ -220,6 +220,6 @@ class GitToolAgentCreditInProseTest {
 
         assertFalse(answer.isSuccess(), "an attributed commit was pushed");
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
-        assertTrue(answer.getError().getMessage().startsWith("unpushed commits name an AI agent as author or co-author"), answer.getError().getMessage());
+        assertTrue(answer.getError().getMessage().startsWith("unpushed commits name an AI agent as author, committer or co-author"), answer.getError().getMessage());
     }
 }

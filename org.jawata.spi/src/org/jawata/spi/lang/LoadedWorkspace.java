@@ -176,6 +176,28 @@ public interface LoadedWorkspace {
     }
 
     /**
+     * Which loaded project holds a file: the deepest one whose folder the file lies under (P3 Step 7).
+     *
+     * <p>Only an absolute path names a project. A relative path would be resolved against some default folder, which is the
+     * first-project mistake again, so it answers empty; so does a path that lies under no project's folder. Both the path and
+     * each folder are taken as absolute and normalised ({@code ..} segments resolved) before they are compared; links are not
+     * followed.</p>
+     *
+     * @param file a path, absolute to name a project
+     * @return the project whose folder holds the file, the deepest when folders are nested; empty when {@code file} is null,
+     *         relative, or inside no project's folder
+     */
+    default Optional<ProjectInfo> projectHoldingFile(Path file) {
+        if (file == null || !file.isAbsolute()) {
+            return Optional.empty();
+        }
+        Path held = file.toAbsolutePath().normalize();
+        return projects().stream()
+            .filter(p -> held.startsWith(p.root().toAbsolutePath().normalize()))
+            .max(java.util.Comparator.comparingInt(p -> p.root().getNameCount()));
+    }
+
+    /**
      * One loaded project.
      *
      * @param key                 the name a caller passes to scope a call to this project

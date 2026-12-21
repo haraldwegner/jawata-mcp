@@ -38,7 +38,7 @@ public final class HireReport {
     private static final List<String> SENT_UP = List.of("hirer", "hired", "name", "fixes", "continues", "plan", "brain", "complete", "cleanExit",
         "stoppedBy", "timedOut", "exitCode", "stepsPassed", "stepsDeclared", "gates", "changedFileCount", "changedFiles", "changedOutside", "verdict", "judgement", "fullRunReasons",
         "instructionScore", "ownWrites", "ownCodePutBack", "attempt", "escalatesTo", "record", "error", "below", "orphanOf", "progressLines",
-        "replacement", "warnings", "planStanding");
+        "replacement", "warnings", "planStanding", "auditRecorded");
 
     /** The line that opens a brain's own summary: REPORT: or a heading of that word. */
     private static final Pattern REPORT_HEADING = Pattern.compile(
@@ -91,6 +91,10 @@ public final class HireReport {
             told.path("warnings").forEach(warning -> text.append("Warning: ").append(warning.asText()).append("\n"));
             if (told.hasNonNull("verdict")) {
                 text.append("Verdict: ").append(told.path("verdict").asText(told.path("verdict").toString())).append("\n");
+            }
+            JsonNode audit = told.path("auditRecorded");
+            if (audit.isObject() && !audit.path("ok").asBoolean(true)) {
+                text.append("Audit not recorded: ").append(audit.path("refused").asText()).append("\n");
             }
             if (told.path("judgement").isObject()) {
                 text.append(judgementLine(told.path("judgement"))).append("\n");

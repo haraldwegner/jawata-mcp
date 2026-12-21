@@ -156,15 +156,12 @@ class TheCompilerToolsAndAGitWorktreeTest {
                 "a rename with the worktree's key did not change the worktree's file and only that: " + renamedItsOwn),
             () -> assertTrue("APPLIED".equals(renamedTheShared) && sharedInTheWorktree && !sharedInMain,
                 "a rename of a member both folders have, with the worktree's key, did not stay in the worktree: " + renamedTheShared),
-            // MEASURED 2026-12-14, a hazard and not a wish: with two projects that hold the type, a call without a key is not refused as
-            // ambiguous. It is answered by one of the two, and in the measured runs not by the same one for every tool: the members were
-            // main's, and the rename went to the worktree's project (its refusal names the worktree's members). Which project a tool
-            // takes is not held here, since nothing promises it; held is only that the call is answered without saying that two
-            // projects hold the type. If this line goes red, the engine has begun to say so, and the decision in jawata-plans'
-            // 2e-W15-evidence.md is to be read again.
-            () -> assertTrue(!withNoKey.startsWith("REFUSED") && !renamedWithNoKey.toLowerCase(java.util.Locale.ROOT).contains("ambiguous")
-                    && !renamedWithNoKey.contains(worktreeKey),
-                "a call without a project key is now refused or says that two projects hold the type: members " + withNoKey + "; rename "
-                    + renamedWithNoKey));
+            // 28i R1.1 P3 Step 3, 2026-12-20 (row 28i-R11main-7): a call with no key and no file, while two loaded projects declare the type, is refused
+            // as AMBIGUOUS_TYPE naming both keys. Since Step 5 of the row (2026-12-20) a rename by symbol resolves through FqnResolver, which asks the
+            // view's findType, so the rename is refused the same way.
+            () -> assertTrue(withNoKey.startsWith("REFUSED AMBIGUOUS_TYPE") && withNoKey.contains(worktreeKey) && withNoKey.contains(mainKey),
+                "a call without a project key, while two projects declare the type, was not refused as AMBIGUOUS_TYPE naming both keys: " + withNoKey),
+            () -> assertTrue(renamedWithNoKey.startsWith("REFUSED AMBIGUOUS_TYPE") && renamedWithNoKey.contains(worktreeKey) && renamedWithNoKey.contains(mainKey),
+                "a rename without a project key, while two projects declare the type, was not refused as AMBIGUOUS_TYPE naming both keys: " + renamedWithNoKey));
     }
 }

@@ -285,6 +285,27 @@ class HireEntriesTest {
     }
 
     @Test
+    @DisplayName("FX-B: one accepted-with-fix, then further judged events of the same plan, hand the fix on once")
+    void aFixIsHandedOnOnceHoweverManyLaterEventsOfItsPlanArrive() {
+        String plan = "plan-fxb-entries-" + System.nanoTime();
+        watch.observe(withInput(hireCall("tool_call", "b1", "pending"), "chief-engineer", "worker", "do it"));
+        watch.observe(answered(hireCall("tool_call_update", "b1", "completed"), "{\"cleanExit\":true,\"plan\":\"" + plan + "\"}"));
+
+        org.jawata.mcp.execution.HireRegistry.shared().judge(plan, new org.jawata.mcp.execution.Judgement(org.jawata.mcp.execution.Judgement.By.LEAD,
+            org.jawata.mcp.execution.Judgement.ACCEPTED_WITH_FIX, Optional.empty(), Optional.empty()));
+        watch.engineEvent(new org.jawata.mcp.execution.HireRegistry.Event("judged", plan, "", "", "", "", null));
+        assertEquals("b1", watch.takeFixed().orElseThrow().planId(), "the corrected card was not handed on");
+
+        watch.engineEvent(new org.jawata.mcp.execution.HireRegistry.Event("judged", plan, "", "", "", "", null));
+        assertEquals(Optional.empty(), watch.takeFixed(), "a further judged event of the same plan handed the fix on again");
+
+        watch.engineEvent(new org.jawata.mcp.execution.HireRegistry.Event("judged", plan, "", "", "", "", null));
+        assertEquals(Optional.empty(), watch.takeFixed(), "a second further judged event of the same plan handed the fix on again");
+
+        assertEquals(Optional.of("accepted-with-fix"), watch.entry("b1").orElseThrow().verdict(), "the card lost its verdict");
+    }
+
+    @Test
     @DisplayName("while a hire runs, a seat file that names no model shows the model the registry setting offers its brain, and a model the seat file names wins over it")
     void theRegistryModelFillsWhatTheSeatFileLeavesOut(@TempDir java.nio.file.Path dir) throws Exception {
         String registry = "{\"cursor\":{\"command\":[\"agent\",\"acp\"],\"vendor\":\"Cursor\",\"model\":\"composer-2\"}}";

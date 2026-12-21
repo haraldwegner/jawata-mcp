@@ -145,4 +145,33 @@ class ShippedSeatsFollowTheirListsTest {
         System.out.println("DIFFERS before/after: " + differs);
         assertFalse(shipped().isEmpty(), "the studio ships seats");
     }
+
+    @Test
+    @DisplayName("P7: the shipped ux seat's allowance holds files, the documents tool every other seat holds")
+    void theShippedUxAllowanceHoldsFiles() {
+        String allowance = HiredRun.listForTheChoke(SeatHire.read(textOf("ux")).tools()).toString();
+
+        assertTrue(allowance.contains("files"), "ux's allowance: " + allowance);
+    }
+
+    @Test
+    @DisplayName("P7: a ux hire writes its report as a document with files, which refuses code, and ux edits no file by its own editors")
+    void aUxHireWritesDocumentsOnlyWithFiles(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        org.jawata.mcp.tools.FilesTool files = new org.jawata.mcp.tools.FilesTool();
+        java.nio.file.Path report = folder.resolve("report.md");
+        org.jawata.mcp.models.ToolResponse wrote = files.execute(json.createObjectNode()
+            .put("action", "write").put("path", report.toString()).put("content", "x"));
+
+        assertTrue(wrote.isSuccess(), "report.md was refused");
+        assertEquals("x", java.nio.file.Files.readString(report));
+
+        java.nio.file.Path source = folder.resolve("Foo.java");
+        org.jawata.mcp.models.ToolResponse refused = files.execute(json.createObjectNode()
+            .put("action", "write").put("path", source.toString()).put("content", "x"));
+
+        assertFalse(refused.isSuccess(), "Foo.java was written");
+        assertFalse(java.nio.file.Files.exists(source), "Foo.java exists after the refusal");
+        assertFalse(SeatHire.read(textOf("ux")).editsFiles(), "ux edits files by its own editors, so files is not its only way to write");
+    }
 }

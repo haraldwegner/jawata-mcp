@@ -91,57 +91,32 @@ public final class LibrarySource {
         return sourceOfPaged(service, typeName, Math.min(Math.max(maxChars, 1), MAX_SOURCE_CHARS), Math.max(offset, 0), whole);
     }
 
-    /**
-     * The projects in the order they are asked about a type name: those that hold its source before those that hold only a class file of it
-     * (28h Stage 27, finding 28h-C27-16). Projects were asked in load order and the first to find the name answered, so the Eclipse project's
-     * bundled jar of the engine answered its disassembled stub for a type whose source another loaded project owns.
-     */
-    public static <P> List<P> sourceFirst(List<P> projects, java.util.function.Predicate<P> holdsSource) {
-        List<P> ordered = new java.util.ArrayList<>(projects.stream().filter(holdsSource).toList());
-        projects.stream().filter(holdsSource.negate()).forEach(ordered::add);
-        return List.copyOf(ordered);
-    }
-
     private static Map<String, Object> sourceOfPaged(IJdtService service, String typeName,
                                                      int maxChars, int offset, boolean whole)
             throws Exception {
-        // Stage 27, finding 28h-C27-16: the projects that hold the type's SOURCE are asked before the ones that hold only a class file of it.
-        List<LoadedProject> asked = sourceFirst(List.copyOf(service.allProjects()), project -> {
-            try {
-                IType found = project.javaProject().findType(typeName);
-                return found != null && found.getCompilationUnit() != null;
-            } catch (Exception e) {
-                return false;
-            }
-        });
-        for (LoadedProject project : asked) {
-            IType type = project.javaProject().findType(typeName);
-            if (type == null) continue;
+        // Row 28i-R11main-7 (P3 Step 4): the view answers the one project that declares the type, so the source is attributed to it.
+        IType type = service.findType(typeName);
+        if (type == null) return null;
 
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("typeName", typeName);
-            result.put("projectKey", project.projectKey());
-
-            if (type.getCompilationUnit() != null) {
-                // mcp#26: attribute the source to the project that OWNS the compilation unit,
-                // not to the one this loop happened to reach first. `findType` asks whether a
-                // project's classpath can RESOLVE the name, and a project that merely depends
-                // on the declaring one answers yes — so the key above is iteration-order luck
-                // presented as provenance. Measured in the v3.9.0 dogfood: a type declared in
-                // com.jats2.model was attributed to a UI project that only depends on it.
-                org.eclipse.jdt.core.IJavaProject declarer =
-                    type.getCompilationUnit().getJavaProject();
-                if (declarer != null) {
-                    for (LoadedProject candidate : service.allProjects()) {
-                        if (candidate.javaProject() != null
-                                && declarer.getElementName()
-                                    .equals(candidate.javaProject().getElementName())) {
-                            result.put("projectKey", candidate.projectKey());
-                            break;
-                        }
-                    }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("typeName", typeName);
+        // The key of the loaded project whose Java project holds the type; absent when no loaded project matches it.
+        org.eclipse.jdt.core.IJavaProject owner = type.getJavaProject();
+        if (owner != null) {
+            for (LoadedProject candidate : service.allProjects()) {
+                if (candidate.javaProject() != null
+                        && owner.getElementName().equals(candidate.javaProject().getElementName())) {
+                    result.put("projectKey", candidate.projectKey());
+                    break;
                 }
-                // ...and NAME THE FILE. Of the three agents who ran the original probe, one
+            }
+        }
+
+        if (type.getCompilationUnit() != null) {
+            // mcp#26: attribute the source to the project that OWNS the compilation unit,
+            // not to one that merely depends on it. Measured in the v3.9.0 dogfood: a type declared in
+            // com.jats2.model was attributed to a UI project that only depends on it.
+            // ...and NAME THE FILE. Of the three agents who ran the original probe, one
                 // took the path from a separate search call and one INFERRED it from the
                 // package name — an answer that says which project but not which file invites
                 // exactly that. Absent when the resource is not on disk, rather than guessed.
@@ -168,8 +143,8 @@ public final class LibrarySource {
                 return result;
             }
 
-            IClassFile classFile = type.getClassFile();
-            if (classFile == null) continue;
+        IClassFile classFile = type.getClassFile();
+            if (classFile == null) return null;
             IPackageFragmentRoot root = (IPackageFragmentRoot)
                 classFile.getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT);
             if (root != null) {
@@ -203,8 +178,6 @@ public final class LibrarySource {
                 + "is an explicit user action (e.g. mvn dependency:sources), never done "
                 + "silently.\n\n" + page(stub, result, maxChars, offset));
             return result;
-        }
-        return null;
     }
 
     /** {@code foo-1.0.jar} → {@code foo-1.0-sources.jar} beside it, existing only. */

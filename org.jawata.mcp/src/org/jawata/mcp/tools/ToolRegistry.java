@@ -871,7 +871,8 @@ public class ToolRegistry implements org.jawata.mcp.engine.ToolCalls {
                 serverChecks.ownCall(caller, name, toolArguments,
                     // 28h-bugfixes H27 (b): a hire's compile check counts only the errors in the files it holds
                     step -> org.jawata.mcp.execution.ToolGateRunner.outcomeOf(step, response,
-                        org.jawata.mcp.execution.HireRegistry.shared().claimsOf(caller.id())));
+                        org.jawata.mcp.execution.HireRegistry.shared().claimsOf(caller.id())),
+                    org.jawata.mcp.execution.HireRegistry.shared()::answersForEndedHire);
             }
             // Sprint 21e (item A): a successful project mutation changes what symbol
             // anchors can resolve — refresh + backfill the store's anchors now (add:

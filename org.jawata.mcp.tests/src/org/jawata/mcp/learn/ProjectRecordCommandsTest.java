@@ -19,7 +19,10 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 import org.jawata.mcp.agent.Channel;
+import org.jawata.mcp.learn.Audit.Gate;
+import org.jawata.mcp.learn.Audit.Verdict;
 import org.jawata.mcp.learn.ProjectRecord.Answer;
+import org.jawata.mcp.learn.ProjectRecord.AuditStep;
 import org.jawata.mcp.learn.ProjectRecord.CommandEntry;
 import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
 import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
@@ -310,6 +313,31 @@ class ProjectRecordCommandsTest {
 
         assertEquals(3, commandRows(restored).size());
         assertEquals(commandRows(record), commandRows(restored));
+    }
+
+    @Test
+    @DisplayName("the approve_plan history entry holds the SHA-256 of the approved plan document, for the sprint's plan and for a phase's plan, and the restored entry holds the same")
+    void theApprovePlanHistoryEntryHoldsThePlansSha() throws IOException {
+        Path phasePlan = Files.writeString(scratch.resolve("plan-2e.md"), "# the plan of phase 2e\n");
+        sprint.addPhase("2e", phasePlan.toString());
+        AuditFixtures.signOffSpecPlan(sprint);
+        AuditFixtures.record(sprint, Gate.SPEC_PLAN, AuditStep.plan("2e").checkpoint(), Verdict.SIGN_OFF, AuditFixtures.shaOf(phasePlan.toString()),
+            new Audit.Hired("fixture"));
+
+        assertTrue(record.approvePlan(Channel.HOST, "28i", "").applied());
+        assertTrue(record.approvePlan(Channel.HOST, "28i", "2e").applied());
+
+        String sprintsSha = sha256("# the plan\n".getBytes(StandardCharsets.UTF_8));
+        String phasesSha = sha256("# the plan of phase 2e\n".getBytes(StandardCharsets.UTF_8));
+        assertNotEquals(sprintsSha, phasesSha);
+        for (ProjectRecord held : List.of(record, ProjectRecord.keptInFile(file, null))) {
+            List<CommandEntry> approvals = held.history().stream().filter(entry -> entry.name().equals("approve_plan")).toList();
+            assertEquals(2, approvals.size());
+            assertFalse(approvals.get(0).arguments().has("phase"));
+            assertEquals(sprintsSha, approvals.get(0).arguments().path("contentSha256").asText(), "the sprint's plan");
+            assertEquals("2e", approvals.get(1).arguments().path("phase").asText());
+            assertEquals(phasesSha, approvals.get(1).arguments().path("contentSha256").asText(), "the phase's plan");
+        }
     }
 
     @Test

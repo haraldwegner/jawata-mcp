@@ -87,7 +87,7 @@ class LookupGateAdvancesItsPlanStepTest {
         assertEquals(true, answer.isSuccess(), "the lookup must answer success for this test to mean anything");
         ServerChecks checks = new ServerChecks(events, (s, d) -> { }, ShippedGates.registry(), ledger);
         checks.ownCall(CallerIdentity.supplied(session), "lookup", gate,
-            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()));
+            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()), (chatId, owner) -> false);
 
         assertEquals(0, ledger.currentStep(plan).orElse(-9), "a successful git_status lookup must advance the step");
     }
@@ -104,7 +104,7 @@ class LookupGateAdvancesItsPlanStepTest {
         assertEquals(true, answer.isSuccess(), "the lookup of repository B must answer success");
         ServerChecks checks = new ServerChecks(events, (s, d) -> { }, ShippedGates.registry(), ledger);
         checks.ownCall(CallerIdentity.supplied(session), "lookup", call,
-            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()));
+            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()), (chatId, owner) -> false);
 
         assertEquals(-1, ledger.currentStep(plan).orElse(-9), "a lookup of another repository must not pass this step");
     }
@@ -120,7 +120,7 @@ class LookupGateAdvancesItsPlanStepTest {
         assertEquals(false, answer.isSuccess(), "a folder that is not a repository must be refused by the lookup");
         ServerChecks checks = new ServerChecks(events, (s, d) -> { }, ShippedGates.registry(), ledger);
         checks.ownCall(CallerIdentity.supplied(session), "lookup", gate,
-            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()));
+            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()), (chatId, owner) -> false);
 
         assertEquals(-1, ledger.currentStep(plan).orElse(-9), "a refused lookup must not pass its step");
     }
@@ -137,7 +137,7 @@ class LookupGateAdvancesItsPlanStepTest {
         assertEquals(true, answer.isSuccess(), "the lookup must answer success");
         ServerChecks checks = new ServerChecks(events, (s, d) -> { }, ShippedGates.registry(), ledger);
         checks.ownCall(CallerIdentity.supplied(session), "lookup", gate,
-            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()));
+            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()), (chatId, owner) -> false);
 
         assertEquals(-1, ledger.currentStep(plan).orElse(-9), "an expect the runner does not read for a lookup is unanswered, not a pass");
     }
@@ -155,7 +155,7 @@ class LookupGateAdvancesItsPlanStepTest {
         assertEquals(true, answer.isSuccess(), "the lookup must answer success for this test to mean anything");
         ServerChecks checks = new ServerChecks(events, (s, d) -> { }, ShippedGates.registry(), ledger);
         checks.ownCall(CallerIdentity.supplied(session), "lookup", gate,
-            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()));
+            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()), (chatId, owner) -> false);
 
         assertEquals(0, ledger.currentStep(plan).orElse(-9), "an empty expect states nothing, so a successful lookup advances the step");
     }
@@ -171,7 +171,7 @@ class LookupGateAdvancesItsPlanStepTest {
         assertEquals(true, answer.isSuccess(), "the lookup must answer success for this test to mean anything");
         ServerChecks checks = new ServerChecks(events, (s, d) -> { }, ShippedGates.registry(), ledger);
         checks.ownCall(CallerIdentity.supplied(session), "lookup", gate,
-            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()));
+            step -> ToolGateRunner.outcomeOf(step, answer, Set.of()), (chatId, owner) -> false);
 
         assertEquals(-1, ledger.currentStep(plan).orElse(-9), "a stated expect this runner does not read for a lookup is unanswered, not a pass");
     }

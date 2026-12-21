@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.jawata.mcp.execution.AcpBrainSession;
+import org.jawata.mcp.execution.RunEffects;
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.execution.Hirer;
 import org.jawata.mcp.execution.SeatHire;
@@ -813,21 +814,28 @@ public final class AcpServer {
         }
         String requestId = "jawata-tool-" + toolRequests.incrementAndGet();
         String command = toolCall.path("rawInput").path("command").asText("");
+        boolean noCommand = command.isBlank();
+        String tool = noCommand ? toolNameOfCall(toolCall) : "shell";
+        String target = noCommand ? targetOfCall(toolCall.path("rawInput")) : "";
+        String cardTitle = noCommand ? (target.isEmpty() ? tool : tool + " " + target) : "Run the command: " + command;
         ObjectNode params = JSON.createObjectNode();
         params.put("sessionId", chat.id());
         ObjectNode call = params.putObject("toolCall");
         call.put("toolCallId", toolCall.path("toolCallId").asText(requestId));
-        call.put("title", "Run the command: " + command);
+        call.put("title", cardTitle);
         if (toolCall.path("rawInput").isObject()) {
             call.set("rawInput", toolCall.path("rawInput").deepCopy());
         }
         call.put("status", "pending");
         call.put("kind", "execute");
-        call.putArray("content").addObject().put("type", "content").putObject("content").put("type", "text").put("text", command);
+        call.putArray("content").addObject().put("type", "content").putObject("content").put("type", "text").put("text", noCommand ? cardTitle : command);
         ArrayNode options = params.putArray("options");
         options.addObject().put("optionId", "accept").put("name", "Run the command").put("kind", "allow_once");
         options.addObject().put("optionId", "reject").put("name", "Do not run it").put("kind", "reject_once");
-        params.putObject("_meta").putObject("jawata/toolRequest").put("tool", "shell").put("command", command);
+        ObjectNode marker = params.putObject("_meta").putObject("jawata/toolRequest").put("tool", tool).put("command", noCommand ? "" : command);
+        if (noCommand) {
+            marker.put("target", target);
+        }
         java.util.concurrent.CompletableFuture<Boolean> answer = new java.util.concurrent.CompletableFuture<>();
         toolAsks.put(requestId, answer);
         try {
@@ -841,6 +849,30 @@ public final class AcpServer {
         } finally {
             toolAsks.remove(requestId);
         }
+    }
+
+    /** The tool a call of the brain names, for the card of a call without a command: the resident's name in its title or its raw input, else the title's bare name. */
+    private static String toolNameOfCall(JsonNode toolCall) {
+        String title = toolCall.path("title").asText("");
+        if (title.isBlank()) {
+            return "shell";
+        }
+        String name = AcpBrainSession.residentToolIn(title);
+        if (name == null) {
+            name = AcpBrainSession.residentToolOf(toolCall.path("rawInput"));
+        }
+        return name != null ? name : RunEffects.bareName(title);
+    }
+
+    /** The first non-blank of the raw input's path, file_path, folder and pattern, or empty: the target the card and the marker name. */
+    private static String targetOfCall(JsonNode rawInput) {
+        for (String key : new String[] {"path", "file_path", "folder", "pattern"}) {
+            String text = rawInput.path(key).asText("");
+            if (!text.isBlank()) {
+                return text;
+            }
+        }
+        return "";
     }
 
     /**
@@ -1360,14 +1392,40 @@ public final class AcpServer {
 
     /**
      * Gives the project record his release order for the release word he typed on the host's channel, for the tag the word names or none ({@code ""}).
-     * The record refuses a second order while one is open; that refusal is not a failure of the prompt, which goes on as before.
+     * The record refuses a second order while one is open, and a stage whose checkpoint audit is locked; that refusal is not a failure of the prompt,
+     * which goes on as before. Answers the record's refusal sentence whole, or {@code ""} when the order was given or the chat has no record.
      */
-    private void openTheReleaseOrder(String typedWord) {
+    private String openTheReleaseOrder(String typedWord) {
         org.jawata.mcp.learn.ProjectRecord record = projectRecord.get();
         if (record != null) {
-            record.openReleaseOrder(Channel.HOST, org.jawata.mcp.execution.PersonsWords.tagIn(typedWord).orElse(""),
+            org.jawata.mcp.learn.ProjectRecord.Answer answer = record.openReleaseOrder(Channel.HOST,
+                org.jawata.mcp.execution.PersonsWords.tagIn(typedWord).orElse(""),
                 org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now());
+            return answer.applied() ? "" : answer.reason();
         }
+        return "";
+    }
+
+    /**
+     * His typed {@code /override <sprint> <step>} gives the chat's project record his override command, with his message verbatim as the words and
+     * TYPED_WORD as how. The line that tells the brain what the record answered, or {@code ""} when the message is not that word or the chat has no record.
+     */
+    private String overrideTyped(String typed) {
+        org.jawata.mcp.learn.ProjectRecord record = projectRecord.get();
+        java.util.Optional<org.jawata.mcp.execution.PersonsWords.OverrideWord> word = org.jawata.mcp.execution.PersonsWords.overrideIn(typed);
+        if (record == null || word.isEmpty()) {
+            return "";
+        }
+        ObjectNode arguments = JSON.createObjectNode().put("sprint", word.get().sprint()).put("step", word.get().step());
+        if (!word.get().stage().isEmpty()) {
+            arguments.put("stage", word.get().stage());
+        }
+        if (!word.get().phase().isEmpty()) {
+            arguments.put("phase", word.get().phase());
+        }
+        arguments.put("words", typed).put("how", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD.name());
+        ObjectNode answer = record.command(Channel.HOST, "override", arguments);
+        return "The record's answer to your /override: " + (answer.path("ok").asBoolean() ? "applied." : "refused: " + answer.path("refused").asText());
     }
 
     private JsonRpcMessage prompt(Object id, JsonNode params, Channel from) {
@@ -1392,7 +1450,17 @@ public final class AcpServer {
             // 28i 1.9 (a) I4a2: the same typed release word, matched by the pattern PersonsWords applies, also gives the chat's project record his
             // order, whether or not the brain presents a tool-session key
             if (org.jawata.mcp.execution.PersonsWords.isReleaseWord(typed)) {
-                openTheReleaseOrder(typed);
+                String releaseAnswer = openTheReleaseOrder(typed);
+                if (!releaseAnswer.isEmpty()) {
+                    text = releaseAnswer + "\n" + text;
+                    // 28i R1.1 pre-J S10: the sentence also goes to the person's chat, whole and once, as a message of its own, before the brain's turn
+                    update(session.id(), messageChunk("agent_message_chunk", releaseAnswer, "msg_" + UUID.randomUUID()));
+                }
+            }
+            // 28i R1.1 R-A3(b): his typed /override <sprint> <step> lets the refused step through; the record's answer goes before his message for main
+            String overrideAnswer = overrideTyped(typed);
+            if (!overrideAnswer.isEmpty()) {
+                text = overrideAnswer + "\n" + text;
             }
             // 1.5 C2a-2 (D3): his go on ends the pause of the chat's run before the turn runs; any other message of his pauses the run, in Single, once
             // the brain has answered it. Decided here, at his message and by the mode it finds; the engine's own turns never come through here.

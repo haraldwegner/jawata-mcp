@@ -92,7 +92,7 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
         }
         List<String> attributed = GitTool.unpushedAgentCommits(folder, upstream());
         if (!attributed.isEmpty()) {
-            return Optional.of(GitTool.refused("AGENT_ATTRIBUTION", "unpushed commits name an AI agent as author or co-author: " + attributed
+            return Optional.of(GitTool.refused("AGENT_ATTRIBUTION", "unpushed commits name an AI agent as author, committer or co-author: " + attributed
                 + "; they are not pushed, and rewriting them is the person's decision"));
         }
         List<String> credits = GitTool.agentCreditsInProse(folder, upstream());

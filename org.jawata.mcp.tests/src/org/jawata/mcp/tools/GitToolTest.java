@@ -392,7 +392,7 @@ class GitToolTest {
     }
 
     @Test
-    @DisplayName("28h D57 (j): a release whose unpushed commits name an AI agent as author or co-author is refused, and nothing is pushed")
+    @DisplayName("28h D57 (j): a release whose unpushed commits name an AI agent as author, committer or co-author is refused, and nothing is pushed")
     void aReleaseCarryingAgentAttributionIsRefused() throws Exception {
         Files.writeString(repo.resolve("a.txt"), "two\n");
         run(repo, "commit", "-q", "-am", "work\n\nCo-Authored-By: Claude <noreply@anthropic.com>");

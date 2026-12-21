@@ -10,7 +10,7 @@ import org.jawata.mcp.learn.ProjectRecord.Sprint;
 /**
  * Test support (28i R1.1 P103): records audits on a sprint so that the tests that sign off a spec or approve a plan pass the audit lock.
  */
-final class AuditFixtures {
+public final class AuditFixtures {
 
     /** The instant every fixture audit carries. */
     static final Instant AUDITED_AT = Instant.parse("2026-12-13T09:00:00Z");
@@ -42,7 +42,7 @@ final class AuditFixtures {
     }
 
     /** Records one audit on {@code sprint} in the next round of its gate and checkpoint. */
-    static void record(Sprint sprint, Audit.Gate gate, String checkpoint, Audit.Verdict verdict, String auditedSha, Audit.Source source) {
+    public static void record(Sprint sprint, Audit.Gate gate, String checkpoint, Audit.Verdict verdict, String auditedSha, Audit.Source source) {
         record(sprint, gate, checkpoint, verdict, "", auditedSha, source);
     }
 
@@ -68,7 +68,7 @@ final class AuditFixtures {
     }
 
     /** The SHA-256 (hex) of the file's bytes, or the empty string for no document or one that cannot be read. */
-    static String shaOf(String document) {
+    public static String shaOf(String document) {
         if (document == null || document.isEmpty()) {
             return "";
         }

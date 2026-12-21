@@ -32,12 +32,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  * hire produced, or, with files instead of a plan id, exactly the files named. The git tool also fetches, merges, bumps the version, and reads
  * and writes issues, pull requests and CI runs through gh. What reaches the remote and cannot be taken back (push, release, delete_ref and
  * ci_rerun) belongs to the publish tool (PublishTool), where a release is made only on his release order. Which seat may call the git tool is decided by the seat's tool list. Commit and merge refuse an AI agent as
- * author or co-author, because an attribution that reaches the remote cannot be taken back. Another action, discard,
+ * author, committer or co-author, because an attribution that reaches the remote cannot be taken back. Another action, discard,
  * puts back single files a hire changed, for the caller that issued the hire.
  */
 public final class GitTool implements Tool {
 
-    /** Words that name an AI agent in an author or co-author line. */
+    /** Words that name an AI agent in an author, committer or co-author line. */
     private static final Pattern AGENT = Pattern.compile(
         "claude|anthropic|cursor|copilot|openai|chatgpt|\\bgpt-|gemini|codex|devin|aider|windsurf|codeium|\\bai agent\\b|\\[bot\\]");
 
@@ -559,14 +559,15 @@ public final class GitTool implements Tool {
     }
 
     static List<String> unpushedAgentCommits(Path folder, String upstream) throws IOException, InterruptedException {
-        String unpushed = git(folder, "log", upstream + "..HEAD", "--format=%H%x1f%an <%ae>%x1f%B%x1e");
+        String unpushed = git(folder, "log", upstream + "..HEAD", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e");
         List<String> attributed = new ArrayList<>();
         for (String entry : unpushed.split("\u001e")) {
-            String[] parts = entry.strip().split("\u001f", 3);
-            if (parts.length < 3) {
+            String[] parts = entry.strip().split("\u001f", 4);
+            if (parts.length < 4) {
                 continue;
             }
-            boolean byAgent = AGENT.matcher(parts[1].toLowerCase(Locale.ROOT)).find() || agentIn(parts[2]).isPresent();
+            boolean byAgent = AGENT.matcher(parts[1].toLowerCase(Locale.ROOT)).find() || AGENT.matcher(parts[2].toLowerCase(Locale.ROOT)).find()
+                || agentIn(parts[3]).isPresent();
             if (byAgent) {
                 attributed.add(parts[0].substring(0, Math.min(12, parts[0].length())));
             }

@@ -43,6 +43,7 @@
 # Env:    PROBE_TRANSCRIPT=<path>   keep the request/response transcript
 # Exit:   0 = every claim held · 1 = a claim failed · 2 = could not run at all
 #         ("could not run" is never reported as a pass)
+#         A port already taken, or a FATAL line in the resident's log, is exit 2.
 
 set -uo pipefail
 
@@ -82,7 +83,14 @@ java $VECTOR -Djawata.experience.shared.dir="$STORE" \
 RESIDENT_PID=$!
 READY=0
 for _ in $(seq 1 120); do
-    grep -q "READY\|Server started\|listening" "$LOG" 2>/dev/null && { READY=1; break; }
+    grep -q "READY url=http://[^ :]*:${PORT} " "$LOG" 2>/dev/null && { READY=1; break; }
+    # A FATAL line of the resident is a failed start, never a ready one: a taken
+    # port is named as such, and the FATAL line is printed before the exit.
+    if grep -q "^FATAL" "$LOG" 2>/dev/null; then
+        grep -q "cannot bind port" "$LOG" 2>/dev/null && echo "anchorless-frontdoor-probe: port ${PORT} is taken" >&2
+        grep "^FATAL" "$LOG" | head -1 >&2
+        exit 2
+    fi
     kill -0 "$RESIDENT_PID" 2>/dev/null || { echo "resident died on startup:" >&2
                                              tail -20 "$LOG" >&2; exit 2; }
     sleep 1

@@ -81,7 +81,8 @@ class AuditOverrideTest {
     }
 
     private static String specSentence(String name) {
-        return "the spec of " + name + " cannot be signed: its raw → spec audit is not audited; /override " + name + " spec";
+        return "the spec of " + name + " cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit="
+            + "{\"sprint\":\"" + name + "\",\"gate\":\"RAW_SPEC\"}, or /override " + name + " spec";
     }
 
     private static String reasonOfCommand(JsonNode answer) {

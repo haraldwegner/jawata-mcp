@@ -609,6 +609,47 @@ class HireReportTest {
         org.junit.jupiter.api.Assertions.assertEquals("Checks: not recorded in the answer", lines.get(state + 2));
     }
 
+    @Test
+    @DisplayName("F7 (C1.1-3 audit r2): the short report of a hire whose audit write was refused says auditRecorded.ok false and the record's reason; one whose write succeeded says ok true; a hire that has none carries none")
+    void aRefusedAuditWriteShowsItsReasonInTheShortReport() throws Exception {
+        JsonNode refused = HireReport.shortOf(JSON.readTree(
+            "{\"cleanExit\":true,\"answer\":\"REPORT: done\",\"auditRecorded\":{\"ok\":false,\"refused\":\"no project record is known for this chat\"}}"));
+        JsonNode written = HireReport.shortOf(JSON.readTree(
+            "{\"cleanExit\":true,\"answer\":\"REPORT: done\",\"auditRecorded\":{\"ok\":true,\"refused\":\"\"}}"));
+        JsonNode none = HireReport.shortOf(JSON.readTree(
+            "{\"cleanExit\":true,\"answer\":\"REPORT: done\"}"));
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals(false, refused.path("auditRecorded").path("ok").asBoolean(true), refused.toString()),
+            () -> org.junit.jupiter.api.Assertions.assertEquals("no project record is known for this chat", refused.path("auditRecorded").path("refused").asText(), refused.toString()),
+            () -> org.junit.jupiter.api.Assertions.assertEquals(true, written.path("auditRecorded").path("ok").asBoolean(false), written.toString()),
+            () -> assertFalse(none.has("auditRecorded"), none.toString()));
+    }
+
+    @Test
+    @DisplayName("F3-1 (C1.1-3): a refused audit write is printed to the lead in the pushed report as one line; a written audit or no audit prints no such line")
+    void aRefusedAuditWriteIsPrintedToTheLead() throws Exception {
+        String refusedLine = "Audit not recorded: no project record is known for this chat";
+        JsonNode refusedAnswer = JSON.readTree(
+            "{\"cleanExit\":true,\"answer\":\"REPORT: done\",\"auditRecorded\":{\"ok\":false,\"refused\":\"no project record is known for this chat\"}}");
+        JsonNode writtenAnswer = JSON.readTree(
+            "{\"cleanExit\":true,\"answer\":\"REPORT: done\",\"auditRecorded\":{\"ok\":true,\"refused\":\"\"}}");
+        JsonNode noneAnswer = JSON.readTree("{\"cleanExit\":true,\"answer\":\"REPORT: done\"}");
+
+        String refused = HireReport.ofAll(List.of(eventOf(refusedAnswer)), List.of());
+        String written = HireReport.ofAll(List.of(eventOf(writtenAnswer)), List.of());
+        String none = HireReport.ofAll(List.of(eventOf(noneAnswer)), List.of());
+
+        assertAll(
+            () -> org.junit.jupiter.api.Assertions.assertEquals(1, refused.lines().filter(line -> line.equals(refusedLine)).count(), refused),
+            () -> assertFalse(written.lines().anyMatch(line -> line.startsWith("Audit not recorded")), written),
+            () -> assertFalse(none.lines().anyMatch(line -> line.startsWith("Audit not recorded")), none));
+    }
+
+    private static HireRegistry.Event eventOf(JsonNode answer) {
+        return new HireRegistry.Event("finished", "plan-1", "Dora", "developer", "brief", "plan-ce", answer);
+    }
+
     /** The report's text line that starts with this label, or the empty string when it has none. */
     private static String lineOf(String report, String label) {
         return report.lines().filter(line -> line.startsWith(label)).findFirst().orElse("");

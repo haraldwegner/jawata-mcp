@@ -59,23 +59,23 @@ public final class DapFace implements RoutedFace {
     }
 
     /** The source file of the class the running program calls {@code className}, from the engine's Java model; empty when it is not in source of a loaded project. */
-    private Optional<Path> sourceOf(String className) {
+    Optional<Path> sourceOf(String className) {
         IJdtService engine = model.get();
         if (engine == null) {
             return Optional.empty();
         }
         String typeName = className.replace('$', '.');
-        for (LoadedProject project : engine.allProjects()) {
-            try {
-                IType type = project.javaProject().findType(typeName);
-                ICompilationUnit unit = type == null ? null : type.getCompilationUnit();
-                IResource resource = unit == null ? null : unit.getResource();
-                if (resource != null && resource.getLocationURI() != null) {
-                    return Optional.of(Path.of(resource.getLocationURI()));
-                }
-            } catch (JavaModelException e) {
-                // this project cannot say: the next one may
-            }
+        // row 28i-R11main-7: an ambiguous name is answered with no source, the wrong copy's file is not
+        IType type;
+        try {
+            type = engine.findType(typeName);
+        } catch (org.jawata.spi.lang.AmbiguousTypeName | org.jawata.core.TypeLookupException e) {
+            return Optional.empty();
+        }
+        ICompilationUnit unit = type == null ? null : type.getCompilationUnit();
+        IResource resource = unit == null ? null : unit.getResource();
+        if (resource != null && resource.getLocationURI() != null) {
+            return Optional.of(Path.of(resource.getLocationURI()));
         }
         return Optional.empty();
     }

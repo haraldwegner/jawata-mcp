@@ -64,15 +64,18 @@ class AuditLockSignOffTest {
     }
 
     private static String specSentence(String name, String state) {
-        return "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; /override " + name + " spec";
+        return "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; hire the spec-auditor with audit="
+            + "{\"sprint\":\"" + name + "\",\"gate\":\"RAW_SPEC\"}, or /override " + name + " spec";
     }
 
     private static String planSentence(String name, String state) {
-        return "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; /override " + name + " plan";
+        return "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit="
+            + "{\"sprint\":\"" + name + "\",\"gate\":\"SPEC_PLAN\"}, or /override " + name + " plan";
     }
 
-    private static String checkpointSentence(String name, String checkpoint, String state) {
-        return "checkpoint " + checkpoint + " of " + name + " waits for its audit: " + state + "; /override " + name + " checkpoint " + checkpoint;
+    private static String checkpointSentence(String name, String checkpoint, String stage, String state) {
+        return "checkpoint " + checkpoint + " of " + name + " waits for its audit: " + state + "; hire the spec-auditor with audit="
+            + "{\"sprint\":\"" + name + "\",\"gate\":\"CHECKPOINT\",\"checkpoint\":\"" + checkpoint + "\"}, or /override " + name + " checkpoint " + stage;
     }
 
     private static String shaOf(Sprint sprint, DocumentStep phase) {
@@ -329,10 +332,37 @@ class AuditLockSignOffTest {
         AuditStep c1 = AuditStep.checkpoint("C1");
 
         assertAll(
-            () -> assertEquals(Optional.of(checkpointSentence("a", "C1", "not audited")), none.lockOn(c1, "")),
-            () -> assertEquals(Optional.of(checkpointSentence("b", "C1", "REFUSE in round 1")), refused.lockOn(c1, "")),
-            () -> assertEquals(Optional.of(checkpointSentence("c", "C1", "imported from audit.md, not yet signed by you")), imported.lockOn(c1, "")),
+            () -> assertEquals(Optional.of(checkpointSentence("a", "C1", "S1", "not audited")), none.lockOn(c1, "")),
+            () -> assertEquals(Optional.of(checkpointSentence("b", "C1", "S1", "REFUSE in round 1")), refused.lockOn(c1, "")),
+            () -> assertEquals(Optional.of(checkpointSentence("c", "C1", "S1", "imported from audit.md, not yet signed by you")), imported.lockOn(c1, "")),
             () -> assertEquals(Optional.empty(), open.lockOn(c1, "")));
+    }
+
+    @Test
+    @DisplayName("P103c: a checkpoint no stage holds gets the sentence without an override part, the audit state in his words")
+    void aCheckpointNoStageHoldsHasNoOverridePart() throws IOException {
+        Sprint orphan = sprintNamed("e");
+        AuditFixtures.record(orphan, Gate.CHECKPOINT, "C9", Verdict.REFUSE, "", HIRED);
+
+        String sentence = orphan.lockOn(AuditStep.checkpoint("C9"), "").orElseThrow();
+
+        assertAll(
+            () -> assertTrue(sentence.contains("checkpoint C9 of e waits for its audit"), sentence),
+            () -> assertFalse(sentence.contains("/override"), sentence));
+    }
+
+    @Test
+    @DisplayName("P103d: the checkpoint sentence names the stage that holds the checkpoint, here S2 alone holds C2")
+    void theCheckpointSentenceNamesTheStageThatHoldsIt() throws IOException {
+        Path home = Files.createDirectories(folder.resolve("f"));
+        Sprint sprint = record.addSprint("f");
+        Path document = home.resolve("spec.md");
+        Files.writeString(document, "the spec of f");
+        sprint.setDocumentStep(DocumentStep.SPEC, document.toString(), DocumentStepState.NOT_STARTED);
+        sprint.addStage("S2", "", "second", "from the plan", "C2", false, "");
+        AuditFixtures.record(sprint, Gate.CHECKPOINT, "C2", Verdict.REFUSE, "", HIRED);
+
+        assertEquals(Optional.of(checkpointSentence("f", "C2", "S2", "REFUSE in round 1")), sprint.lockOn(AuditStep.checkpoint("C2"), ""));
     }
 
     @Test

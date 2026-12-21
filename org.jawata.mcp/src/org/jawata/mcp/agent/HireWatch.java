@@ -2,12 +2,14 @@ package org.jawata.mcp.agent;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 import org.jawata.mcp.execution.HireRegistry;
@@ -111,6 +113,8 @@ final class HireWatch {
     private final Map<String, Live> hires = new LinkedHashMap<>();
     /** The id of the hire an observed update has just marked accepted-with-fix, until {@link #takeFixed()} hands it on. */
     private String justFixed;
+    /** The ids of the hires whose accepted-with-fix this watch has already marked for hand-on, so a fix is marked once per hire. */
+    private final Set<String> fixesMarked = new HashSet<>();
 
     /** @param clock the time in milliseconds, supplied so a test can say how long a hire ran */
     HireWatch(LongSupplier clock) {
@@ -258,13 +262,14 @@ final class HireWatch {
 
     /**
      * The registry judged a plan (the person answered its proposal, or a lead sent a fix): the card of that hire changes, and when the lead
-     * accepted it with a fix the card is held to be handed on by {@link #takeFixed()}. A plan this watch never saw has no card to change.
+     * accepted it with a fix the card is held to be handed on by {@link #takeFixed()}. A fix is marked for hand-on once per hire, however many
+     * later judged events of its plan arrive. A plan this watch never saw has no card to change.
      */
     private Optional<Seen> judged(HireRegistry.Event event) {
         for (Live hire : hires.values()) {
             if (event.planId().equals(judgementKeyOf(hire))) {
                 Optional<Judgement> judgement = HireRegistry.shared().judgementOf(event.planId());
-                if (judgement.filter(kept -> kept.by() == Judgement.By.LEAD && Judgement.ACCEPTED_WITH_FIX.equals(kept.word())).isPresent()) {
+                if (judgement.filter(kept -> kept.by() == Judgement.By.LEAD && Judgement.ACCEPTED_WITH_FIX.equals(kept.word())).isPresent() && fixesMarked.add(hire.id)) {
                     justFixed = hire.id;
                 }
                 return Optional.of(new Seen(entryOf(hire), false));

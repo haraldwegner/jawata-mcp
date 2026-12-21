@@ -20,7 +20,7 @@ import com.fasterxml.jackson.databind.JsonNode;
  * The actions that reach the remote repository, both tools through this class: the git tool's fetch and merge, and the publish tool's push,
  * delete_ref and ci_rerun. Nothing here rewrites history: there is no
  * rebase, no reset and no amend, and what cannot be taken back (a force push, the deletion of a remote ref) is done only on the person's own
- * message. An AI agent as the configured author, or as author or co-author of an unpushed commit, refuses a push and a merge.
+ * message. An AI agent as the configured author, or as author, committer or co-author of an unpushed commit, refuses a push and a merge.
  */
 final class GitRemote {
 
@@ -42,7 +42,7 @@ final class GitRemote {
         String upstream = upstreamOf(folder);
         List<String> attributed = GitTool.unpushedAgentCommits(folder, upstream);
         if (!attributed.isEmpty()) {
-            return GitTool.refused("AGENT_ATTRIBUTION", "unpushed commits name an AI agent as author or co-author: " + attributed
+            return GitTool.refused("AGENT_ATTRIBUTION", "unpushed commits name an AI agent as author, committer or co-author: " + attributed
                 + "; they are not pushed, and rewriting them is the person's decision");
         }
         List<String> credits = GitTool.agentCreditsInProse(folder, upstream);

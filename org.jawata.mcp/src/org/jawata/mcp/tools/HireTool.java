@@ -1352,7 +1352,7 @@ public class HireTool extends NeutralTool {
         // 28h-bugfixes H15: a hire that does not continue its seat's session because the earlier one reached its compaction size is handed that
         // one's report, so it does not start blank; taken here, after every refusal, so a refused hire does not use it up
         Optional<String> handover = earlierSession
-            .isPresent() ? Optional.empty()
+            .isPresent() || (fresh && (corrects == null || corrects.isBlank())) ? Optional.empty()
             : principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().takeHandover(principal, hired));
         running.fromHandover(handover.isPresent());
         // 28i R1.1 P107b: a spec-auditor hire whose order the record composed is told its baseline and its audited version first, by the engine, so
@@ -1460,24 +1460,33 @@ public class HireTool extends NeutralTool {
     /**
      * 28i R1.1 P7: a hire of the spec-auditor that carried an {@code audit} argument writes the audit into the project record of the hirer's chat when
      * it has run, whether its gates passed or not, through {@link org.jawata.mcp.learn.ProjectRecord#auditHireEnded} and nothing else. A hire of
-     * another seat, a hire with no {@code audit} and a chat the record supplier does not know write nothing; the hire's answer is the same either way.
+     * another seat and a hire with no {@code audit} write nothing and their answer carries no {@code auditRecorded}; a chat the record supplier does not
+     * know, and a record that refuses the audit, write nothing, and the answer then says so in {@code auditRecorded {ok, refused}} (28i R1.1 R-A3(c)).
      */
     /** The project record of the chat the call serves, as the supplier knows it; null for a chat it does not know. */
     private org.jawata.mcp.learn.ProjectRecord recordOfTheChat(HireCall call) {
         return recordOfChat.apply(call.getServing().map(caller -> HireRegistry.shared().rootOf(caller.id())).orElse(null));
     }
 
-    private void writeAuditOfTheHire(RanHire ran) {
+    private Map<String, Object> writeAuditOfTheHire(RanHire ran) {
         Optional<org.jawata.mcp.learn.AuditOrder> held = ran.call.getHeldOrder();
         if (!"spec-auditor".equals(ran.hire.getHired()) || held.isEmpty()) {
-            return;
+            return Map.of();
         }
+        // the entry auditRecorded of the hire's answer: whether the record took the audit, and the record's reason when it did not
+        Map<String, Object> recorded = new LinkedHashMap<>();
         org.jawata.mcp.learn.ProjectRecord record = recordOfTheChat(ran.call);
         if (record == null) {
-            return;
+            recorded.put("ok", false);
+            recorded.put("refused", "no project record is known for this chat");
+            return recorded;
         }
         // 28i R1.1 P107b: the order composed when the hire started, so the row carries the versions the auditor was handed and not those of the end
-        record.auditHireEnded(ran.hire.getProposal().plan().value(), ran.hire.getHired(), held.get(), ran.hire.getProposal().outcome().text());
+        org.jawata.mcp.learn.ProjectRecord.Answer written = record.auditHireEnded(ran.hire.getProposal().plan().value(), ran.hire.getHired(), held.get(),
+            ran.hire.getProposal().outcome().text());
+        recorded.put("ok", written.applied());
+        recorded.put("refused", written.applied() ? "" : written.reason());
+        return recorded;
     }
 
     private ToolResponse account(RanHire ran) {
@@ -1812,7 +1821,10 @@ public class HireTool extends NeutralTool {
         if ("spec-auditor".equals(ran.hire.getHired())) {
             data.put("verdict", verdictWord(org.jawata.mcp.learn.Audit.Verdict.readFrom(ran.hire.getProposal().outcome().text())));
         }
-        writeAuditOfTheHire(ran);
+        Map<String, Object> auditRecorded = writeAuditOfTheHire(ran);
+        if (!auditRecorded.isEmpty()) {
+            data.put("auditRecorded", auditRecorded);
+        }
         // C16's own clause: a brain that cannot be told which tools to attach is REPORTED here
         // rather than quietly left out of the count.
         data.put("toolAttachment", ran.dialect.toolAttachment().report());

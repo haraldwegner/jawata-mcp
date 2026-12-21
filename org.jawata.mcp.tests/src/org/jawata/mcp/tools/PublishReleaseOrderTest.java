@@ -292,9 +292,10 @@ class PublishReleaseOrderTest {
     }
 
     @Test
-    @DisplayName("28i 1.9 I4b: a release refused for an AI-author unpushed commit leaves the order OPEN")
-    void aRefusalBeforeTheTagLeavesTheOrderOpen() throws Exception {
+    @DisplayName("R-A7: an AI-author unpushed commit refused AGENT_ATTRIBUTION ends the release order and pushes nothing")
+    void anAttributionRefusalEndsTheOrderAndPushesNothing() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
+        String upstreamBefore = run(upstream, "rev-parse", "main");
         Files.writeString(repo.resolve("c.txt"), "three\n");
         run(repo, "add", "c.txt");
         run(repo, "commit", "-q", "-m", "by an agent\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
@@ -305,7 +306,47 @@ class PublishReleaseOrderTest {
         assertFalse(answer.isSuccess(), "a release was made over an AI-author commit");
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
         assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
+        assertEquals(ReleaseOrder.State.ENDED, record.releaseOrder().orElseThrow().state());
+        assertEquals(upstreamBefore, run(upstream, "rev-parse", "main"), "the upstream branch moved");
+    }
+
+    @Test
+    @DisplayName("R-A7: a release refused TAG_EXISTS after the order's own checks leaves the order OPEN and pushes nothing")
+    void aTagRefusalLeavesTheOrderOpen() throws Exception {
+        theChatHoldsAnOpenOrderForStage("");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        run(repo, "tag", "v1.0.1");
+        String upstreamBefore = run(upstream, "rev-parse", "main");
+
+        ToolResponse answer = release("v1.0.1");
+
+        assertFalse(answer.isSuccess(), "a release over an existing tag was accepted");
+        assertEquals("TAG_EXISTS", answer.getError().getCode());
+        assertEquals(upstreamBefore, run(upstream, "rev-parse", "main"), "the upstream branch moved");
         assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
+    }
+
+    /** A release call with the given release notes, publish off. */
+    private ToolResponse releaseWithNotes(String tag, String notes) {
+        ObjectNode arguments = JSON.createObjectNode().put("action", "release").put("folder", repo.toString())
+            .put("tag", tag).put("notes", notes).put("publish", false);
+        return CallerIdentity.supplied(chat).speaking(() -> publish.execute(arguments));
+    }
+
+    @Test
+    @DisplayName("R-A7: a release whose notes hold an AI credit line is refused AGENT_ATTRIBUTION and ends the release order")
+    void aCreditLineInTheNotesEndsTheOrder() throws Exception {
+        theChatHoldsAnOpenOrderForStage("");
+        assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
+        String upstreamBefore = run(upstream, "rev-parse", "main");
+
+        ToolResponse answer = releaseWithNotes("v1.0.1", "notes\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
+
+        assertFalse(answer.isSuccess(), "a release was made with an AI credit line in its notes");
+        assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
+        assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
+        assertEquals(upstreamBefore, run(upstream, "rev-parse", "main"), "the upstream branch moved");
+        assertEquals(ReleaseOrder.State.ENDED, record.releaseOrder().orElseThrow().state());
     }
 
     @Test

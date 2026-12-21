@@ -9,7 +9,7 @@ import org.jawata.mcp.step.PlanId;
 /**
  * How far one stage of the project record is, counted from the plans attached under it: the one place that says what "finished" means
  * (sprint 28i, 1.5 (b1)). The project page's bars and rows ({@link ProjectSnapshot}) and the run's question whether a stage still has work
- * ({@link ProjectRecord#resumable}) read it, so the two never count differently.
+ * ({@link ProjectRecord#whyTheRunStops}) read it, so the two never count differently.
  *
  * <p>A stage is finished when plans are attached under it and every check entered by them has passed; a stage with no plans yet is not
  * finished, so it has work.</p>

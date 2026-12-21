@@ -34,6 +34,7 @@ import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaModelException;
+import org.jawata.spi.lang.AmbiguousTypeName;
 import org.jawata.core.BufferStore;
 import org.jawata.core.IJdtService;
 import org.jawata.core.LoadedProject;
@@ -1065,6 +1066,36 @@ public class JdtServiceImpl implements IJdtService {
         // caller claim an absence over a lookup that never completed (the
         // "Type not found: org.junit.jupiter.api.Test" lie).
         JavaModelException failed = null;
+        // Row 28i-R11main-7: the type of the one project that declares it is preferred over the first project that merely resolves the name.
+        if (projectsByKey.size() > 1) {
+            List<String> holders = projectsHoldingType(typeName);
+            if (holders.size() >= 2) {
+                // Row 28i-R11main-7, Step 3: two or more projects declare the type and no key says which: refuse, naming each declaration.
+                List<AmbiguousTypeName.Candidate> candidates = new ArrayList<>();
+                for (String key : holders) {
+                    String file = "(not readable)";
+                    try {
+                        IType declared = lookupType(projectsByKey.get(key).javaProject(), typeName);
+                        IResource resource = declared == null ? null : declared.getResource();
+                        IPath location = resource == null ? null : resource.getLocation();
+                        if (location != null) file = location.toOSString();
+                    } catch (JavaModelException e) {
+                        // the file stays "(not readable)"
+                    }
+                    candidates.add(new AmbiguousTypeName.Candidate(key, file));
+                }
+                throw new AmbiguousTypeName(typeName, candidates);
+            }
+            LoadedProject holder = holders.size() == 1 ? projectsByKey.get(holders.get(0)) : null;
+            if (holder != null) {
+                try {
+                    IType type = lookupType(holder.javaProject(), typeName);
+                    if (type != null) return type;
+                } catch (JavaModelException e) {
+                    // fall through to the walk below
+                }
+            }
+        }
         // Default project first, then the rest of the workspace.
         if (javaProject != null) {
             try {

@@ -64,9 +64,9 @@ class ProjectRecordResumableTest {
         Run run = new Run();
 
         assertAll(
-            () -> assertFalse(empty.resumable(run), "a record with no stage"),
-            () -> assertFalse(record.resumable(run), "stages with work but no mark"),
-            () -> assertFalse(record.resumable(null), "a null run"));
+            () -> assertFalse(empty.whyTheRunStops(run).isEmpty(), "a record with no stage"),
+            () -> assertFalse(record.whyTheRunStops(run).isEmpty(), "stages with work but no mark"),
+            () -> assertFalse(record.whyTheRunStops(null).isEmpty(), "a null run"));
     }
 
     @Test
@@ -79,7 +79,7 @@ class ProjectRecordResumableTest {
         sprint.mark(Channel.HOST, "1");
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
 
-        assertFalse(record.resumable(null));
+        assertFalse(record.whyTheRunStops(null).isEmpty());
     }
 
     @Test
@@ -98,11 +98,11 @@ class ProjectRecordResumableTest {
         record.attach(planB, "28j", "B");
         Run run = new Run();
 
-        boolean both = record.resumable(run);
+        boolean both = record.whyTheRunStops(run).isEmpty();
         passSteps(record, planA, 2);
-        boolean afterA = record.resumable(run);
+        boolean afterA = record.whyTheRunStops(run).isEmpty();
         passSteps(record, planB, 2);
-        boolean afterB = record.resumable(run);
+        boolean afterB = record.whyTheRunStops(run).isEmpty();
 
         assertAll(
             () -> assertTrue(both, "both marked, both with work"),
@@ -120,9 +120,9 @@ class ProjectRecordResumableTest {
         record.attach(planOf(record, "work one", 2, 0), "28j", "1");
         Run run = new Run();
 
-        boolean beforeTheMark = record.resumable(run);
+        boolean beforeTheMark = record.whyTheRunStops(run).isEmpty();
         sprint.mark(Channel.HOST, "1");
-        boolean afterTheMark = record.resumable(run);
+        boolean afterTheMark = record.whyTheRunStops(run).isEmpty();
 
         assertAll(
             () -> assertFalse(beforeTheMark, "nothing marked"),
@@ -140,9 +140,9 @@ class ProjectRecordResumableTest {
         record.attach(planOf(record, "work A", 2, 1), "28j", "A");
         Run run = new Run();
 
-        boolean marked = record.resumable(run);
+        boolean marked = record.whyTheRunStops(run).isEmpty();
         sprint.unmark(Channel.HOST, "A");
-        boolean unmarked = record.resumable(run);
+        boolean unmarked = record.whyTheRunStops(run).isEmpty();
 
         assertAll(
             () -> assertTrue(marked, "A marked with work"),
@@ -162,9 +162,9 @@ class ProjectRecordResumableTest {
         record.attach(planOf(record, "work T", 2, 0), "28j", "T");
         Run run = new Run();
 
-        boolean beforeTheOrder = record.resumable(run);
+        boolean beforeTheOrder = record.whyTheRunStops(run).isEmpty();
         boolean ordered = record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
-        boolean afterTheOrder = record.resumable(run);
+        boolean afterTheOrder = record.whyTheRunStops(run).isEmpty();
 
         assertAll(
             () -> assertFalse(beforeTheOrder, "S finished, unmarked, its release not ordered: T lies after the barrier"),
@@ -187,13 +187,13 @@ class ProjectRecordResumableTest {
         record.attach(planOf(record, "work three", 2, 0), "28j", "3");
         Run run = new Run();
 
-        boolean beforeTheOrder = record.resumable(run);
+        boolean beforeTheOrder = record.whyTheRunStops(run).isEmpty();
         boolean ordered = record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
-        boolean pastTheRow = record.resumable(run);
+        boolean pastTheRow = record.whyTheRunStops(run).isEmpty();
         boolean ended = record.endReleaseOrder("a red gate");
-        boolean afterTheEnd = record.resumable(run);
+        boolean afterTheEnd = record.whyTheRunStops(run).isEmpty();
         boolean orderedAgain = record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, java.time.Instant.now()).applied();
-        boolean afterTheNewOrder = record.resumable(run);
+        boolean afterTheNewOrder = record.whyTheRunStops(run).isEmpty();
 
         assertAll(
             () -> assertFalse(beforeTheOrder, "stage 1 is finished and the release row of stage 2 has no order: stage 3 lies after the barrier"),
@@ -217,7 +217,7 @@ class ProjectRecordResumableTest {
         record.attach(planOf(record, "work S", 2, 1), "28j", "S");
         record.attach(planOf(record, "work T", 2, 0), "28j", "T");
 
-        assertTrue(record.resumable(new Run()));
+        assertTrue(record.whyTheRunStops(new Run()).isEmpty());
     }
 
     @Test
@@ -232,9 +232,9 @@ class ProjectRecordResumableTest {
         Run run = new Run();
 
         run.pause();
-        boolean paused = record.resumable(run);
+        boolean paused = record.whyTheRunStops(run).isEmpty();
         run.resume();
-        boolean resumed = record.resumable(run);
+        boolean resumed = record.whyTheRunStops(run).isEmpty();
 
         assertAll(
             () -> assertFalse(paused, "paused"),
@@ -250,6 +250,6 @@ class ProjectRecordResumableTest {
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "1");
 
-        assertTrue(record.resumable(new Run()));
+        assertTrue(record.whyTheRunStops(new Run()).isEmpty());
     }
 }

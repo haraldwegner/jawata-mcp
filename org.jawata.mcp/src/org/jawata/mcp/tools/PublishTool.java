@@ -17,7 +17,7 @@ import com.fasterxml.jackson.databind.JsonNode;
  * Publishing to the remote, which cannot be taken back (28i 1.9 I3): push, release, delete_ref and ci_rerun. These four were actions of the git
  * tool; they are the publish tool's now, so the person's order and word guard one tool. Which seat may call it is decided by the seat's tool list.
  * A release is made only on the person's release order, which the chat's project record holds (given by his typed release word or by the release view),
- * used once, with the tag the order names or any tag when it names none, and refused while an unpushed commit names an AI agent as author or co-author;
+ * used once, with the tag the order names or any tag when it names none, and refused while an unpushed commit names an AI agent as author, committer or co-author;
  * a force push only on his "/force-push", the deletion of a remote ref only on his "/delete &lt;name&gt;".
  */
 public final class PublishTool implements Tool {
@@ -98,7 +98,11 @@ public final class PublishTool implements Tool {
         ReleaseCandidate candidate = ReleaseCandidate.of(folder, tag, notes);
         Optional<ToolResponse> refused = candidate.refusal(orderOf, remote);
         if (refused.isPresent()) {
-            return refused.get();
+            ToolResponse answer = refused.get();
+            if (orderOf != null && !answer.isSuccess() && "AGENT_ATTRIBUTION".equals(answer.getError().getCode())) {
+                orderOf.endReleaseOrder("an attribution finding: " + answer.getError().getMessage());
+            }
+            return answer;
         }
         return candidate.publish(orderOf, remote, arguments.path("publish").asBoolean(true));
     }
@@ -187,7 +191,7 @@ public final class PublishTool implements Tool {
             release: only on the person's release order, which the chat's project record holds (given when he types the order or in the
             release view), used once, with the tag the order names or any tag when it names none; a typed word the host did not turn into an
             order gives nothing. Refused NO_GATE_RUN unless this order's gate (publish action=gate) ended green at that repository's own current HEAD commit,
-            in any order across the repositories of the order, which the order keeps across a restart. Refused while any unpushed commit names an AI agent as author or co-author. Pushes the branch to its
+            in any order across the repositories of the order, which the order keeps across a restart. Refused while any unpushed commit names an AI agent as author, committer or co-author. Pushes the branch to its
             upstream, makes the annotated tag and pushes it, and with publish (default true) publishes the GitHub release marked latest through gh.
             push: force=true force-pushes with lease only on his message "/force-push". An AI agent as author refuses push.
             ci_rerun: through gh, starts the failed jobs of the run again.

@@ -141,6 +141,89 @@ class AskAboutToolTest {
         asking.get(10, TimeUnit.SECONDS);
     }
 
+    /** The {@code toolCall} of one call with this id, title and raw input. */
+    private static JsonNode callTitled(String id, String title, ObjectNode rawInput) {
+        ObjectNode call = JSON.createObjectNode().put("toolCallId", id).put("title", title);
+        call.set("rawInput", rawInput);
+        return call;
+    }
+
+    /** Asks the installed asker about one call on a worker, answers the question with accept, and returns the question. */
+    private JsonNode askAboutCall(JsonNode call) throws Exception {
+        Future<Optional<Boolean>> asking = workers.submit(() -> theInstalledAsker().allows(call));
+        JsonNode question = theQuestionFor(call.path("toolCallId").asText());
+        respond(question, selected("accept"), Channel.HOST);
+        asking.get(10, TimeUnit.SECONDS);
+        return question;
+    }
+
+    /** Waits for the one {@code session/request_permission} that answers the call with this id, and returns it. */
+    private JsonNode theQuestionFor(String toolCallId) throws InterruptedException {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < until) {
+            for (JsonNode m : said) {
+                if ("session/request_permission".equals(m.path("method").asText())
+                        && toolCallId.equals(m.path("params").path("toolCall").path("toolCallId").asText())) {
+                    return m;
+                }
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("no question for " + toolCallId + ": " + said);
+    }
+
+    /** The target the marker of the question for one call without a command names. */
+    private String targetOf(String id, ObjectNode rawInput) throws Exception {
+        JsonNode question = askAboutCall(callTitled(id, "mcp__jawata__files", rawInput));
+        return question.path("params").path("_meta").path("jawata/toolRequest").path("target").asText();
+    }
+
+    @Test
+    @DisplayName("P4 (b): a shell call with no command is not put to the person as an empty 'Run the command:' card but under its tool name")
+    void aShellCallWithoutACommandNamesItsToolNotAnEmptyCommand() throws Exception {
+        JsonNode question = askAboutCall(callTitled("t2", "mcp__jawata__shell", JSON.createObjectNode()));
+
+        JsonNode call = question.path("params").path("toolCall");
+        assertTrue(!call.path("title").asText().startsWith("Run the command"), call.toString());
+        assertEquals("shell", call.path("title").asText(), call.toString());
+        JsonNode marker = question.path("params").path("_meta").path("jawata/toolRequest");
+        assertEquals("shell", marker.path("tool").asText(), question.toString());
+        assertEquals("", marker.path("command").asText(), question.toString());
+    }
+
+    @Test
+    @DisplayName("P4 (b): a call of another tool without a command is put with its tool name and its target, and the marker carries the target")
+    void aCallOfAnotherToolNamesItsToolAndItsTarget() throws Exception {
+        JsonNode question = askAboutCall(callTitled("t3", "mcp__jawata__files", JSON.createObjectNode().put("path", "/w/report.md")));
+
+        JsonNode call = question.path("params").path("toolCall");
+        assertTrue(call.path("title").asText().contains("files"), call.toString());
+        assertTrue(call.path("title").asText().contains("/w/report.md"), call.toString());
+        assertEquals(call.path("title").asText(), call.path("content").get(0).path("content").path("text").asText(), call.toString());
+        JsonNode marker = question.path("params").path("_meta").path("jawata/toolRequest");
+        assertEquals("files", marker.path("tool").asText(), question.toString());
+        assertEquals("", marker.path("command").asText(), question.toString());
+        assertEquals("/w/report.md", marker.path("target").asText(), question.toString());
+    }
+
+    @Test
+    @DisplayName("P4 (b): the target of a call without a command is its path, else its file_path, else its folder, else its pattern")
+    void theTargetIsTakenInTheOrderPathFilePathFolderPattern() throws Exception {
+        assertEquals("/w/b.md", targetOf("t4", JSON.createObjectNode().put("file_path", "/w/b.md").put("pattern", "x")));
+        assertEquals("/w/dir", targetOf("t5", JSON.createObjectNode().put("folder", "/w/dir").put("pattern", "x")));
+        assertEquals("needle", targetOf("t6", JSON.createObjectNode().put("pattern", "needle")));
+    }
+
+    @Test
+    @DisplayName("P4 (b): a shell call with a command keeps its shape, its title as before, and its marker carries no target")
+    void aShellCallWithACommandKeepsItsShape() throws Exception {
+        JsonNode question = askAboutCall(shellCall());
+
+        assertEquals("Run the command: " + COMMAND, question.path("params").path("toolCall").path("title").asText(), question.toString());
+        JsonNode marker = question.path("params").path("_meta").path("jawata/toolRequest");
+        assertTrue(!marker.has("target"), question.toString());
+    }
+
     @Test
     @DisplayName("FX-E4 (i): the person's accept makes the asker answer yes, reject makes it answer no")
     void theAnswerOfThePersonIsTheAnswerOfTheAsker() throws Exception {

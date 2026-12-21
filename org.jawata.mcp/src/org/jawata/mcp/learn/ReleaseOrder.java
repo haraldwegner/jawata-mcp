@@ -58,12 +58,24 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
     public record Refusal(String code, String text) {
     }
 
+    /**
+     * Whether the tag a release word or a release order named fits the tag a release asks for: one leading v is ignored on both, and a word or order
+     * that named no tag (null or empty) fits any tag.
+     */
+    static boolean namedTagFits(String named, String tag) {
+        return named == null || named.isEmpty() || withoutV(named).equals(withoutV(tag));
+    }
+
+    private static String withoutV(String tag) {
+        return tag.startsWith("v") ? tag.substring(1) : tag;
+    }
+
     /** Why this order does not serve a release or a gate for the tag; empty when it is open and its stage fits the tag. */
     Optional<String> notOpenFor(String tag) {
         if (state != State.OPEN) {
             return Optional.of(NEEDED + ", and the chat's order is " + state);
         }
-        if (!org.jawata.mcp.execution.PersonsWords.namedTagFits(releaseStage, tag)) {
+        if (!namedTagFits(releaseStage, tag)) {
             return Optional.of(NEEDED + " for this tag, and the chat's open order is for " + releaseStage);
         }
         return Optional.empty();

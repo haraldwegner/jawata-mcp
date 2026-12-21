@@ -169,19 +169,21 @@ public class ScopedJdtService implements IJdtService {
      */
     @Override
     public List<Path> getAllJavaFiles() {
-        List<Path> files = new ArrayList<>();
         IJavaProject jp = scope.javaProject();
-        if (jp == null) return files;
+        if (jp == null) return new ArrayList<>();
         try {
-            for (IPackageFragmentRoot root : jp.getPackageFragmentRoots()) {
-                if (root.getKind() == IPackageFragmentRoot.K_SOURCE) {
-                    collectJavaFilesIn(root, files);
+            return org.jawata.core.search.ClasspathRaceRetry.run(() -> {
+                List<Path> files = new ArrayList<>();
+                for (IPackageFragmentRoot root : jp.getPackageFragmentRoots()) {
+                    if (root.getKind() == IPackageFragmentRoot.K_SOURCE) {
+                        collectJavaFilesIn(root, files);
+                    }
                 }
-            }
+                return files;
+            });
         } catch (JavaModelException e) {
             throw new SourceListingException(jp.getElementName(), e);
         }
-        return files;
     }
 
     private static void collectJavaFilesIn(IPackageFragmentRoot root, List<Path> files) throws JavaModelException {

@@ -2,6 +2,13 @@ package org.jawata.mcp.models;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.jawata.spi.lang.AmbiguousTypeName;
+
 /**
  * Standard response wrapper for all tool operations.
  * Provides consistent structure with success/error status, data, and metadata.
@@ -365,9 +372,40 @@ public class ToolResponse {
             return error("OPERATION_CANCELLED", "The request was cancelled while it was being worked (" + e.getClass().getSimpleName()
                 + "), so it has no answer; this is not a bug in the tool.", "Ask again.");
         }
+        AmbiguousTypeName ambiguous = ambiguousTypeIn(e);
+        if (ambiguous != null) {
+            List<Map<String, Object>> candidates = new ArrayList<>();
+            for (AmbiguousTypeName.Candidate candidate : ambiguous.candidates()) {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("projectKey", candidate.projectKey());
+                entry.put("filePath", candidate.filePath());
+                candidates.add(entry);
+            }
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("typeName", ambiguous.typeName());
+            data.put("candidates", candidates);
+            return error(AmbiguousTypeName.CODE, ambiguous.getMessage(),
+                "Pass projectKey with the one you mean (project(action=list) has the keys), or filePath of a file inside it.").withData(data);
+        }
         return error(ErrorInfo.internalError(e.getClass().getSimpleName()
             + (e.getMessage() != null ? ": " + e.getMessage() : "")
             + (e.getStackTrace().length > 0 ? " at " + e.getStackTrace()[0] : "")));
+    }
+
+    /** The AmbiguousTypeName an exception is or carries in its cause chain (a wrapper hides it), or null; at most 20 links are followed. */
+    private static AmbiguousTypeName ambiguousTypeIn(Throwable e) {
+        Throwable current = e;
+        for (int link = 0; current != null && link < 20; link++) {
+            if (current instanceof AmbiguousTypeName ambiguous) {
+                return ambiguous;
+            }
+            Throwable cause = current.getCause();
+            if (cause == current) {
+                return null;
+            }
+            current = cause;
+        }
+        return null;
     }
 
     /**

@@ -1907,13 +1907,18 @@ public final class ProjectRecord {
         public Optional<String> lockOn(AuditStep step, String version) {
             synchronized (ProjectRecord.this) {
                 return auditState(step, version).map(state -> switch (step.gate()) {
-                    case RAW_SPEC -> "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; /override " + name + " spec";
+                    case RAW_SPEC -> "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; hire the spec-auditor with audit="
+                        + "{\"sprint\":\"" + name + "\",\"gate\":\"RAW_SPEC\"}, or /override " + name + " spec";
                     case SPEC_PLAN -> step.phase().isPresent()
                         ? "the plan of phase " + step.phase().get() + " of " + name + " cannot be approved: its spec → plan audit is " + state
-                            + "; /override " + name + " plan " + step.phase().get()
-                        : "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; /override " + name + " plan";
-                    case CHECKPOINT -> "checkpoint " + step.checkpoint() + " of " + name + " waits for its audit: " + state + "; /override " + name
-                        + " checkpoint " + step.checkpoint();
+                            + "; hire the spec-auditor with audit={\"sprint\":\"" + name + "\",\"gate\":\"SPEC_PLAN\",\"phase\":\"" + step.phase().get() + "\"}, or /override "
+                            + name + " plan " + step.phase().get()
+                        : "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit="
+                            + "{\"sprint\":\"" + name + "\",\"gate\":\"SPEC_PLAN\"}, or /override " + name + " plan";
+                    case CHECKPOINT -> "checkpoint " + step.checkpoint() + " of " + name + " waits for its audit: " + state + "; hire the spec-auditor with audit="
+                        + "{\"sprint\":\"" + name + "\",\"gate\":\"CHECKPOINT\",\"checkpoint\":\"" + step.checkpoint() + "\"}"
+                        + stages.stream().filter(stage -> step.checkpoint().equals(stage.checkpoint())).findFirst()
+                            .map(stage -> ", or /override " + name + " checkpoint " + stage.id).orElse("");
                 });
             }
         }
@@ -2133,6 +2138,7 @@ public final class ProjectRecord {
         if (ofThePhase) {
             arguments.put("phase", phase);
         }
+        arguments.put("contentSha256", version);
         recorded("approve_plan", arguments, from);
         publish("plan of " + (ofThePhase ? whose : "sprint " + sprint) + " approved");
         return new Answer(true, "");
@@ -3015,34 +3021,8 @@ public final class ProjectRecord {
     }
 
     /**
-     * Whether the run can go on, read now from the marks and the plans: true exactly when the run is not null and not paused, and some stage that
-     * is marked, lies at or before the barrier, and has work.
-     *
-     * <ul>
-     * <li>A stage <em>has work</em> when it is not finished; finished is what {@link StageProgress} says (plans are attached under it and every
-     * check they entered passed), so a stage with no plans yet has work.</li>
-     * <li>A stage is <em>let past</em> when a given order bound to its sprint and stage is used and was used before the run began.</li>
-     * <li>The <em>barrier</em> is the first stage, over all sprints in the record's order and each sprint's stages in stage order, that gets a
-     * release and is not let past. Stages up to and including it may count; stages after it do not. With no such stage there is no barrier.</li>
-     * </ul>
-     *
-     * Marks are read at each call, so a stage marked during the run joins it and a stage unmarked ends its part in it.
-     *
-     * <p>
-     * Since 28i R1.1 E9 this is the projection {@code whyTheRunStops(run).isEmpty()}: a release stage is a barrier unless a used order lets the
-     * run past ({@link ReleaseOrder#letsTheRunPast}), so an open order no longer lifts it. Kept for AcpServerRunPauseTest (2d's) until that
-     * test moves to {@link #whyTheRunStops}.
-     *
-     * @param run the run asking; null or paused is never resumable
-     * @return whether the run goes on, that is whether {@link #whyTheRunStops} has no reason
-     */
-    public synchronized boolean resumable(Run run) {
-        return whyTheRunStops(run).isEmpty();
-    }
-
-    /**
      * Why the run does not go on, in the person's words, or empty when it does. The run stops, in this order of asking: when it is missing
-     * ("no run is started") or paused ("the run is paused"); then, walking the sprints in the record's order and each sprint's stages in stage
+     * ("no run is started") or paused ("the run is paused"); then, walking the sprints in the record's order (only the OPEN and IMPORTED ones) and each sprint's stages in stage
      * order, at the first stage that is marked and has work, where the sprint's own wait for his sign-off or approval answers
      * ({@link Sprint#waitsForHim}), then an open showstopper of the stage's checkpoint, of the spec or of a plan ("waits for your decision",
      * {@link Sprint#showstopperAt}), then the sprint's spec or plan that is in its audit ({@link Sprint#inAudit}), then the stage's missing plan
@@ -3063,6 +3043,9 @@ public final class ProjectRecord {
             return Optional.of("the run is paused");
         }
         for (Sprint sprint : sprints()) {
+            if (sprint.standing != Sprint.Standing.OPEN && sprint.standing != Sprint.Standing.IMPORTED) {
+                continue;
+            }
             for (Stage stage : sprint.stages()) {
                 boolean hasWork = !stageClosed(sprint.name(), stage.id());
                 if (stage.toDo().marked() && hasWork) {
@@ -3095,7 +3078,7 @@ public final class ProjectRecord {
 
     /**
      * Whether the release of a stage is ordered: a given order bound to that sprint and stage is open or used. An ended order does not release
-     * the stage, and an unbound order releases none. The one place that says what "released" means; the barrier of {@link #resumable} and the
+     * the stage, and an unbound order releases none. The one place that says what "released" means; the barrier of {@link #barrierStage} and the
      * release rows of {@link ProjectSnapshot} both read it.
      *
      * @param sprint the name of the sprint
@@ -3108,11 +3091,14 @@ public final class ProjectRecord {
     }
 
     /**
-     * The barrier stage of the record: the first stage that gets a release and is not released, over the sprints in the record's order and each
-     * sprint's stages in stage order; empty when every release stage is released.
+     * The barrier stage of the record: the first stage that gets a release and is not released, over the sprints in the record's order (only the OPEN and
+     * IMPORTED ones are walked) and each sprint's stages in stage order; empty when every release stage is released.
      */
     Optional<Attachment> barrierStage() {
         for (Sprint sprint : sprints.values()) {
+            if (sprint.standing != Sprint.Standing.OPEN && sprint.standing != Sprint.Standing.IMPORTED) {
+                continue;
+            }
             for (Stage stage : sprint.stages) {
                 if (stage.getsRelease() && !released(sprint.name, stage.id)) {
                     return Optional.of(new Attachment(sprint.name, stage.id));

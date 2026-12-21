@@ -1,6 +1,9 @@
 package org.jawata.mcp.tools;
 
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -110,7 +113,7 @@ public abstract class WorkspaceTool<W extends LoadedWorkspace> extends NeutralTo
         if (workspace == null) {
             // Only reachable for a tool that DECLARED it needs no project: it runs, with a null workspace it never reads. Sprint 28b:
             // this used to answer PROJECT_NOT_LOADED anyway, which silently undid the override for debug, profile and field.
-            return executeWithWorkspace(null, arguments);
+            return runGuarded(null, arguments);
         }
 
         if (projectKey != null) {
@@ -120,9 +123,79 @@ public abstract class WorkspaceTool<W extends LoadedWorkspace> extends NeutralTo
                 return ToolResponse.invalidParameter("projectKey",
                     "Unknown projectKey '" + projectKey + "'. Use project(action=list) to see available keys.");
             }
-            return executeWithWorkspace(narrowedTo(workspace, projectKey), arguments);
+            return runGuarded(narrowedTo(workspace, projectKey), arguments);
         }
 
-        return executeWithWorkspace(workspace, arguments);
+        // Row 28i-R11main-7: the file a call names breaks the tie between projects that declare the type it names.
+        return runGuarded(narrowedByFile(workspace, arguments), arguments);
+    }
+
+    /** The workspace narrowed to the project of the file the call names, when that file's project is one of two or more holders of the type. */
+    private W narrowedByFile(W workspace, JsonNode arguments) {
+        if (workspace.projects().size() <= 1) {
+            return workspace;
+        }
+        String filePath = textOf(arguments, "filePath");
+        if (filePath == null) {
+            return workspace;
+        }
+        String typeName = typeNamed(workspace, arguments);
+        if (typeName == null) {
+            return workspace;
+        }
+        List<String> holders = workspace.projectsHoldingType(typeName);
+        if (holders.size() < 2) {
+            return workspace;
+        }
+        Path file;
+        try {
+            file = Path.of(filePath);
+        } catch (InvalidPathException e) {
+            return workspace;
+        }
+        String fileKey = workspace.projectHoldingFile(file).map(project -> project.key()).orElse(null);
+        if (fileKey == null || !holders.contains(fileKey)) {
+            return workspace;
+        }
+        return narrowedTo(workspace, fileKey);
+    }
+
+    /** The type a call names: its typeName, else the type part of its symbol as FqnResolver reads it; null when it names none. */
+    private static String typeNamed(LoadedWorkspace workspace, JsonNode arguments) {
+        String typeName = textOf(arguments, "typeName");
+        if (typeName != null) {
+            return typeName;
+        }
+        String symbol = textOf(arguments, "symbol");
+        if (symbol == null) {
+            return null;
+        }
+        int hash = symbol.indexOf('#');
+        if (hash >= 0) {
+            return symbol.substring(0, hash);
+        }
+        if (!workspace.projectsHoldingType(symbol).isEmpty()) {
+            return symbol;
+        }
+        int dot = symbol.lastIndexOf('.');
+        return dot > 0 ? symbol.substring(0, dot) : symbol;
+    }
+
+    /** The text of a top-level argument, or null when it is absent, not text, or blank. */
+    private static String textOf(JsonNode arguments, String field) {
+        JsonNode node = arguments == null ? null : arguments.get(field);
+        if (node == null || !node.isTextual() || node.asText().isBlank()) {
+            return null;
+        }
+        return node.asText();
+    }
+
+    // Row 28i-R11main-7: a refusal naming two declaring projects is an answer (AMBIGUOUS_TYPE), never a thrown exception.
+    private ToolResponse runGuarded(W workspace, JsonNode arguments) {
+        try {
+            return executeWithWorkspace(workspace, arguments);
+        } catch (org.jawata.spi.lang.AmbiguousTypeName e) {
+            return ToolResponse.internalError(e);
+        }
     }
 }

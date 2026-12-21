@@ -30,6 +30,12 @@ public final class PersonsWords {
     /** The person's go on, the whole message and nothing else in it: shaped like {@link #RELEASE}, with the two words in place of the release order. */
     private static final Pattern GO_ON = Pattern.compile("^\\s*go\\s+on\\s*[.!]?\\s*$", Pattern.DOTALL);
 
+    /**
+     * His typed override, the whole trimmed message and case-sensitive: /override, a sprint, then spec, plan, plan with a phase, or checkpoint with
+     * its stage. Groups: 1 sprint, 2 spec, 3 plan, 4 the phase of plan, 5 checkpoint, 6 the stage of checkpoint.
+     */
+    private static final Pattern OVERRIDE = Pattern.compile("/override\\s+(\\S+)\\s+(?:(spec)|(plan)(?:\\s+(\\S+))?|(checkpoint)\\s+(\\S+))");
+
     private PersonsWords() {
     }
 
@@ -50,14 +56,6 @@ public final class PersonsWords {
         return isWholeWord(RELEASE, typed);
     }
 
-    /**
-     * Whether the tag a release word or a release order named fits the tag a release asks for: one leading v is ignored on both, and a word or order
-     * that named no tag (null or empty) fits any tag.
-     */
-    public static boolean namedTagFits(String named, String tag) {
-        return named == null || named.isEmpty() || withoutV(named).equals(withoutV(tag));
-    }
-
     /** Whether the person's last message to the principal presenting this key, stripped, is exactly this text. */
     public static boolean gaveTheOrder(String caller, String exactText) {
         return lastSaid(caller).map(text -> text.strip().equals(exactText)).orElse(false);
@@ -68,16 +66,37 @@ public final class PersonsWords {
         return tag.find() ? Optional.of(tag.group(1)) : Optional.empty();
     }
 
-    private static String withoutV(String tag) {
-        return tag.startsWith("v") ? tag.substring(1) : tag;
-    }
-
     /**
      * Whether the person's whole message is the two words "go on" (28i D3): matched the way the release word is, by {@link #isWholeWord}, in
      * any case, with whitespace around it and at most one "." or "!" after it. A message that only contains "go on" is not the word.
      */
     public static boolean saidGoOn(String message) {
         return isWholeWord(GO_ON, message);
+    }
+
+    /** What his typed /override names: the sprint, the step (spec, plan or checkpoint) and, for a checkpoint, the stage ("" for the other two). */
+    public record OverrideWord(String sprint, String step, String stage, String phase) {
+        public OverrideWord(String sprint, String step, String stage) {
+            this(sprint, step, stage, "");
+        }
+    }
+
+    /** The override his typed message is, or nothing: the whole message is "/override" then a sprint then spec, plan, or checkpoint with a stage. */
+    public static Optional<OverrideWord> overrideIn(String typed) {
+        if (typed == null) {
+            return Optional.empty();
+        }
+        var form = OVERRIDE.matcher(typed.strip());
+        if (!form.matches()) {
+            return Optional.empty();
+        }
+        if (form.group(2) != null) {
+            return Optional.of(new OverrideWord(form.group(1), "spec", "", ""));
+        }
+        if (form.group(3) != null) {
+            return Optional.of(new OverrideWord(form.group(1), "plan", "", form.group(4) == null ? "" : form.group(4)));
+        }
+        return Optional.of(new OverrideWord(form.group(1), "checkpoint", form.group(6), ""));
     }
 
     /** The one rule both words are matched by: the pattern, which anchors the whole message, is run on the lower-cased text; null never matches. */

@@ -477,7 +477,20 @@ class ReleaseCandidateTest {
 
         assertFalse(answer.isSuccess(), "a release with an agent co-author was accepted");
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
-        assertTrue(answer.getError().getMessage().contains("unpushed commits name an AI agent as author or co-author"), answer.getError().getMessage());
+        assertTrue(answer.getError().getMessage().contains("unpushed commits name an AI agent as author, committer or co-author"), answer.getError().getMessage());
+    }
+
+    @Test
+    @DisplayName("R-A6: the release refusal for an unpushed commit whose committer is an agent names the committer: author, committer or co-author")
+    void theReleaseRefusalForAnAgentNamedCommitterNamesTheCommitter() throws Exception {
+        anOrderForAStageNaming(List.of());
+        git(repo, "-c", "user.name=Claude", "-c", "user.email=noreply@anthropic.com", "commit", "-q", "--allow-empty", "--author=Dev <dev@example.org>", "-m", "agent committed");
+
+        ToolResponse answer = releaseWith(publish, repo, "v1.0.25", false);
+
+        assertFalse(answer.isSuccess(), "a release with an agent committer was accepted");
+        assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
+        assertTrue(answer.getError().getMessage().contains("unpushed commits name an AI agent as author, committer or co-author"), answer.getError().getMessage());
     }
 
     @Test

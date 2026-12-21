@@ -113,7 +113,7 @@ public final class FqnResolver {
         int hashIdx = fqn.indexOf('#');
         if (hashIdx < 0) {
             // Type-only form (e.g. "com.foo.Bar").
-            Optional<IType> typeOnly = resolveType(fqn, projects);
+            Optional<IType> typeOnly = resolveType(fqn, service, scope, projects);
             if (typeOnly.isPresent()) {
                 return List.of(typeOnly.get());
             }
@@ -124,7 +124,7 @@ public final class FqnResolver {
             // preceding segments.
             int lastDot = fqn.lastIndexOf('.');
             if (lastDot > 0) {
-                Optional<IType> outer = resolveType(fqn.substring(0, lastDot), projects);
+                Optional<IType> outer = resolveType(fqn.substring(0, lastDot), service, scope, projects);
                 if (outer.isPresent()) {
                     // The dot form is ambiguous for exactly the same reason (mcp#46):
                     // "com.foo.Bar.method" names every overload of `method`.
@@ -137,7 +137,7 @@ public final class FqnResolver {
         String typeFqn = fqn.substring(0, hashIdx);
         String memberPart = fqn.substring(hashIdx + 1);
 
-        Optional<IType> typeOpt = resolveType(typeFqn, projects);
+        Optional<IType> typeOpt = resolveType(typeFqn, service, scope, projects);
         if (typeOpt.isEmpty()) return List.of();
         IType type = typeOpt.get();
 
@@ -230,41 +230,47 @@ public final class FqnResolver {
             service.getProject(projectKey).ifPresent(lp -> projects.add(lp.javaProject()));
             return projects;
         }
-        for (LoadedProject lp : service.allProjects()) {
-            projects.add(lp.javaProject());
+        for (var info : service.projects()) {
+            service.getProject(info.key()).ifPresent(lp -> projects.add(lp.javaProject()));
         }
         return projects;
     }
 
     /**
-     * Of the types several projects hold under one name, the one with source (28h Stage 27, finding 28h-C27-16): a project whose classpath carries
-     * a jar of the same type (the Eclipse bundle ships the engine's own jar) answers the jar's disassembled stub first when projects are asked in
-     * order, and a stub has no bodies and cannot be a refactoring target. Binary only when no project has the source.
+     * The type a name denotes. A workspace scope asks the view once: the view answers the one project that declares the name, or refuses it
+     * (AMBIGUOUS_TYPE) when two loaded projects declare it, so no project is chosen by hash order here. A found source type wins; otherwise
+     * a source type that does not own its file is looked for; otherwise the binary type the view found. A project scope asks its one project.
      */
-    static Optional<IType> preferringSource(List<IType> found) {
-        return org.jawata.mcp.tools.shared.LibrarySource.sourceFirst(found, type -> !type.isBinary()).stream().findFirst();
-    }
-
-    static Optional<IType> resolveType(String typeFqn, List<IJavaProject> projects) {
-        List<IType> found = new ArrayList<>();
+    private static Optional<IType> resolveType(String typeFqn, IJdtService service, Scope scope, List<IJavaProject> projects) {
+        if (scope == Scope.WORKSPACE) {
+            IType found = service.findType(typeFqn);
+            if (found != null && found.exists() && !found.isBinary()) {
+                return Optional.of(found);
+            }
+            Optional<IType> secondary = secondaryType(typeFqn, projects);
+            if (secondary.isPresent()) {
+                return secondary;
+            }
+            return found != null && found.exists() ? Optional.of(found) : Optional.empty();
+        }
+        IType found = null;
         for (IJavaProject jp : projects) {
             try {
                 IType t = jp.findType(typeFqn);
                 if (t != null && t.exists()) {
-                    found.add(t);
+                    found = t;
                 }
             } catch (Exception e) {
                 log.debug("findType('{}') in project '{}' failed: {}",
                     typeFqn, jp.getElementName(), e.getMessage());
             }
         }
-        Optional<IType> chosen = preferringSource(found);
-        if (chosen.isPresent() && !chosen.get().isBinary()) {
-            return chosen;
+        if (found != null && !found.isBinary()) {
+            return Optional.of(found);
         }
         // a source type that does not own its file is looked for before a stub of the jar is accepted
         Optional<IType> secondary = secondaryType(typeFqn, projects);
-        return secondary.isPresent() ? secondary : chosen;
+        return secondary.isPresent() ? secondary : Optional.ofNullable(found);
     }
 
     /**

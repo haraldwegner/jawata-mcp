@@ -130,17 +130,20 @@ public final class ServerChecks {
 
     /**
      * AFTER a call the brain made itself: when it was the gate of the step its hire is working, that answer moves the plan (28h z128). A
-     * failure to judge it leaves the plan where it was; the engine still runs the gate itself.
+     * failure to judge it leaves the plan where it was; the engine still runs the gate itself. {@code answersForEndedHire} says whether a
+     * caller (its id) answers for the plan of a hire that has ended (the plan's owner): the one thing package learn must not look up itself,
+     * as package execution holds the hires.
      */
     public void ownCall(CallerIdentity caller, String name, JsonNode arguments,
-            java.util.function.Function<GatedStep, org.jawata.mcp.step.GateOutcome> judge) {
+            java.util.function.Function<GatedStep, org.jawata.mcp.step.GateOutcome> judge,
+            java.util.function.BiPredicate<String, String> answersForEndedHire) {
         if (plans == null || caller == null) {
             return;
         }
         try {
             // 28hb-122: the plan of a hire that has ended is moved by the chat that hire traces back to, as the chat is the one it lists to
             plans.offerOwnCall(caller.id(), name, arguments, judge,
-                owner -> org.jawata.mcp.execution.HireRegistry.shared().answersForEndedHire(caller.id(), owner));
+                owner -> answersForEndedHire.test(caller.id(), owner));
         } catch (RuntimeException e) {
             log.warn("the call of {} could not be read as its step's gate", name, e);
         }

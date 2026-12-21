@@ -85,7 +85,7 @@ FAILED=0
 PASSED=0
 
 # JAWATA_E2E_ONLY=<check name> runs that one check and nothing else. The name is validated here, before anything starts.
-KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused workspace-json-add-listed stage2-retry-push-front-door stage2-awaits-signature-front-door b2-plans-folder-front-door b2-start-sprint-front-door b2-order-front-door b2-record-outside-change-front-door b2-phases-front-door b2-box-marks-stages-front-door b2-phase-plan-approval-front-door b2-order-done-hands-on-front-door"
+KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused workspace-json-add-listed stage2-retry-push-front-door stage2-awaits-signature-front-door b2-plans-folder-front-door b2-start-sprint-front-door b2-order-front-door b2-record-outside-change-front-door b2-phases-front-door b2-box-marks-stages-front-door b2-phase-plan-approval-front-door b2-order-done-hands-on-front-door stage1-no-resumption-without-a-mark stage3-d17-spec-signoff-refused stage3-d17-plan-approval-refused stage3-d17-stage-close-refused stage3-d17-release-order-refused stage3-d18-override-lets-the-spec-through stage3-d19-audit-row-in-the-snapshot stage3-d21-mark-moves-on-the-engines-answer stage3-d22-single-refuses-a-project-manager-hire stage3-d23-mode-held-into-a-new-chat stage2-d10-finding-added-pushed stage2-d10-stage-closed-pushed stage2-d10-sprint-imported-or-closed-pushed stage2-d10-chooser-plans-folder stage2-d11-import-enters-the-sprint stage2-d13b-start-up-document-cut stage2-d14-waiting-for-you-with-a-sign-off stage2-d15-ask-twice stage2-d16-phases-move stage2-d17-verdict-only-from-an-auditor-hire stage2-d17-auditor-hire-end-writes-the-row anchorless-lane"
 if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
     case " $KNOWN_CHECKS " in
         *" $JAWATA_E2E_ONLY "*) ;;
@@ -103,7 +103,7 @@ java --add-modules jdk.incubator.vector -version >/dev/null 2>&1 \
 start_resident() {   # start_resident [extra JVM args...]
     LOG="$WS/resident-$((PASSED + FAILED)).log"
     # shellcheck disable=SC2086
-    java $VECTOR "$@" -Djawata.experience.shared.dir="$STORE" ${SEATS_BRAINS_FILE:+-Djawata.seats.brains.file="$SEATS_BRAINS_FILE"} \
+    env -u JAWATA_DOOR_PROGRAM -u JAWATA_DOOR_ROUTES java $VECTOR "$@" -Djawata.experience.shared.dir="$STORE" ${SEATS_BRAINS_FILE:+-Djawata.seats.brains.file="$SEATS_BRAINS_FILE"} \
          -jar "$JAR" -data "$WS/ws" -port "$PORT" -token "$TOKEN" > "$LOG" 2>&1 &
     RESIDENT_PID=$!
     for _ in $(seq 1 120); do
@@ -847,10 +847,46 @@ export JAWATA_AGENT_HIRE_BRAINS="{\"cursor\":{\"command\":[\"$(command -v java)\
 printf '%s' 'e2e-ground-code=claude-code/Haiku 5.5;e2e-ground-read=claude-code/Haiku 5.5;e2e-allow=cursor/standin;e2e-scheduled=script/script;e2e-adhoc=script/script;worker=claude-code/Haiku 5.5' > "$WS/seats-brains"
 export SEATS_BRAINS_FILE="$WS/seats-brains"
 
+lane_free_port() {
+    python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
+}
+
+check_anchorless_lane() {
+LANE_PORT="${JAWATA_LANE_PROBE_PORT:-$(lane_free_port)}"
+LANE_PROBE="$(cd "$(dirname "$0")" && pwd)/anchorless-frontdoor-probe.sh"
+LANE_TRANSCRIPT="$DIST/anchorless-frontdoor-transcript.txt"
+if [ -x "$LANE_PROBE" ]; then
+    if JAWATA_PROBE_PORT="$LANE_PORT" \
+       PROBE_TRANSCRIPT="$LANE_TRANSCRIPT" "$LANE_PROBE" "$DIST" > "$WS/lane-probe.log" 2>&1; then
+        pass "anchorless-lane the nominate-decide contract answers all 12 frozen questions ($(grep -c '  ok' "$WS/lane-probe.log") claims; $(grep -c '=== REQUEST' "$LANE_TRANSCRIPT" 2>/dev/null || echo 0) front-door requests captured at $LANE_TRANSCRIPT)"
+    else
+        fail "anchorless-lane the anchorless contract failed over the front door:"
+        sed 's/^/        /' "$WS/lane-probe.log" >&2
+        if grep -q '401' "$WS/lane-probe.log"; then
+            echo "anchorless-lane port $LANE_PORT is held by:" >&2
+            ss -ltnp "sport = :$LANE_PORT" >&2
+        fi
+    fi
+else
+    fail "anchorless-lane the probe is missing or not executable at $LANE_PROBE"
+fi
+}
+
 # JAWATA_E2E_ONLY (validated above): one resident, that one check, its ok/FAIL line, and the exit code of that check alone.
 if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
     start_resident
-    "check_$(printf '%s' "$JAWATA_E2E_ONLY" | tr - _)"
+    if [ "$JAWATA_E2E_ONLY" = "stage1-no-resumption-without-a-mark" ]; then
+        # this check is a block of the sequence below, not a function: the text between its two marker lines is run here, in this shell
+        eval "$(sed -n '/^# --- stage1-no-resumption-without-a-mark (T4b/,/^# --- end of stage1-no-resumption-without-a-mark/p' "$0")"
+    elif [[ "$JAWATA_E2E_ONLY" == stage3-* || "$JAWATA_E2E_ONLY" == stage2-* ]]; then
+        # the stage3 checks (F5a) and the stage2 checks (R2-1a) are blocks too: the helpers they share are the blocks between the two stage3-shared markers and the two
+        # stage2-shared markers, then the check's own block
+        eval "$(sed -n '/^# --- stage3-shared (F5a) ---/,/^# --- end of stage3-shared ---/p' "$0")"
+        eval "$(sed -n '/^# --- stage2-shared (R2-1a) ---/,/^# --- end of stage2-shared ---/p' "$0")"
+        eval "$(sed -n "/^# --- $JAWATA_E2E_ONLY (\(F5[ab]\|R2-1[abc]\)) ---/,/^# --- end of $JAWATA_E2E_ONLY ---/p" "$0")"
+    else
+        "check_$(printf '%s' "$JAWATA_E2E_ONLY" | tr - _)"
+    fi
     stop_resident
     printf '%s checks ok, %s failed (only %s)\n' "$PASSED" "$FAILED" "$JAWATA_E2E_ONLY"
     [ "$FAILED" -eq 0 ] && [ "$PASSED" -gt 0 ] && exit 0
@@ -1268,9 +1304,47 @@ entered = set()
 def note(text):
     with open(answers, "a") as f:
         f.write(text + "\n")
+def enter_over_stdio(name, stage):
+    import os, subprocess
+    env = dict(os.environ)
+    for pair in mcp.get("env", []):
+        env[pair.get("name")] = pair.get("value")
+    proc = subprocess.Popen([mcp["command"]] + list(mcp.get("args", [])), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=True)
+    def send(message):
+        proc.stdin.write(json.dumps(message) + "\n")
+        proc.stdin.flush()
+    def answer(req_id):
+        while True:
+            line = proc.stdout.readline()
+            if not line:
+                code = proc.wait(timeout=5)
+                err = (proc.stderr.read() or "")[:150]
+                raise RuntimeError("the program ended before its answer (exit %s; stderr: %s; program: %s)" % (code, err, os.path.basename(mcp["command"])))
+            if json.loads(line).get("id") == req_id:
+                return line.rstrip("\n")
+    try:
+        send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e-brain", "version": "0"}}})
+        answer(1)
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        send({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "plan_steps", "arguments": {
+            "action": "enter", "name": name, "stage": stage,
+            "steps": [{"title": "the one open step", "check": {"tool": "compile_workspace", "arguments": {}}}]}}})
+        note("entered " + name + ": " + answer(2)[:600])
+    except Exception as e:
+        note("enter-failed " + name + ": " + str(e)[:300])
+    finally:
+        try:
+            proc.stdin.close()
+            proc.terminate()
+            proc.wait(timeout=10)
+        except Exception:
+            pass
 def enter_plan(name, stage):
     if mcp is None:
         note("no-mcp-server " + name)
+        return
+    if not mcp.get("url", "") and mcp.get("command"):
+        enter_over_stdio(name, stage)
         return
     url = mcp.get("url", "")
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
@@ -1412,6 +1486,780 @@ fi
 stop_resident
 export JAWATA_AGENT_BRAIN="$L3_OLD_BRAIN"
 start_resident "-Djawata.plans.folder=$WS/plans"
+# --- end of stage1-no-resumption-without-a-mark ---
+
+# --- stage3-shared (F5a) ---
+# What the five stage3 checks (D17's four refusals, D18's override) share. Each check is its own block and starts its own resident on a plans folder
+# of its own ($WS/plans-<check>) with an echoing stand-in brain, so that the chat's text can be read; the person's side is one ACP client
+# (the front door his view uses: the project commands, the snapshot, the prompt) that runs a list of operations and prints every answer as JSON.
+s3_setup() {
+cat > "$WS/s3-host.py" <<'PY'
+import json, subprocess, sys
+jar, port, token, opsfile = sys.argv[1:5]
+ops = json.load(open(opsfile))
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+chunks = []
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i:
+            return m
+        u = m.get("params", {}).get("update", {}) if m.get("method") == "session/update" else {}
+        if u.get("sessionUpdate") == "agent_message_chunk":
+            chunks.append(u.get("content", {}).get("text", ""))
+    return {"error": "the client ended before it answered"}
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+chat = None
+out = []
+n = 0
+for op in ops:
+    n += 1
+    del chunks[:]
+    if op["op"] == "command":
+        send({"jsonrpc": "2.0", "id": n, "method": "_jawata/project/command", "params": {"name": op["name"], "arguments": op.get("arguments", {})}})
+    elif op["op"] == "snapshot":
+        send({"jsonrpc": "2.0", "id": n, "method": "_jawata/project/snapshot", "params": {}})
+    elif op["op"] == "newchat":
+        # F5b: the host opens one more chat (session/new) and goes on in it; the answer is the engine's own, with the options the new chat has
+        send({"jsonrpc": "2.0", "id": n, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}})
+    elif op["op"] == "setmode":
+        # F5b: the host sets the chat's mode through the config option (session/set_config_option); the answer or the refusal is the engine's own
+        if chat is None:
+            send({"jsonrpc": "2.0", "id": 900, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}})
+            chat = until(900)["result"]["sessionId"]
+        send({"jsonrpc": "2.0", "id": n, "method": "session/set_config_option", "params": {"sessionId": chat, "configId": "mode", "value": op["value"]}})
+    elif op["op"] == "mcp":
+        # F5b: a tool call over the MCP door under the session id the main brain presents (the stand-in brain wrote what it was given at session/new
+        # to s3-brain-new.json next to the ops file), so the engine judges it as a call of main's, in the mode the chat is in now
+        import os, urllib.request
+        key = op.get("as", "")
+        if key == "brain":
+            key = ""
+            for server in json.load(open(os.path.join(os.path.dirname(opsfile), "s3-brain-new.json"))).get("mcpServers", []):
+                for header in server.get("headers", []):
+                    if header.get("name") == "Mcp-Session-Id":
+                        key = header.get("value")
+        request = urllib.request.Request("http://127.0.0.1:%s/mcp" % port, method="POST",
+            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": op["tool"], "arguments": op.get("arguments", {})}}).encode(),
+            headers={"Authorization": "Bearer " + token, "Mcp-Session-Id": key, "Content-Type": "application/json"})
+        out.append({"result": json.loads(urllib.request.urlopen(request, timeout=90).read().decode()), "error": None, "text": "", "key": key})
+        continue
+    else:
+        if chat is None:
+            send({"jsonrpc": "2.0", "id": 900, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}})
+            chat = until(900)["result"]["sessionId"]
+        send({"jsonrpc": "2.0", "id": n, "method": "session/prompt", "params": {"sessionId": chat, "prompt": [{"type": "text", "text": op["text"]}]}})
+    m = until(n)
+    result = m.get("result")
+    if op["op"] == "newchat" and isinstance(result, dict) and result.get("sessionId"):
+        chat = result["sessionId"]
+    if op["op"] == "snapshot" and isinstance(result, dict) and "sprints" not in result and "snapshot" in result:
+        result = result["snapshot"]
+    out.append({"result": result, "error": m.get("error"), "text": "".join(chunks)})
+p.stdin.close()
+print(json.dumps(out))
+PY
+cat > "$WS/s3-echo-brain.py" <<'PY'
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    i, method = m.get("id"), m.get("method")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": i, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": False, "mcpCapabilities": {"http": True}}}}), flush=True)
+    elif method == "session/new":
+        # F5b: what the engine gave this brain at session/new (its tool server and the session id it presents) is kept for the checks that call as main
+        open(__file__.replace("s3-echo-brain.py", "s3-brain-new.json"), "w").write(json.dumps(m.get("params", {})))
+        print(json.dumps({"jsonrpc": "2.0", "id": i, "result": {"sessionId": "e2e-s3-echo"}}), flush=True)
+    elif method == "session/prompt":
+        text = "".join(b.get("text", "") for b in m.get("params", {}).get("prompt", []) if isinstance(b, dict))
+        print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "e2e-s3-echo",
+              "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ECHO " + text}}}}), flush=True)
+        print(json.dumps({"jsonrpc": "2.0", "id": i, "result": {"stopReason": "end_turn"}}), flush=True)
+PY
+}
+
+s3_begin() {   # s3_begin <check name>: a resident on a plans folder of its own, with the echoing brain
+    S3_PLANS="$WS/plans-$1"
+    s3_setup
+    stop_resident
+    mkdir -p "$S3_PLANS" "$WS/plans"
+    S3_OLD_BRAIN="${JAWATA_AGENT_BRAIN:-}"
+    export JAWATA_AGENT_BRAIN="{\"command\":[\"python3\",\"$WS/s3-echo-brain.py\"],\"env\":{}}"
+    start_resident "-Djawata.plans.folder=$S3_PLANS"
+}
+
+s3_end() {   # puts the harness back as the sequence after the check expects it
+    stop_resident
+    if [ -n "$S3_OLD_BRAIN" ]; then export JAWATA_AGENT_BRAIN="$S3_OLD_BRAIN"; else unset JAWATA_AGENT_BRAIN; fi
+    start_resident "-Djawata.plans.folder=$WS/plans"
+}
+
+s3_run() {   # s3_run <out file> <ops json>: the person's client runs the operations in order and every answer goes to the file as a JSON list
+    printf '%s' "$2" > "$WS/s3-ops.json"
+    timeout 200 python3 -I "$WS/s3-host.py" "$JAR" "$PORT" "$TOKEN" "$WS/s3-ops.json" > "$1" 2>&1
+}
+
+s3_py() {   # s3_py <out file> <python expression over R, the list of answers, and A, the arguments after it>: prints what the expression says
+    PYTHONIOENCODING=utf-8 python3 -I -c 'import json, sys
+R = json.load(open(sys.argv[1])); A = sys.argv[3:]
+print(eval(sys.argv[2]))' "$@" 2>&1
+}
+
+s3_phase() {   # s3_phase <out file> <index of the snapshot answer> <sprint> <PHASE>: the state the snapshot gives that phase of that sprint
+    s3_py "$1" '[p["state"] for s in R[int(A[0])]["result"]["sprints"] if s["name"] == A[1] for p in s["phases"] if p["phase"] == A[2]][0]' "$2" "$3" "$4"
+}
+# --- end of stage3-shared ---
+
+# --- stage3-d17-spec-signoff-refused (F5a) ---
+# NEEDS: a scratch sprint made through the MCP door (project sprint_add) in a plans folder of its own, whose spec has no audit; the person's client
+# gives the HOST command sign_off for the spec and reads the snapshot. FINAL CONSUMER: the command's answer and the snapshot's phase row.
+s3_begin stage3-d17-spec-signoff-refused
+S3A_SP="28e2e-s3d17a"
+S3A_ADD="$(call project '{"action":"sprint_add","name":"'"$S3A_SP"'"}')"
+answered stage3-d17-spec-signoff-refused "$S3A_ADD" && true
+s3_run "$WS/s3-a.json" '[{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3A_SP"'","phase":"SPEC"}},{"op":"snapshot"}]'
+S3A_GOT="$(s3_py "$WS/s3-a.json" 'R[0]["result"].get("refused")')"
+S3A_WANT="the spec of $S3A_SP cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit={\"sprint\":\"$S3A_SP\",\"gate\":\"RAW_SPEC\"}, or /override $S3A_SP spec"
+S3A_STATE="$(s3_phase "$WS/s3-a.json" 1 "$S3A_SP" SPEC)"
+if [ "$S3A_GOT" = "$S3A_WANT" ] && [ -n "$S3A_STATE" ] && [ "$S3A_STATE" != "DONE" ]; then
+    pass "stage3-d17-spec-signoff-refused his sign_off of the spec of a sprint with no spec audit was refused with: $S3A_GOT; the snapshot's SPEC phase reads $S3A_STATE"
+else
+    fail "stage3-d17-spec-signoff-refused wanted the refusal '$S3A_WANT' and an unsigned SPEC phase; got refusal '$(printf '%s' "$S3A_GOT" | head -c 600)' phase-state '$(printf '%s' "$S3A_STATE" | head -c 100)' sprint_add: $(printf '%s' "$S3A_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s3-a.json")"
+fi
+s3_end
+# --- end of stage3-d17-spec-signoff-refused ---
+
+# --- stage3-d17-plan-approval-refused (F5a) ---
+# NEEDS: a scratch sprint made through the MCP door in a plans folder of its own, whose plan has no spec -> plan audit; the person's client gives the
+# HOST command approve_plan (the record's plan door is reached without a signed spec: the lock is asked before anything is approved) and reads the
+# snapshot. FINAL CONSUMER: the command's answer and the snapshot's PLAN phase row.
+s3_begin stage3-d17-plan-approval-refused
+S3B_SP="28e2e-s3d17b"
+S3B_ADD="$(call project '{"action":"sprint_add","name":"'"$S3B_SP"'"}')"
+answered stage3-d17-plan-approval-refused "$S3B_ADD" && true
+s3_run "$WS/s3-b.json" '[{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$S3B_SP"'"}},{"op":"snapshot"}]'
+S3B_GOT="$(s3_py "$WS/s3-b.json" 'R[0]["result"].get("refused")')"
+S3B_WANT="the plan of $S3B_SP cannot be approved: its spec → plan audit is not audited; hire the spec-auditor with audit={\"sprint\":\"$S3B_SP\",\"gate\":\"SPEC_PLAN\"}, or /override $S3B_SP plan"
+S3B_STATE="$(s3_phase "$WS/s3-b.json" 1 "$S3B_SP" PLAN)"
+if [ "$S3B_GOT" = "$S3B_WANT" ] && [ -n "$S3B_STATE" ] && [ "$S3B_STATE" != "DONE" ]; then
+    pass "stage3-d17-plan-approval-refused his approve_plan of a sprint with no plan audit was refused with: $S3B_GOT; the snapshot's PLAN phase reads $S3B_STATE"
+else
+    fail "stage3-d17-plan-approval-refused wanted the refusal '$S3B_WANT' and an unapproved PLAN phase; got refusal '$(printf '%s' "$S3B_GOT" | head -c 600)' phase-state '$(printf '%s' "$S3B_STATE" | head -c 100)' sprint_add: $(printf '%s' "$S3B_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s3-b.json")"
+fi
+s3_end
+# --- end of stage3-d17-plan-approval-refused ---
+
+# --- stage3-d17-stage-close-refused (F5a) ---
+# NEEDS: a scratch sprint with two stages, s3d17c-1 with the checkpoint C1 and no checkpoint audit and s3d17c-2 with none, each holding one plan of one
+# step whose gate is health_check, entered through plan_steps and passed by the same MCP session's own health_check calls. The engine has no HOST
+# command that closes a stage: a stage is closed when its plans have all passed and its checkpoint's audit lock is open (ProjectRecord#stageClosed),
+# so the person's client reads the snapshot's closed list. FINAL CONSUMER: the snapshot's closed list; the stage with no checkpoint is the control.
+s3_begin stage3-d17-stage-close-refused
+S3C_SP="28e2e-s3d17c"
+# the stage's checkpoint is entered by sprint_found (the stage field checkpoint) and the person's HOST command import_sprint makes the sprint
+# IMPORTED: the MCP door's stage_add takes the argument checkpoint in its schema and passes the empty string to the record (ProjectTool line 365)
+S3C_ADD="$(call project '{"action":"sprint_found","name":"'"$S3C_SP"'","stages":[{"id":"s3d17c-1","title":"stage with a checkpoint","origin":"from the plan","checkpoint":"C1","releaseAdvice":"no","releaseReason":"s3 harness"},{"id":"s3d17c-2","after":"s3d17c-1","title":"stage without a checkpoint","origin":"from the plan","releaseAdvice":"no","releaseReason":"s3 harness"}]}')"
+answered stage3-d17-stage-close-refused "$S3C_ADD" && true
+s3_run "$WS/s3-c0.json" '[{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$S3C_SP"'"}}]'
+S3C_IMPORTED="$(s3_py "$WS/s3-c0.json" 'R[0]["result"]')"
+# the gate of each plan's one step is a lookup of a git status of a throwaway repository: a lookup that ran is a passed gate (ToolGateRunner#lookedAt),
+# where health_check passes only when the engine reads Ready, which it does not with no Java project loaded
+git init -q "$WS/s3-repo"
+S3C_GATE='{"tool":"lookup","arguments":{"kind":"git_status","folder":"'"$WS"'/s3-repo"}}'
+S3C_PLAN1="$(call plan_steps '{"action":"enter","name":"s3d17c plan one","stage":"s3d17c-1","steps":[{"title":"the one step","check":'"$S3C_GATE"'}]}')"
+S3C_PLAN2="$(call plan_steps '{"action":"enter","name":"s3d17c plan two","stage":"s3d17c-2","steps":[{"title":"the one step","check":'"$S3C_GATE"'}]}')"
+S3C_GATE1="$(call lookup '{"kind":"git_status","folder":"'"$WS"'/s3-repo"}')"
+S3C_GATE2="$(call lookup '{"kind":"git_status","folder":"'"$WS"'/s3-repo"}')"
+s3_run "$WS/s3-c.json" '[{"op":"snapshot"}]'
+S3C_CLOSED="$(s3_py "$WS/s3-c.json" '[c["stage"] for c in R[0]["result"]["closed"] if c["sprint"] == A[0]]' "$S3C_SP")"
+S3C_ENTERED="$(printf '%s%s' "$S3C_PLAN1" "$S3C_PLAN2" | grep -o planId | wc -l)"
+S3C_PENDING="$(call plan_steps '{}' | head -c 700)"
+S3C_STAGES="$(s3_py "$WS/s3-c.json" '[ {k: v for k, v in st.items() if k in ("id", "checkpoint", "plans", "passed", "entered", "closed")} for s in R[0]["result"]["sprints"] if s["name"] == A[0] for st in s["stages"] ]' "$S3C_SP" | head -c 900)"
+if [ "$S3C_CLOSED" = "['s3d17c-2']" ]; then
+    pass "stage3-d17-stage-close-refused with both plans passed the snapshot lists as closed only $S3C_CLOSED: stage s3d17c-1 (checkpoint C1, no checkpoint audit) stays open"
+else
+    fail "stage3-d17-stage-close-refused wanted the snapshot's closed list of $S3C_SP to be ['s3d17c-2'] (s3d17c-1 holds checkpoint C1 with no audit); got '$S3C_CLOSED'; sprint_found: $(printf '%s' "$S3C_ADD" | head -c 400) import_sprint: $S3C_IMPORTED plans entered: $S3C_ENTERED of 2 pending: $S3C_PENDING stages: $S3C_STAGES$(printf '%s' "$S3C_PLAN1" | head -c 300) $(printf '%s' "$S3C_PLAN2" | head -c 300) gates: $(printf '%s' "$S3C_GATE1" | head -c 200) $(printf '%s' "$S3C_GATE2" | head -c 200) snapshot: $(head -c 1500 "$WS/s3-c.json")"
+fi
+s3_end
+# --- end of stage3-d17-stage-close-refused ---
+
+# --- stage3-d17-release-order-refused (F5a) ---
+# NEEDS: a scratch sprint with one stage s3d17r-1 of release advice yes and the checkpoint C1 with no audit; the person's client types his release
+# word on the HOST's chat (the helper l_host_release_order's way: session/prompt "release") and reads the snapshot. FINAL CONSUMER: the snapshot's
+# release row (not ordered) and its history (no order given). The sentence "the release order is refused: ..." is the record's answer, and the prompt
+# door drops it (AcpServer#openTheReleaseOrder), so no client of the prompt can read it: the check says so in f5a.md and does not assert it.
+s3_begin stage3-d17-release-order-refused
+S3D_SP="28e2e-s3d17r"
+# the checkpoint is entered by sprint_found (stage_add drops it, ProjectTool line 365), the HOST command import_sprint makes the sprint IMPORTED
+S3D_ADD="$(call project '{"action":"sprint_found","name":"'"$S3D_SP"'","stages":[{"id":"s3d17r-1","title":"stage to release","origin":"from the plan","checkpoint":"C1","releaseAdvice":"yes","releaseReason":"s3 harness"}]}')"
+answered stage3-d17-release-order-refused "$S3D_ADD" && true
+s3_run "$WS/s3-d.json" '[{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$S3D_SP"'"}},{"op":"prompt","text":"release"},{"op":"snapshot"}]'
+S3D_STOP="$(s3_py "$WS/s3-d.json" 'R[1]["result"].get("stopReason") if R[1]["result"] else None')"
+S3D_STATE="$(s3_py "$WS/s3-d.json" '[r["state"] for r in R[2]["result"]["releases"] if r["sprint"] == A[0] and r["stage"] == A[1]]' "$S3D_SP" s3d17r-1)"
+S3D_ORDERS="$(s3_py "$WS/s3-d.json" '[h["name"] for h in R[2]["result"]["history"] if h["name"] in ("give_order", "release_order", "release")]')"
+S3D_BINDS="$(s3_py "$WS/s3-d.json" 'R[2]["result"]["releaseWordBindsTo"]')"
+if [ "$S3D_STOP" = "end_turn" ] && [ "$S3D_STATE" = "['waiting']" ] && [ "$S3D_ORDERS" = "[]" ]; then
+    pass "stage3-d17-release-order-refused his typed release word was answered ($S3D_STOP) and opened NO order: the release row of s3d17r-1 reads $S3D_STATE, no order in the history, the word still binds to $S3D_BINDS"
+else
+    fail "stage3-d17-release-order-refused wanted the prompt answered end_turn, the release row waiting and no order in the history; got stop '$S3D_STOP' row '$S3D_STATE' orders '$S3D_ORDERS' binds '$S3D_BINDS' answers: $(head -c 2500 "$WS/s3-d.json")"
+fi
+s3_end
+# --- end of stage3-d17-release-order-refused ---
+
+# --- stage3-d18-override-lets-the-spec-through (F5a) ---
+# NEEDS: a scratch sprint like the one of stage3-d17-spec-signoff-refused. The person's client gives sign_off (refused), types "/override <sprint> spec"
+# on the HOST's chat (session/prompt, AcpServer#overrideTyped; the echoing brain gives back the text the engine sent it, which begins with the record's
+# own answer), gives sign_off again and reads the snapshot. FINAL CONSUMER: the chat's text, the second command's answer and the snapshot's SPEC phase row.
+s3_begin stage3-d18-override-lets-the-spec-through
+S3E_SP="28e2e-s3d18"
+S3E_ADD="$(call project '{"action":"sprint_add","name":"'"$S3E_SP"'"}')"
+answered stage3-d18-override-lets-the-spec-through "$S3E_ADD" && true
+s3_run "$WS/s3-e.json" '[{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3E_SP"'","phase":"SPEC"}},{"op":"prompt","text":"/override '"$S3E_SP"' spec"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3E_SP"'","phase":"SPEC"}},{"op":"snapshot"}]'
+S3E_BEFORE="$(s3_py "$WS/s3-e.json" 'R[0]["result"].get("refused")')"
+S3E_WANT="the spec of $S3E_SP cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit={\"sprint\":\"$S3E_SP\",\"gate\":\"RAW_SPEC\"}, or /override $S3E_SP spec"
+S3E_TEXT="$(s3_py "$WS/s3-e.json" 'R[1]["text"]')"
+S3E_AFTER="$(s3_py "$WS/s3-e.json" 'R[2]["result"].get("ok")')"
+S3E_STATE="$(s3_phase "$WS/s3-e.json" 3 "$S3E_SP" SPEC)"
+case "$S3E_TEXT" in *"The record's answer to your /override: applied."*) S3E_SAID=1 ;; *) S3E_SAID=0 ;; esac
+if [ "$S3E_BEFORE" = "$S3E_WANT" ] && [ "$S3E_SAID" = "1" ] && [ "$S3E_AFTER" = "True" ] && [ "$S3E_STATE" = "DONE" ]; then
+    pass "stage3-d18-override-lets-the-spec-through the spec sign-off was refused ('$S3E_BEFORE'), his typed /override was answered by the record ('The record's answer to your /override: applied.'), then sign_off was applied and the snapshot's SPEC phase reads $S3E_STATE"
+else
+    fail "stage3-d18-override-lets-the-spec-through wanted a refusal, 'The record's answer to your /override: applied.' in the chat, an applied sign_off and a DONE SPEC phase; got refusal '$(printf '%s' "$S3E_BEFORE" | head -c 400)' chat '$(printf '%s' "$S3E_TEXT" | head -c 600)' second-ok '$S3E_AFTER' phase '$S3E_STATE' answers: $(head -c 2500 "$WS/s3-e.json")"
+fi
+s3_end
+# --- end of stage3-d18-override-lets-the-spec-through ---
+
+# --- stage3-d19-audit-row-in-the-snapshot (F5b) ---
+# NEEDS: two scratch sprints made through the MCP door (project sprint_add) in a plans folder of its own, and a small audit file under $WS. The person's
+# client gives the HOST command add_audit_from_file (gate RAW_SPEC, that file, round 1) for the first sprint and reads the snapshot. FINAL CONSUMER: the
+# snapshot's phases[].audit row of the SPEC phase, which the page draws (state, text, file, overridable, round); the control is the SPEC phase of the second
+# sprint, which has no audit, and the PLAN phase of the first (another gate).
+s3_begin stage3-d19-audit-row-in-the-snapshot
+S3F_SP="28e2e-s3d19a"
+S3F_NO="28e2e-s3d19b"
+S3F_FILE="$WS/s3-d19-audit.md"
+printf '# Audit of the raw to spec gate\n\nVerdict: SIGN-OFF\n' > "$S3F_FILE"
+S3F_ADD="$(call project '{"action":"sprint_add","name":"'"$S3F_SP"'"}')$(call project '{"action":"sprint_add","name":"'"$S3F_NO"'"}')"
+answered stage3-d19-audit-row-in-the-snapshot "$S3F_ADD" && true
+s3_run "$WS/s3-f.json" '[{"op":"command","name":"add_audit_from_file","arguments":{"sprint":"'"$S3F_SP"'","gate":"RAW_SPEC","file":"'"$S3F_FILE"'","round":1}},{"op":"snapshot"}]'
+s3_auditrow() {   # s3_auditrow <sprint> <PHASE> <key>: one key of the audit row the snapshot (answer 1) gives that phase of that sprint
+    s3_py "$WS/s3-f.json" '[p["audit"][A[2]] for s in R[1]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["phase"] == A[1]][0]' "$1" "$2" "$3"
+}
+S3F_ADDED="$(s3_py "$WS/s3-f.json" 'R[0]["result"]')"
+S3F_STATE="$(s3_auditrow "$S3F_SP" SPEC state)"
+S3F_TEXT="$(s3_auditrow "$S3F_SP" SPEC text)"
+S3F_FILEOF="$(s3_auditrow "$S3F_SP" SPEC file)"
+S3F_OVR="$(s3_auditrow "$S3F_SP" SPEC overridable)"
+S3F_ROUND="$(s3_auditrow "$S3F_SP" SPEC round)"
+S3F_PLAN="$(s3_auditrow "$S3F_SP" PLAN state)"
+S3F_NOSTATE="$(s3_auditrow "$S3F_NO" SPEC state)"
+S3F_NOTEXT="$(s3_auditrow "$S3F_NO" SPEC text)"
+S3F_NOFILE="$(s3_auditrow "$S3F_NO" SPEC file)"
+if [ "$S3F_ADDED" = "{'ok': True}" ] && [ "$S3F_STATE" = "importedUnsigned" ] && [ "$S3F_TEXT" = "imported from $S3F_FILE, not yet signed" ] \
+        && [ "$S3F_FILEOF" = "$S3F_FILE" ] && [ "$S3F_OVR" = "True" ] && [ "$S3F_ROUND" = "1" ] && [ "$S3F_PLAN" = "missing" ] \
+        && [ "$S3F_NOSTATE" = "missing" ] && [ "$S3F_NOTEXT" = "not audited" ] && [ "$S3F_NOFILE" = "None" ]; then
+    pass "stage3-d19-audit-row-in-the-snapshot the SPEC row of $S3F_SP reads state $S3F_STATE, '$S3F_TEXT', file $S3F_FILEOF, round $S3F_ROUND, overridable $S3F_OVR; its PLAN row reads $S3F_PLAN; the SPEC row of $S3F_NO (no audit) reads state $S3F_NOSTATE, '$S3F_NOTEXT', file $S3F_NOFILE"
+else
+    fail "stage3-d19-audit-row-in-the-snapshot wanted add_audit_from_file applied, the SPEC row of $S3F_SP importedUnsigned with 'imported from $S3F_FILE, not yet signed', that file, round 1, overridable True, its PLAN row missing, and the SPEC row of $S3F_NO missing 'not audited' with no file; got added '$S3F_ADDED' state '$S3F_STATE' text '$S3F_TEXT' file '$S3F_FILEOF' round '$S3F_ROUND' overridable '$S3F_OVR' plan '$S3F_PLAN' control state '$S3F_NOSTATE' text '$S3F_NOTEXT' file '$S3F_NOFILE' answers: $(head -c 2500 "$WS/s3-f.json")"
+fi
+s3_end
+# --- end of stage3-d19-audit-row-in-the-snapshot ---
+
+# --- stage3-d21-mark-moves-on-the-engines-answer (F5b) ---
+# NEEDS: a chat of the person's client, whose mode is set through the config option mode (session/set_config_option). The client sets team, reads the
+# snapshot's run.mode, sets a value the engine does not know ("both"), reads the snapshot again, then sets single and reads it. FINAL CONSUMER: the engine's
+# answer to each set (the mode it carries as the current value, or its refusal) and the snapshot's run.mode, which the page's mark is drawn from.
+s3_begin stage3-d21-mark-moves-on-the-engines-answer
+s3_run "$WS/s3-g.json" '[{"op":"setmode","value":"team"},{"op":"snapshot"},{"op":"setmode","value":"both"},{"op":"snapshot"},{"op":"setmode","value":"single"},{"op":"snapshot"}]'
+s3_modeof() {   # s3_modeof <index of a set answer>: the mode the engine's answer carries as its current value
+    s3_py "$WS/s3-g.json" '[o["currentValue"] for o in R[int(A[0])]["result"]["configOptions"] if o["id"] == "mode"][0]' "$1"
+}
+S3G_TEAM="$(s3_modeof 0)"
+S3G_TEAM_READ="$(s3_py "$WS/s3-g.json" 'R[1]["result"]["run"]["mode"]')"
+S3G_BAD="$(s3_py "$WS/s3-g.json" 'R[2]["error"]["message"] if R[2]["error"] else None')"
+S3G_BAD_READ="$(s3_py "$WS/s3-g.json" 'R[3]["result"]["run"]["mode"]')"
+S3G_SINGLE="$(s3_modeof 4)"
+S3G_SINGLE_READ="$(s3_py "$WS/s3-g.json" 'R[5]["result"]["run"]["mode"]')"
+if [ "$S3G_TEAM" = "team" ] && [ "$S3G_TEAM_READ" = "team" ] && [ "$S3G_BAD" = "Mode is team or single, not: both" ] && [ "$S3G_BAD_READ" = "team" ] \
+        && [ "$S3G_SINGLE" = "single" ] && [ "$S3G_SINGLE_READ" = "single" ]; then
+    pass "stage3-d21-mark-moves-on-the-engines-answer the engine answered team and the snapshot read $S3G_TEAM_READ; it refused 'both' with '$S3G_BAD' and the snapshot still read $S3G_BAD_READ; it answered single and the snapshot read $S3G_SINGLE_READ"
+else
+    fail "stage3-d21-mark-moves-on-the-engines-answer wanted the answers team / refusal 'Mode is team or single, not: both' / single and the snapshot's run.mode team, team, single; got set team '$S3G_TEAM' read '$S3G_TEAM_READ'; set both '$S3G_BAD' read '$S3G_BAD_READ'; set single '$S3G_SINGLE' read '$S3G_SINGLE_READ' answers: $(head -c 2500 "$WS/s3-g.json")"
+fi
+s3_end
+# --- end of stage3-d21-mark-moves-on-the-engines-answer ---
+
+# --- stage3-d22-single-refuses-a-project-manager-hire (F5b) ---
+# NEEDS: a chat whose main brain is the echoing stand-in, which keeps the session id the engine gave it (s3-brain-new.json); two seat files whose seats are
+# switched off (enabled: false), so that a hire the mode lets through ends at that refusal and starts no brain. The client sets single, types one message (the
+# brain starts and presents its session id), then calls hire over the MCP door under that session id, as main does: the project-manager seat and the spec-auditor
+# (a reviewer); then sets team and hires the project manager again. FINAL CONSUMER: the hire tool's answer to main. D22: in Single, main works alone and hires only
+# reviewers and, on his release word, the release manager; the refusal of a project manager names that rule; the same hire in Team is not refused for it.
+s3_begin stage3-d22-single-refuses-a-project-manager-hire
+# a hire is refused before anything else when no brain is stored for its seat (28h z53), so the two seats get one in a copy of the seats-brains file
+S3H_OLD_BRAINS="$SEATS_BRAINS_FILE"
+cp "$SEATS_BRAINS_FILE" "$WS/seats-brains-d22"
+printf ';%s' 'project-manager=cursor/standin;spec-auditor=cursor/standin' >> "$WS/seats-brains-d22"
+stop_resident
+export SEATS_BRAINS_FILE="$WS/seats-brains-d22"
+start_resident "-Djawata.plans.folder=$S3_PLANS"
+export SEATS_BRAINS_FILE="$S3H_OLD_BRAINS"
+rm -f "$WS/s3-brain-new.json"
+mkdir -p "$WS/s3-seats"
+for S3H_SEAT in project-manager spec-auditor; do
+    printf -- '---\nname: %s\nbrain: cursor\nenabled: false\naccepts_uncontained_writes: true\ntools: [experience]\nttl_secs: 600\n---\n\nYou are the e2e mode seat.\n' "$S3H_SEAT" > "$WS/s3-seats/$S3H_SEAT.md"
+done
+s3_hire_args() {   # s3_hire_args <seat>: the hire of that seat by main
+    printf '{"hirer":"main","seat":"%s","seatFile":"%s/s3-seats/%s.md","task":"the end-to-end check","brief":"d22","steps":[{"tool":"health_check","arguments":{}}],"workingDirectory":"%s"}' "$1" "$WS" "$1" "$WS"
+}
+s3_run "$WS/s3-h.json" '[{"op":"setmode","value":"single"},{"op":"prompt","text":"hello"},{"op":"mcp","as":"brain","tool":"hire","arguments":'"$(s3_hire_args project-manager)"'},{"op":"mcp","as":"brain","tool":"hire","arguments":'"$(s3_hire_args spec-auditor)"'},{"op":"setmode","value":"team"},{"op":"mcp","as":"brain","tool":"hire","arguments":'"$(s3_hire_args project-manager)"'}]'
+s3_hired() {   # s3_hired <index of an mcp answer>: the text of the hire tool's answer
+    s3_py "$WS/s3-h.json" 'R[int(A[0])]["result"]["result"]["content"][0]["text"]' "$1"
+}
+S3H_PM_SINGLE="$(s3_hired 2)"
+S3H_AUD_SINGLE="$(s3_hired 3)"
+S3H_PM_TEAM="$(s3_hired 5)"
+S3H_RULE="the mode is Single: in Single, main works alone and hires only reviewers and, on his release word, the release manager; switch the mode to Team to work the plan through a project manager"
+S3H_KEY="$(s3_py "$WS/s3-h.json" 'R[2].get("key")')"
+S3H_REFUSAL="$(printf '%s' "$S3H_PM_SINGLE" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["error"]["message"])' 2>&1)"
+case "$S3H_PM_SINGLE" in *HIRE_NOT_ALLOWED*) S3H_CODE=1 ;; *) S3H_CODE=0 ;; esac
+case "$S3H_AUD_SINGLE$S3H_PM_TEAM" in *HIRE_NOT_ALLOWED*) S3H_OTHER=1 ;; *) S3H_OTHER=0 ;; esac
+case "$S3H_PM_TEAM" in *"switched off"*) S3H_TEAM_WHY="its seat is switched off" ;; *) S3H_TEAM_WHY="" ;; esac
+if [ "$S3H_CODE" = "1" ] && [ "$S3H_REFUSAL" = "$S3H_RULE" ] && [ "$S3H_OTHER" = "0" ] && [ -n "$S3H_TEAM_WHY" ]; then
+    pass "stage3-d22-single-refuses-a-project-manager-hire in Single the engine refused main's hire of the project-manager seat with HIRE_NOT_ALLOWED: '$S3H_REFUSAL'; the spec-auditor (a reviewer) in Single and the project manager in Team were not refused for the mode (the project manager in Team ended at: $S3H_TEAM_WHY)"
+else
+    fail "stage3-d22-single-refuses-a-project-manager-hire wanted HIRE_NOT_ALLOWED with '$S3H_RULE' for the project manager in Single and no mode refusal for the spec-auditor in Single or the project manager in Team; got code-found '$S3H_CODE' refusal '$S3H_REFUSAL' other-refused '$S3H_OTHER' team-why '$S3H_TEAM_WHY' key '$S3H_KEY' pm-single: $(printf '%s' "$S3H_PM_SINGLE" | head -c 500) auditor-single: $(printf '%s' "$S3H_AUD_SINGLE" | head -c 500) pm-team: $(printf '%s' "$S3H_PM_TEAM" | head -c 500) brain-given: $(head -c 500 "$WS/s3-brain-new.json" 2>&1) answers: $(head -c 1500 "$WS/s3-h.json")"
+fi
+s3_end
+# --- end of stage3-d22-single-refuses-a-project-manager-hire ---
+
+# --- stage3-d23-mode-held-into-a-new-chat (F5b) ---
+# NEEDS: the person's client, one chat set to team, then a NEW chat (session/new) on the same engine, then the same on a fresh engine. D23's sentence ("a new chat
+# after he chose Team opens in Team") is kept by the chat's host, which applies his last choice to the new chat with the config option (jawata-chat, the D23
+# reopen fix): the engine holds the mode per chat and opens every chat in Single (PrincipalSession), so this script cannot read a new chat "in Team" without that
+# host (f5b.md, Not reached). What the engine does for it, and the check reads: a new chat opens in the default whatever the first chat is in; the host's apply
+# (set team on the new chat) is answered team, and a fresh engine's new chat reads the default. FINAL CONSUMER: the options in the engine's answer to session/new
+# and to the set, the same the host reads.
+s3_begin stage3-d23-mode-held-into-a-new-chat
+s3_run "$WS/s3-i.json" '[{"op":"setmode","value":"team"},{"op":"newchat"},{"op":"setmode","value":"team"}]'
+stop_resident
+start_resident "-Djawata.plans.folder=$S3_PLANS"
+s3_run "$WS/s3-i2.json" '[{"op":"newchat"}]'
+s3_newmode() {   # s3_newmode <file> <index>: the mode the engine's answer at that index carries as its current value
+    s3_py "$1" '[o["currentValue"] for o in R[int(A[0])]["result"]["configOptions"] if o["id"] == "mode"][0]' "$2"
+}
+S3I_FIRST="$(s3_newmode "$WS/s3-i.json" 0)"
+S3I_NEW="$(s3_newmode "$WS/s3-i.json" 1)"
+S3I_APPLIED="$(s3_newmode "$WS/s3-i.json" 2)"
+S3I_FRESH="$(s3_newmode "$WS/s3-i2.json" 0)"
+if [ "$S3I_FIRST" = "team" ] && [ "$S3I_NEW" = "single" ] && [ "$S3I_APPLIED" = "team" ] && [ "$S3I_FRESH" = "single" ]; then
+    pass "stage3-d23-mode-held-into-a-new-chat the first chat was set to $S3I_FIRST; a new chat on the same engine opened in $S3I_NEW (the engine keeps no mode across chats: the chat's host applies his last choice); the host's apply on the new chat was answered $S3I_APPLIED; a new chat on a fresh engine opened in $S3I_FRESH"
+else
+    fail "stage3-d23-mode-held-into-a-new-chat wanted first chat team, new chat single (the default), apply on the new chat team, fresh engine's new chat single; got first '$S3I_FIRST' new '$S3I_NEW' applied '$S3I_APPLIED' fresh '$S3I_FRESH' answers: $(head -c 1200 "$WS/s3-i.json") fresh: $(head -c 800 "$WS/s3-i2.json")"
+fi
+s3_end
+# --- end of stage3-d23-mode-held-into-a-new-chat ---
+
+# --- stage2-shared (R2-1a) ---
+# What the stage2 checks of D10 share, besides the stage3 helpers above. The plans folder of each check is a git repository whose remote origin is a LOCAL bare
+# repository under $WS (git init --bare; no network, never a real remote); the record's commits are read where the person's record ends up, the bare repository's log.
+s2_repo_at() {   # s2_repo_at <plans folder> <bare repository>: a git repository with origin the bare one, one first commit pushed, the branch main tracking origin/main
+    rm -rf "$1" "$2"
+    git init -q --bare "$2"
+    git init -q -b main "$1"
+    git -C "$1" config user.name "e2e plans"
+    git -C "$1" config user.email "e2e-plans@example.invalid"
+    git -C "$1" remote add origin "$2"
+    printf 'the plans of an end-to-end check\n' > "$1/README.md"
+    git -C "$1" add README.md
+    git -C "$1" commit -q -m "e2e first commit"
+    git -C "$1" push -q -u origin main
+}
+s2_repo() {   # s2_repo <check name>: S2_PLANS is the plans folder s3_begin starts the resident on, S2_BARE its origin
+    S2_PLANS="$WS/plans-$1"
+    S2_BARE="$WS/bare-$1.git"
+    s2_repo_at "$S2_PLANS" "$S2_BARE"
+}
+s2_subjects() {   # s2_subjects <bare repository>: the subjects of its commits on main, newest first
+    git -C "$1" log --format=%s main 2>&1
+}
+s2_wait_subject() {   # s2_wait_subject <bare repository> <fixed text>: waits up to 40 s until a commit subject there holds the text
+    for _ in $(seq 1 40); do
+        s2_subjects "$1" | grep -qF -- "$2" && return 0
+        sleep 1
+    done
+    return 1
+}
+# --- end of stage2-shared ---
+
+# --- stage2-d10-finding-added-pushed (R2-1a) ---
+# NEEDS: a plans folder that is a git repository with a local bare origin; a scratch sprint made through the MCP door and a stage added to it through the MCP door's
+# stage_add, whose origin names a finding (the engine has no door that adds a finding as a row of its own: a finding enters the record as the origin of the stage it
+# gives rise to; r21a.md, Not reached). FINAL CONSUMER: the bare repository's log (its newest commit carries the engine's message "stage <id> added to sprint <name>")
+# and the record file in that commit.
+s2_repo stage2-d10-finding-added-pushed
+s3_begin stage2-d10-finding-added-pushed
+S2A_SP="28e2e-s2d10a"
+S2A_ADD="$(call project '{"action":"sprint_add","name":"'"$S2A_SP"'"}')"
+answered stage2-d10-finding-added-pushed "$S2A_ADD" && true
+s2_wait_subject "$S2_BARE" "sprint $S2A_SP added" && true
+S2A_BEFORE="$(git -C "$S2_BARE" rev-parse main 2>&1)"
+S2A_STAGE="$(call project '{"action":"stage_add","sprint":"'"$S2A_SP"'","id":"s2d10a-1","title":"the stage a finding gave rise to","origin":"finding F-s2d10a-1","releaseAdvice":"no","releaseReason":"s2 harness"}')"
+answered stage2-d10-finding-added-pushed "$S2A_STAGE" && true
+S2A_WORD="stage s2d10a-1 added to sprint $S2A_SP"
+s2_wait_subject "$S2_BARE" "$S2A_WORD" && true
+S2A_AFTER="$(git -C "$S2_BARE" rev-parse main 2>&1)"
+S2A_TOP="$(git -C "$S2_BARE" log -1 --format=%s main 2>&1)"
+S2A_FILE="$(git -C "$S2_BARE" show main:project-control.json 2>&1 | grep -c 'F-s2d10a-1')"
+if [ "$S2A_BEFORE" != "$S2A_AFTER" ] && [ "$S2A_TOP" = "$S2A_WORD" ] && [ "$S2A_FILE" -ge 1 ]; then
+    pass "stage2-d10-finding-added-pushed the stage added from a finding was committed in the plans folder and pushed: the local bare repository's newest commit moved ${S2A_BEFORE:0:12} -> ${S2A_AFTER:0:12} and reads '$S2A_TOP', and its project-control.json names the finding"
+else
+    fail "stage2-d10-finding-added-pushed wanted the bare repository's newest commit to move and read '$S2A_WORD' with the finding in project-control.json; before '$S2A_BEFORE' after '$S2A_AFTER' newest '$S2A_TOP' file lines with the finding $S2A_FILE; log: $(s2_subjects "$S2_BARE" | head -c 400) stage_add: $(printf '%s' "$S2A_STAGE" | head -c 400)"
+fi
+s3_end
+# --- end of stage2-d10-finding-added-pushed ---
+
+# --- stage2-d10-stage-closed-pushed (R2-1a) ---
+# NEEDS: a plans folder that is a git repository with a local bare origin; a scratch sprint with one stage that has no checkpoint, made imported, holding one plan of
+# one step whose gate is a lookup of a git status of a throwaway repository; the same MCP session's own lookup call passes the gate (the way stage3-d17-stage-close-refused
+# reaches a closed stage: ProjectRecord#stageClosed). FINAL CONSUMER: the bare repository's log (no commit names the stage closed before the lookup, one does after) and
+# the snapshot's closed list.
+s2_repo stage2-d10-stage-closed-pushed
+s3_begin stage2-d10-stage-closed-pushed
+S2B_SP="28e2e-s2d10b"
+S2B_ADD="$(call project '{"action":"sprint_found","name":"'"$S2B_SP"'","stages":[{"id":"s2d10b-1","title":"stage without a checkpoint","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}]}')"
+answered stage2-d10-stage-closed-pushed "$S2B_ADD" && true
+s3_run "$WS/s2-b0.json" '[{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$S2B_SP"'"}}]'
+git init -q "$WS/s2b-repo"
+S2B_GATE='{"tool":"lookup","arguments":{"kind":"git_status","folder":"'"$WS"'/s2b-repo"}}'
+S2B_PLAN="$(call plan_steps '{"action":"enter","name":"s2d10b plan one","stage":"s2d10b-1","steps":[{"title":"the one step","check":'"$S2B_GATE"'}]}')"
+S2B_WORD="stage s2d10b-1 closed in sprint $S2B_SP"
+s2_wait_subject "$S2_BARE" "sprint $S2B_SP imported" && true
+S2B_COUNT_BEFORE="$(s2_subjects "$S2_BARE" | wc -l)"
+S2B_NAMED_BEFORE="$(s2_subjects "$S2_BARE" | grep -cF -- "$S2B_WORD")"
+S2B_LOOKED="$(call lookup '{"kind":"git_status","folder":"'"$WS"'/s2b-repo"}')"
+s2_wait_subject "$S2_BARE" "$S2B_WORD" && true
+S2B_COUNT_AFTER="$(s2_subjects "$S2_BARE" | wc -l)"
+S2B_NAMED_AFTER="$(s2_subjects "$S2_BARE" | grep -cF -- "$S2B_WORD")"
+s3_run "$WS/s2-b.json" '[{"op":"snapshot"}]'
+S2B_CLOSED="$(s3_py "$WS/s2-b.json" '[c["stage"] for c in R[0]["result"]["closed"] if c["sprint"] == A[0]]' "$S2B_SP")"
+if [ "$S2B_NAMED_BEFORE" = "0" ] && [ "$S2B_NAMED_AFTER" = "1" ] && [ "$S2B_COUNT_AFTER" -gt "$S2B_COUNT_BEFORE" ] && [ "$S2B_CLOSED" = "['s2d10b-1']" ]; then
+    pass "stage2-d10-stage-closed-pushed the stage that became closed was committed and pushed once: the bare repository held $S2B_COUNT_BEFORE commits with none naming '$S2B_WORD' before the plan's gate passed and $S2B_COUNT_AFTER after, one naming it; the snapshot's closed list reads $S2B_CLOSED; newest: $(s2_subjects "$S2_BARE" | head -n 1)"
+else
+    fail "stage2-d10-stage-closed-pushed wanted no commit naming '$S2B_WORD' before the gate passed and exactly one after, more commits after than before, and the snapshot's closed list ['s2d10b-1']; got named before $S2B_NAMED_BEFORE after $S2B_NAMED_AFTER commits $S2B_COUNT_BEFORE -> $S2B_COUNT_AFTER closed '$S2B_CLOSED'; log: $(s2_subjects "$S2_BARE" | head -c 500) sprint_found: $(printf '%s' "$S2B_ADD" | head -c 300) plan: $(printf '%s' "$S2B_PLAN" | head -c 300) lookup: $(printf '%s' "$S2B_LOOKED" | head -c 200)"
+fi
+s3_end
+# --- end of stage2-d10-stage-closed-pushed ---
+
+# --- stage2-d10-sprint-imported-or-closed-pushed (R2-1a) ---
+# NEEDS: a plans folder that is a git repository with a local bare origin; a FOUND sprint made through the MCP door's sprint_found; the person's client gives the HOST
+# commands import_sprint and close_sprint in that order. FINAL CONSUMER: the bare repository's log, whose newest two commits are the engine's messages "sprint <name> closed"
+# and, before it, "sprint <name> imported" (two commits, in order).
+s2_repo stage2-d10-sprint-imported-or-closed-pushed
+s3_begin stage2-d10-sprint-imported-or-closed-pushed
+S2C_SP="28e2e-s2d10c"
+S2C_ADD="$(call project '{"action":"sprint_found","name":"'"$S2C_SP"'","stages":[{"id":"s2d10c-1","title":"a stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}]}')"
+answered stage2-d10-sprint-imported-or-closed-pushed "$S2C_ADD" && true
+S2C_COUNT_BEFORE="$(s2_subjects "$S2_BARE" | wc -l)"
+s3_run "$WS/s2-c.json" '[{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$S2C_SP"'"}},{"op":"command","name":"close_sprint","arguments":{"sprint":"'"$S2C_SP"'"}}]'
+s2_wait_subject "$S2_BARE" "sprint $S2C_SP closed" && true
+S2C_COUNT_AFTER="$(s2_subjects "$S2_BARE" | wc -l)"
+S2C_NEWEST="$(s2_subjects "$S2_BARE" | head -n 1)"
+S2C_SECOND="$(s2_subjects "$S2_BARE" | sed -n 2p)"
+if [ "$S2C_NEWEST" = "sprint $S2C_SP closed" ] && [ "$S2C_SECOND" = "sprint $S2C_SP imported" ] && [ "$S2C_COUNT_AFTER" -ge $((S2C_COUNT_BEFORE + 2)) ]; then
+    pass "stage2-d10-sprint-imported-or-closed-pushed the HOST commands import_sprint and close_sprint each made a commit in the local bare repository, in order: '$S2C_SECOND' then '$S2C_NEWEST' ($S2C_COUNT_BEFORE -> $S2C_COUNT_AFTER commits)"
+else
+    fail "stage2-d10-sprint-imported-or-closed-pushed wanted the newest two commits 'sprint $S2C_SP closed' over 'sprint $S2C_SP imported' and two more commits than before; got newest '$S2C_NEWEST' second '$S2C_SECOND' commits $S2C_COUNT_BEFORE -> $S2C_COUNT_AFTER; log: $(s2_subjects "$S2_BARE" | head -c 500) answers: $(head -c 800 "$WS/s2-c.json") sprint_found: $(printf '%s' "$S2C_ADD" | head -c 300)"
+fi
+s3_end
+# --- end of stage2-d10-sprint-imported-or-closed-pushed ---
+
+# --- stage2-d10-chooser-plans-folder (R2-1a) ---
+# NEEDS: two plans folders that are git repositories with local bare origins; the resident starts on the first, a sprint is made in it, and the person's client gives the HOST
+# command use_plans_folder with the second (what the host's "Choose plans folder..." hands the engine after the chooser; the window part is the studio's own, r21a.md Not
+# reached). Then the engine is started next the way the studio starts it, with -Djawata.plans.folder=<the chosen folder>, and again without the property. FINAL CONSUMER: the
+# snapshot's plansFolder, the second bare repository's log and the record file in the chosen folder.
+s2_repo stage2-d10-chooser-plans-folder
+S2D_CHOSEN="$WS/chosen-stage2-d10-chooser-plans-folder"
+S2D_CHOSEN_BARE="$WS/bare-chosen-stage2-d10-chooser-plans-folder.git"
+s2_repo_at "$S2D_CHOSEN" "$S2D_CHOSEN_BARE"
+s3_begin stage2-d10-chooser-plans-folder
+S2D_SP="28e2e-s2d10d"
+S2D_ADD="$(call project '{"action":"sprint_add","name":"'"$S2D_SP"'"}')"
+answered stage2-d10-chooser-plans-folder "$S2D_ADD" && true
+s3_run "$WS/s2-d.json" '[{"op":"command","name":"use_plans_folder","arguments":{"path":"'"$S2D_CHOSEN"'"}},{"op":"snapshot"}]'
+S2D_ANSWER="$(s3_py "$WS/s2-d.json" 'R[0]["result"]')"
+S2D_REFUSED="$(s3_py "$WS/s2-d.json" 'R[0]["result"].get("refused")')"
+S2D_NOW="$(s3_py "$WS/s2-d.json" 'R[1]["result"].get("plansFolder")')"
+s2_wait_subject "$S2D_CHOSEN_BARE" "plans folder $S2D_CHOSEN taken into use" && true
+S2D_PUSHED="$(s2_subjects "$S2D_CHOSEN_BARE" | head -n 1)"
+S2D_FILE="$(git -C "$S2D_CHOSEN_BARE" show main:project-control.json 2>&1 | grep -c "$S2D_SP")"
+# the engine started next, the way the studio starts it: the property carries the chosen folder
+stop_resident
+start_resident "-Djawata.plans.folder=$S2D_CHOSEN"
+s3_run "$WS/s2-d2.json" '[{"op":"snapshot"}]'
+S2D_NEXT="$(s3_py "$WS/s2-d2.json" 'R[0]["result"].get("plansFolder")')"
+S2D_NEXT_SPRINT="$(s3_py "$WS/s2-d2.json" '[s["name"] for s in R[0]["result"]["sprints"] if s["name"] == A[0]]' "$S2D_SP")"
+# and started again with no property at all: what the engine alone reads back
+stop_resident
+start_resident
+s3_run "$WS/s2-d3.json" '[{"op":"snapshot"}]'
+S2D_BARE_ENGINE="$(s3_py "$WS/s2-d3.json" 'R[0]["result"].get("plansFolder")')"
+if [ "$S2D_REFUSED" = "None" ]; then S2D_OK=1; else S2D_OK=0; fi
+if [ "$S2D_OK" = 1 ] && [ "$S2D_NOW" = "$S2D_CHOSEN" ] && [ "$S2D_PUSHED" = "plans folder $S2D_CHOSEN taken into use" ] && [ "$S2D_FILE" -ge 1 ] \
+    && [ "$S2D_NEXT" = "$S2D_CHOSEN" ] && [ "$S2D_NEXT_SPRINT" = "['$S2D_SP']" ]; then
+    pass "stage2-d10-chooser-plans-folder use_plans_folder was answered $S2D_ANSWER; the snapshot's plansFolder reads $S2D_NOW; the chosen folder's bare repository's newest commit reads '$S2D_PUSHED' and its project-control.json holds the sprint; the engine started next with -Djawata.plans.folder=$S2D_CHOSEN reports plansFolder $S2D_NEXT and holds the sprint $S2D_NEXT_SPRINT; started with no property it reports plansFolder '$S2D_BARE_ENGINE' (the engine keeps no setting of its own: the studio passes the folder)"
+else
+    fail "stage2-d10-chooser-plans-folder wanted use_plans_folder answered without a refusal, snapshot plansFolder $S2D_CHOSEN, its bare repository's newest commit 'plans folder $S2D_CHOSEN taken into use' with the sprint in project-control.json, and the next engine (-Djawata.plans.folder=$S2D_CHOSEN) reporting that folder and the sprint; got refused '$S2D_REFUSED' answer '$S2D_ANSWER' snapshot plansFolder '$S2D_NOW' newest '$S2D_PUSHED' file lines $S2D_FILE next '$S2D_NEXT' next sprint '$S2D_NEXT_SPRINT' no-property engine '$S2D_BARE_ENGINE'; log: $(s2_subjects "$S2D_CHOSEN_BARE" | head -c 400) answers: $(head -c 600 "$WS/s2-d.json")"
+fi
+s3_end
+# --- end of stage2-d10-chooser-plans-folder ---
+
+# --- stage2-d11-import-enters-the-sprint (R2-1b) ---
+# NEEDS: a plans folder of its own holding a sprint folder (brainstorm.md, spec.md, plan.md, evidence/ with an audit file whose verdict line reads SIGN-OFF and a
+# sign-off file) and the folder of an old sprint; the principal's door (project sprint_found: the engine reads no folder by itself, the principal names the files)
+# enters both as FOUND; the person's client gives the HOST commands import_sprint, sign_import and close_sprint and reads the snapshot between them. FINAL
+# CONSUMER: the snapshot read back through _jawata/project/snapshot (the rows the page draws).
+s3_begin stage2-d11-import-enters-the-sprint
+S2E_SP="28e2e-s2d11"
+S2E_OLD="28e2e-s2d11old"
+S2E_DIR="$S3_PLANS/$S2E_SP"
+mkdir -p "$S2E_DIR/evidence" "$S3_PLANS/$S2E_OLD"
+printf '# brainstorm\nthe sprint as it stood\n' > "$S2E_DIR/brainstorm.md"
+printf '# spec\nthe spec as it was signed\n' > "$S2E_DIR/spec.md"
+printf '# plan\nthe plan as it was approved\n' > "$S2E_DIR/plan.md"
+printf 'the spec audit of the sprint\nVERDICT: SIGN-OFF\n' > "$S2E_DIR/evidence/spec-audit.md"
+printf 'GATE 1: he signed the spec\n' > "$S2E_DIR/evidence/gate1-signoff.md"
+printf '# brainstorm of an old sprint\n' > "$S3_PLANS/$S2E_OLD/brainstorm.md"
+S2E_ADD="$(call project '{"action":"sprint_found","name":"'"$S2E_SP"'","documents":{"brainstorm":"'"$S2E_DIR"'/brainstorm.md","spec":"'"$S2E_DIR"'/spec.md","plan":"'"$S2E_DIR"'/plan.md"},"stages":[{"id":"s2d11-1","title":"first stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"},{"id":"s2d11-2","title":"second stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}],"audits":[{"gate":"RAW_SPEC","file":"'"$S2E_DIR"'/evidence/spec-audit.md"}],"signOffs":[{"phase":"SPEC","file":"'"$S2E_DIR"'/evidence/gate1-signoff.md"}]}')"
+answered stage2-d11-import-enters-the-sprint "$S2E_ADD" && true
+S2E_OLD_ADD="$(call project '{"action":"sprint_found","name":"'"$S2E_OLD"'","documents":{"brainstorm":"'"$S3_PLANS/$S2E_OLD"'/brainstorm.md"}}')"
+answered stage2-d11-import-enters-the-sprint "$S2E_OLD_ADD" && true
+S2E_AGAIN="$(call project '{"action":"sprint_found","name":"'"$S2E_SP"'"}')"
+case "$S2E_AGAIN" in *"a second import of a sprint is refused"*) S2E_SECOND=refused ;; *) S2E_SECOND="not refused" ;; esac
+s3_run "$WS/s2-e.json" '[{"op":"snapshot"},{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$S2E_SP"'"}},{"op":"snapshot"},{"op":"command","name":"sign_import","arguments":{"sprint":"'"$S2E_SP"'"}},{"op":"snapshot"},{"op":"command","name":"close_sprint","arguments":{"sprint":"'"$S2E_OLD"'"}},{"op":"snapshot"}]'
+S2E_G0="$(s3_py "$WS/s2-e.json" '([(r["name"], r["stageCount"], r["documents"]["spec"]) for r in R[0]["result"]["notInTheRecordYet"]["sprints"] if r["name"] == A[0]], [s["name"] for s in R[0]["result"]["sprints"]], R[0]["result"]["notInTheRecordYet"]["count"])' "$S2E_SP")"
+S2E_W0="([('$S2E_SP', 2, '$S2E_DIR/spec.md')], [], 2)"
+S2E_G1="$(s3_py "$WS/s2-e.json" 'R[1]["result"].get("ok")')"
+S2E_G2="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], len(s["stages"]), [(a["kind"], a["gate"], a["file"], a["signedAt"], a["verdict"], a["counts"]) for a in s["audits"]], [(p["audit"]["state"], p["audit"]["text"]) for p in s["phases"] if p["phase"] in ("SPEC", "PLAN")], [(p["phase"], p["document"]) for p in s["phases"] if p["phase"] in ("BRAINSTORM", "SPEC", "PLAN")]))([s for s in R[2]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
+S2E_W2="('imported', 2, [('imported', 'RAW_SPEC', '$S2E_DIR/evidence/spec-audit.md', None, 'SIGN_OFF', False)], [('importedUnsigned', 'imported from $S2E_DIR/evidence/spec-audit.md, not yet signed'), ('missing', 'not audited')], [('BRAINSTORM', '$S2E_DIR/brainstorm.md'), ('SPEC', '$S2E_DIR/spec.md'), ('PLAN', '$S2E_DIR/plan.md')])"
+S2E_G3="$(s3_py "$WS/s2-e.json" 'R[3]["result"].get("ok")')"
+S2E_G4="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], [(a["signedAt"] is not None, a["counts"]) for a in s["audits"]], [(p["phase"], p["state"]) for p in s["phases"] if p["phase"] == "SPEC"], [(p["audit"]["state"], p["audit"]["text"]) for p in s["phases"] if p["phase"] == "SPEC"]))([s for s in R[4]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
+S2E_W4="('open', [(True, True)], [('SPEC', 'DONE')], [('imported', 'imported from $S2E_DIR/evidence/spec-audit.md, signed by you')])"
+S2E_G5="$(s3_py "$WS/s2-e.json" 'R[5]["result"].get("ok")')"
+S2E_G6="$(s3_py "$WS/s2-e.json" '([(s["standing"], "audits" in s) for s in R[6]["result"]["sprints"] if s["name"] == A[0]], R[6]["result"]["notInTheRecordYet"]["count"])' "$S2E_OLD")"
+S2E_W6="([('closed', False)], 0)"
+if [ "$S2E_G0" = "$S2E_W0" ] && [ "$S2E_G1" = "True" ] && [ "$S2E_G2" = "$S2E_W2" ] && [ "$S2E_G3" = "True" ] && [ "$S2E_G4" = "$S2E_W4" ] && [ "$S2E_G5" = "True" ] && [ "$S2E_G6" = "$S2E_W6" ] && [ "$S2E_SECOND" = "refused" ]; then
+    pass "stage2-d11-import-enters-the-sprint the found sprint stood under 'not in the record yet' with $S2E_G0; import_sprint entered it IMPORTED with its 2 stages, its documents and its audit read from $S2E_DIR/evidence/spec-audit.md, shown '$S2E_G2'; sign_import signed it: $S2E_G4; close_sprint closed the old sprint: $S2E_G6; a second sprint_found of it was $S2E_SECOND"
+else
+    fail "stage2-d11-import-enters-the-sprint wanted found $S2E_W0 then imported $S2E_W2 then signed $S2E_W4 then old closed $S2E_W6, ok true for the three commands and the second import refused; got found '$S2E_G0' import-ok '$S2E_G1' imported '$(printf '%s' "$S2E_G2" | head -c 900)' sign-ok '$S2E_G3' signed '$(printf '%s' "$S2E_G4" | head -c 500)' close-ok '$S2E_G5' old '$S2E_G6' second '$S2E_SECOND'; sprint_found: $(printf '%s' "$S2E_ADD" | head -c 300) old: $(printf '%s' "$S2E_OLD_ADD" | head -c 200) answers: $(head -c 1200 "$WS/s2-e.json")"
+fi
+s3_end
+# --- end of stage2-d11-import-enters-the-sprint ---
+
+# --- stage2-d13b-start-up-document-cut (R2-1b) ---
+# NEEDS: an EMPTY plans folder of its own and a start-up document (a file) naming two sprints; the cut is the principal's (it reads the document and names the
+# sprints; the engine has no code that reads a start-up document: r21b.md, Not reached): the engine door it calls for each sprint is project sprint_add with
+# startupDocument, which makes the sprint's folder and enters the sprint. The person's client reads the snapshot. FINAL CONSUMER: the plans folder on disk and the
+# snapshot read back through _jawata/project/snapshot.
+s3_begin stage2-d13b-start-up-document-cut
+S2F_DOC="$WS/startup-stage2-d13b.md"
+S2F_A="28e2e-s2d13b-a"
+S2F_B="28e2e-s2d13b-b"
+printf '# start-up document\n\n## %s\nthe first sprint\n\n## %s\nthe second sprint\n' "$S2F_A" "$S2F_B" > "$S2F_DOC"
+S2F_EMPTY="$(find "$S3_PLANS" -mindepth 1 -maxdepth 1 -type d | wc -l)"   # no sprint folder yet (the record's own file may stand there)
+S2F_ADD_A="$(call project '{"action":"sprint_add","name":"'"$S2F_A"'","startupDocument":"'"$S2F_DOC"'"}')"
+answered stage2-d13b-start-up-document-cut "$S2F_ADD_A" && true
+S2F_ADD_B="$(call project '{"action":"sprint_add","name":"'"$S2F_B"'","startupDocument":"'"$S2F_DOC"'"}')"
+answered stage2-d13b-start-up-document-cut "$S2F_ADD_B" && true
+S2F_DISK=""
+for S2F_N in "$S2F_A" "$S2F_B"; do
+    for S2F_F in brainstorm.md spec.md plan.md; do [ -s "$S3_PLANS/$S2F_N/$S2F_F" ] && S2F_DISK="$S2F_DISK $S2F_F"; done
+    [ -d "$S3_PLANS/$S2F_N/evidence" ] && S2F_DISK="$S2F_DISK evidence/"
+    grep -qF -- "$S2F_DOC" "$S3_PLANS/$S2F_N/brainstorm.md" && S2F_DISK="$S2F_DISK brainstorm-names-the-document"
+done
+S2F_DISK_WANT=" brainstorm.md spec.md plan.md evidence/ brainstorm-names-the-document brainstorm.md spec.md plan.md evidence/ brainstorm-names-the-document"
+s3_run "$WS/s2-f.json" '[{"op":"snapshot"}]'
+S2F_SNAP="$(s3_py "$WS/s2-f.json" 'sorted((s["name"], s["standing"], s["cutFrom"]) for s in R[0]["result"]["sprints"])')"
+S2F_SNAP_WANT="[('$S2F_A', 'open', '$S2F_DOC'), ('$S2F_B', 'open', '$S2F_DOC')]"
+if [ "$S2F_EMPTY" = "0" ] && [ "$S2F_DISK" = "$S2F_DISK_WANT" ] && [ "$S2F_SNAP" = "$S2F_SNAP_WANT" ]; then
+    pass "stage2-d13b-start-up-document-cut on an empty plans folder the start-up document was cut into two sprints: each folder holds brainstorm.md, spec.md, plan.md and evidence/ on disk (the brainstorm names the document), and the snapshot lists $S2F_SNAP"
+else
+    fail "stage2-d13b-start-up-document-cut wanted a plans folder with no sprint folder (got $S2F_EMPTY folders), per sprint the files '$S2F_DISK_WANT' and the snapshot's sprints $S2F_SNAP_WANT; got files '$S2F_DISK' snapshot '$(printf '%s' "$S2F_SNAP" | head -c 600)'; sprint_add: $(printf '%s' "$S2F_ADD_A" | head -c 300) $(printf '%s' "$S2F_ADD_B" | head -c 300) answers: $(head -c 800 "$WS/s2-f.json")"
+fi
+s3_end
+# --- end of stage2-d13b-start-up-document-cut ---
+
+# --- stage2-d14-waiting-for-you-with-a-sign-off (R2-1b) ---
+# NEEDS: a scratch sprint made through the MCP door in a plans folder of its own, whose spec.md is then written (no longer the template, so the spec phase is in
+# progress and waits for his sign-off); the person's client reads the snapshot, types "/override <sprint> spec" on the HOST's chat (the way stage3-d18 lets the spec
+# through), gives the HOST command sign_off and reads the snapshot again. FINAL CONSUMER: the snapshot's waitingForYou list.
+s3_begin stage2-d14-waiting-for-you-with-a-sign-off
+S2G_SP="28e2e-s2d14"
+S2G_ADD="$(call project '{"action":"sprint_add","name":"'"$S2G_SP"'"}')"
+answered stage2-d14-waiting-for-you-with-a-sign-off "$S2G_ADD" && true
+printf '# spec\nthe spec, written and waiting for his sign-off\n' > "$S3_PLANS/$S2G_SP/spec.md"
+s3_run "$WS/s2-g.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2G_SP"' spec"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2G_SP"'","phase":"SPEC"}},{"op":"snapshot"}]'
+S2G_BEFORE="$(s3_py "$WS/s2-g.json" '[(w["kind"], w["sprint"], w["phase"]) for w in R[0]["result"]["waitingForYou"]]')"
+S2G_OK="$(s3_py "$WS/s2-g.json" 'R[2]["result"].get("ok")')"
+S2G_AFTER="$(s3_py "$WS/s2-g.json" '([(w["kind"], w["sprint"]) for w in R[3]["result"]["waitingForYou"]], [p["state"] for s in R[3]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["phase"] == "SPEC"])' "$S2G_SP")"
+if [ "$S2G_BEFORE" = "[('signOff', '$S2G_SP', 'SPEC')]" ] && [ "$S2G_OK" = "True" ] && [ "$S2G_AFTER" = "([], ['DONE'])" ]; then
+    pass "stage2-d14-waiting-for-you-with-a-sign-off the snapshot's waitingForYou listed $S2G_BEFORE while the spec waited; after his sign_off (ok $S2G_OK) it reads $S2G_AFTER"
+else
+    fail "stage2-d14-waiting-for-you-with-a-sign-off wanted waitingForYou [('signOff', '$S2G_SP', 'SPEC')] before, an applied sign_off, and ([], ['DONE']) after; got before '$(printf '%s' "$S2G_BEFORE" | head -c 400)' ok '$S2G_OK' after '$(printf '%s' "$S2G_AFTER" | head -c 400)' sprint_add: $(printf '%s' "$S2G_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-g.json")"
+fi
+s3_end
+# --- end of stage2-d14-waiting-for-you-with-a-sign-off ---
+
+# --- stage2-d15-ask-twice (R2-1b) ---
+# NEEDS: the sprint of stage2-d14 (spec written, waiting). D15's double ask (Confirm and Cancel before a command is sent) is the PAGE's: the engine has no confirm
+# argument and no two-step command (r21b.md, Not reached). What the engine owns of D15 is proved here: nothing changes until the command is given (the snapshot
+# before it and after the typed override shows the spec unsigned and no sign_off in the history), the command applies on its first and only call, and the record
+# keeps the time and the document's version (the history entry holds the channel, the time, the document and the SHA-256 of its bytes). FINAL CONSUMER: the snapshot's
+# history and phase rows.
+s3_begin stage2-d15-ask-twice
+S2H_SP="28e2e-s2d15"
+S2H_ADD="$(call project '{"action":"sprint_add","name":"'"$S2H_SP"'"}')"
+answered stage2-d15-ask-twice "$S2H_ADD" && true
+printf '# spec\nthe spec, written and waiting for his sign-off\n' > "$S3_PLANS/$S2H_SP/spec.md"
+S2H_SHA="$(sha256sum "$S3_PLANS/$S2H_SP/spec.md" | cut -d' ' -f1)"
+s3_run "$WS/s2-h.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2H_SP"' spec"},{"op":"snapshot"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2H_SP"'","phase":"SPEC"}},{"op":"snapshot"}]'
+S2H_NOTHING="$(s3_py "$WS/s2-h.json" '[([h["name"] for h in R[i]["result"]["history"] if h["name"] == "sign_off"], [p["state"] for s in R[i]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["phase"] == "SPEC"]) for i in (0, 2)]' "$S2H_SP")"
+S2H_OK="$(s3_py "$WS/s2-h.json" 'R[3]["result"].get("ok")')"
+S2H_KEPT="$(s3_py "$WS/s2-h.json" '([(h["name"], h["channel"], h["arguments"].get("document"), h["arguments"].get("contentSha256"), bool(h["at"]), bool(h["hash"])) for h in R[4]["result"]["history"] if h["name"] == "sign_off"], [p["state"] for s in R[4]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["phase"] == "SPEC"])' "$S2H_SP")"
+S2H_KEPT_WANT="([('sign_off', 'HOST', '$S3_PLANS/$S2H_SP/spec.md', '$S2H_SHA', True, True)], ['DONE'])"
+if [ "$S2H_NOTHING" = "[([], ['IN_PROGRESS']), ([], ['IN_PROGRESS'])]" ] && [ "$S2H_OK" = "True" ] && [ "$S2H_KEPT" = "$S2H_KEPT_WANT" ]; then
+    pass "stage2-d15-ask-twice before his command the snapshot showed no sign_off in the history and the spec in progress ($S2H_NOTHING); his one sign_off call applied (ok $S2H_OK) and the record kept it once with its time and the document's SHA-256: $S2H_KEPT. The page's Confirm/Cancel ask is the view's own (a page test): the engine has no confirm argument"
+else
+    fail "stage2-d15-ask-twice wanted nothing changed before the command ([([], ['IN_PROGRESS']), ([], ['IN_PROGRESS'])]), an applied sign_off, and one history entry $S2H_KEPT_WANT; got before '$(printf '%s' "$S2H_NOTHING" | head -c 400)' ok '$S2H_OK' kept '$(printf '%s' "$S2H_KEPT" | head -c 600)' sprint_add: $(printf '%s' "$S2H_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-h.json")"
+fi
+s3_end
+# --- end of stage2-d15-ask-twice ---
+
+# --- stage2-d16-phases-move (R2-1c) ---
+# NEEDS: a scratch sprint made through the MCP door in a plans folder of its own. The person's client reads the snapshot with the sprint's documents still the
+# templates, the files spec.md and plan.md are then written (not signed), the client reads the snapshot again, types "/override <sprint> spec" and
+# "/override <sprint> plan" on the HOST's chat (the way stage3-d18 lets the spec through), gives the HOST commands sign_off (SPEC) and approve_plan, and reads the
+# snapshot a third time. FINAL CONSUMER: the snapshot's phases rows. D16: a phase whose document exists and is not signed reads in progress, his sign-off turns the
+# phase done in the same command; the AUDIT phase is the audits' (D17) and neither of his commands moves it (control).
+s3_begin stage2-d16-phases-move
+S2I_SP="28e2e-s2d16"
+S2I_ADD="$(call project '{"action":"sprint_add","name":"'"$S2I_SP"'"}')"
+answered stage2-d16-phases-move "$S2I_ADD" && true
+s2i_states() {   # s2i_states <out file> <index of the snapshot answer>: [(phase, state)] of SPEC, AUDIT and PLAN of the scratch sprint
+    s3_py "$1" '[(p["phase"], p["state"]) for s in R[int(A[0])]["result"]["sprints"] if s["name"] == A[1] for p in s["phases"] if p["phase"] in ("SPEC", "AUDIT", "PLAN")]' "$2" "$S2I_SP"
+}
+s3_run "$WS/s2-i0.json" '[{"op":"snapshot"}]'
+S2I_TEMPLATE="$(s2i_states "$WS/s2-i0.json" 0)"
+printf '# spec\nthe spec, written and not signed\n' > "$S3_PLANS/$S2I_SP/spec.md"
+printf '# plan\nthe plan, written and not approved\n' > "$S3_PLANS/$S2I_SP/plan.md"
+s3_run "$WS/s2-i1.json" '[{"op":"snapshot"},{"op":"prompt","text":"/override '"$S2I_SP"' spec"},{"op":"prompt","text":"/override '"$S2I_SP"' plan"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S2I_SP"'","phase":"SPEC"}},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$S2I_SP"'"}},{"op":"snapshot"}]'
+S2I_WRITTEN="$(s2i_states "$WS/s2-i1.json" 0)"
+S2I_SIGNED="$(s2i_states "$WS/s2-i1.json" 5)"
+S2I_OKS="$(s3_py "$WS/s2-i1.json" '(R[3]["result"].get("ok"), R[4]["result"].get("ok"))')"
+S2I_T0_WANT="[('SPEC', 'NOT_STARTED'), ('AUDIT', 'NOT_STARTED'), ('PLAN', 'NOT_STARTED')]"
+S2I_T1_WANT="[('SPEC', 'IN_PROGRESS'), ('AUDIT', 'NOT_STARTED'), ('PLAN', 'IN_PROGRESS')]"
+S2I_T2_WANT="[('SPEC', 'DONE'), ('AUDIT', 'NOT_STARTED'), ('PLAN', 'DONE')]"
+if [ "$S2I_TEMPLATE" = "$S2I_T0_WANT" ] && [ "$S2I_WRITTEN" = "$S2I_T1_WANT" ] && [ "$S2I_OKS" = "(True, True)" ] && [ "$S2I_SIGNED" = "$S2I_T2_WANT" ]; then
+    pass "stage2-d16-phases-move the snapshot's phases read $S2I_TEMPLATE with the templates, $S2I_WRITTEN with spec.md and plan.md written and unsigned, and after his sign_off and approve_plan (ok $S2I_OKS) $S2I_SIGNED; the AUDIT phase did not move"
+else
+    fail "stage2-d16-phases-move wanted $S2I_T0_WANT, then $S2I_T1_WANT, then (True, True) and $S2I_T2_WANT; got '$(printf '%s' "$S2I_TEMPLATE" | head -c 300)' '$(printf '%s' "$S2I_WRITTEN" | head -c 300)' ok '$S2I_OKS' '$(printf '%s' "$S2I_SIGNED" | head -c 300)' sprint_add: $(printf '%s' "$S2I_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-i1.json")"
+fi
+s3_end
+# --- end of stage2-d16-phases-move ---
+
+# --- stage2-d17-verdict-only-from-an-auditor-hire (R2-1c) ---
+# NEEDS: a scratch sprint with a spec.md written and an audit file whose text is a SIGN-OFF verdict, in a plans folder of its own. A caller on the MCP door (an agent)
+# gives the project tool the verdict as an argument: the action add_audit_from_file with the gate, the file and a verdict argument. FINAL CONSUMER: the tool's
+# answer (his command, refused for an agent) and the snapshot's audits list and AUDIT phase of the sprint, read through the person's client. The control is the next
+# check, where the same kind of sprint gets its row from the end of a real auditor hire.
+s3_begin stage2-d17-verdict-only-from-an-auditor-hire
+S2J_SP="28e2e-s2d17v"
+S2J_ADD="$(call project '{"action":"sprint_add","name":"'"$S2J_SP"'"}')"
+answered stage2-d17-verdict-only-from-an-auditor-hire "$S2J_ADD" && true
+printf '# spec\nthe spec, written\n' > "$S3_PLANS/$S2J_SP/spec.md"
+S2J_FILE="$WS/s2-d17-verdict.md"
+printf '# Audit of the raw to spec gate\n\nVERDICT: SIGN-OFF\n' > "$S2J_FILE"
+S2J_CALL="$(call project '{"action":"add_audit_from_file","sprint":"'"$S2J_SP"'","gate":"RAW_SPEC","file":"'"$S2J_FILE"'","round":1,"verdict":"SIGN-OFF"}')"
+answered stage2-d17-verdict-only-from-an-auditor-hire "$S2J_CALL" && true
+s3_run "$WS/s2-j.json" '[{"op":"snapshot"}]'
+S2J_AUDITS="$(s3_py "$WS/s2-j.json" '[s["audits"] for s in R[0]["result"]["sprints"] if s["name"] == A[0]]' "$S2J_SP")"
+S2J_AUDITPHASE="$(s3_phase "$WS/s2-j.json" 0 "$S2J_SP" AUDIT)"
+case "$S2J_CALL" in *"is his command, given by the person on his channel in the view"*"HIS_COMMAND"*) S2J_REFUSED=1 ;; *) S2J_REFUSED=0 ;; esac
+if [ "$S2J_REFUSED" = "1" ] && [ "$S2J_AUDITS" = "[[]]" ] && [ "$S2J_AUDITPHASE" = "NOT_STARTED" ]; then
+    pass "stage2-d17-verdict-only-from-an-auditor-hire an agent's add_audit_from_file with a verdict was refused as his command ($(printf '%s' "$S2J_CALL" | head -c 260)); the snapshot's audits of $S2J_SP stay $S2J_AUDITS and its AUDIT phase reads $S2J_AUDITPHASE"
+else
+    fail "stage2-d17-verdict-only-from-an-auditor-hire wanted the refusal 'is his command ... HIS_COMMAND', audits [[]] and AUDIT NOT_STARTED; got refused '$S2J_REFUSED' audits '$S2J_AUDITS' audit-phase '$S2J_AUDITPHASE' call: $(printf '%s' "$S2J_CALL" | head -c 500) sprint_add: $(printf '%s' "$S2J_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-j.json")"
+fi
+s3_end
+# --- end of stage2-d17-verdict-only-from-an-auditor-hire ---
+
+# --- stage2-d17-auditor-hire-end-writes-the-row (R2-1c) ---
+# NEEDS: the engine restarted on a plans folder of its own with a COPY of the seats-brains file that stores spec-auditor=script/script; a scratch sprint with
+# brainstorm.md and spec.md written; a seat file for spec-auditor whose brain is a stand-in script (brain: script, a few lines of shell that answer with a
+# verdict line: the stand-in is the BRAIN, the engine's code is the product's own). A REAL hire of that seat through the MCP hire tool with audit {sprint, gate
+# RAW_SPEC}, waited for with hire_wait; nobody calls anything else. FINAL CONSUMER: the hire's report and the snapshot's audits list and AUDIT phase of
+# the sprint, read through the person's client.
+s3_begin stage2-d17-auditor-hire-end-writes-the-row
+S2K_OLD_BRAINS="$SEATS_BRAINS_FILE"
+cp "$SEATS_BRAINS_FILE" "$WS/seats-brains-d17k"
+printf ';%s' 'spec-auditor=script/script' >> "$WS/seats-brains-d17k"
+stop_resident
+export SEATS_BRAINS_FILE="$WS/seats-brains-d17k"
+start_resident "-Djawata.plans.folder=$S3_PLANS"
+export SEATS_BRAINS_FILE="$S2K_OLD_BRAINS"
+S2K_SP="28e2e-s2d17k"
+S2K_ADD="$(call project '{"action":"sprint_add","name":"'"$S2K_SP"'"}')"
+answered stage2-d17-auditor-hire-end-writes-the-row "$S2K_ADD" && true
+printf '# brainstorm\nthe brainstorm, the baseline of the audit\n' > "$S3_PLANS/$S2K_SP/brainstorm.md"
+printf '# spec\nthe spec, the version audited\n' > "$S3_PLANS/$S2K_SP/spec.md"
+S2K_BASE_SHA="$(sha256sum "$S3_PLANS/$S2K_SP/brainstorm.md" | cut -d' ' -f1)"
+S2K_SPEC_SHA="$(sha256sum "$S3_PLANS/$S2K_SP/spec.md" | cut -d' ' -f1)"
+printf '#!/bin/sh\necho "I read the spec against the brainstorm."\necho "VERDICT: SIGN-OFF"\n' > "$WS/s2k-auditor-brain.sh"
+chmod +x "$WS/s2k-auditor-brain.sh"
+mkdir -p "$WS/s3-seats"
+printf -- '---\nname: spec-auditor\nbrain: script\nscript: %s/s2k-auditor-brain.sh\naccepts_uncontained_writes: true\ntools: [files]\nttl_secs: 300\n---\n\nYou are the e2e spec-auditor seat.\n' "$WS" > "$WS/s3-seats/spec-auditor.md"
+S2K_HIRED="$(call hire '{"hirer":"main","seat":"spec-auditor","seatFile":"'"$WS"'/s3-seats/spec-auditor.md","task":"the end-to-end check","brief":"Audit the spec against the brainstorm.","audit":{"sprint":"'"$S2K_SP"'","gate":"RAW_SPEC"},"steps":[{"tool":"files","arguments":{"action":"search","folder":"'"$S3_PLANS"'/'"$S2K_SP"'","pattern":"spec","glob":"spec.md"}}],"workingDirectory":"'"$WS"'"}')"
+S2K_HID="$(printf '%s' "$S2K_HIRED" | sed -n 's/.*"hireId":"\([^"]*\)".*/\1/p')"
+S2K_WAITED=""
+if [ -n "$S2K_HID" ]; then
+    for _ in 1 2 3 4 5 6; do
+        S2K_WAITED="$(call hire_wait "{\"hireId\":\"$S2K_HID\",\"waitSeconds\":50}")"
+        case "$S2K_WAITED" in *'"state":"finished"'*) break ;; esac
+    done
+fi
+s3_run "$WS/s2-k.json" '[{"op":"snapshot"}]'
+S2K_ROWS="$(s3_py "$WS/s2-k.json" '[(a["gate"], a["verdict"], a["kind"], a["hireId"], a["baseline"], a["audited"], a["counts"]) for s in R[0]["result"]["sprints"] if s["name"] == A[0] for a in s["audits"]]' "$S2K_SP")"
+S2K_ROWS_WANT="[('RAW_SPEC', 'SIGN_OFF', 'hire', '$S2K_HID', '$S2K_BASE_SHA', '$S2K_SPEC_SHA', True)]"
+S2K_AUDITPHASE="$(s3_phase "$WS/s2-k.json" 0 "$S2K_SP" AUDIT)"
+# the hire_wait report now carries auditRecorded {ok, refused} (HireReport.SENT_UP, step S2): the check reads it from the same answer as the verdict
+case "$S2K_WAITED" in *'"state":"finished"'*'"verdict":"SIGN-OFF"'*) S2K_RECORDED=1 ;; *) S2K_RECORDED=0 ;; esac
+S2K_AREC="$(printf '%s' "$S2K_WAITED" | python3 -c '
+import re, sys
+# the answer is not strict JSON (its text field nests unescaped JSON), so the object is read from the raw text
+s = sys.stdin.read()
+m = re.search(r"\"auditRecorded\"\s*:\s*\{([^{}]*)\}", s)
+if not m:
+    print("ABSENT")
+else:
+    body = m.group(1)
+    ok = re.search(r"\"ok\"\s*:\s*(true|false)", body)
+    ref = re.search(r"\"refused\"\s*:\s*(\"[^\"]*\"|null|[^,}]*)", body)
+    if ok and ok.group(1) == "true":
+        print("OK")
+    else:
+        print("NOT-OK ok=%s refused=%s" % (ok.group(1) if ok else "none", ref.group(1) if ref else "none"))
+' 2>/dev/null)"
+if [ -n "$S2K_HID" ] && [ "$S2K_RECORDED" = "1" ] && [ "$S2K_ROWS" = "$S2K_ROWS_WANT" ] && [ "$S2K_AUDITPHASE" = "DONE" ] && [ "$S2K_AREC" = "OK" ]; then
+    pass "stage2-d17-auditor-hire-end-writes-the-row the end of the real spec-auditor hire $S2K_HID (a stand-in script brain answering VERDICT: SIGN-OFF, nobody calling anything else) wrote one audit row, $S2K_ROWS, its report read the verdict SIGN-OFF, the report says auditRecorded.ok true, and the AUDIT phase reads $S2K_AUDITPHASE"
+else
+    fail "stage2-d17-auditor-hire-end-writes-the-row wanted the hire finished with the verdict SIGN-OFF in its report, the rows $S2K_ROWS_WANT, auditRecorded.ok true and the AUDIT phase DONE; got auditRecorded '$S2K_AREC' finished-with-verdict '$S2K_RECORDED' rows '$(printf '%s' "$S2K_ROWS" | head -c 600)' audit-phase '$S2K_AUDITPHASE' hire: $(printf '%s' "$S2K_HIRED" | head -c 600) waited: $(printf '%s' "$S2K_WAITED" | head -c 1200) sprint_add: $(printf '%s' "$S2K_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-k.json")"
+fi
+s3_end
+# --- end of stage2-d17-auditor-hire-end-writes-the-row ---
 
 # NEEDS: creates sprint 28e2e-l4 with stage 1 (marked by the host, no plans), starts a run by the host command run on an ACP chat in Single (the default mode); needs the resident with -Djawata.plans.folder=$WS/plans (this block starts it itself and leaves it running); port from JAWATA_GATE_PORT (harness: 7940)
 stop_resident
@@ -3337,19 +4185,7 @@ fi
 # trap deletes — so a gate run that did not name a path destroyed the only proof
 # the run had happened. It is written beside the dist instead, where it outlives
 # the run and anyone can read the exact requests back.
-LANE_PROBE="$(cd "$(dirname "$0")" && pwd)/anchorless-frontdoor-probe.sh"
-LANE_TRANSCRIPT="$DIST/anchorless-frontdoor-transcript.txt"
-if [ -x "$LANE_PROBE" ]; then
-    if JAWATA_PROBE_PORT="${JAWATA_LANE_PROBE_PORT:-8901}" \
-       PROBE_TRANSCRIPT="$LANE_TRANSCRIPT" "$LANE_PROBE" "$DIST" > "$WS/lane-probe.log" 2>&1; then
-        pass "anchorless-lane the nominate-decide contract answers all 12 frozen questions ($(grep -c '  ok' "$WS/lane-probe.log") claims; $(grep -c '=== REQUEST' "$LANE_TRANSCRIPT" 2>/dev/null || echo 0) front-door requests captured at $LANE_TRANSCRIPT)"
-    else
-        fail "anchorless-lane the anchorless contract failed over the front door:"
-        sed 's/^/        /' "$WS/lane-probe.log" >&2
-    fi
-else
-    fail "anchorless-lane the probe is missing or not executable at $LANE_PROBE"
-fi
+check_anchorless_lane
 
 echo "end-to-end test: $PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ] || exit 1

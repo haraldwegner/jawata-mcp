@@ -310,7 +310,7 @@ class AcpServerRunPauseTest {
             .path("result").path("stopReason").asText());
         assertFalse(wire.runOf(chat).paused(), "Stop in Team paused the run");
         assertEquals(marksBefore, wire.record.sprint("28j").orElseThrow().stage("1").orElseThrow().toDo(), "Stop changed the marks of the record");
-        assertTrue(wire.record.resumable(wire.runOf(chat)), "Stop ended the run: the record no longer finds work for it");
+        assertTrue(wire.record.whyTheRunStops(wire.runOf(chat)).isEmpty(), "Stop ended the run: the record no longer finds work for it");
     }
 
     @Test

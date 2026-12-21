@@ -547,23 +547,12 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
      * several are loaded and the scope names a type or a package, which does not say which project holds it.
      */
     private static LoadedWorkspace.ProjectInfo testedProject(LoadedWorkspace workspace, JsonNode scope) {
-        java.util.List<LoadedWorkspace.ProjectInfo> all = workspace.projects();
         LoadedWorkspace.ProjectInfo only = onlyProject(workspace);
         if (only != null) {
             return only;
         }
         if (scope.has("filePath") && !scope.get("filePath").asText().isBlank()) {
-            // A relative path would be resolved against the DEFAULT project's folder, which is the first-project mistake
-            // again, so with several projects loaded only an absolute path names one.
-            Path named = Path.of(scope.get("filePath").asText());
-            if (!named.isAbsolute()) {
-                return null;
-            }
-            Path file = named.toAbsolutePath().normalize();
-            return all.stream()
-                .filter(p -> file.startsWith(p.root().toAbsolutePath().normalize()))
-                .max(java.util.Comparator.comparingInt(p -> p.root().getNameCount()))
-                .orElse(null);
+            return workspace.projectHoldingFile(Path.of(scope.get("filePath").asText())).orElse(null);
         }
         // S19-63c: a type or a package is held by the projects whose own sources declare it, so when exactly one does, it is the one.
         java.util.List<String> holders = holdersOf(workspace, scope);
