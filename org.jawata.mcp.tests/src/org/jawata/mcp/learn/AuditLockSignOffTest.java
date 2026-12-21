@@ -64,18 +64,15 @@ class AuditLockSignOffTest {
     }
 
     private static String specSentence(String name, String state) {
-        return "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; hire the spec-auditor with audit="
-            + "{\"sprint\":\"" + name + "\",\"gate\":\"RAW_SPEC\"}, or /override " + name + " spec";
+        return "The spec of " + name + " waits for its audit: " + state + ". Type /override " + name + " spec to let it through.";
     }
 
     private static String planSentence(String name, String state) {
-        return "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit="
-            + "{\"sprint\":\"" + name + "\",\"gate\":\"SPEC_PLAN\"}, or /override " + name + " plan";
+        return "The plan of " + name + " waits for its audit: " + state + ". Type /override " + name + " plan to let it through.";
     }
 
     private static String checkpointSentence(String name, String checkpoint, String stage, String state) {
-        return "checkpoint " + checkpoint + " of " + name + " waits for its audit: " + state + "; hire the spec-auditor with audit="
-            + "{\"sprint\":\"" + name + "\",\"gate\":\"CHECKPOINT\",\"checkpoint\":\"" + checkpoint + "\"}, or /override " + name + " checkpoint " + stage;
+        return "Checkpoint " + checkpoint + " of " + name + " waits for its audit: " + state + ". Type /override " + name + " checkpoint " + stage + " to let it through.";
     }
 
     private static String shaOf(Sprint sprint, DocumentStep phase) {
@@ -116,9 +113,11 @@ class AuditLockSignOffTest {
         assertAll(
             () -> assertFalse(answer.applied()),
             () -> assertEquals(specSentence("s", "not audited"), answer.reason()),
-            () -> assertTrue(answer.reason().contains("hire the spec-auditor with audit=")),
-            () -> assertTrue(answer.reason().contains("or /override s spec")),
+            () -> assertFalse(answer.reason().contains("hire the spec-auditor")),
+            () -> assertFalse(answer.reason().contains("audit=")),
             () -> assertFalse(answer.reason().contains("Override…")),
+            () -> assertTrue(answer.reason().contains("waits for its audit")),
+            () -> assertTrue(answer.reason().contains("/override s spec to let it through")),
             () -> assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.SPEC).state()),
             () -> assertNull(sprint.documentStep(DocumentStep.SPEC).signed()),
             () -> assertFalse(historyHas("sign_off")));
@@ -347,7 +346,7 @@ class AuditLockSignOffTest {
         String sentence = orphan.lockOn(AuditStep.checkpoint("C9"), "").orElseThrow();
 
         assertAll(
-            () -> assertTrue(sentence.contains("checkpoint C9 of e waits for its audit"), sentence),
+            () -> assertTrue(sentence.contains("Checkpoint C9 of e waits for its audit"), sentence),
             () -> assertFalse(sentence.contains("/override"), sentence));
     }
 
