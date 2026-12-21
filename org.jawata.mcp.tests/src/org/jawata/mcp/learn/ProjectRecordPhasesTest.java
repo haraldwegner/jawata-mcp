@@ -88,9 +88,9 @@ class ProjectRecordPhasesTest {
         sprint.mark(Channel.HOST, "1");
         Stage stage = sprint.stage("1").orElseThrow();
         boolean heldBefore = sprint.whyNoPlan(stage).isEmpty();
+        AuditFixtures.signOffSpecPlan(sprint);
         Optional<String> stopsBefore = whyARunStops(record);
 
-        AuditFixtures.signOffSpecPlan(sprint);
         boolean approved = record.approvePlan(Channel.HOST, "28i", "").applied();
 
         assertAll(
@@ -157,7 +157,7 @@ class ProjectRecordPhasesTest {
 
         assertAll(
             () -> assertFalse(sprint.whyNoPlan(sprint.stage("W1").orElseThrow()).isEmpty()),
-            () -> assertEquals(Optional.of("28h W1 has no plan: the plan of phase 2e is not approved"), whyARunStops(record)));
+            () -> assertEquals(Optional.of("the plan of phase 2e of 28h is in its audit (round 1)"), whyARunStops(record)));
     }
 
     @Test

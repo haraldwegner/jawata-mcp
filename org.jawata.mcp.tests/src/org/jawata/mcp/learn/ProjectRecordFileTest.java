@@ -171,13 +171,13 @@ class ProjectRecordFileTest {
             () -> assertTrue(first, "the first order was refused"),
             () -> assertTrue(used, "the first order was not used"),
             () -> assertTrue(second, "the second order was refused"),
-            () -> assertEquals(2, restored.givenOrders().size()),
-            () -> assertEquals(record.givenOrders(), restored.givenOrders()),
-            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.USED, restored.givenOrders().get(0).state()),
-            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, restored.givenOrders().get(1).state()),
-            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, restored.givenOrders().get(1).how()),
-            () -> assertEquals("1.4", restored.givenOrders().get(0).stage(), "the first order binds to the barrier, the first release stage"),
-            () -> assertEquals("1.5", restored.givenOrders().get(1).stage(), "the second order binds to the barrier then, the next release stage"),
+            () -> assertEquals(2, restored.releaseOrders().size()),
+            () -> assertEquals(record.releaseOrders(), restored.releaseOrders()),
+            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.USED, restored.releaseOrders().get(0).state()),
+            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.State.OPEN, restored.releaseOrders().get(1).state()),
+            () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, restored.releaseOrders().get(1).how()),
+            () -> assertEquals("1.4", restored.releaseOrders().get(0).stage(), "the first order binds to the barrier, the first release stage"),
+            () -> assertEquals("1.5", restored.releaseOrders().get(1).stage(), "the second order binds to the barrier then, the next release stage"),
             () -> assertTrue(restored.released("28i", "1.4"), "the used order of 1.4 releases it"),
             () -> assertTrue(restored.released("28i", "1.5"), "the open order of 1.5 releases it"),
             () -> assertFalse(restored.released("28i", "1.6"), "no order is bound to 1.6"));
@@ -249,7 +249,7 @@ class ProjectRecordFileTest {
             () -> assertEquals("abc123", record.releaseOrder().orElseThrow().gateGreenAt()),
             () -> assertEquals("abc123", restored.releaseOrder().orElseThrow().gateGreenAt()),
             () -> assertEquals(ReleaseOrder.State.OPEN, restored.releaseOrder().orElseThrow().state()),
-            () -> assertEquals(1, plain.givenOrders().size(), "CONTROL: the file without the key lost the order"),
+            () -> assertEquals(1, plain.releaseOrders().size(), "CONTROL: the file without the key lost the order"),
             () -> assertEquals("", plain.releaseOrder().orElseThrow().gateGreenAt()));
     }
 
@@ -322,7 +322,7 @@ class ProjectRecordFileTest {
             () -> assertFalse(restored.released("28i", "1.4"), "an old order of 1.4 released it"),
             () -> assertFalse(restored.released("28i", "1.5"), "an old order of 1.5 released it"),
             () -> assertTrue(restored.releaseOrder().isEmpty(), "an old order was restored as the held order"),
-            () -> assertTrue(restored.givenOrders().isEmpty(), "an old order was restored as a given order"),
+            () -> assertTrue(restored.releaseOrders().isEmpty(), "an old order was restored as a given order"),
             () -> assertEquals(2, restored.sprint("28i").orElseThrow().stages().size(), "the sprints were not restored"));
     }
 
@@ -473,7 +473,7 @@ class ProjectRecordFileTest {
         ProjectRecord.Answer answer = record.found("28k", ProjectRecord.Documents.none(),
             List.of(new ProjectRecord.FoundStage("1.1", "", "title 1.1", "found", "", false, "", List.of())),
             List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)),
-            List.of(new ProjectRecord.FoundSignOff(DocumentStep.SPEC, signoff)), List.of("notes.txt", "scratch.md"));
+            List.of(new ProjectRecord.FoundSignOff(DocumentStep.SPEC, signoff)), List.of("notes.txt", "scratch.md"), null, null, null);
         assertTrue(answer.applied(), answer.reason());
         return record;
     }

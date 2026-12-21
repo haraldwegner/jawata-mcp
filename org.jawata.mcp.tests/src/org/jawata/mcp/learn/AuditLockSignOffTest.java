@@ -64,18 +64,15 @@ class AuditLockSignOffTest {
     }
 
     private static String specSentence(String name, String state) {
-        return "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; hire the spec-auditor with audit=" + name
-            + "/spec, or Override… in the view, or /override " + name + " spec";
+        return "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; /override " + name + " spec";
     }
 
     private static String planSentence(String name, String state) {
-        return "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit=" + name
-            + "/plan, or Override… in the view, or /override " + name + " plan";
+        return "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; /override " + name + " plan";
     }
 
     private static String checkpointSentence(String name, String checkpoint, String state) {
-        return "checkpoint " + checkpoint + " of " + name + " waits for its audit: " + state + "; hire the spec-auditor with audit=" + name
-            + "/checkpoint/" + checkpoint + ", or Override… in the view, or /override " + name + " checkpoint " + checkpoint;
+        return "checkpoint " + checkpoint + " of " + name + " waits for its audit: " + state + "; /override " + name + " checkpoint " + checkpoint;
     }
 
     private static String shaOf(Sprint sprint, DocumentStep phase) {
@@ -116,6 +113,9 @@ class AuditLockSignOffTest {
         assertAll(
             () -> assertFalse(answer.applied()),
             () -> assertEquals(specSentence("s", "not audited"), answer.reason()),
+            () -> assertFalse(answer.reason().contains("hire the spec-auditor")),
+            () -> assertFalse(answer.reason().contains("audit=")),
+            () -> assertFalse(answer.reason().contains("Override…")),
             () -> assertNotEquals(DocumentStepState.DONE, sprint.documentStep(DocumentStep.SPEC).state()),
             () -> assertNull(sprint.documentStep(DocumentStep.SPEC).signed()),
             () -> assertFalse(historyHas("sign_off")));

@@ -103,7 +103,18 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
      * once, in his words "AND THIS MEANS THAT YOU FIX UNTIL IT RELEASE"): the failing test is fixed, the gate is started again under the same
      * order, and until a gate is green on the commit to be released the release is refused NO_GATE_RUN.
      */
-    public enum State { OPEN, USED, ENDED }
+    public enum State {
+        OPEN, USED, ENDED;
+
+        /** The order state of this release state: the same meaning under the order's own name, with no default, so a new state must be mapped. */
+        public Order.State orderState() {
+            return switch (this) {
+                case OPEN -> Order.State.OPEN;
+                case USED -> Order.State.USED;
+                case ENDED -> Order.State.ENDED;
+            };
+        }
+    }
 
     /** Whether the gate of this repository (the absolute normalized path of its folder) ended green on exactly this commit, and on no other repository's. */
     public boolean greenAt(String repository, String commit) {
@@ -115,6 +126,21 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
         Map<String, String> kept = new LinkedHashMap<>(gateGreen);
         kept.put(repository, commit);
         return new ReleaseOrder(sprint, stage, releaseStage, given, how, state, commit, published, kept, usedAt);
+    }
+
+    /** This order in the state USED, used at the instant; every other component is kept. */
+    public ReleaseOrder used(Instant at) {
+        return new ReleaseOrder(sprint, stage, releaseStage, given, how, State.USED, gateGreenAt, published, gateGreen, at);
+    }
+
+    /** This order itself when the repository is already among the published ones, else this order with the repository appended to them; every other component is kept. */
+    public ReleaseOrder publishedIn(String repository) {
+        if (published.contains(repository)) {
+            return this;
+        }
+        List<String> appended = new java.util.ArrayList<>(published);
+        appended.add(repository);
+        return new ReleaseOrder(sprint, stage, releaseStage, given, how, state, gateGreenAt, appended, gateGreen, usedAt);
     }
 
     /**

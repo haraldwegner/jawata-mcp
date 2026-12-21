@@ -111,6 +111,6 @@ class OrderTest {
             () -> assertEquals(List.of(Order.State.USED, Order.State.OPEN), orders.stream().map(Order::state).toList()),
             () -> assertEquals(List.of("v1", "v2"), orders.stream().map(Order::subject).toList()),
             () -> assertTrue(orders.get(1).release().greenAt("/repos/a", "abc123"), "the green gate is in the second order's release order"),
-            () -> assertEquals(record.givenOrders(), orders.stream().map(Order::release).toList(), "the orders to release are the details of the one list"));
+            () -> assertEquals(record.releaseOrders(), orders.stream().map(Order::release).toList(), "the orders to release are the details of the one list"));
     }
 }

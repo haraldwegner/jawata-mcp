@@ -79,7 +79,7 @@ class AcpServerProjectRoutesTest {
         server.receive(JsonRpcMessage.request(7, "_jawata/project/snapshot", JSON.createObjectNode()));
 
         JsonNode result = answerTo(7).path("result");
-        assertEquals(1, result.path("format").asInt());
+        assertEquals(2, result.path("format").asInt());
         assertEquals("28j", result.path("sprints").get(0).path("name").asText());
         // D2b-2: the route now carries the chat's run block; a connection with no session answers chat null, paused false, mode single
         assertEquals(ProjectSnapshot.of(record, new ProjectSnapshot.RunBlock(null, false, "single")).toString(), result.toString());

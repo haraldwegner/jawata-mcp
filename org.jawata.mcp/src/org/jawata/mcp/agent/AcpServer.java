@@ -2052,8 +2052,10 @@ public final class AcpServer {
             return new org.jawata.mcp.learn.ProjectSnapshot.RunBlock(null, false, "single");
         }
         org.jawata.mcp.learn.Run run = chat.run();
+        // a turn runs while the chat's turn lock is held, the fact inATurnTakenByItself reads; get, not computeIfAbsent: the snapshot adds no state
+        java.util.concurrent.locks.ReentrantLock turn = turnLocks.get(chat.id());
         return new org.jawata.mcp.learn.ProjectSnapshot.RunBlock(run == null ? null : chat.id(), run != null && run.paused(),
-            chat.mode() == org.jawata.mcp.execution.Mode.TEAM ? "team" : "single");
+            chat.mode() == org.jawata.mcp.execution.Mode.TEAM ? "team" : "single", turn != null && turn.isLocked());
     }
 
     private PrincipalSession chatOfTheConnection() {

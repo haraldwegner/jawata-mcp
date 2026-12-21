@@ -160,7 +160,8 @@ class WorkOrderTest {
                 + " folder /plans that holds a working document, and call the project tool (action sprint_found) once for each sprint."), Kind.IMPORT.words("/plans")),
             () -> assertTrue(Kind.IMPORT.words("").contains("in the plans folder that holds a working document"), Kind.IMPORT.words("")),
             () -> assertEquals(startUp, Kind.STARTUP_DOCUMENT.words("")),
-            () -> assertTrue(Kind.PHASES.words("28h").contains("(action phase_add, sprint = 28h). Enter no stage, mark nothing and start no work."),
+            () -> assertTrue(Kind.PHASES.words("28h").contains("(action phase_add, sprint = 28h), and put each stage into its phase with the project tool"
+                + " (action stage_place, sprint = 28h, stage, phase). Enter no stage, mark nothing and start no work."),
                 Kind.PHASES.words("28h")),
             () -> assertEquals(startUp + " When this is done, call the project tool (action order_done, order = o4).",
                 Order.waiting("o4", Kind.STARTUP_DOCUMENT, "", How.VIEW, GIVEN).words()),

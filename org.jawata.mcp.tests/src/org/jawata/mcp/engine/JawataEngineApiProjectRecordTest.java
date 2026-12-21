@@ -60,7 +60,7 @@ class JawataEngineApiProjectRecordTest {
     }
 
     @Test
-    @DisplayName("an agent face over that engine answers the snapshot request with format 1 of the workspace's record")
+    @DisplayName("an agent face over that engine answers the snapshot request with format 2 of the workspace's record")
     void theFaceOverTheEngineAnswersTheSnapshot() {
         FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of());
         ProjectRecord record = JawataEngine.projectRecordFor(host);
@@ -68,7 +68,7 @@ class JawataEngineApiProjectRecordTest {
 
         JsonNode answer = snapshotAnswerOf(engineFor(host).api());
 
-        assertEquals(1, answer.path("result").path("format").asInt(), answer.toString());
+        assertEquals(2, answer.path("result").path("format").asInt(), answer.toString());
         assertEquals("28j", answer.path("result").path("sprints").get(0).path("name").asText());
         assertEquals(ProjectSnapshot.of(record, new ProjectSnapshot.RunBlock(null, false, "single")).toString(), answer.path("result").toString());
     }

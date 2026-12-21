@@ -16,18 +16,56 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * The read-only json projection of a {@link ProjectRecord}, format 1: what the project page draws, counted here and nowhere else. The page
- * counts nothing itself; the schema is documented in the evidence of 28i step 1.4 part 1.4c-1 under "Snapshot format 1".
+ * The read-only json projection of a {@link ProjectRecord}, format 2: what the project page draws, counted here and nowhere else. The page
+ * counts nothing itself; the schema is documented in the evidence of 28i step 1.4 part 1.4c-1 under "Snapshot format 1", changed to format 2
+ * by the cut of 28i R1.1 block B2: a sprint's six document steps lie under {@code documentSteps} (each row names its step as {@code documentStep}),
+ * {@code phases} are his phases, and a stage and a found sprint name theirs.
  */
 public final class ProjectSnapshot {
 
     /** The wire format of the snapshot: the page and the engine ship separately and each checks this number. */
-    public static final int FORMAT = 1;
+    public static final int FORMAT = 2;
+
+    /** Why an order that waits does not run: no chat is open. */
+    public static final String NO_CHAT_IS_OPEN = "no chat is open";
+
+    /** Why an order that waits does not run: a turn of the open chat runs. */
+    public static final String A_TURN_RUNS = "a turn runs";
+
+    /** Why an order that waits does not run: an order for work that stands before it is in work. */
+    public static final String AN_ORDER_IS_IN_WORK_BEFORE_IT = "an order is in work before it";
 
     /** How many of the last commands the snapshot carries. */
     private static final int HISTORY_SHOWN = 20;
 
     private ProjectSnapshot() {
+    }
+
+    /**
+     * Writes the row of an open showstopper (28i R1.1 C2c H3): its sprint, id, the stage of a checkpoint step or the document step of a spec or plan
+     * step (the other is null), the step, the rounds counted now, the words and the choices with their positions.
+     */
+    private static void showstopperRow(ObjectNode row, Sprint sprint, ProjectRecord.Showstopper open) {
+        ProjectRecord.AuditStep step = open.step();
+        boolean checkpoint = step.gate() == Audit.Gate.CHECKPOINT;
+        row.put("kind", "showstopper").put("sprint", sprint.name()).put("id", open.id());
+        if (checkpoint) {
+            row.put("stage", sprint.stages().stream().filter(stage -> step.checkpoint().equals(stage.checkpoint())).findFirst().map(Stage::id).orElse(null));
+            row.putNull("documentStep");
+        } else {
+            row.putNull("stage");
+            row.put("documentStep", step.gate() == Audit.Gate.RAW_SPEC ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
+        }
+        ObjectNode shown = row.putObject("step");
+        shown.put("gate", step.gate().name()).put("checkpoint", checkpoint ? step.checkpoint() : "");
+        shown.put("phase", step.phase().orElse(null));
+        row.put("rounds", sprint.roundsOf(open)).put("watch", open.watch()).put("requirement", open.requirement());
+        row.put("noErrorFound", open.noErrorFound()).put("said", open.said());
+        ArrayNode choices = row.putArray("choices");
+        for (int index = 0; index < open.choices().size(); index++) {
+            ProjectRecord.Choice choice = open.choices().get(index);
+            choices.addObject().put("index", index).put("label", choice.label()).put("means", choice.means()).put("kind", choice.kind().name());
+        }
     }
 
     /**
@@ -37,8 +75,14 @@ public final class ProjectSnapshot {
      * @param chat   the id of the chat that runs, or null when no chat runs
      * @param paused whether the run is paused
      * @param mode   the mode of the chat as the page shows it, such as {@code "team"} or {@code "single"}
+     * @param turnRuns whether a turn of the chat runs now; an order that waits is not handed on while it does
      */
-    public record RunBlock(String chat, boolean paused, String mode) {
+    public record RunBlock(String chat, boolean paused, String mode, boolean turnRuns) {
+
+        /** A run block that tells of no turn running. */
+        public RunBlock(String chat, boolean paused, String mode) {
+            this(chat, paused, mode, false);
+        }
     }
 
     /**
@@ -46,7 +90,7 @@ public final class ProjectSnapshot {
      * the snapshot shows one state; nothing is written and no listener is told.
      *
      * @param record the record to project; it is only read
-     * @return the snapshot, with {@code "format": 1}
+     * @return the snapshot, with {@code "format": 2}
      */
     public static ObjectNode of(ProjectRecord record) {
         return of(record, new RunBlock(null, false, "team"));
@@ -58,7 +102,7 @@ public final class ProjectSnapshot {
      *
      * @param record the record to project; it is only read
      * @param run    the run block to write into {@code run}
-     * @return the snapshot, with {@code "format": 1}
+     * @return the snapshot, with {@code "format": 2}
      */
     public static ObjectNode of(ProjectRecord record, RunBlock run) {
         synchronized (record) {
@@ -66,8 +110,9 @@ public final class ProjectSnapshot {
             ObjectNode snapshot = PlanLedger.JSON.createObjectNode();
             snapshot.put("format", FORMAT);
             snapshot.put("fileState", record.fileState());
+            snapshot.put("fileNote", record.fileNote());
             RecordPublisher.PushState pushed = record.pushedState();
-            snapshot.putObject("pushState").put("state", pushed.state()).put("reason", pushed.reason()).put("commit", pushed.commit());
+            snapshot.putObject("pushState").put("state", pushed.state()).put("reason", pushed.reason()).put("commit", pushed.commit()).put("retry", RecordPublisher.PUSH_REFUSED.equals(pushed.state()));
             snapshot.put("plansFolder", record.plansFolder().map(Object::toString).orElse(null));
             ArrayNode sprints = snapshot.putArray("sprints");
             ArrayNode releases = snapshot.putArray("releases");
@@ -85,30 +130,50 @@ public final class ProjectSnapshot {
                 shown.put("cutFrom", sprint.cutFrom());
                 ArrayNode unread = shown.putArray("unread");
                 sprint.unread().forEach(unread::add);
+                ArrayNode unplaced = shown.putArray("unplaced");
+                sprint.unplaced().forEach(unplaced::add);
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
                     ArrayNode audits = shown.putArray("audits");
                     sprint.audits().forEach(audit -> auditRow(audits.addObject(), audit));
                 }
-                ArrayNode phases = shown.putArray("phases");
-                for (DocumentStep phase : DocumentStep.values()) {
-                    DocumentStepEntry entry = sprint.documentStep(phase);
-                    ObjectNode phaseRow = phases.addObject();
-                    phaseRow.put("phase", phase.name()).put("state", entry.state().name()).put("document", entry.document());
-                    phaseRow.put("documentMissing", documentMissing(entry.document()));
-                    Optional<AuditDisplay> audit = record.documentStepAudit(sprint.name(), phase);
+                ArrayNode documentSteps = shown.putArray("documentSteps");
+                for (DocumentStep step : DocumentStep.values()) {
+                    DocumentStepEntry entry = sprint.documentStep(step);
+                    ObjectNode stepRow = documentSteps.addObject();
+                    stepRow.put("documentStep", step.name()).put("state", entry.state().name()).put("document", entry.document());
+                    stepRow.put("documentMissing", documentMissing(entry.document()));
+                    Optional<AuditDisplay> audit = record.documentStepAudit(sprint.name(), step);
                     if (audit.isPresent()) {
-                        writeAudit(phaseRow.putObject("audit"), audit.get());
-                        phaseRow.put("lock", record.documentStepLock(sprint.name(), phase).orElse(null));
+                        writeAudit(stepRow.putObject("audit"), audit.get());
+                        stepRow.put("lock", record.documentStepLock(sprint.name(), step).orElse(null));
                     }
                 }
-                if (sprint.standing() != Sprint.Standing.CLOSED && sprint.waitsForHim().isPresent()) {
-                    boolean spec = sprint.documentStep(DocumentStep.SPEC).state() == ProjectRecord.DocumentStepState.IN_PROGRESS;
-                    waiting.addObject().put("kind", spec ? "signOff" : "approvePlan").put("sprint", sprint.name())
-                        .put("phase", spec ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
+                phasesOf(shown.putArray("phases"), sprint, true);
+                ArrayNode deliverables = shown.putArray("deliverables");
+                sprint.deliverables().forEach(deliverables::add);
+                if (sprint.standing() != Sprint.Standing.CLOSED) {
+                    for (ProjectRecord.Wait wait : sprint.waits()) {
+                        if (wait.kind() == ProjectRecord.Wait.Kind.SHOWSTOPPER) {
+                            continue;
+                        }
+                        boolean spec = wait.kind() == ProjectRecord.Wait.Kind.SIGN_OFF;
+                        waiting.addObject().put("kind", spec ? "signOff" : "approvePlan").put("sprint", sprint.name())
+                            .put("documentStep", spec ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
+                    }
+                    sprint.openShowstoppers().forEach(open -> showstopperRow(waiting.addObject(), sprint, open));
+                }
+                if (sprint.standing() != Sprint.Standing.CLOSED) {
+                    for (ProjectRecord.Phase phase : sprint.phases()) {
+                        Optional<String> why = sprint.whyPhasePlanWaits(phase);
+                        if (why.isPresent()) {
+                            waiting.addObject().put("kind", "approvePlan").put("sprint", sprint.name()).put("documentStep", DocumentStep.PLAN.name())
+                                .put("phase", phase.name()).put("reason", why.get());
+                        }
+                    }
                 }
                 ArrayNode stages = shown.putArray("stages");
                 for (Stage stage : sprint.stages()) {
-                    ObjectNode counted = stageOf(record, held, sprint.name(), stage);
+                    ObjectNode counted = stageOf(record, held, sprint, stage);
                     stages.add(counted);
                     boolean stageClosed = record.stageClosed(sprint.name(), stage.id());
                     if (stage.getsRelease()) {
@@ -124,6 +189,7 @@ public final class ProjectSnapshot {
                         closed.addObject().put("sprint", sprint.name()).put("stage", stage.id());
                     }
                 }
+                progressOf(shown, sprint.progress(held));
             }
             // Where his release word binds: the barrier stage the record names, or the json null when every release stage is released.
             Optional<ProjectRecord.Attachment> barrier = record.barrierStage();
@@ -138,6 +204,34 @@ public final class ProjectSnapshot {
             notYet.putArray("plans");
             ArrayNode foundRows = notYet.putArray("sprints");
             foundSprints.forEach(sprint -> foundRow(foundRows.addObject(), record, held, sprint));
+            // The orders, oldest first: each with the words the agent is given (read from the order, written nowhere else), why a waiting one does not run
+            // now, and whether he can withdraw it.
+            ArrayNode ordersShown = snapshot.putArray("orders");
+            List<Order> heldOrders = record.orders();
+            for (int at = 0; at < heldOrders.size(); at++) {
+                Order order = heldOrders.get(at);
+                ordersShown.addObject().put("id", order.id()).put("kind", order.kind().name()).put("state", order.state().name())
+                    .put("subject", order.subject().isEmpty() ? null : order.subject())
+                    .put("words", order.words()).put("waits", waitsOf(heldOrders, at, run)).put("withdrawable", order.notWithdrawable().isEmpty());
+            }
+            // The words of each kind before any order: read from Order.Kind#words at each snapshot, written nowhere else.
+            ObjectNode orderWords = snapshot.putObject("orderWords");
+            orderWords.put("IMPORT", Order.Kind.IMPORT.words(""));
+            orderWords.put("STARTUP_DOCUMENT", Order.Kind.STARTUP_DOCUMENT.words(""));
+            orderWords.put("RELEASE", Order.Kind.RELEASE.words(""));
+            orderWords.put("REFRESH", Order.Kind.REFRESH.words(record.plansFolder().map(Object::toString).orElse("")));
+            // The refresh: the one order that brings the status up to date, as waiting or running (in work), JSON null when none is asked.
+            Optional<Order> refreshAsked = record.refreshAsked();
+            if (refreshAsked.isPresent()) {
+                snapshot.putObject("refresh").put("order", refreshAsked.get().id())
+                    .put("state", refreshAsked.get().state() == Order.State.OPEN ? "running" : "waiting");
+            } else {
+                snapshot.putNull("refresh");
+            }
+            ArrayNode phaseWords = orderWords.putArray("PHASES");
+            for (Sprint sprint : record.sprints()) {
+                phaseWords.addObject().put("sprint", sprint.name()).put("words", Order.Kind.PHASES.words(sprint.name()));
+            }
             // The run: the chat that runs (null when none), paused or not, Team or Single.
             ObjectNode runNode = snapshot.putObject("run");
             if (run.chat() == null) {
@@ -146,6 +240,8 @@ public final class ProjectSnapshot {
                 runNode.put("chat", run.chat());
             }
             runNode.put("paused", run.paused()).put("mode", run.mode());
+            // The marks of the paths of each sprint's folder and documents: computed in PathMarks and nowhere else.
+            PathMarks.write(snapshot, record, run);
             ArrayNode history = snapshot.putArray("history");
             List<ProjectRecord.CommandEntry> commands = record.history();
             for (ProjectRecord.CommandEntry entry : commands.subList(Math.max(0, commands.size() - HISTORY_SHOWN), commands.size())) {
@@ -156,6 +252,28 @@ public final class ProjectSnapshot {
             }
             return snapshot;
         }
+    }
+
+    /**
+     * Why the order at {@code at} does not run now, when it waits: no chat is open; else a turn runs; else an order for work stands in work before it
+     * (the rule {@link ProjectRecord#orderToHandOn} holds the next order by); else nothing, the empty text. An order that does not wait has none.
+     */
+    private static String waitsOf(List<Order> orders, int at, RunBlock run) {
+        if (orders.get(at).state() != Order.State.WAITING) {
+            return "";
+        }
+        if (run.chat() == null) {
+            return NO_CHAT_IS_OPEN;
+        }
+        if (run.turnRuns()) {
+            return A_TURN_RUNS;
+        }
+        for (int before = 0; before < at; before++) {
+            if (orders.get(before).workInProgress()) {
+                return AN_ORDER_IS_IN_WORK_BEFORE_IT;
+            }
+        }
+        return "";
     }
 
     /** True when the phase names a document (not empty) and that file is not on disk. */
@@ -170,19 +288,24 @@ public final class ProjectSnapshot {
         }
     }
 
-    /** One stage with its marks, its release block, and its bar counted from the plans under it. */
-    private static ObjectNode stageOf(ProjectRecord record, Map<PlanId, PlanLedger.PlanView> held, String sprint, Stage stage) {
+    /**
+     * One stage with its marks, its release block, and its bar counted from the plans under it. Its key {@code noPlan} is the sprint's own sentence
+     * {@link Sprint#whyNoPlan} for why no approved plan holds the stage, unchanged, and JSON null when one does.
+     */
+    private static ObjectNode stageOf(ProjectRecord record, Map<PlanId, PlanLedger.PlanView> held, Sprint sprint, Stage stage) {
         ObjectNode shown = PlanLedger.JSON.createObjectNode();
         shown.put("id", stage.id()).put("order", stage.order()).put("title", stage.title()).put("origin", stage.origin());
-        shown.put("checkpoint", stage.checkpoint()).put("mark", stage.toDo().marked());
+        shown.put("checkpoint", stage.checkpoint()).put("mark", stage.toDo().marked()).put("phase", stage.phase());
+        String served = stage.serves().deliverable();
+        shown.putObject("serves").put("deliverable", served.isEmpty() ? null : served).put("fix", stage.serves().fixed());
         ObjectNode release = shown.putObject("release");
         release.put("advice", stage.releaseAdvice()).put("reason", stage.releaseReason());
         Optional<ProjectRecord.ReleaseChoice> choice = stage.releaseChoice();
         release.put("choice", choice.map(chosen -> chosen.release() ? "yes" : "no").orElse(null));
         release.put("row", stage.getsRelease());
         ArrayNode plans = PlanLedger.JSON.createArrayNode();
-        List<PlanId> under = record.plansUnder(sprint, stage.id());
-        StageProgress progress = StageProgress.of(under, held);
+        List<PlanId> under = record.plansUnder(sprint.name(), stage.id());
+        StageProgress progress = StageProgress.ofStage(record, held, sprint, stage);
         for (PlanId id : under) {
             if (held.get(id) == null) {
                 continue;
@@ -191,8 +314,9 @@ public final class ProjectSnapshot {
         }
         shown.putObject("bar").put("passed", progress.passed()).put("entered", progress.entered());
         shown.put("running", progress.running());
+        shown.put("noPlan", sprint.whyNoPlan(stage).orElse(null));
         shown.set("plans", plans);
-        record.stageAudit(sprint, stage.id()).ifPresent(audit -> writeAudit(shown.putObject("audit"), audit));
+        record.stageAudit(sprint.name(), stage.id()).ifPresent(audit -> writeAudit(shown.putObject("audit"), audit));
         return shown;
     }
 
@@ -231,6 +355,7 @@ public final class ProjectSnapshot {
             }
         }
         row.put("baseline", audit.baselineSha()).put("audited", audit.auditedSha()).put("counts", audit.counts());
+        row.put("awaitsSignature", audit.awaitsSignature());
     }
 
     /** One sprint found in the plans folder and not yet imported: its name, its five documents, its stages counted, its progress and its unread names. */
@@ -239,17 +364,67 @@ public final class ProjectSnapshot {
         ProjectRecord.Documents documents = sprint.documents();
         row.putObject("documents").put("raw", documents.raw()).put("brainstorm", documents.brainstorm()).put("spec", documents.spec())
             .put("plan", documents.plan()).put("design", documents.design());
-        int entered = 0;
-        int passed = 0;
-        for (Stage stage : sprint.stages()) {
-            StageProgress progress = StageProgress.of(record.plansUnder(sprint.name(), stage.id()), held);
-            entered += progress.entered();
-            passed += progress.passed();
-        }
+        SprintProgress.Row whole = sprint.progress(held).whole();
         row.put("stageCount", sprint.stages().size());
-        row.putObject("progress").put("entered", entered).put("passed", passed);
+        row.putObject("progress").put("entered", whole.total()).put("passed", whole.passed());
         ArrayNode unread = row.putArray("unread");
         sprint.unread().forEach(unread::add);
+        ArrayNode unplaced = row.putArray("unplaced");
+        sprint.unplaced().forEach(unplaced::add);
+        phasesOf(row.putArray("phases"), sprint, false);
+        ArrayNode deliverables = row.putArray("deliverables");
+        sprint.deliverables().forEach(deliverables::add);
+    }
+
+    /**
+     * The progress of a sprint as the project page draws it: {@code progress}, one row per {@link SprintProgress#rows()}, and {@code whole}. The
+     * percent is the engine's own, so every host shows the same number, JSON null for a row with no steps; {@code changedAt} and {@code changedBy}
+     * are JSON null until the record says when and by whom a row last moved.
+     */
+    private static void progressOf(ObjectNode into, SprintProgress progress) {
+        ArrayNode rows = into.putArray("progress");
+        for (SprintProgress.Row row : progress.rows()) {
+            ObjectNode shown = rows.addObject();
+            shown.put("row", row.kind()).put("name", row.name());
+            counted(shown, row);
+            ArrayNode stages = shown.putArray("stages");
+            row.stages().forEach(stages::add);
+        }
+        counted(into.putObject("whole"), progress.whole());
+    }
+
+    /** The counts of one row, with its percent, its words and the keys of who changed it last, which are null for now. */
+    private static void counted(ObjectNode into, SprintProgress.Row row) {
+        into.put("passed", row.passed()).put("total", row.total());
+        if (row.percent() == null) {
+            into.putNull("percent");
+        } else {
+            into.put("percent", row.percent().intValue());
+        }
+        if (row.changedAt() == null) {
+            into.putNull("changedAt");
+            into.putNull("changedBy");
+        } else {
+            into.put("changedAt", row.changedAt().toString());
+            into.put("changedBy", row.changedBy().intValue());
+        }
+        into.put("said", row.saidWithChange());
+    }
+
+    /**
+     * His phases of a sprint, in the sprint's order, one row each: the name and the phase's plan document (the empty text when the sprint's plan holds its
+     * stages). With {@code withApproval} a row says too whether the plan that holds the phase is approved, as {@link Sprint#planOf} decides it: the phase's own
+     * plan when it has one, else the sprint's plan.
+     */
+    private static void phasesOf(ArrayNode into, Sprint sprint, boolean withApproval) {
+        for (ProjectRecord.Phase phase : sprint.phases()) {
+            ObjectNode row = into.addObject();
+            row.put("name", phase.name()).put("plan", phase.planDocument());
+            if (withApproval) {
+                boolean own = !phase.planDocument().isEmpty();
+                row.put("approved", own ? phase.approved() != null : sprint.documentStep(DocumentStep.PLAN).state() == ProjectRecord.DocumentStepState.DONE);
+            }
+        }
     }
 
     /** One plan: its id, its name, how many of its checks passed of those entered. */

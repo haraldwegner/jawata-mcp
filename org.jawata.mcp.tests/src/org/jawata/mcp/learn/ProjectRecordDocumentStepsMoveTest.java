@@ -52,6 +52,7 @@ class ProjectRecordDocumentStepsMoveTest {
     void theSpecWaitsForHisSignOff() throws IOException {
         ProjectRecord record = record();
         Sprint sprint = sprintWithSpec(record, false);
+        AuditFixtures.signOffRawSpec(sprint);
 
         assertEquals(Optional.of("the spec of 28j waits for your sign-off"), sprint.waitsForHim());
     }
@@ -64,6 +65,7 @@ class ProjectRecordDocumentStepsMoveTest {
 
         AuditFixtures.signOffRawSpec(sprint);
         boolean applied = record.signOff(Channel.HOST, "28j", DocumentStep.SPEC).applied();
+        AuditFixtures.signOffSpecPlan(sprint);
 
         assertAll(
             () -> assertTrue(applied, "the sign-off was refused"),
@@ -90,6 +92,7 @@ class ProjectRecordDocumentStepsMoveTest {
         Sprint sprint = record.addSprint("28j");
         sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.DONE);
         sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffSpecPlan(sprint);
 
         assertEquals(Optional.of("the plan of 28j waits for your approval"), sprint.waitsForHim());
     }
@@ -127,6 +130,7 @@ class ProjectRecordDocumentStepsMoveTest {
     void aSignOffOnAnotherChannelChangesNoDocumentStep() throws IOException {
         ProjectRecord record = record();
         Sprint sprint = sprintWithSpec(record, true);
+        AuditFixtures.signOffRawSpec(sprint);
 
         boolean applied = record.signOff(Channel.BRAIN, "28j", DocumentStep.SPEC).applied();
 
@@ -158,6 +162,7 @@ class ProjectRecordDocumentStepsMoveTest {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j", scratch, null);
         Files.writeString(Path.of(sprint.documents().spec()), "# Sprint 28j - spec\nwhat the sprint builds\n");
+        AuditFixtures.signOffRawSpec(sprint);
 
         assertAll(
             () -> assertEquals(DocumentStepState.IN_PROGRESS, sprint.documentStep(DocumentStep.SPEC).state()),

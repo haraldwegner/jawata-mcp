@@ -51,6 +51,31 @@ public record Audit(String id, Gate gate, String checkpoint, int round, Verdict 
     }
 
     /**
+     * Whether the audit waits for his signature: true exactly when it is an imported audit he has not signed, whatever its verdict; a hired audit
+     * and a signed imported audit do not. The one place that says it: the page reads it from the snapshot and does not copy the choice.
+     *
+     * @return whether the audit is imported and unsigned
+     */
+    public boolean awaitsSignature() {
+        return source instanceof Imported imported && imported.signedAt() == null;
+    }
+
+    /**
+     * This audit as signed at {@code at}: for an imported audit he has not signed, an audit with the same fields whose source carries the same
+     * file and file sha and the time; any other audit is answered as it is.
+     *
+     * @param at when he signed
+     * @return the signed audit, or this audit when it does not await his signature
+     */
+    public Audit signedAt(java.time.Instant at) {
+        if (!awaitsSignature()) {
+            return this;
+        }
+        Imported imported = (Imported) source;
+        return new Audit(id, gate, checkpoint, round, verdict, baselineSha, auditedSha, this.at, new Imported(imported.file(), imported.fileSha(), at));
+    }
+
+    /**
      * The verdict an auditor gave: {@code SIGN_OFF}, {@code REFUSE}, or {@code NONE} when the text holds no readable verdict line.
      */
     public enum Verdict {

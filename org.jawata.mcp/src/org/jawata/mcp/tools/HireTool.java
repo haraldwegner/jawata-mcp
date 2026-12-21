@@ -377,8 +377,8 @@ public class HireTool extends NeutralTool {
         }
         String phase = audit.path("phase").asText("");
         if (!phase.isBlank() && gate != org.jawata.mcp.learn.Audit.Gate.SPEC_PLAN) {
-            throw new IllegalArgumentException("audit names the phase '" + phase + "' with gate " + gate
-                + ": only the plan of a phase is audited, so a phase goes with gate SPEC_PLAN");
+            throw new IllegalArgumentException(
+                org.jawata.mcp.learn.ProjectRecord.AuditStep.phaseWithOtherGateRefusal("audit", phase, gate));
         }
         // the subject of a plan audit of one phase is built by the record's own key, never taken from the checkpoint argument
         String subject = atCheckpoint ? checkpoint : org.jawata.mcp.learn.ProjectRecord.AuditStep.plan(phase).checkpoint();

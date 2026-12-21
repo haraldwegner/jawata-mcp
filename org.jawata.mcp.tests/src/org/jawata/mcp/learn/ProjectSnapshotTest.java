@@ -67,11 +67,11 @@ class ProjectSnapshotTest {
     }
 
     @Test
-    @DisplayName("the empty record gives format 1 with empty sprints, the file and push states, and the empty blocks")
+    @DisplayName("the empty record gives format 2 with empty sprints, the file and push states, and the empty blocks")
     void theEmptyRecordGivesFormatOne() {
         JsonNode snapshot = ProjectSnapshot.of(ProjectRecord.inMemory());
 
-        assertEquals(1, snapshot.path("format").asInt());
+        assertEquals(2, snapshot.path("format").asInt());
         assertTrue(snapshot.path("sprints").isArray() && snapshot.path("sprints").isEmpty());
         assertEquals("in memory: no file", snapshot.path("fileState").asText());
         assertEquals("not published", snapshot.path("pushState").path("state").asText());
@@ -147,8 +147,8 @@ class ProjectSnapshotTest {
         assertEquals("2", sprint.path("stages").get(1).path("id").asText());
         assertEquals("3", sprint.path("stages").get(2).path("id").asText());
         assertEquals(2, sprint.path("stages").get(2).path("order").asInt());
-        assertEquals(6, sprint.path("phases").size());
-        assertEquals("BRAINSTORM", sprint.path("phases").get(0).path("phase").asText());
+        assertEquals(6, sprint.path("documentSteps").size());
+        assertEquals("BRAINSTORM", sprint.path("documentSteps").get(0).path("documentStep").asText());
         assertTrue(stage(snapshot, "1").path("mark").asBoolean());
         assertFalse(stage(snapshot, "2").path("mark").asBoolean());
         assertEquals(2, stage(snapshot, "2").path("bar").path("passed").asInt());
@@ -285,7 +285,7 @@ class ProjectSnapshotTest {
         String audit = writtenFile("a1.md", "VERDICT: REFUSE");
         ProjectRecord.Documents documents = new ProjectRecord.Documents("raw.md", "brainstorm.md", "spec.md", "plan.md", "design.md");
         assertTrue(record.found("28k", documents, List.of(foundStage("1.1", true), foundStage("1.2", true)),
-            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of("notes.txt", "x.bin")).applied());
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of("notes.txt", "x.bin"), null, null, null).applied());
 
         JsonNode snapshot = ProjectSnapshot.of(record);
 
@@ -302,7 +302,7 @@ class ProjectSnapshotTest {
         assertEquals("plan.md", found.path("documents").path("plan").asText());
         assertEquals("design.md", found.path("documents").path("design").asText());
         assertEquals(2, found.path("stageCount").asInt());
-        assertEquals(0, found.path("progress").path("entered").asInt());
+        assertEquals(2, found.path("progress").path("entered").asInt());
         assertEquals(0, found.path("progress").path("passed").asInt());
         assertEquals(2, found.path("unread").size());
         assertEquals("notes.txt", found.path("unread").get(0).asText());
@@ -315,7 +315,7 @@ class ProjectSnapshotTest {
     void aFoundSprintCountsTheProgressOfItsPlans() {
         ProjectRecord record = clockedRecord();
         assertTrue(record.found("28k", ProjectRecord.Documents.none(), List.of(foundStage("1.1", false), foundStage("1.2", false)), List.of(), List.of(),
-            List.of()).applied());
+            List.of(), null, null, null).applied());
         assertTrue(record.attach(planOf(record, "first", 4, 2), "28k", "1.1"));
         assertTrue(record.attach(planOf(record, "second", 3, 3), "28k", "1.2"));
 
@@ -331,7 +331,7 @@ class ProjectSnapshotTest {
         ProjectRecord record = clockedRecord();
         String audit = writtenFile("a1.md", "VERDICT: SIGN-OFF");
         assertTrue(record.found("28k", ProjectRecord.Documents.none(), List.of(foundStage("1.1", false)),
-            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of()).applied());
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of(), null, null, null).applied());
         assertTrue(record.importSprint(Channel.HOST, "28k").applied());
 
         JsonNode imported = ProjectSnapshot.of(record);
@@ -390,9 +390,9 @@ class ProjectSnapshotTest {
         ProjectRecord record = clockedRecord();
         String audit = writtenFile("a1.md", "VERDICT: SIGN-OFF");
         assertTrue(record.found("28m", ProjectRecord.Documents.none(), List.of(), List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)),
-            List.of(), List.of("notes.txt")).applied());
+            List.of(), List.of("notes.txt"), null, null, null).applied());
         assertTrue(record.found("28n", ProjectRecord.Documents.none(), List.of(), List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)),
-            List.of(), List.of()).applied());
+            List.of(), List.of(), null, null, null).applied());
         assertTrue(record.importSprint(Channel.HOST, "28m").applied());
         assertTrue(record.importSprint(Channel.HOST, "28n").applied());
         assertTrue(record.closeSprint(Channel.HOST, "28m").applied());
@@ -417,12 +417,12 @@ class ProjectSnapshotTest {
         ProjectRecord.Sprint sprint = record.addSprint("28k", plans, null);
         Files.writeString(Path.of(sprint.documents().spec()), "the spec of 28k, written by now");
 
-        JsonNode phases = sprintNamed(ProjectSnapshot.of(record), "28k").path("phases");
+        JsonNode phases = sprintNamed(ProjectSnapshot.of(record), "28k").path("documentSteps");
 
         assertEquals(ProjectRecord.DocumentStep.values().length, phases.size());
         for (int at = 0; at < phases.size(); at++) {
             ProjectRecord.DocumentStepEntry entry = sprint.documentStep(ProjectRecord.DocumentStep.values()[at]);
-            assertEquals(ProjectRecord.DocumentStep.values()[at].name(), phases.get(at).path("phase").asText());
+            assertEquals(ProjectRecord.DocumentStep.values()[at].name(), phases.get(at).path("documentStep").asText());
             assertEquals(entry.state().name(), phases.get(at).path("state").asText());
             assertEquals(entry.document(), phases.get(at).path("document").asText());
         }
@@ -531,11 +531,11 @@ class ProjectSnapshotTest {
     }
 
     @Test
-    @DisplayName("format stays 1 and the keys the page reads before it are all still there")
+    @DisplayName("format is 2 and the keys the page reads before it are all still there")
     void theFormatAndTheEarlierKeysStay() {
         JsonNode snapshot = ProjectSnapshot.of(scenario());
 
-        assertEquals(1, snapshot.path("format").asInt());
+        assertEquals(2, snapshot.path("format").asInt());
         for (String key : List.of("sprints", "releases", "waitingForYou", "closed", "notInTheRecordYet", "run", "pushState")) {
             assertTrue(snapshot.has(key), "the key " + key + " is missing");
         }

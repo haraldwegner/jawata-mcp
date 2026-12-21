@@ -152,6 +152,55 @@ class PhasePlanAuditTest {
             () -> assertTrue(sprint.lockOn(AuditStep.plan(), AuditFixtures.shaOf(sprint.documents().plan())).isPresent(), "the sprint's plan is still locked"));
     }
 
+    /** The rows of {@code waitingForYou} that name the phase 2e. */
+    private List<JsonNode> rowsOfPhase2e() {
+        List<JsonNode> rows = new java.util.ArrayList<>();
+        for (JsonNode row : ProjectSnapshot.of(record).path("waitingForYou")) {
+            if (row.path("phase").asText().equals("2e")) {
+                rows.add(row);
+            }
+        }
+        return rows;
+    }
+
+    /** The marks of the snapshot that sit on the path of the phase 2e's plan document. */
+    private List<String> marksOnPhase2ePlan(Sprint sprint) {
+        String path = org.jawata.mcp.access.CallPlaces.comparable(sprint.planDocument(AuditStep.plan("2e")));
+        List<String> marks = new java.util.ArrayList<>();
+        for (JsonNode row : ProjectSnapshot.of(record).path("marks")) {
+            if (row.path("path").asText().equals(path)) {
+                marks.add(row.path("mark").asText());
+            }
+        }
+        return marks;
+    }
+
+    @Test
+    @DisplayName("a phase's plan whose audit is missing or refused is not waiting for him: no approvePlan row, no WAITS mark; once its audit signs off that version both are there")
+    void aPhasePlanWhoseAuditIsRefusedOrMissingIsNotWaitingForHim() throws IOException {
+        Sprint sprint = sprintWithPhases();
+        String version = AuditFixtures.shaOf(sprint.planDocument(AuditStep.plan("2e")));
+
+        List<JsonNode> rowsWithoutAudit = rowsOfPhase2e();
+        List<String> marksWithoutAudit = marksOnPhase2ePlan(sprint);
+        AuditFixtures.record(sprint, Gate.SPEC_PLAN, PHASE_2E, Audit.Verdict.REFUSE, version, new Audit.Hired("fixture"));
+        List<JsonNode> rowsRefused = rowsOfPhase2e();
+        List<String> marksRefused = marksOnPhase2ePlan(sprint);
+        AuditFixtures.record(sprint, Gate.SPEC_PLAN, PHASE_2E, Audit.Verdict.SIGN_OFF, version, new Audit.Hired("fixture"));
+        List<JsonNode> rowsPassed = rowsOfPhase2e();
+        List<String> marksPassed = marksOnPhase2ePlan(sprint);
+
+        assertAll(
+            () -> assertEquals(List.of(), rowsWithoutAudit, "no audit: no row"),
+            () -> assertFalse(marksWithoutAudit.contains("WAITS"), "no audit: no WAITS mark, was " + marksWithoutAudit),
+            () -> assertEquals(List.of(), rowsRefused, "a refused audit: no row"),
+            () -> assertFalse(marksRefused.contains("WAITS"), "a refused audit: no WAITS mark, was " + marksRefused),
+            () -> assertEquals(1, rowsPassed.size(), "a passed audit: the row is there, " + rowsPassed),
+            () -> assertEquals("the plan of phase 2e waits for his approval", rowsPassed.isEmpty() ? "" : rowsPassed.get(0).path("reason").asText()),
+            () -> assertEquals("approvePlan", rowsPassed.isEmpty() ? "" : rowsPassed.get(0).path("kind").asText()),
+            () -> assertTrue(marksPassed.contains("WAITS"), "a passed audit: the WAITS mark is there, was " + marksPassed));
+    }
+
     @Test
     @DisplayName("an audit from a file is refused for a phase the sprint does not have, for a phase with no plan of its own, and for a phase given with another gate; nothing is written")
     void anAuditFromAFileForAPhaseThatCannotBeAuditedIsRefused() throws IOException {

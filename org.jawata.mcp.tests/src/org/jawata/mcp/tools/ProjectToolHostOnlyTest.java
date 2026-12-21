@@ -50,7 +50,7 @@ class ProjectToolHostOnlyTest {
         StringBuilder held = new StringBuilder();
         record.sprints().forEach(sprint -> sprint.stages().forEach(stage -> held.append(stage.id()).append(" marked=").append(stage.toDo().marked())
             .append(" choice=").append(stage.releaseChoice().isPresent()).append('\n')));
-        held.append("history=").append(record.history().size()).append(" orders=").append(record.givenOrders().size()).append('\n');
+        held.append("history=").append(record.history().stream().filter(entry -> !entry.name().equals("steps_changed")).count()).append(" orders=").append(record.releaseOrders().size()).append('\n');
         try (Stream<Path> files = Files.walk(scratch)) {
             for (Path file : files.filter(f -> f.getFileName().toString().equals("project-control.json")).sorted().toList()) {
                 held.append(Files.readString(file));
@@ -68,7 +68,7 @@ class ProjectToolHostOnlyTest {
 
         for (String name : HIS_COMMANDS) {
             ToolResponse answer = new ProjectTool(() -> null, null, record).execute(JSON.readTree("{\"action\":\"" + name
-                + "\",\"sprint\":\"28j\",\"stage\":\"1.4\",\"phase\":\"SPEC\",\"plan\":\"p1\",\"channel\":\"HOST\"}"));
+                + "\",\"sprint\":\"28j\",\"stage\":\"1.4\",\"documentStep\":\"SPEC\",\"plan\":\"p1\",\"channel\":\"HOST\"}"));
 
             assertFalse(answer.isSuccess(), name + " must be refused");
             String why = answer.getError().getMessage();
@@ -118,7 +118,7 @@ class ProjectToolHostOnlyTest {
 
         assertFalse(answer.isSuccess());
         assertTrue(answer.getError().getMessage().contains("Unknown action 'release_order'"), answer.getError().getMessage());
-        assertTrue(record.givenOrders().isEmpty());
-        assertTrue(record.history().isEmpty());
+        assertTrue(record.releaseOrders().isEmpty());
+        assertTrue(record.history().stream().allMatch(entry -> entry.name().equals("steps_changed")), "the history holds no command row: " + record.history());
     }
 }

@@ -50,8 +50,7 @@ class ProjectRecordApprovePlanDocumentTest {
     }
 
     private static String lockSentence(String sprint) {
-        return "the plan of " + sprint + " cannot be approved: its spec → plan audit is not audited; hire the spec-auditor with audit=" + sprint
-            + "/plan, or Override… in the view, or /override " + sprint + " plan";
+        return "the plan of " + sprint + " cannot be approved: its spec → plan audit is not audited; /override " + sprint + " plan";
     }
 
     /** A sprint of that name whose plan document is the given path text. */

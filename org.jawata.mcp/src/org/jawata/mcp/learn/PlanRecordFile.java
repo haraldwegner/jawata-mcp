@@ -51,6 +51,26 @@ public class PlanRecordFile {
     /** The record that {@link #controlFile} holds. */
     private ProjectRecord record;
 
+    /** The SHA-256 (hex) of the bytes of {@link #controlFile} as this file last wrote or last read them; empty while it did neither. */
+    private volatile String lastHash = "";
+
+    /** Why the file lies unreadable as the last comparison found it, in words for the person; null while it can be read. */
+    private volatile String unreadableNow;
+
+    /** Whether the file found at the start could not be read and was kept aside. */
+    private volatile boolean keptAside;
+
+    /** Whether an outside change is being taken up into the record, which must write nothing meanwhile. */
+    private volatile boolean takingUp;
+
+    /** Whether the file is being read into a record just now: the plans are attached one by one then, so no total of the record is to be noted. */
+    private volatile boolean reading;
+
+    /** Whether the file is being read into a record just now; a total noted meanwhile would be one of a half-restored record. */
+    boolean isReading() {
+        return reading;
+    }
+
     /**
      * The format of the record's file as this engine writes it; the file says it under {@code format}. A file without that key is of format 1,
      * the shape engine 4.6.41 and the engines before it wrote, which called a sprint's six document steps {@code phases}.
@@ -75,10 +95,83 @@ public class PlanRecordFile {
      * record and every save of the ledger's plans writes it whole.
      */
     void keepRecord(ProjectRecord kept, Path file) {
+        keptAside = false;
+        unreadableNow = null;
         restoreRecord(kept, file);
         this.controlFile = file;
         this.record = kept;
+        lastHash = hashOfFile(file);
         saveRecord(kept);
+    }
+
+    /** The SHA-256 (hex) of the whole bytes of {@code file}; the empty string when there is no such file or it cannot be read. */
+    private static String hashOfFile(Path file) {
+        try {
+            return Files.isRegularFile(file) ? sha256Hex(Files.readAllBytes(file)) : "";
+        } catch (IOException | RuntimeException unreadable) {
+            return "";
+        }
+    }
+
+    /** Whether the file as it lies now is another than the one this file wrote or read last; false while there is no file. */
+    private boolean differsFromLastWrite() {
+        return controlFile != null && Files.isRegularFile(controlFile) && !hashOfFile(controlFile).equals(lastHash);
+    }
+
+    /**
+     * Compares the record's file with what this file wrote or read last, and answers why the file cannot be read. Equal: nothing happens. Different
+     * and readable: what the file holds is taken up into the record, the remembered hash is renewed, and the record's history gets an entry that
+     * says the file changed outside the engine. Different and unreadable (broken content, a git conflict mark, a newer jawata's file): the file is
+     * left as it is, nothing is written to it and the record keeps what it held.
+     *
+     * @param asked the record that asks; another record than the one this file keeps is not compared
+     * @return the sentence for the person when the file lies unreadable; null when it can be read or this file keeps no record
+     */
+    String compareWithFile(ProjectRecord asked) {
+        if (controlFile == null || record != asked || takingUp) {
+            return null;
+        }
+        synchronized (asked) {
+            synchronized (asked.ledger()) {
+                if (!Files.isRegularFile(controlFile)) {
+                    unreadableNow = null;
+                    return null;
+                }
+                String now = hashOfFile(controlFile);
+                if (now.equals(lastHash)) {
+                    unreadableNow = null;
+                    return null;
+                }
+                java.util.Optional<String> why = whyNotReadable(controlFile);
+                if (why.isPresent()) {
+                    unreadableNow = why.get();
+                    return unreadableNow;
+                }
+                unreadableNow = null;
+                takeUp(asked, now);
+                return null;
+            }
+        }
+    }
+
+    /** Puts what the file holds now into the record, as a start on the file would, and has the history say it. */
+    private void takeUp(ProjectRecord into, String nowHash) {
+        takingUp = true;
+        try {
+            into.ledger().plans.clear();
+            into.forgetWhatWasRestored();
+            refusal = null;
+            restoreRecord(into, controlFile);
+        } finally {
+            takingUp = false;
+        }
+        lastHash = nowHash;
+        into.tookUpAnOutsideChange();
+    }
+
+    /** Whether the file found at the start could not be read and was kept aside. */
+    boolean keptAside() {
+        return keptAside;
     }
 
     /**
@@ -125,7 +218,10 @@ public class PlanRecordFile {
 
     /** Writes the record's file after a change of the record; nothing when this file keeps no record, or another one. */
     void saveRecord(ProjectRecord changed) {
-        if (controlFile == null || record != changed) {
+        if (controlFile == null || record != changed || takingUp) {
+            return;
+        }
+        if (compareWithFile(changed) != null) {
             return;
         }
         ObjectNode shape = shapeOf(changed);
@@ -164,7 +260,11 @@ public class PlanRecordFile {
 
     /** Writes the record's file after a change of a plan, beside the sprints as the record last held them. */
     private void saveFromLedger(PlanLedger ledger) {
-        if (controlFile == null || record == null) {
+        if (controlFile == null || record == null || takingUp) {
+            return;
+        }
+        if (differsFromLastWrite()) {
+            // the record's lock cannot be taken here: the file is left as it lies and the next command or report takes it up
             return;
         }
         ObjectNode shape = record.shape();
@@ -185,7 +285,7 @@ public class PlanRecordFile {
                 try {
                     ObjectNode document = shape.deepCopy();
                     putPlans(ledger, document);
-                    writeAtomically(controlFile, (ObjectNode) sortedKeys(document));
+                    lastHash = writeAtomically(controlFile, (ObjectNode) sortedKeys(document));
                 } catch (IOException | RuntimeException failed) {
                     PlanLedger.LOG.warn("the project record could not be written to {}: {}", controlFile, failed.toString());
                 }
@@ -255,6 +355,12 @@ public class PlanRecordFile {
                 if (!stage.phase().isEmpty()) {
                     storedStage.put("phase", stage.phase());
                 }
+                if (!stage.serves().deliverable().isEmpty()) {
+                    storedStage.put("deliverable", stage.serves().deliverable());
+                }
+                if (stage.serves().fixed()) {
+                    storedStage.put("fix", true);
+                }
                 storedStage.put("releaseAdvice", stage.releaseAdvice());
                 if (!stage.releaseReason().isEmpty()) {
                     storedStage.put("releaseReason", stage.releaseReason());
@@ -304,6 +410,10 @@ public class PlanRecordFile {
             }
             ArrayNode unread = stored.putArray("unread");
             sprint.unread().forEach(unread::add);
+            if (!sprint.unplaced().isEmpty()) {
+                ArrayNode unplaced = stored.putArray("unplaced");
+                sprint.unplaced().forEach(unplaced::add);
+            }
             ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
             for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
                 importedSignOffs.addObject().put("documentStep", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
@@ -314,6 +424,30 @@ public class PlanRecordFile {
                     overrides.addObject().put("gate", given.step().gate().name()).put("checkpoint", given.step().checkpoint()).put("version", given.version())
                         .put("at", given.at().toString()).put("how", given.how().name()).put("words", given.words());
                 }
+            }
+            if (!sprint.showstoppers().isEmpty()) {
+                ArrayNode showstoppers = stored.putArray("showstoppers");
+                for (ProjectRecord.Showstopper raised : sprint.showstoppers()) {
+                    ObjectNode row = showstoppers.addObject();
+                    row.put("id", raised.id()).put("gate", raised.step().gate().name()).put("checkpoint", raised.step().checkpoint())
+                        .put("requirement", raised.requirement()).put("watch", raised.watch()).put("noErrorFound", raised.noErrorFound());
+                    ArrayNode choices = row.putArray("choices");
+                    for (ProjectRecord.Choice choice : raised.choices()) {
+                        choices.addObject().put("label", choice.label()).put("means", choice.means()).put("kind", choice.kind().name());
+                    }
+                    row.put("raisedAt", raised.raisedAt().toString()).put("raisedBy", raised.raisedBy());
+                    if (raised.decided() == null) {
+                        row.putNull("decided");
+                    } else {
+                        row.putObject("decided").put("choice", raised.decided().choice()).put("at", raised.decided().at().toString())
+                            .put("orderId", raised.decided().orderId());
+                    }
+                }
+            }
+            Map<String, SprintProgress.Kept> keptTotals = sprint.totals();
+            if (!keptTotals.isEmpty()) {
+                ObjectNode totals = stored.putObject("totals");
+                keptTotals.forEach((row, kept) -> totals.putObject(row).put("total", kept.total()).put("changedAt", kept.changedAt().toString()).put("by", kept.by()));
             }
         }
         List<ProjectRecord.CommandEntry> applied = shaped.history();
@@ -404,6 +538,46 @@ public class PlanRecordFile {
     }
 
     /**
+     * The kept totals of a stored sprint, by row key in the file's order; none when the node is absent or no object (a file written before totals
+     * were kept). A row whose time cannot be parsed fails the read strictly, as an override's does: the caller's catch moves the file aside.
+     */
+    private static Map<String, SprintProgress.Kept> totalsOf(JsonNode object) {
+        Map<String, SprintProgress.Kept> totals = new java.util.LinkedHashMap<>();
+        if (!object.isObject()) {
+            return totals;
+        }
+        object.fields().forEachRemaining(row -> totals.put(row.getKey(),
+            new SprintProgress.Kept(row.getValue().path("total").asInt(), Instant.parse(row.getValue().path("changedAt").asText()), row.getValue().path("by").asInt())));
+        return totals;
+    }
+
+    /**
+     * The showstoppers of a stored sprint (28i R1.1 C2c H2), in order; none when the node is absent or no array (a file with no showstopper, which
+     * never writes the key). A row with an unknown gate, an unknown choice kind or a time that cannot be parsed fails the read strictly, as an
+     * unknown audit gate does: the caller's catch moves the file aside.
+     */
+    private static List<ProjectRecord.Showstopper> showstoppersOf(JsonNode array) {
+        List<ProjectRecord.Showstopper> showstoppers = new ArrayList<>();
+        if (!array.isArray()) {
+            return showstoppers;
+        }
+        for (JsonNode row : array) {
+            List<ProjectRecord.Choice> choices = new ArrayList<>();
+            for (JsonNode choice : row.path("choices")) {
+                choices.add(new ProjectRecord.Choice(choice.path("label").asText(""), choice.path("means").asText(""),
+                    ProjectRecord.Choice.Kind.valueOf(choice.path("kind").asText())));
+            }
+            JsonNode decided = row.path("decided");
+            showstoppers.add(new ProjectRecord.Showstopper(row.path("id").asText(),
+                new ProjectRecord.AuditStep(Audit.Gate.valueOf(row.path("gate").asText()), row.path("checkpoint").asText("")),
+                row.path("requirement").asText(""), row.path("watch").asText(""), row.path("noErrorFound").asBoolean(), List.copyOf(choices),
+                Instant.parse(row.path("raisedAt").asText()), row.path("raisedBy").asText(""),
+                decided.isObject() ? new ProjectRecord.Decided(decided.path("choice").asInt(), Instant.parse(decided.path("at").asText()), decided.path("orderId").asText("")) : null));
+        }
+        return showstoppers;
+    }
+
+    /**
      * The overrides of a stored sprint (28i R1.1 P105), in order; none when the node is absent or no array (a file with no override, which never
      * writes the key). A row with an unknown gate, an unknown how or a time that cannot be parsed fails the read strictly, as an unknown audit gate
      * does: the caller's catch moves the file aside.
@@ -470,6 +644,7 @@ public class PlanRecordFile {
             return;
         }
         try {
+            reading = true;
             read(into, file);
         } catch (IOException | RuntimeException unrestorable) {
             into.ledger().plans.clear();
@@ -487,7 +662,10 @@ public class PlanRecordFile {
                 PlanLedger.LOG.warn("the unrestorable project record {} could not be moved to {}: {}", file, kept, notMoved.toString());
             }
             into.holdFileState(moved);
+            keptAside = true;
             PlanLedger.LOG.warn("the project record {} could not be restored, so the record starts empty: {}", file, unrestorable.toString());
+        } finally {
+            reading = false;
         }
     }
 
@@ -547,9 +725,15 @@ public class PlanRecordFile {
                     // strict, as an unknown audit gate is: a stage must not be dropped in silence because its phase is not in the file
                     throw new IllegalStateException("stage " + id + " of sprint " + sprintName + " names the phase " + in + ", which the sprint does not have");
                 }
+                String served = storedStage.path("deliverable").asText("");
+                if (!served.isEmpty() && !sprint.deliverables().contains(served)) {
+                    // strict, as an unknown phase is: a stage must not be placed nowhere in silence because its deliverable is not in the file
+                    throw new IllegalStateException("stage " + id + " of sprint " + sprintName + " names the deliverable " + served + ", which the sprint does not have");
+                }
                 sprint.addStage(id, "", storedStage.path("title").asText(), storedStage.path("origin").asText(),
                     storedStage.path("checkpoint").asText(), storedStage.path("releaseAdvice").asBoolean(), storedStage.path("releaseReason").asText(""),
-                    textsOf(storedStage.path("repositories")), storedStage.path("phase").asText(""));
+                    textsOf(storedStage.path("repositories")), storedStage.path("phase").asText(""),
+                    new ProjectRecord.Serves(served, storedStage.path("fix").asBoolean(false)));
                 JsonNode toDo = storedStage.path("toDo");
                 JsonNode choice = storedStage.path("releaseChoice");
                 sprint.stage(id).ifPresent(held -> held.restoreDecisions(
@@ -564,8 +748,11 @@ public class PlanRecordFile {
             }
             sprint.restoreAudits(auditsOf(stored.path("audits")));
             sprint.holdUnread(stored.path("unread").isArray() ? textsOf(stored.path("unread")) : List.of());
+            sprint.holdUnplaced(stored.path("unplaced").isArray() ? textsOf(stored.path("unplaced")) : List.of());
             sprint.holdImportedSignOffs(importedSignOffsOf(stored.path("importedSignOffs")));
             sprint.restoreOverrides(overridesOf(stored.path("overrides")));
+            sprint.restoreShowstoppers(showstoppersOf(stored.path("showstoppers")));
+            sprint.restoreTotals(totalsOf(stored.path("totals")));
         }
         for (String[] attachment : attachments) {
             into.attach(new PlanId(attachment[2]), attachment[0], attachment[1]);
@@ -641,18 +828,21 @@ public class PlanRecordFile {
         }
     }
 
-    private void writeAtomically(Path target, ObjectNode root) throws IOException, JsonProcessingException {
+    /** Writes {@code root} to {@code target} whole and answers the SHA-256 (hex) of the bytes written. */
+    private String writeAtomically(Path target, ObjectNode root) throws IOException, JsonProcessingException {
         Path folder = target.toAbsolutePath().getParent();
         if (folder != null) {
             Files.createDirectories(folder);
         }
         Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
-        Files.write(temporary, PlanLedger.JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(root));
+        byte[] bytes = PlanLedger.JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(root);
+        Files.write(temporary, bytes);
         try {
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException unsupported) {
             Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
         }
+        return sha256Hex(bytes);
     }
 
     private void putPlans(PlanLedger ledger, ObjectNode root) {

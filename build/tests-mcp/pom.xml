@@ -54,6 +54,8 @@
                     <include>acp/*.txt</include>
                     <!-- Sprint 28h, S13: the access policy's shared case file, run by the Java parser and by the hook's Rust parser. -->
                     <include>access/*.json</include>
+                    <!-- Sprint 28i, R1.1 E11: the frozen copy of an old plan, read by the import's reader of old plans. -->
+                    <include>plans/*.md</include>
                 </includes>
             </resource>
         </resources>

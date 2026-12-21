@@ -83,7 +83,7 @@ class ProjectToolOrdersTest {
         JsonNode fromAnAgent = record.command(Channel.BRAIN, "give_order", order("IMPORT", ""));
 
         assertAll(
-            () -> assertEquals("no order of the kind FLY: an order is one of RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES", noKind.path("refused").asText()),
+            () -> assertEquals("no order of the kind FLY: an order is one of RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH", noKind.path("refused").asText()),
             () -> assertEquals("no sprint 28x", noSprint.path("refused").asText()),
             () -> assertTrue(fromAnAgent.path("refused").asText().startsWith("give_order is his command"), fromAnAgent.toString()),
             () -> assertTrue(record.orders().isEmpty(), "no order was entered"),

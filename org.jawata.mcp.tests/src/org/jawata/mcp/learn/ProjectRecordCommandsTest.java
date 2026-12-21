@@ -68,6 +68,11 @@ class ProjectRecordCommandsTest {
         plan = record.ledger().openSprint("a plan", "", List.of(new PlannedStep("A", "compile_workspace", JSON.createObjectNode(), null, false, false)));
     }
 
+    /** The history without the rows the engine itself notes at a save (steps_changed, channel engine): what the commands wrote. */
+    private static List<CommandEntry> commandRows(ProjectRecord from) {
+        return from.history().stream().filter(entry -> !entry.name().equals("steps_changed")).toList();
+    }
+
     private static String sha256(byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
@@ -85,20 +90,20 @@ class ProjectRecordCommandsTest {
 
     private void refusedFromBrain(BooleanSupplier command) throws IOException {
         byte[] before = Files.readAllBytes(file);
-        List<CommandEntry> historyBefore = record.history();
+        List<CommandEntry> historyBefore = commandRows(record);
 
         assertFalse(command.getAsBoolean(), "a command that arrived on the BRAIN channel must be refused");
 
         assertArrayEquals(before, Files.readAllBytes(file), "a refused command changes nothing in the saved file");
-        assertEquals(historyBefore, record.history(), "a refused command adds no history entry");
+        assertEquals(historyBefore, commandRows(record), "a refused command adds no history entry");
     }
 
     private CommandEntry appliedFromHost(String name, BooleanSupplier command) throws IOException {
-        int before = record.history().size();
+        int before = commandRows(record).size();
 
         assertTrue(command.getAsBoolean(), "a command of HOST is applied");
 
-        List<CommandEntry> after = record.history();
+        List<CommandEntry> after = commandRows(record);
         assertEquals(before + 1, after.size(), "an applied command adds one history entry");
         CommandEntry entry = after.get(after.size() - 1);
         assertEquals(name, entry.name());
@@ -178,7 +183,7 @@ class ProjectRecordCommandsTest {
         refusedFromBrain(() -> record.openReleaseOrder(Channel.BRAIN, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, at).applied());
         assertTrue(record.releaseOrder().isEmpty());
         appliedFromHost("release order given", () -> record.openReleaseOrder(Channel.HOST, "", org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, at).applied());
-        assertEquals(1, record.givenOrders().size());
+        assertEquals(1, record.releaseOrders().size());
         assertTrue(record.released("28i", "1.4"));
         assertFalse(record.released("28i", "1.5"));
         assertEquals(org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD, record.releaseOrder().orElseThrow().how());
@@ -207,7 +212,7 @@ class ProjectRecordCommandsTest {
         AuditFixtures.signOffRawSpec(sprint);
         assertTrue(record.signOff(Channel.HOST, "28i", DocumentStep.SPEC).applied());
 
-        List<CommandEntry> history = record.history();
+        List<CommandEntry> history = commandRows(record);
         CommandEntry first = history.get(0);
         CommandEntry second = history.get(1);
         assertEquals(sha256("# the spec\n".getBytes(StandardCharsets.UTF_8)), first.arguments().path("contentSha256").asText());
@@ -228,7 +233,7 @@ class ProjectRecordCommandsTest {
         assertFalse(noFile.applied());
         assertTrue(noDocument.reason().contains("document"), noDocument.reason());
         assertTrue(noFile.reason().contains("missing.md"), noFile.reason());
-        assertTrue(record.history().isEmpty());
+        assertTrue(commandRows(record).isEmpty());
     }
 
     @Test
@@ -257,20 +262,20 @@ class ProjectRecordCommandsTest {
         assertTrue(answer.path("refused").asText().contains("no command named release_order"), answer.toString());
         assertFalse(ProjectRecord.HIS_COMMANDS.contains("release_order"), ProjectRecord.HIS_COMMANDS.toString());
         assertTrue(record.releaseOrder().isEmpty());
-        assertTrue(record.history().isEmpty());
+        assertTrue(commandRows(record).isEmpty());
     }
 
     @Test
     @DisplayName("close plan twice: the second answers as already closed and adds no history entry")
     void closePlanTwiceAnswersAlreadyClosed() {
         assertTrue(record.closePlan(Channel.HOST, plan).applied());
-        int historyAfterFirst = record.history().size();
+        int historyAfterFirst = commandRows(record).size();
 
         Answer second = record.closePlan(Channel.HOST, plan);
 
         assertFalse(second.applied());
         assertTrue(second.reason().contains("already closed"), second.reason());
-        assertEquals(historyAfterFirst, record.history().size());
+        assertEquals(historyAfterFirst, commandRows(record).size());
     }
 
     @Test
@@ -282,10 +287,14 @@ class ProjectRecordCommandsTest {
         }
 
         List<CommandEntry> history = record.history();
+        List<CommandEntry> commands = commandRows(record);
 
-        assertEquals(200, history.size());
-        assertEquals("release_no", history.get(0).name(), "the first 5 commands (0 to 4) fell out; command 5 is the oldest left");
-        assertEquals("release_yes", history.get(199).name(), "command 204 is the newest");
+        assertEquals(200, history.size(), "the last 200 entries are kept, the engine's steps_changed rows among them");
+        assertTrue(commands.size() < 206, "the oldest commands fell out: " + commands.size() + " of 206 are left");
+        assertEquals("release_yes", commands.get(commands.size() - 1).name(), "command 204 is the newest");
+        for (int at = 1; at < commands.size(); at++) {
+            assertNotEquals(commands.get(at - 1).name(), commands.get(at).name(), "the commands left are in the order they were sent (yes and no alternate)");
+        }
     }
 
     @Test
@@ -299,8 +308,8 @@ class ProjectRecordCommandsTest {
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
-        assertEquals(3, restored.history().size());
-        assertEquals(record.history(), restored.history());
+        assertEquals(3, commandRows(restored).size());
+        assertEquals(commandRows(record), commandRows(restored));
     }
 
     @Test
@@ -313,7 +322,7 @@ class ProjectRecordCommandsTest {
 
         ProjectRecord again = ProjectRecord.keptInFile(file, null);
 
-        assertEquals(2, again.history().size());
+        assertEquals(2, commandRows(again).size());
         assertArrayEquals(first, Files.readAllBytes(file));
     }
 
@@ -327,7 +336,7 @@ class ProjectRecordCommandsTest {
 
         ProjectRecord restored = ProjectRecord.keptInFile(file, null);
 
-        assertTrue(restored.history().isEmpty());
+        assertTrue(commandRows(restored).isEmpty());
         assertTrue(restored.sprint("28i").orElseThrow().stage("1.4").orElseThrow().toDo().marked());
     }
 
@@ -340,9 +349,9 @@ class ProjectRecordCommandsTest {
 
         assertTrue(held.mark(Channel.HOST, "1.4"));
 
-        assertEquals(1, memory.history().size());
-        assertEquals("", memory.history().get(0).hash());
-        assertEquals("mark", memory.history().get(0).name());
+        assertEquals(1, commandRows(memory).size());
+        assertEquals("", commandRows(memory).get(0).hash());
+        assertEquals("mark", commandRows(memory).get(0).name());
     }
 
     @Test
@@ -354,7 +363,7 @@ class ProjectRecordCommandsTest {
             {"release_no", "{\"sprint\":\"28i\",\"stage\":\"1.5\"}"},
             {"release_yes", "{\"sprint\":\"28i\",\"stage\":\"1.4\"}"},
             {"approve_plan", "{\"sprint\":\"28i\"}"},
-            {"sign_off", "{\"sprint\":\"28i\",\"phase\":\"SPEC\"}"},
+            {"sign_off", "{\"sprint\":\"28i\",\"documentStep\":\"SPEC\"}"},
             {"close_plan", "{\"plan\":\"" + plan + "\"}"},
             {"remove_stage", "{\"sprint\":\"28i\",\"stage\":\"1.5\"}"},
         };
@@ -364,7 +373,7 @@ class ProjectRecordCommandsTest {
             ObjectNode answer = record.command(Channel.HOST, call[0], JSON.readTree(call[1]));
             assertTrue(answer.path("ok").asBoolean(), call[0] + " answered " + answer);
         }
-        assertEquals(8, record.history().size());
+        assertEquals(8, commandRows(record).size());
     }
 
     @Test
@@ -377,7 +386,7 @@ class ProjectRecordCommandsTest {
         assertFalse(sprint.stage("1.4").orElseThrow().toDo().marked());
         assertFalse(unknown.path("ok").asBoolean());
         assertTrue(unknown.path("refused").asText().contains("fly"), unknown.toString());
-        assertTrue(record.history().isEmpty());
+        assertTrue(commandRows(record).isEmpty());
     }
 
     @Test
@@ -385,7 +394,7 @@ class ProjectRecordCommandsTest {
     void everyNameIsRefusedFromBrainAndChangesNothing() throws IOException {
         String[] names = {"mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off", "close_plan", "remove_stage"};
         byte[] before = Files.readAllBytes(file);
-        JsonNode arguments = JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"1.4\",\"phase\":\"SPEC\",\"plan\":\"" + plan + "\"}");
+        JsonNode arguments = JSON.readTree("{\"sprint\":\"28i\",\"stage\":\"1.4\",\"documentStep\":\"SPEC\",\"plan\":\"" + plan + "\"}");
 
         for (String name : names) {
             ObjectNode answer = record.command(Channel.BRAIN, name, arguments);
@@ -395,7 +404,7 @@ class ProjectRecordCommandsTest {
         }
 
         assertArrayEquals(before, Files.readAllBytes(file));
-        assertTrue(record.history().isEmpty());
+        assertTrue(commandRows(record).isEmpty());
         assertTrue(record.releaseOrder().isEmpty());
     }
 
@@ -439,7 +448,7 @@ class ProjectRecordCommandsTest {
 
         assertFalse(second.applied());
         assertTrue(second.reason().contains("a release order is already open"), second.reason());
-        assertEquals(1, record.givenOrders().size());
+        assertEquals(1, record.releaseOrders().size());
         assertTrue(record.released("28i", "1.4"));
         assertFalse(record.released("28i", "1.5"));
     }

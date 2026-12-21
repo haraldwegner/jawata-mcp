@@ -93,8 +93,7 @@ class PhasePlanLockTest {
 
         assertAll(
             () -> assertFalse(answer.applied()),
-            () -> assertEquals("the plan of phase 2e of 28h cannot be approved: its spec → plan audit is not audited; hire the spec-auditor with audit="
-                + "28h/plan/2e, or Override… in the view, or /override 28h plan 2e", answer.reason()),
+            () -> assertEquals("the plan of phase 2e of 28h cannot be approved: its spec → plan audit is not audited; /override 28h plan 2e", answer.reason()),
             () -> assertNull(sprint.phaseNamed("2e").orElseThrow().approved()),
             () -> assertEquals(0, approvals(record), "no approval of a phase's plan in the history"),
             () -> assertFalse(sprint.whyNoPlan(sprint.stage("W1").orElseThrow()).isEmpty()),
@@ -137,7 +136,7 @@ class PhasePlanLockTest {
         JsonNode answer = record.command(Channel.HOST, "approve_plan", JSON.createObjectNode().put("sprint", "28h").put("phase", "2e"));
 
         assertAll(
-            () -> assertEquals(Optional.of("28h W1 has no plan: the plan of phase 2e is not approved"), stopsBefore),
+            () -> assertEquals(Optional.of("the plan of phase 2e of 28h is in its audit (round 1)"), stopsBefore),
             () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
             () -> assertEquals(versionOfThePhasesPlan(sprint), sprint.phaseNamed("2e").orElseThrow().approved().sha256()),
             () -> assertTrue(sprint.whyNoPlan(sprint.stage("W1").orElseThrow()).isEmpty()),

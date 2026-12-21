@@ -1193,8 +1193,8 @@ public final class HireRegistry {
             for (String held : holder.claims) {
                 for (String asked : wanted) {
                     // 28h Stage 28 item 10 rule 5: claims are paths; the same file, or a folder over a file, overlaps
-                    String heldForm = comparable(held);
-                    String askedForm = comparable(asked);
+                    String heldForm = org.jawata.mcp.access.CallPlaces.comparable(held);
+                    String askedForm = org.jawata.mcp.access.CallPlaces.comparable(asked);
                     if (heldForm.equals(askedForm) || heldForm.startsWith(askedForm + "/") || askedForm.startsWith(heldForm + "/")) {
                         return Optional.of("claim " + asked + " overlaps " + held + ", which is held by " + labelOfHire(holder)
                             + (holder.planId.isEmpty() ? "" : " (hire " + holder.planId + ")") + " since "
@@ -1235,7 +1235,7 @@ public final class HireRegistry {
         for (Running hire : running) {
             for (String claimed : hire.claims) {
                 if (!claimed.startsWith("sprint:")) {
-                    held.add(new Held(comparable(claimed), labelOfHire(hire) + (hire.planId.isEmpty() ? "" : " (hire " + hire.planId + ")")));
+                    held.add(new Held(org.jawata.mcp.access.CallPlaces.comparable(claimed), labelOfHire(hire) + (hire.planId.isEmpty() ? "" : " (hire " + hire.planId + ")")));
                 }
             }
         }
@@ -1249,7 +1249,7 @@ public final class HireRegistry {
     public Optional<String> heldRefusal(java.util.Collection<java.nio.file.Path> files) {
         List<Held> held = heldByRunningHires();
         for (java.nio.file.Path file : files) {
-            String path = comparable(file.toString());
+            String path = org.jawata.mcp.access.CallPlaces.comparable(file.toString());
             for (Held claim : held) {
                 if (path.equals(claim.path()) || path.startsWith(claim.path() + "/")) {
                     return Optional.of(path + " is held by " + claim.holder() + ", which is still running: wait for its report, or stop it, "
@@ -1312,42 +1312,19 @@ public final class HireRegistry {
      * @return the holder as first name, seat and plan id
      */
     public Optional<String> claimantOutside(java.nio.file.Path file, String accountPlan) {
-        String path = comparable(file.toString());
+        String path = org.jawata.mcp.access.CallPlaces.comparable(file.toString());
         for (Running holder : running) {
             if (holder.planId.isEmpty() || isOfAccount(holder.planId, accountPlan) || isOfAccount(accountPlan, holder.planId)) {
                 continue;
             }
             for (String claimed : holder.claims) {
-                String held = comparable(claimed);
+                String held = org.jawata.mcp.access.CallPlaces.comparable(claimed);
                 if (path.equals(held) || path.startsWith(held + "/")) {
                     return Optional.of(labelOfHire(holder) + " (hire " + holder.planId + ")");
                 }
             }
         }
         return Optional.empty();
-    }
-
-    /**
-     * A claimed path or a written file in the one form they are compared in: absolute, with {@code .} and {@code ..} removed, its links resolved
-     * as far as the path exists, and forward slashes. Without it the v4.6.29 CI run refused, on Windows, a write inside the claim because the
-     * written file carried a drive letter the claim did not, and committed, on macOS and Windows, a file another hire held because git names the
-     * repository by its resolved path ({@code /private/var} for {@code /var} on macOS). A {@code sprint:} claim is no path and stays as it is.
-     */
-    static String comparable(String path) {
-        if (path == null || path.startsWith("sprint:")) {
-            return path;
-        }
-        try {
-            java.nio.file.Path absolute = java.nio.file.Path.of(path.strip()).toAbsolutePath().normalize();
-            java.nio.file.Path existing = absolute;
-            while (existing != null && !java.nio.file.Files.exists(existing)) {
-                existing = existing.getParent();
-            }
-            java.nio.file.Path resolved = existing == null ? absolute : existing.toRealPath().resolve(existing.relativize(absolute)).normalize();
-            return resolved.toString().replace('\\', '/');
-        } catch (java.nio.file.InvalidPathException | java.io.IOException | SecurityException unreadable) {
-            return path.strip().replace('\\', '/');
-        }
     }
 
     /**
@@ -1362,9 +1339,9 @@ public final class HireRegistry {
         if (held.isEmpty()) {
             return Optional.empty();
         }
-        java.util.List<String> heldForms = held.stream().map(HireRegistry::comparable).toList();
+        java.util.List<String> heldForms = held.stream().map(org.jawata.mcp.access.CallPlaces::comparable).toList();
         for (java.nio.file.Path file : files) {
-            String path = comparable(file.toString());
+            String path = org.jawata.mcp.access.CallPlaces.comparable(file.toString());
             if (heldForms.stream().noneMatch(claim -> path.equals(claim) || path.startsWith(claim + "/"))) {
                 return Optional.of(path + " is outside the files this hire claimed (" + String.join(", ", held) + "). Ask your lead to widen "
                     + "your claim with team(action=\"widen\", hireId=\"" + callerId + "\", claims=[...]); it can do so only while no other "
@@ -3225,15 +3202,15 @@ public final class HireRegistry {
         }
         java.util.List<String> heldPaths = hire.claims.stream().filter(claim -> !claim.startsWith("sprint:")).toList();
         for (String given : kept) {
-            String givenForm = comparable(given);
-            if (heldPaths.stream().map(HireRegistry::comparable).noneMatch(held -> givenForm.equals(held) || givenForm.startsWith(held + "/"))) {
+            String givenForm = org.jawata.mcp.access.CallPlaces.comparable(given);
+            if (heldPaths.stream().map(org.jawata.mcp.access.CallPlaces::comparable).noneMatch(held -> givenForm.equals(held) || givenForm.startsWith(held + "/"))) {
                 return Optional.of(given + " is not inside the claims of hire " + planId + " (" + String.join(", ", hire.claims)
                     + "); narrow only shrinks a claim: use widen to add a path");
             }
         }
         for (String held : heldPaths) {
-            String heldForm = comparable(held);
-            if (kept.stream().map(HireRegistry::comparable).anyMatch(given -> heldForm.equals(given) || heldForm.startsWith(given + "/"))) {
+            String heldForm = org.jawata.mcp.access.CallPlaces.comparable(held);
+            if (kept.stream().map(org.jawata.mcp.access.CallPlaces::comparable).anyMatch(given -> heldForm.equals(given) || heldForm.startsWith(given + "/"))) {
                 continue;
             }
             for (Running holder : running) {
@@ -3241,7 +3218,7 @@ public final class HireRegistry {
                     continue;
                 }
                 for (String underClaim : holder.claims) {
-                    String underForm = comparable(underClaim);
+                    String underForm = org.jawata.mcp.access.CallPlaces.comparable(underClaim);
                     if (heldForm.equals(underForm) || heldForm.startsWith(underForm + "/") || underForm.startsWith(heldForm + "/")) {
                         return Optional.of("narrow would drop " + held + ", which overlaps " + underClaim + ", held by " + labelOfHire(holder)
                             + (holder.planId.isEmpty() ? "" : " (hire " + holder.planId + ")") + ", a hire under hire " + planId);

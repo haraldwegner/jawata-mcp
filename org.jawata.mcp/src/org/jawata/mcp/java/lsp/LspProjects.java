@@ -37,9 +37,21 @@ final class LspProjects {
             return projects;
         }
         for (LoadedProject project : jdt.allProjects()) {
-            projects.add(entryOf(project));
+            if (hasSourceRoot(project)) {
+                projects.add(entryOf(project));
+            }
         }
         return projects;
+    }
+
+    /** Whether the project holds at least one source root; a project with only binary roots is left out of the list. */
+    private static boolean hasSourceRoot(LoadedProject project) throws JavaModelException {
+        for (IPackageFragmentRoot root : project.javaProject().getPackageFragmentRoots()) {
+            if (root.getKind() == IPackageFragmentRoot.K_SOURCE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Map<String, Object> entryOf(LoadedProject project) throws JavaModelException {

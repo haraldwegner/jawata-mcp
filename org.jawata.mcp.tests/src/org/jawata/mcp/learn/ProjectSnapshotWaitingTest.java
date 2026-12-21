@@ -91,8 +91,8 @@ class ProjectSnapshotWaitingTest {
     }
 
     private static JsonNode documentStepNamed(JsonNode sprint, String phase) {
-        for (JsonNode row : sprint.path("phases")) {
-            if (row.path("phase").asText().equals(phase)) {
+        for (JsonNode row : sprint.path("documentSteps")) {
+            if (row.path("documentStep").asText().equals(phase)) {
                 return row;
             }
         }
@@ -105,6 +105,7 @@ class ProjectSnapshotWaitingTest {
         ProjectRecord record = record();
         Sprint sprint = record.addSprint("28j");
         sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffRawSpec(sprint);
 
         JsonNode waiting = ProjectSnapshot.of(record).path("waitingForYou");
 
@@ -113,7 +114,7 @@ class ProjectSnapshotWaitingTest {
         assertAll(
             () -> assertEquals("signOff", row.path("kind").asText(), row.toString()),
             () -> assertEquals("28j", row.path("sprint").asText(), row.toString()),
-            () -> assertEquals("SPEC", row.path("phase").asText(), row.toString()),
+            () -> assertEquals("SPEC", row.path("documentStep").asText(), row.toString()),
             () -> assertEquals(3, row.size(), row.toString()));
     }
 
@@ -124,6 +125,7 @@ class ProjectSnapshotWaitingTest {
         Sprint sprint = record.addSprint("28j");
         sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.DONE);
         sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffSpecPlan(sprint);
 
         JsonNode waiting = ProjectSnapshot.of(record).path("waitingForYou");
 
@@ -132,7 +134,7 @@ class ProjectSnapshotWaitingTest {
         assertAll(
             () -> assertEquals("approvePlan", row.path("kind").asText(), row.toString()),
             () -> assertEquals("28j", row.path("sprint").asText(), row.toString()),
-            () -> assertEquals("PLAN", row.path("phase").asText(), row.toString()),
+            () -> assertEquals("PLAN", row.path("documentStep").asText(), row.toString()),
             () -> assertEquals(3, row.size(), row.toString()));
     }
 
@@ -160,12 +162,13 @@ class ProjectSnapshotWaitingTest {
         ProjectRecord.Documents closedDocs = new ProjectRecord.Documents("raw.md", "brainstorm.md", specClosed, "plan.md", "design.md");
         ProjectRecord.Documents importedDocs = new ProjectRecord.Documents("raw.md", "brainstorm.md", specImported, "plan.md", "design.md");
         assertTrue(record.found("28m", closedDocs, List.of(),
-            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of()).applied());
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of(), null, null, null).applied());
         assertTrue(record.found("28n", importedDocs, List.of(),
-            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of()).applied());
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of(), null, null, null).applied());
         assertTrue(record.importSprint(Channel.HOST, "28m").applied());
         assertTrue(record.importSprint(Channel.HOST, "28n").applied());
         assertTrue(record.closeSprint(Channel.HOST, "28m").applied());
+        AuditFixtures.signOffRawSpec(record.sprint("28n").orElseThrow());
         assertAll(
             () -> assertTrue(record.sprint("28m").orElseThrow().waitsForHim().isPresent(), "28m must wait, or the test proves nothing"),
             () -> assertTrue(record.sprint("28n").orElseThrow().waitsForHim().isPresent(), "28n must wait, or the test proves nothing"));
@@ -187,6 +190,7 @@ class ProjectSnapshotWaitingTest {
         ProjectRecord record = record();
         Sprint waits = record.addSprint("28j");
         waits.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffRawSpec(waits);
         record.addSprint("28k");
         Set<String> expected = new TreeSet<>();
         for (Sprint sprint : record.sprints()) {
@@ -213,6 +217,7 @@ class ProjectSnapshotWaitingTest {
     void theSignOffRowComesBeforeTheReleaseRow() throws IOException {
         ProjectRecord record = readyReleaseRecord();
         record.sprint("28j").orElseThrow().setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffRawSpec(record.sprint("28j").orElseThrow());
 
         JsonNode waiting = ProjectSnapshot.of(record).path("waitingForYou");
 
@@ -237,7 +242,7 @@ class ProjectSnapshotWaitingTest {
             () -> assertTrue(documentStepNamed(shown, "SPEC").path("documentMissing").asBoolean(false), shown.toString()),
             () -> assertFalse(documentStepNamed(shown, "PLAN").path("documentMissing").asBoolean(true), shown.toString()),
             () -> assertFalse(documentStepNamed(shown, "BRAINSTORM").path("documentMissing").asBoolean(true), shown.toString()));
-        for (JsonNode row : shown.path("phases")) {
+        for (JsonNode row : shown.path("documentSteps")) {
             assertTrue(row.path("documentMissing").isBoolean(), row.toString());
         }
     }

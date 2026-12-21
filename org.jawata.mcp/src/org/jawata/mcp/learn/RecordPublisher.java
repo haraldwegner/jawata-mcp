@@ -35,4 +35,14 @@ public interface RecordPublisher {
      * @return where the change got to
      */
     PushState publish(Path recordFile, String message);
+
+    /**
+     * Pushes the already saved and committed record once more, and does nothing else.
+     *
+     * @param recordFile the record file whose repository is pushed
+     * @return where the push got to
+     */
+    default PushState pushAgain(Path recordFile) {
+        return new PushState(NOT_PUBLISHED, "this publisher cannot push again", "");
+    }
 }

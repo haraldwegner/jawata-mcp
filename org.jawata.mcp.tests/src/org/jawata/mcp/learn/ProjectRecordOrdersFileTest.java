@@ -63,14 +63,14 @@ class ProjectRecordOrdersFileTest {
         ReleaseOrder open = new ReleaseOrder("", "", "", Instant.parse("2026-12-02T10:00:00Z"), How.VIEW, State.OPEN);
 
         ProjectRecord record = ProjectRecord.keptInFile(file, null);
-        List<ReleaseOrder> read = record.givenOrders();
+        List<ReleaseOrder> read = record.releaseOrders();
         boolean owedAHandOn = record.orderToHandOn().isPresent();
         boolean saved = record.gateWentGreen("/repos/b", "def456");
         JsonNode root = JSON.readTree(Files.readAllBytes(file));
         JsonNode first = root.path("orders").path(0);
         JsonNode second = root.path("orders").path(1);
         ProjectRecord readBack = ProjectRecord.keptInFile(file, null);
-        List<ReleaseOrder> back = readBack.givenOrders();
+        List<ReleaseOrder> back = readBack.releaseOrders();
 
         assertAll(
             () -> assertFalse(owedAHandOn, "28i R1.1 A1: an open order to release of an old file, given from the page then, is not handed on anew by this engine"),
@@ -117,7 +117,7 @@ class ProjectRecordOrdersFileTest {
             () -> assertEquals("o1", root.path("orders").path(0).path("id").asText()),
             () -> assertEquals("r1", root.path("orders").path(0).path("subject").asText()),
             () -> assertEquals("USED", root.path("orders").path(0).path("state").asText()),
-            () -> assertEquals(record.givenOrders(), back.givenOrders()),
+            () -> assertEquals(record.releaseOrders(), back.releaseOrders()),
             () -> assertEquals(State.USED, back.releaseOrder().orElseThrow().state()));
     }
 

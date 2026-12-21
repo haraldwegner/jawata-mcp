@@ -80,7 +80,7 @@ class ProjectRecordImportTest {
     }
 
     private Answer foundWith(String name, List<FoundAudit> audits, List<FoundSignOff> signOffs) {
-        return record.found(name, Documents.none(), List.of(stage("1.1")), audits, signOffs, List.of());
+        return record.found(name, Documents.none(), List.of(stage("1.1")), audits, signOffs, List.of(), null, null, null);
     }
 
     private Answer foundPlain(String name) {
@@ -120,7 +120,7 @@ class ProjectRecordImportTest {
         List<Path> before = filesUnder(scratch);
         Documents documents = new Documents("raw.md", "brainstorm.md", "spec.md", "plan.md", "design.md");
 
-        Answer answer = placed.found("28k", documents, List.of(stage("2.1"), stage("1.1"), stage("1.2")), List.of(), List.of(), List.of());
+        Answer answer = placed.found("28k", documents, List.of(stage("2.1"), stage("1.1"), stage("1.2")), List.of(), List.of(), List.of(), null, null, null);
 
         assertTrue(answer.applied(), answer.reason());
         Sprint sprint = placed.sprint("28k").orElseThrow();
@@ -205,7 +205,7 @@ class ProjectRecordImportTest {
         Answer answer = foundWith("28k", List.of(), List.of(new FoundSignOff(DocumentStep.AUDIT, file)));
 
         assertFalse(answer.applied());
-        assertEquals("the AUDIT phase is worked out from the audits and has no sign-off file", answer.reason());
+        assertEquals("the AUDIT document step is worked out from the audits and has no sign-off file", answer.reason());
         assertTrue(record.sprints().isEmpty());
     }
 
@@ -255,7 +255,7 @@ class ProjectRecordImportTest {
         Documents documents = new Documents(raw, "", spec, plan, "");
 
         record.found("28k", documents, List.of(), List.of(new FoundAudit(Gate.RAW_SPEC, "", audit, 0),
-            new FoundAudit(Gate.SPEC_PLAN, "", audit, 0), new FoundAudit(Gate.CHECKPOINT, "C1", audit, 0)), List.of(), List.of());
+            new FoundAudit(Gate.SPEC_PLAN, "", audit, 0), new FoundAudit(Gate.CHECKPOINT, "C1", audit, 0)), List.of(), List.of(), null, null, null);
 
         List<Audit> audits = record.sprint("28k").orElseThrow().audits();
         assertEquals(sha256(raw), audits.get(0).baselineSha());
@@ -274,7 +274,7 @@ class ProjectRecordImportTest {
         Documents documents = new Documents("", "", spec, "", "");
 
         Answer answer = record.found("28k", documents, List.of(stage("1.1")), List.of(),
-            List.of(new FoundSignOff(DocumentStep.SPEC, signoff), new FoundSignOff(DocumentStep.DESIGN, design)), List.of("notes.txt", "x.bin"));
+            List.of(new FoundSignOff(DocumentStep.SPEC, signoff), new FoundSignOff(DocumentStep.DESIGN, design)), List.of("notes.txt", "x.bin"), null, null, null);
 
         assertTrue(answer.applied(), answer.reason());
         Sprint sprint = record.sprint("28k").orElseThrow();
@@ -288,7 +288,7 @@ class ProjectRecordImportTest {
 
     @Test
     void foundReadsNullListsAsEmpty() {
-        Answer answer = record.found("28k", Documents.none(), null, null, null, null);
+        Answer answer = record.found("28k", Documents.none(), null, null, null, null, null, null, null);
 
         assertTrue(answer.applied(), answer.reason());
         Sprint sprint = record.sprint("28k").orElseThrow();
@@ -384,7 +384,7 @@ class ProjectRecordImportTest {
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
             List.of(new FoundAudit(Gate.RAW_SPEC, "", signOffAudit, 0), new FoundAudit(Gate.RAW_SPEC, "", refuseAudit, 0),
                 new FoundAudit(Gate.SPEC_PLAN, "", noneAudit, 0)),
-            List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of());
+            List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of(), null, null, null);
         Sprint sprint = record.sprint("28k").orElseThrow();
         Audit hired = new Audit("CHECKPOINT:C1#1", Gate.CHECKPOINT, "C1", 1, Verdict.SIGN_OFF, "", "", AT.minusSeconds(60), new Hired("h1"));
         sprint.recordAudit(hired);
@@ -435,7 +435,7 @@ class ProjectRecordImportTest {
         String signoff = written("spec-signoff.md", "signed");
         String audit = written("a1.md", "VERDICT: SIGN-OFF");
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
-            List.of(new FoundAudit(Gate.RAW_SPEC, "", audit, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of());
+            List.of(new FoundAudit(Gate.RAW_SPEC, "", audit, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of(), null, null, null);
         record.importSprint(Channel.HOST, "28k");
         assertTrue(record.signImport(Channel.HOST, "28k").applied());
         Sprint sprint = record.sprint("28k").orElseThrow();
@@ -460,7 +460,7 @@ class ProjectRecordImportTest {
         String first = written("a1.md", "VERDICT: SIGN-OFF");
         String later = written("a2.md", "VERDICT: SIGN-OFF");
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
-            List.of(new FoundAudit(Gate.RAW_SPEC, "", first, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of());
+            List.of(new FoundAudit(Gate.RAW_SPEC, "", first, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of(), null, null, null);
         record.importSprint(Channel.HOST, "28k");
         assertTrue(record.signImport(Channel.HOST, "28k").applied());
         Sprint sprint = record.sprint("28k").orElseThrow();
@@ -610,7 +610,7 @@ class ProjectRecordImportTest {
     void hisCommandsEndWithTheFourNewNamesInOrder() {
         List<String> all = ProjectRecord.HIS_COMMANDS;
 
-        assertEquals(17, all.size(), "the fourteen up to override, since 28i R1.1 E5b give_order and withdraw_order, and since E7 use_plans_folder");
+        assertEquals(20, all.size(), "the fourteen up to override, since 28i R1.1 E5b give_order and withdraw_order, since E7 use_plans_folder, since E9 start_sprint, since R-A9 retry_push, and since C2c H4 decide");
         assertEquals(List.of("import_sprint", "close_sprint", "sign_import", "add_audit_from_file"), all.subList(9, 13));
         assertEquals("override", all.get(13));
         assertEquals("run", all.get(8));
@@ -664,7 +664,7 @@ class ProjectRecordImportTest {
         String missing = scratch.resolve("missing-audit.md").toString();
         List<FoundAudit> audits = new ArrayList<>(List.of(new FoundAudit(Gate.RAW_SPEC, "", missing, 0)));
 
-        Answer answer = kept.found("28k", Documents.none(), List.of(stage("1.1")), audits, List.of(), List.of());
+        Answer answer = kept.found("28k", Documents.none(), List.of(stage("1.1")), audits, List.of(), List.of(), null, null, null);
 
         assertFalse(answer.applied());
         assertEquals(new String(before, StandardCharsets.UTF_8), new String(Files.readAllBytes(control), StandardCharsets.UTF_8));

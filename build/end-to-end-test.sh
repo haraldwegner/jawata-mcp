@@ -33,6 +33,9 @@
 
 set -uo pipefail
 
+# A harness does not inherit the developer's door: the stand-in brains read the HTTP mcpServers entry, so no resident may start with a door.
+unset JAWATA_DOOR_PROGRAM JAWATA_DOOR_ROUTES
+
 DIST="${1:-build/dist/target/dist}"
 JAR="$DIST/jawata.jar"
 PORT="${JAWATA_GATE_PORT:-8899}"
@@ -82,7 +85,7 @@ FAILED=0
 PASSED=0
 
 # JAWATA_E2E_ONLY=<check name> runs that one check and nothing else. The name is validated here, before anything starts.
-KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused workspace-json-add-listed"
+KNOWN_CHECKS="no-java-project-not-applicable empty-search-carries-searched hire-missing-folder-refused workspace-json-add-listed stage2-retry-push-front-door stage2-awaits-signature-front-door b2-plans-folder-front-door b2-start-sprint-front-door b2-order-front-door b2-record-outside-change-front-door b2-phases-front-door b2-box-marks-stages-front-door b2-phase-plan-approval-front-door b2-order-done-hands-on-front-door"
 if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
     case " $KNOWN_CHECKS " in
         *" $JAWATA_E2E_ONLY "*) ;;
@@ -251,6 +254,506 @@ check_workspace_json_add_listed() {
     fi
 }
 
+# --- stage2-shared (R-A9, R-A1): helpers of the two stage2 front-door checks below (the text of s2_repo_at is the prej engine's) ---
+s2_repo_at() {   # s2_repo_at <plans folder> <bare repository>: a git repository with origin the bare one, one first commit pushed, the branch main tracking origin/main
+    rm -rf "$1" "$2"
+    git init -q --bare "$2"
+    git init -q -b main "$1"
+    git -C "$1" config user.name "e2e plans"
+    git -C "$1" config user.email "e2e-plans@example.invalid"
+    git -C "$1" remote add origin "$2"
+    printf 'the plans of an end-to-end check\n' > "$1/README.md"
+    git -C "$1" add README.md
+    git -C "$1" commit -q -m "e2e first commit"
+    git -C "$1" push -q -u origin main
+}
+s2_drive() {   # s2_drive <json list of ops>: the person's client over the ACP door; prints the JSON list of the answers, one per op
+               # an op is {"op":"snapshot"} or {"op":"command","name":<host command>,"arguments":{...}} (arguments optional)
+    timeout 170 python3 -I - "$JAR" "$PORT" "$TOKEN" "$1" <<'PY'
+import json, subprocess, sys
+jar, port, token, ops = sys.argv[1:5]
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i:
+            return m
+    return None
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+answers = []
+for n, op in enumerate(json.loads(ops), start=1):
+    if op["op"] == "snapshot":
+        send({"jsonrpc": "2.0", "id": n, "method": "_jawata/project/snapshot", "params": {}})
+    else:
+        params = {"name": op["name"]}
+        if "arguments" in op:
+            params["arguments"] = op["arguments"]
+        send({"jsonrpc": "2.0", "id": n, "method": "_jawata/project/command", "params": params})
+    answers.append(until(n))
+p.stdin.close()
+print(json.dumps(answers, separators=(",", ":")))
+PY
+}
+s2_py() {   # s2_py <answers file> <python expression over R (the list of answers) and A (the further arguments)>: prints the value
+    python3 -I -c 'import json, sys
+R = json.load(open(sys.argv[1])); A = sys.argv[3:]
+print(eval(sys.argv[2]))' "$@" 2>/dev/null
+}
+s2_chat() {   # s2_chat <json list of ops>: like s2_drive, but through ONE chat session the client opens (initialize, session/new), so the engine has an idle chat to hand an order on to
+              # an op is {"op":"snapshot"[,"until":[<the states of the first orders>]]} (polls up to 30 s until the orders show those states), {"op":"command","name":..,"arguments":{..}}
+              # (sent with the chat's sessionId), {"op":"prompt","text":..} (a message of the person on the chat), {"op":"wait","seconds":n}, and {"op":"order_done","index":n}
+              # (the brain's project call order_done for the order at that place of the last snapshot's orders, over the engine's own tool door)
+    timeout 170 python3 -I - "$JAR" "$PORT" "$TOKEN" "$1" <<'PY'
+import json, subprocess, sys, time, urllib.request
+jar, port, token, ops = sys.argv[1:5]
+p = subprocess.Popen(["java", "-jar", jar, "--acp", "--url", "http://127.0.0.1:%s" % port, "--key", token],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def send(o):
+    p.stdin.write(json.dumps(o) + "\n"); p.stdin.flush()
+def until(i):
+    for line in p.stdout:
+        m = json.loads(line)
+        if m.get("id") == i and ("result" in m or "error" in m):
+            return m
+    return None
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}); until(0)
+send({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}})
+sid = until(1)["result"]["sessionId"]
+n = 2
+last = None
+answers = []
+for op in json.loads(ops):
+    kind = op["op"]
+    if kind == "snapshot":
+        want = op.get("until")
+        deadline = time.time() + 30
+        while True:
+            send({"jsonrpc": "2.0", "id": n, "method": "_jawata/project/snapshot", "params": {}})
+            m = until(n); n += 1
+            last = m
+            states = [o["state"] for o in m["result"]["orders"]]
+            if want is None or states[:len(want)] == want or time.time() > deadline:
+                break
+            time.sleep(0.5)
+        answers.append(m)
+    elif kind == "command":
+        params = {"name": op["name"], "sessionId": sid}
+        if "arguments" in op:
+            params["arguments"] = op["arguments"]
+        send({"jsonrpc": "2.0", "id": n, "method": "_jawata/project/command", "params": params})
+        answers.append(until(n)); n += 1
+    elif kind == "prompt":
+        send({"jsonrpc": "2.0", "id": n, "method": "session/prompt", "params": {"sessionId": sid, "prompt": [{"type": "text", "text": op["text"]}]}})
+        answers.append(until(n)); n += 1
+    elif kind == "wait":
+        time.sleep(op["seconds"])
+        answers.append({"result": {"waited": op["seconds"]}})
+    elif kind == "order_done":
+        order = last["result"]["orders"][op["index"]]["id"]
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "project", "arguments": {"action": "order_done", "order": order}}}
+        request = urllib.request.Request("http://127.0.0.1:%s/mcp" % port, data=json.dumps(body).encode(),
+                                         headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                                                  "Authorization": "Bearer " + token, "Mcp-Session-Id": "e2e-b2done"})
+        raw = urllib.request.urlopen(request, timeout=60).read().decode()
+        shown = {"order": order, "raw": raw[:600], "success": None}
+        try:
+            shown["success"] = json.loads(json.loads(raw)["result"]["content"][0]["text"]).get("success")
+        except Exception:
+            pass
+        answers.append({"result": shown})
+p.stdin.close()
+print(json.dumps(answers, separators=(",", ":")))
+PY
+}
+
+# R-A9: his host command retry_push through the person's client. A refused push (the remote gone) leaves the record committed and not pushed; with the remote
+# back the command pushes the saved commit. FINAL CONSUMER: the bare repository's head, read with git.
+check_stage2_retry_push_front_door() {
+    local name="stage2-retry-push-front-door" plans="$WS/plans-s2push" bare="$WS/bare-s2push.git" gone="$WS/bare-s2push-gone.git"
+    local bare_first plans_before added saved refused_head ans answered_ok bare_after plans_after
+    s2_repo_at "$plans" "$bare"
+    bare_first="$(git -C "$bare" rev-parse main 2>&1)"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    sleep 2
+    plans_before="$(git -C "$plans" rev-parse HEAD 2>&1)"
+    mv "$bare" "$gone"     # the remote is gone: the push after the change is refused
+    added="$(call project '{"action":"sprint_add","name":"28e2e-s2push"}')"
+    answered "$name" "$added" && true
+    for _ in $(seq 1 40); do
+        [ "$(git -C "$plans" rev-parse HEAD 2>&1)" != "$plans_before" ] && break
+        sleep 1
+    done
+    sleep 3                # the refused push has ended by now
+    saved="$(git -C "$plans" rev-parse HEAD 2>&1)"
+    refused_head="$(git -C "$gone" rev-parse main 2>&1)"
+    mv "$gone" "$bare"     # the remote is back
+    s2_drive '[{"op":"command","name":"retry_push"}]' > "$WS/s2-push.json"
+    ans="$(head -c 1200 "$WS/s2-push.json")"
+    answered "$name" "$ans" && true
+    answered_ok="$(s2_py "$WS/s2-push.json" 'R[0]["result"].get("ok")')"
+    for _ in $(seq 1 20); do
+        bare_after="$(git -C "$bare" rev-parse main 2>&1)"
+        plans_after="$(git -C "$plans" rev-parse HEAD 2>&1)"
+        [ "$bare_after" = "$plans_after" ] && break
+        sleep 1
+    done
+    if [ "$answered_ok" = "True" ] && [ "$saved" != "$plans_before" ] && [ "$refused_head" != "$saved" ] \
+        && [ "$bare_after" = "$plans_after" ] && [ "$bare_after" != "$refused_head" ] && [ "$bare_after" != "$bare_first" ]; then
+        pass "$name with the remote gone the bare repository kept $refused_head; after the remote was back, retry_push answered ok and the bare repository's head is the saved commit $bare_after"
+    else
+        fail "$name wanted retry_push ok true and the bare head equal to the plans head, moved from $bare_first; got ok '$answered_ok' bare head '$bare_after' plans head '$plans_after' saved '$saved' head before '$plans_before' bare head while the remote was gone '$refused_head' answer: $ans"
+    fi
+    stop_resident
+    start_resident
+}
+
+# R-A1: the audit row of an imported audit in the snapshot says awaitsSignature true until his host command sign_import, and false after it.
+# FINAL CONSUMER: the snapshot read back through _jawata/project/snapshot (the rows the page draws).
+check_stage2_awaits_signature_front_door() {
+    local name="stage2-awaits-signature-front-door" plans="$WS/plans-s2awaits" sp="28e2e-s2awaits" dir found ans before_sign after_sign import_ok sign_ok
+    dir="$plans/$sp"
+    rm -rf "$plans"
+    mkdir -p "$dir/evidence"
+    printf '# brainstorm\nthe sprint as it stood\n' > "$dir/brainstorm.md"
+    printf '# spec\nthe spec as it was signed\n' > "$dir/spec.md"
+    printf '# plan\nthe plan as it was approved\n' > "$dir/plan.md"
+    printf 'the spec audit of the sprint\nVERDICT: SIGN-OFF\n' > "$dir/evidence/spec-audit.md"
+    printf 'GATE 1: he signed the spec\n' > "$dir/evidence/gate1-signoff.md"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    found="$(call project '{"action":"sprint_found","name":"'"$sp"'","documents":{"brainstorm":"'"$dir"'/brainstorm.md","spec":"'"$dir"'/spec.md","plan":"'"$dir"'/plan.md"},"stages":[{"id":"s2aw-1","title":"first stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}],"audits":[{"gate":"RAW_SPEC","file":"'"$dir"'/evidence/spec-audit.md"}],"signOffs":[{"documentStep":"SPEC","file":"'"$dir"'/evidence/gate1-signoff.md"}]}')"
+    answered "$name" "$found" && true
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"},{"op":"command","name":"sign_import","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"}]' > "$WS/s2-awaits.json"
+    ans="$(head -c 1200 "$WS/s2-awaits.json")"
+    answered "$name" "$ans" && true
+    import_ok="$(s2_py "$WS/s2-awaits.json" 'R[1]["result"].get("ok")')"
+    sign_ok="$(s2_py "$WS/s2-awaits.json" 'R[3]["result"].get("ok")')"
+    before_sign="$(s2_py "$WS/s2-awaits.json" '[a.get("awaitsSignature") for s in R[2]["result"]["sprints"] if s["name"] == A[0] for a in s["audits"]]' "$sp")"
+    after_sign="$(s2_py "$WS/s2-awaits.json" '[a.get("awaitsSignature") for s in R[4]["result"]["sprints"] if s["name"] == A[0] for a in s["audits"]]' "$sp")"
+    if [ "$before_sign" = "[True]" ] && [ "$after_sign" = "[False]" ] && [ "$import_ok" = "True" ] && [ "$sign_ok" = "True" ]; then
+        pass "$name the audit row of the imported, unsigned audit of $sp says awaitsSignature true, and false after sign_import (both commands ok)"
+    else
+        fail "$name wanted awaitsSignature [True] after import_sprint and [False] after sign_import, both commands ok true; got '$before_sign' then '$after_sign', import ok '$import_ok', sign ok '$sign_ok'; sprint_found: $(printf '%s' "$found" | head -c 400) answers: $ans"
+    fi
+    stop_resident
+    start_resident
+}
+# --- b2-front-doors (FX-E6, audit C-B2-3 F6): the front doors the B2 cut added, through the person's client (s2_drive / s2_py above) and the brain's project tool ---
+# PM3: his host command use_plans_folder, the one engine call the button and the right click both make. A folder that exists is taken (twice, the second
+# while nothing runs), a path that is no folder is refused with a reason and the earlier folder stays. FINAL CONSUMER: the snapshot's plansFolder, read back.
+# Not driven here (L2's, home: the chat's plug-in tests): the button and the right click of the editor that send the command.
+check_b2_plans_folder_front_door() {
+    local name="b2-plans-folder-front-door" a="$WS/plans-b2pf-a" b="$WS/plans-b2pf-b" c="$WS/plans-b2pf-c" notfolder="$WS/b2pf-not-a-folder.txt"
+    local ans at_start first_ok at_first second_ok at_second refused_ok refused_why at_refused file_in_c="no"
+    rm -rf "$a" "$b" "$c" "$notfolder"
+    mkdir -p "$a" "$b" "$c"
+    printf 'a file, not a folder\n' > "$notfolder"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$a"
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"use_plans_folder","arguments":{"path":"'"$b"'"}},{"op":"snapshot"},{"op":"command","name":"use_plans_folder","arguments":{"path":"'"$c"'"}},{"op":"snapshot"},{"op":"command","name":"use_plans_folder","arguments":{"path":"'"$notfolder"'"}},{"op":"snapshot"}]' > "$WS/b2pf.json"
+    ans="$(head -c 1500 "$WS/b2pf.json")"
+    answered "$name" "$ans" && true
+    at_start="$(s2_py "$WS/b2pf.json" 'R[0]["result"].get("plansFolder")')"
+    first_ok="$(s2_py "$WS/b2pf.json" 'R[1]["result"].get("ok")')"
+    at_first="$(s2_py "$WS/b2pf.json" 'R[2]["result"].get("plansFolder")')"
+    second_ok="$(s2_py "$WS/b2pf.json" 'R[3]["result"].get("ok")')"
+    at_second="$(s2_py "$WS/b2pf.json" 'R[4]["result"].get("plansFolder")')"
+    refused_ok="$(s2_py "$WS/b2pf.json" 'R[5]["result"].get("ok")')"
+    refused_why="$(s2_py "$WS/b2pf.json" 'R[5]["result"].get("refused")')"
+    at_refused="$(s2_py "$WS/b2pf.json" 'R[6]["result"].get("plansFolder")')"
+    [ -f "$c/project-control.json" ] && file_in_c="yes"
+    if [ "$at_start" = "$a" ] && [ "$first_ok" = "True" ] && [ "$at_first" = "$b" ] && [ "$second_ok" = "True" ] && [ "$at_second" = "$c" ] \
+        && [ "$refused_ok" = "False" ] && printf '%s' "$refused_why" | grep -qF 'a plans folder is a folder that exists' && [ "$at_refused" = "$c" ] && [ "$file_in_c" = "yes" ]; then
+        pass "$name use_plans_folder ok for $b then $c (the snapshot's plansFolder named each), a path that is no folder was refused ('$refused_why') and the snapshot kept naming $c"
+    else
+        fail "$name wanted plansFolder $a at the start, then $b and $c after two ok commands, a refusal 'a plans folder is a folder that exists' for $notfolder and plansFolder still $c; got start '$at_start' first ok '$first_ok' '$at_first' second ok '$second_ok' '$at_second' refused ok '$refused_ok' why '$refused_why' folder then '$at_refused' record file in c '$file_in_c' answers: $ans"
+    fi
+    stop_resident
+    start_resident
+}
+
+# PM4: his host command start_sprint with a brainstorm document inside the plans folder makes a sprint the record did not hold; a path that does not exist is
+# refused with a reason that names it. FINAL CONSUMER: the snapshot's list of sprints, read back before and after. Not driven here (L2's, home: the chat's
+# plug-in tests): the right click on the document in the editor that sends the command.
+check_b2_start_sprint_front_door() {
+    local name="b2-start-sprint-front-door" plans="$WS/plans-b2start" folder_name="b2start-sprint" doc missing ans started_ok new_sprints refused_ok refused_names
+    doc="$plans/$folder_name/brainstorm.md"
+    missing="$plans/b2start-nowhere/brainstorm.md"
+    rm -rf "$plans"
+    mkdir -p "$plans/$folder_name"
+    printf '# brainstorm\nthe sprint as it stands\n' > "$doc"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"start_sprint","arguments":{"document":"'"$doc"'"}},{"op":"snapshot"},{"op":"command","name":"start_sprint","arguments":{"document":"'"$missing"'"}}]' > "$WS/b2start.json"
+    ans="$(head -c 1500 "$WS/b2start.json")"
+    answered "$name" "$ans" && true
+    started_ok="$(s2_py "$WS/b2start.json" 'R[1]["result"].get("ok")')"
+    new_sprints="$(s2_py "$WS/b2start.json" 'sorted(set(s["name"] for s in R[2]["result"]["sprints"]) - set(s["name"] for s in R[0]["result"]["sprints"]))')"
+    refused_ok="$(s2_py "$WS/b2start.json" 'R[3]["result"].get("ok")')"
+    refused_names="$(s2_py "$WS/b2start.json" 'A[0] in R[3]["result"].get("refused", "")' "$missing")"
+    if [ "$started_ok" = "True" ] && [ "$new_sprints" = "['$folder_name']" ] && [ "$refused_ok" = "False" ] && [ "$refused_names" = "True" ]; then
+        pass "$name start_sprint of $doc answered ok and the snapshot holds a sprint that was not there before: $new_sprints; the same command for $missing was refused with a reason that names the path"
+    else
+        fail "$name wanted start_sprint ok true and exactly one new sprint ['$folder_name'] in the snapshot, then a refusal naming $missing; got ok '$started_ok' new sprints '$new_sprints' refused ok '$refused_ok' names the path '$refused_names' answers: $ans"
+    fi
+    stop_resident
+    start_resident
+}
+
+# PM5, D25: his host command give_order enters an order that waits (here a refresh, then an import: a second refresh while one waits writes nothing), and
+# withdraw_order ends one that waits so that it is no longer waiting; the id of no order is refused. FINAL CONSUMER: the snapshot's orders, read back.
+# Not driven here: the order handed on to main at the turn boundary of a chat session needs a brain; it is covered by the unit classes RefreshOrderHandOnTest
+# and RefreshMovesAStepTest and is L2's (home: the chat's session tests, where a session ends a turn).
+check_b2_order_front_door() {
+    local name="b2-order-front-door" plans="$WS/plans-b2order" ans second ans2 refresh_ok refresh_states refresh_word import_ok import_id withdraw_ok after_states refresh_after nowhere_ok nowhere_why
+    rm -rf "$plans"
+    mkdir -p "$plans"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"give_order","arguments":{"kind":"REFRESH","subject":""}},{"op":"snapshot"},{"op":"command","name":"give_order","arguments":{"kind":"IMPORT","subject":""}},{"op":"snapshot"}]' > "$WS/b2order-1.json"
+    ans="$(head -c 1500 "$WS/b2order-1.json")"
+    answered "$name" "$ans" && true
+    refresh_ok="$(s2_py "$WS/b2order-1.json" 'R[1]["result"].get("ok")')"
+    refresh_states="$(s2_py "$WS/b2order-1.json" '[o["state"] for o in R[2]["result"]["orders"] if o["kind"] == "REFRESH"]')"
+    refresh_word="$(s2_py "$WS/b2order-1.json" 'R[2]["result"]["refresh"]["state"]')"
+    import_ok="$(s2_py "$WS/b2order-1.json" 'R[3]["result"].get("ok")')"
+    import_id="$(s2_py "$WS/b2order-1.json" 'next(o["id"] for o in R[4]["result"]["orders"] if o["kind"] == "IMPORT" and o["state"] == "WAITING")')"
+    s2_drive '[{"op":"command","name":"withdraw_order","arguments":{"order":"'"$import_id"'"}},{"op":"snapshot"},{"op":"command","name":"withdraw_order","arguments":{"order":"o9999"}}]' > "$WS/b2order-2.json"
+    ans2="$(head -c 1500 "$WS/b2order-2.json")"
+    answered "$name" "$ans2" && true
+    withdraw_ok="$(s2_py "$WS/b2order-2.json" 'R[0]["result"].get("ok")')"
+    after_states="$(s2_py "$WS/b2order-2.json" '[o["state"] for o in R[1]["result"]["orders"] if o["id"] == A[0]]' "$import_id")"
+    refresh_after="$(s2_py "$WS/b2order-2.json" '[o["state"] for o in R[1]["result"]["orders"] if o["kind"] == "REFRESH"]')"
+    nowhere_ok="$(s2_py "$WS/b2order-2.json" 'R[2]["result"].get("ok")')"
+    nowhere_why="$(s2_py "$WS/b2order-2.json" 'R[2]["result"].get("refused")')"
+    if [ "$refresh_ok" = "True" ] && [ "$refresh_states" = "['WAITING']" ] && [ "$refresh_word" = "waiting" ] && [ "$import_ok" = "True" ] && [ -n "$import_id" ] \
+        && [ "$withdraw_ok" = "True" ] && [ "$after_states" = "['ENDED']" ] && [ "$refresh_after" = "['WAITING']" ] \
+        && [ "$nowhere_ok" = "False" ] && printf '%s' "$nowhere_why" | grep -qF 'no order o9999'; then
+        pass "$name give_order REFRESH ok and the snapshot shows it WAITING (refresh '$refresh_word'); a second order $import_id (IMPORT) waited, withdraw_order ok and the snapshot shows it $after_states while the refresh still waits; withdraw_order of o9999 was refused ('$nowhere_why')"
+    else
+        fail "$name wanted a REFRESH order WAITING, an IMPORT order waiting then withdrawn (ENDED) with the refresh still WAITING, and a refusal 'no order o9999'; got refresh ok '$refresh_ok' states '$refresh_states' word '$refresh_word' import ok '$import_ok' id '$import_id' withdraw ok '$withdraw_ok' after '$after_states' refresh after '$refresh_after' nowhere ok '$nowhere_ok' why '$nowhere_why' answers: $ans $ans2"
+    fi
+    stop_resident
+    start_resident
+}
+
+# Decision 4: the record file of the plans folder (project-control.json) is changed from outside the engine. A change that stays readable is taken up (the
+# history says "changed outside the engine"); a change that makes the file unreadable leaves the file as it is, the snapshot's fileState and a command answer with the
+# engine's sentence ("<file> cannot be read as a project record (<why>). Nothing in the file is changed", PlanRecordFile#whyNotReadable) and nothing is written.
+# FINAL CONSUMER: the snapshot read back through the person's client, and the file itself.
+check_b2_record_outside_change_front_door() {
+    local name="b2-record-outside-change-front-door" plans="$WS/plans-b2rec" sp="b2rec" file broken ans ans2 before_names after_names states history_word unreadable_state command_ok command_why names_kept file_kept="no"
+    file="$plans/project-control.json"
+    broken='{ "format": 2, "sprints": [ <<<<<<< broken by a hand outside the engine'
+    rm -rf "$plans"
+    mkdir -p "$plans"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    answered "$name" "$(call project '{"action":"sprint_add","name":"'"$sp"'"}')" && true
+    for _ in $(seq 1 20); do [ -f "$file" ] && break; sleep 1; done
+    sleep 2
+    if [ ! -f "$file" ]; then
+        fail "$name the record file $file was not written by the engine after sprint_add, so there is nothing to change from outside"
+        stop_resident
+        start_resident
+        return
+    fi
+    python3 -I -c 'import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+s = json.loads(json.dumps(d["sprints"][0]))
+s["name"] = sys.argv[2]
+d["sprints"].append(s)
+json.dump(d, open(p, "w"), indent=1)' "$file" "$sp-outside"
+    s2_drive '[{"op":"snapshot"}]' > "$WS/b2rec-1.json"
+    ans="$(head -c 1500 "$WS/b2rec-1.json")"
+    answered "$name" "$ans" && true
+    after_names="$(s2_py "$WS/b2rec-1.json" 'sorted(s["name"] for s in R[0]["result"]["sprints"])')"
+    states="$(s2_py "$WS/b2rec-1.json" 'R[0]["result"].get("fileState")')"
+    history_word="$(s2_py "$WS/b2rec-1.json" '"changed outside the engine" in [h["name"] for h in R[0]["result"]["history"]]')"
+    printf '%s' "$broken" > "$file"
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"give_order","arguments":{"kind":"REFRESH","subject":""}}]' > "$WS/b2rec-2.json"
+    ans2="$(head -c 1500 "$WS/b2rec-2.json")"
+    answered "$name" "$ans2" && true
+    unreadable_state="$(s2_py "$WS/b2rec-2.json" 'R[0]["result"].get("fileState")')"
+    command_ok="$(s2_py "$WS/b2rec-2.json" 'R[1]["result"].get("ok")')"
+    command_why="$(s2_py "$WS/b2rec-2.json" 'R[1]["result"].get("refused")')"
+    names_kept="$(s2_py "$WS/b2rec-2.json" 'sorted(s["name"] for s in R[0]["result"]["sprints"])')"
+    [ "$(cat "$file")" = "$broken" ] && file_kept="yes"
+    if [ "$after_names" = "['$sp', '$sp-outside']" ] && [ "$history_word" = "True" ] && ! printf '%s' "$states" | grep -qF 'cannot be read as a project record' \
+        && printf '%s' "$unreadable_state" | grep -qF 'project-control.json cannot be read as a project record (' && printf '%s' "$unreadable_state" | grep -qF 'Nothing in the file is changed' \
+        && [ "$command_ok" = "False" ] && printf '%s' "$command_why" | grep -qF 'cannot be read as a project record (' && [ "$file_kept" = "yes" ] && [ "$names_kept" = "['$sp', '$sp-outside']" ]; then
+        pass "$name a readable change of project-control.json from outside was taken up (sprints $after_names, history says changed outside the engine, fileState '$states'); a broken file made the snapshot's fileState and a command answer 'cannot be read as a project record (' and the file kept the broken text"
+    else
+        fail "$name wanted sprints ['$sp', '$sp-outside'] and the history word after a readable change and no unreadable sentence, then after broken content fileState '<file> cannot be read as a project record (' ... 'Nothing in the file is changed', a refused command with the same beginning and the file untouched; got sprints '$after_names' history word '$history_word' fileState '$states' | unreadable fileState '$unreadable_state' command ok '$command_ok' why '$command_why' sprints then '$names_kept' file kept '$file_kept' answers: $ans $ans2"
+    fi
+    stop_resident
+    start_resident
+}
+
+# The phases: a sprint cut into two phases with the brain's project tool (phase_add), a stage placed in a phase (stage_place), the snapshot shows both phases and the
+# stage in its phase; his approve_plan of a phase whose own plan has no passed audit is refused with the lock's sentence (ProjectRecord.Sprint#lockOn: "the plan of
+# phase <p> of <sprint> cannot be approved: its spec → plan audit is <state>; /override <sprint> plan <p>") and the snapshot shows the phase not approved and no
+# approval in the history. FINAL CONSUMER: the snapshot read back through the person's client.
+check_b2_phases_front_door() {
+    local name="b2-phases-front-door" plans="$WS/plans-b2phases" sp="b2phases" plan_b added phase_a phase_b stage_b ans phase_names stage_phase refused_ok refused_why approved_b approvals
+    rm -rf "$plans"
+    mkdir -p "$plans"
+    plan_b="$plans/$sp/plan-b.md"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    added="$(call project '{"action":"sprint_add","name":"'"$sp"'"}')"
+    answered "$name" "$added" && true
+    printf '# the plan of phase B\nits own plan\n' > "$plan_b"
+    phase_a="$(call project '{"action":"phase_add","sprint":"'"$sp"'","name":"A"}')"
+    phase_b="$(call project '{"action":"phase_add","sprint":"'"$sp"'","name":"B","planDocument":"'"$plan_b"'"}')"
+    stage_b="$(call project '{"action":"stage_add","sprint":"'"$sp"'","id":"b2p-1","title":"first stage","origin":"from the plan","releaseAdvice":"no"}')"
+    call project '{"action":"stage_place","sprint":"'"$sp"'","stage":"b2p-1","phase":"A"}' > "$WS/b2phases-place.txt"
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp"'","phase":"B"}},{"op":"snapshot"}]' > "$WS/b2phases.json"
+    ans="$(head -c 1500 "$WS/b2phases.json")"
+    answered "$name" "$ans" && true
+    phase_names="$(s2_py "$WS/b2phases.json" '[p["name"] for s in R[0]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"]]' "$sp")"
+    stage_phase="$(s2_py "$WS/b2phases.json" '[st.get("phase") for s in R[0]["result"]["sprints"] if s["name"] == A[0] for st in s["stages"] if st["id"] == "b2p-1"]' "$sp")"
+    refused_ok="$(s2_py "$WS/b2phases.json" 'R[1]["result"].get("ok")')"
+    refused_why="$(s2_py "$WS/b2phases.json" 'R[1]["result"].get("refused")')"
+    approved_b="$(s2_py "$WS/b2phases.json" '[p.get("approved") for s in R[2]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp")"
+    approvals="$(s2_py "$WS/b2phases.json" '[h["name"] for h in R[2]["result"]["history"] if h["name"] == "approve_plan"]')"
+    if [ "$phase_names" = "['A', 'B']" ] && [ "$stage_phase" = "['A']" ] && [ "$refused_ok" = "False" ] \
+        && printf '%s' "$refused_why" | grep -qF "the plan of phase B of $sp cannot be approved: its spec" && printf '%s' "$refused_why" | grep -qF "; /override $sp plan B" \
+        && [ "$approved_b" = "[False]" ] && [ "$approvals" = "[]" ]; then
+        pass "$name the snapshot shows the phases $phase_names of $sp and stage b2p-1 in phase A; approve_plan of phase B was refused with the lock sentence ('$refused_why'), the snapshot shows phase B approved $approved_b and no approve_plan in the history"
+    else
+        fail "$name wanted phases ['A', 'B'], stage b2p-1 in ['A'], approve_plan of phase B refused 'the plan of phase B of $sp cannot be approved: its spec' ... '; /override $sp plan B', phase B approved [False] and no approve_plan in the history; got phases '$phase_names' stage phase '$stage_phase' ok '$refused_ok' why '$refused_why' approved '$approved_b' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) stage_add: $(printf '%s' "$stage_b" | head -c 200) answers: $ans"
+    fi
+    stop_resident
+    start_resident
+}
+# PM2: his box on a phase, and his box on the whole sprint, mark the stages they hold; unmark takes the marks off (his commands mark and unmark with a phase, or with the
+# sprint alone). A sprint with phases A and B and three stages, one placed in A, one in B and one in no phase; the stages start unmarked. FINAL CONSUMER: the snapshot's
+# stages (mark), read back through the person's client after each command.
+check_b2_box_marks_stages_front_door() {
+    local name="b2-box-marks-stages-front-door" plans="$WS/plans-b2box" sp="b2box" added ans total m0 m1 m2 m3 m4 ok1 ok3 ok5 ok7
+    rm -rf "$plans"
+    mkdir -p "$plans"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    added="$(call project '{"action":"sprint_add","name":"'"$sp"'"}')"
+    answered "$name" "$added" && true
+    call project '{"action":"phase_add","sprint":"'"$sp"'","name":"A"}' > "$WS/b2box-phase-a.txt"
+    call project '{"action":"phase_add","sprint":"'"$sp"'","name":"B"}' > "$WS/b2box-phase-b.txt"
+    local id
+    for id in 1 2 3; do
+        call project '{"action":"stage_add","sprint":"'"$sp"'","id":"b2x-'"$id"'","title":"stage '"$id"'","origin":"from the plan","releaseAdvice":"no"}' > "$WS/b2box-stage-$id.txt"
+    done
+    call project '{"action":"stage_place","sprint":"'"$sp"'","stage":"b2x-1","phase":"A"}' > "$WS/b2box-place-1.txt"
+    call project '{"action":"stage_place","sprint":"'"$sp"'","stage":"b2x-2","phase":"B"}' > "$WS/b2box-place-2.txt"
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"mark","arguments":{"sprint":"'"$sp"'","phase":"A"}},{"op":"snapshot"},{"op":"command","name":"mark","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"},{"op":"command","name":"unmark","arguments":{"sprint":"'"$sp"'","phase":"B"}},{"op":"snapshot"},{"op":"command","name":"unmark","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"}]' > "$WS/b2box.json"
+    ans="$(head -c 1500 "$WS/b2box.json")"
+    answered "$name" "$ans" && true
+    total="$(s2_py "$WS/b2box.json" '[len(s["stages"]) for s in R[0]["result"]["sprints"] if s["name"] == A[0]]' "$sp")"
+    m0="$(s2_py "$WS/b2box.json" 'sorted(st["id"] for s in R[0]["result"]["sprints"] if s["name"] == A[0] for st in s["stages"] if st["mark"])' "$sp")"
+    m1="$(s2_py "$WS/b2box.json" 'sorted(st["id"] for s in R[2]["result"]["sprints"] if s["name"] == A[0] for st in s["stages"] if st["mark"])' "$sp")"
+    m2="$(s2_py "$WS/b2box.json" 'sorted(st["id"] for s in R[4]["result"]["sprints"] if s["name"] == A[0] for st in s["stages"] if st["mark"])' "$sp")"
+    m3="$(s2_py "$WS/b2box.json" 'sorted(st["id"] for s in R[6]["result"]["sprints"] if s["name"] == A[0] for st in s["stages"] if st["mark"])' "$sp")"
+    m4="$(s2_py "$WS/b2box.json" 'sorted(st["id"] for s in R[8]["result"]["sprints"] if s["name"] == A[0] for st in s["stages"] if st["mark"])' "$sp")"
+    ok1="$(s2_py "$WS/b2box.json" 'R[1]["result"].get("ok")')"
+    ok3="$(s2_py "$WS/b2box.json" 'R[3]["result"].get("ok")')"
+    ok5="$(s2_py "$WS/b2box.json" 'R[5]["result"].get("ok")')"
+    ok7="$(s2_py "$WS/b2box.json" 'R[7]["result"].get("ok")')"
+    if [ "$total" = "[3]" ] && [ "$m0" = "[]" ] && [ "$ok1" = "True" ] && [ "$m1" = "['b2x-1']" ] && [ "$ok3" = "True" ] && [ "$m2" = "['b2x-1', 'b2x-2', 'b2x-3']" ] \
+        && [ "$ok5" = "True" ] && [ "$m3" = "['b2x-1', 'b2x-3']" ] && [ "$ok7" = "True" ] && [ "$m4" = "[]" ]; then
+        pass "$name of $total stages none was marked at first; mark of phase A marked $m1; mark of the sprint marked $m2; unmark of phase B left $m3 marked; unmark of the sprint left $m4 marked (every command ok)"
+    else
+        fail "$name wanted 3 stages, marks [] then ['b2x-1'] (mark phase A) then all three (mark sprint) then ['b2x-1', 'b2x-3'] (unmark phase B) then [] (unmark sprint), every command ok; got stages '$total' marks '$m0' '$m1' '$m2' '$m3' '$m4' ok '$ok1' '$ok3' '$ok5' '$ok7' sprint_add: $(printf '%s' "$added" | head -c 200) answers: $ans"
+    fi
+    stop_resident
+    start_resident
+}
+
+# E4a: the plan of a phase that has a plan document of its own is not shown as waiting for his approval, and his approve_plan of it is refused, until its spec to plan
+# audit passed (add_audit_from_file with a file whose text carries VERDICT: SIGN-OFF, then his sign_import so that the imported audit counts); after that the
+# snapshot's waitingForYou holds one approvePlan row of the phase with the engine's sentence, and his approve_plan is applied, the phase shows approved, the row is gone
+# and the history holds the approval. FINAL CONSUMER: the snapshot read back through the person's client.
+check_b2_phase_plan_approval_front_door() {
+    local name="b2-phase-plan-approval-front-door" plans="$WS/plans-b2approve" sp="b2approve" plan_b audit_b added phase_b ans
+    local rows_a rows_a2 refused_ok refused_why audit_ok import_ok rows_b approved_b rows_c approved_c approvals approve_ok
+    rm -rf "$plans"
+    mkdir -p "$plans"
+    plan_b="$plans/$sp/plan-b.md"
+    audit_b="$plans/$sp/audit-b.md"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    added="$(call project '{"action":"sprint_add","name":"'"$sp"'"}')"
+    answered "$name" "$added" && true
+    printf '# the plan of phase B\nits own plan\n' > "$plan_b"
+    printf '# the audit of the plan of phase B\nthe plan holds.\nVERDICT: SIGN-OFF\n' > "$audit_b"
+    phase_b="$(call project '{"action":"phase_add","sprint":"'"$sp"'","name":"B","planDocument":"'"$plan_b"'"}')"
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp"'","phase":"B"}},{"op":"snapshot"},{"op":"command","name":"add_audit_from_file","arguments":{"sprint":"'"$sp"'","gate":"SPEC_PLAN","phase":"B","file":"'"$audit_b"'"}},{"op":"command","name":"sign_import","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp"'","phase":"B"}},{"op":"snapshot"}]' > "$WS/b2approve.json"
+    ans="$(head -c 1500 "$WS/b2approve.json")"
+    answered "$name" "$ans" && true
+    rows_a="$(s2_py "$WS/b2approve.json" '[w for w in R[0]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
+    refused_ok="$(s2_py "$WS/b2approve.json" 'R[1]["result"].get("ok")')"
+    refused_why="$(s2_py "$WS/b2approve.json" 'R[1]["result"].get("refused")')"
+    rows_a2="$(s2_py "$WS/b2approve.json" '[w for w in R[2]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
+    audit_ok="$(s2_py "$WS/b2approve.json" 'R[3]["result"].get("ok")')"
+    import_ok="$(s2_py "$WS/b2approve.json" 'R[4]["result"].get("ok")')"
+    rows_b="$(s2_py "$WS/b2approve.json" '[w["reason"] for w in R[5]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
+    approved_b="$(s2_py "$WS/b2approve.json" '[p.get("approved") for s in R[5]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp")"
+    approve_ok="$(s2_py "$WS/b2approve.json" 'R[6]["result"].get("ok")')"
+    rows_c="$(s2_py "$WS/b2approve.json" '[w for w in R[7]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
+    approved_c="$(s2_py "$WS/b2approve.json" '[p.get("approved") for s in R[7]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp")"
+    approvals="$(s2_py "$WS/b2approve.json" '[h["name"] for h in R[7]["result"]["history"] if h["name"] == "approve_plan"]')"
+    if [ "$rows_a" = "[]" ] && [ "$rows_a2" = "[]" ] && [ "$refused_ok" = "False" ] && printf '%s' "$refused_why" | grep -qF "the plan of phase B of $sp cannot be approved" \
+        && [ "$audit_ok" = "True" ] && [ "$import_ok" = "True" ] && [ "$rows_b" = "['the plan of phase B waits for his approval']" ] && [ "$approved_b" = "[False]" ] \
+        && [ "$approve_ok" = "True" ] && [ "$approved_c" = "[True]" ] && [ "$rows_c" = "[]" ] && [ "$approvals" = "['approve_plan']" ]; then
+        pass "$name before any audit phase B's plan was not shown as waiting and approve_plan was refused ('$refused_why'); after add_audit_from_file (SIGN-OFF) and sign_import the snapshot showed one approvePlan row $rows_b with phase B approved $approved_b; approve_plan ok, phase B approved $approved_c, the row gone, the history holds $approvals"
+    else
+        fail "$name wanted no approvePlan row for phase B and a refused approve_plan before an audit, then after a signed SIGN-OFF audit one row 'the plan of phase B waits for his approval' with phase B approved [False], then approve_plan ok, phase B approved [True], no row and one approve_plan in the history; got rows before '$rows_a' '$rows_a2' refused ok '$refused_ok' why '$refused_why' audit ok '$audit_ok' import ok '$import_ok' rows after '$rows_b' approved '$approved_b' approve ok '$approve_ok' approved then '$approved_c' rows then '$rows_c' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) answers: $ans"
+    fi
+    stop_resident
+    start_resident
+}
+
+# PM5, D25: an order for work is handed to the person's chat when it is idle and the next one only when the first is done: his give_order REFRESH is handed on at once to the
+# open chat (state OPEN, AcpServer#handOnAnOrderByItself), a second order (IMPORT) waits and a message of the person's, whose turn ends, hands on nothing while the first is in work;
+# the brain's project call order_done makes the first order USED, and the end of the next turn of the chat hands on the second (OPEN). The stand-in brain of this script (JAWATA_AGENT_BRAIN)
+# answers each turn. FINAL CONSUMER: the snapshot's orders, read back through the same chat session.
+check_b2_order_done_hands_on_front_door() {
+    local name="b2-order-done-hands-on-front-door" plans="$WS/plans-b2done" ans none given1 first_open given2 states_two states_after_turn done_ok done_success states_done states_end kinds_end
+    rm -rf "$plans"
+    mkdir -p "$plans"
+    stop_resident
+    start_resident "-Djawata.plans.folder=$plans"
+    s2_chat '[{"op":"snapshot"},{"op":"command","name":"give_order","arguments":{"kind":"REFRESH","subject":""}},{"op":"snapshot","until":["OPEN"]},{"op":"command","name":"give_order","arguments":{"kind":"IMPORT","subject":""}},{"op":"snapshot","until":["OPEN","WAITING"]},{"op":"prompt","text":"a message of the person while the first order is in work"},{"op":"wait","seconds":3},{"op":"snapshot"},{"op":"order_done","index":0},{"op":"snapshot"},{"op":"prompt","text":"a message of the person after the first order is done"},{"op":"snapshot","until":["USED","OPEN"]}]' > "$WS/b2done.json"
+    ans="$(head -c 2500 "$WS/b2done.json")"
+    answered "$name" "$ans" && true
+    none="$(s2_py "$WS/b2done.json" '[o["state"] for o in R[0]["result"]["orders"]]')"
+    given1="$(s2_py "$WS/b2done.json" 'R[1]["result"].get("ok")')"
+    first_open="$(s2_py "$WS/b2done.json" '[o["state"] for o in R[2]["result"]["orders"]]')"
+    given2="$(s2_py "$WS/b2done.json" 'R[3]["result"].get("ok")')"
+    states_two="$(s2_py "$WS/b2done.json" '[o["state"] for o in R[4]["result"]["orders"]]')"
+    states_after_turn="$(s2_py "$WS/b2done.json" '[o["state"] for o in R[7]["result"]["orders"]]')"
+    done_ok="$(s2_py "$WS/b2done.json" 'R[8]["result"].get("success")')"
+    states_done="$(s2_py "$WS/b2done.json" '[o["state"] for o in R[9]["result"]["orders"]]')"
+    states_end="$(s2_py "$WS/b2done.json" '[o["state"] for o in R[11]["result"]["orders"]]')"
+    kinds_end="$(s2_py "$WS/b2done.json" '[o["kind"] for o in R[11]["result"]["orders"]]')"
+    if [ "$none" = "[]" ] && [ "$given1" = "True" ] && [ "$first_open" = "['OPEN']" ] && [ "$given2" = "True" ] && [ "$states_two" = "['OPEN', 'WAITING']" ] \
+        && [ "$states_after_turn" = "['OPEN', 'WAITING']" ] && [ "$done_ok" = "True" ] && [ "$states_done" = "['USED', 'WAITING']" ] \
+        && [ "$states_end" = "['USED', 'OPEN']" ] && [ "$kinds_end" = "['REFRESH', 'IMPORT']" ]; then
+        pass "$name the first order $kinds_end was handed on at once ($first_open), the second waited ($states_two) and stayed waiting through a turn of the chat ($states_after_turn); order_done made the first USED ($states_done) and the end of the next turn handed on the second ($states_end)"
+    else
+        fail "$name wanted orders [] at first, REFRESH given ok and ['OPEN'], IMPORT given ok and ['OPEN', 'WAITING'], still ['OPEN', 'WAITING'] after a turn, order_done success and ['USED', 'WAITING'], then ['USED', 'OPEN'] after the next turn; got first '$none' given '$given1' open '$first_open' given '$given2' two '$states_two' after turn '$states_after_turn' done '$done_ok' then '$states_done' end '$states_end' kinds '$kinds_end' answers: $ans"
+    fi
+    stop_resident
+    start_resident
+}
+# --- end of b2-front-doors ---
+# --- end of stage2-shared ---
+
 call_file() {   # call_file <tool> <file-with-json-args> — for large payloads
     local body="$WS/body.json"
     python3 - "$1" "$2" > "$body" << 'PY'
@@ -358,6 +861,16 @@ fi
 start_resident
 check_no_java_project_not_applicable   # R1.1 5.4 (M8): before any project is loaded
 check_hire_missing_folder_refused
+check_stage2_retry_push_front_door
+check_stage2_awaits_signature_front_door
+check_b2_plans_folder_front_door
+check_b2_start_sprint_front_door
+check_b2_order_front_door
+check_b2_record_outside_change_front_door
+check_b2_phases_front_door
+check_b2_box_marks_stages_front_door
+check_b2_phase_plan_approval_front_door
+check_b2_order_done_hands_on_front_door
 
 # --- embedder-loaded: the embedder is loaded AND says which backend actually won ---------
 H="$(call health_check '{}')"

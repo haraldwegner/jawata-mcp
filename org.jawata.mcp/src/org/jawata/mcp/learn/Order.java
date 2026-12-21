@@ -35,7 +35,7 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
      * document, or cutting a sprint into phases.
      */
     public enum Kind {
-        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES;
+        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH;
 
         /**
          * The sentence the agent that works an order of this kind is given. The page shows the same sentence as the mouseover of the entry
@@ -57,7 +57,17 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
                     + " call for each sprint it names.";
                 case PHASES -> "Cut sprint " + about + " into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan,"
                     + " propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add,"
-                    + " sprint = " + about + "). Enter no stage, mark nothing and start no work.";
+                    + " sprint = " + about + "), and put each stage into its phase with the project tool (action stage_place, sprint = " + about
+                    + ", stage, phase). Enter no stage, mark nothing and start no work.";
+                case DECISION -> "His decision on a showstopper: " + about
+                    + ". Carry it out as he chose it, change nothing he did not choose, and say what you did when it is done.";
+                case REFRESH -> "Bring the project status up to date. Read the plans folder " + (about.isEmpty() ? "of this project" : about)
+                    + ", the evidence files the open sprints' plans name, and the hires that run (plan_steps action list marks a step inFlight when a hire"
+                    + " of its plan runs). For each step whose evidence says it is closed and that the record shows open, make that step's own gate call"
+                    + " (plan_steps action list all=true names the tool and its arguments of each pending step). The ledger moves it; never report a step done any"
+                    + " other way. A step whose call moves nothing, because you cannot prove its plan is your own chat's, is not moved, and the ledger says nothing of it: ask plan_steps action list again after your call; a step that is still pending after that: name it to me with its plan id"
+                    + " and report it as not done. Enter what the plans hold and the record lacks with the project tool (action stage_add, action stage_place and action"
+                    + " sprint_deliverables).";
             };
         }
 
@@ -102,7 +112,7 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
         if (release != null) {
             subject = release.releaseStage();
             how = release.how();
-            state = State.valueOf(release.state().name());
+            state = release.state().orderState();
             given = release.given();
             endedAt = release.usedAt();
             reason = "";
@@ -195,6 +205,13 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
     public String words() {
         String sentence = kind.words(subject);
         return kind == Kind.RELEASE ? sentence : sentence + " When this is done, call the project tool (action order_done, order = " + id + ").";
+    }
+
+    /** What the agent is told for this order, up to the sentence of its words: an order to release says it was given with Release, any other kind says it was given in the Project Manager. */
+    public String handOnText() {
+        return kind == Kind.RELEASE
+            ? "[jawata] order " + id + ", given by him with Release… in the Project Manager:\n" + words()
+            : "[jawata] order " + id + ", given by him in the Project Manager:\n" + words();
     }
 
     /**

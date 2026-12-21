@@ -204,7 +204,7 @@ class ProjectRecordFileFormatTest {
         Path signOff = Files.createDirectories(folder.resolve("found")).resolve("spec-signoff.md");
         Files.writeString(signOff, "signed by him");
         assertTrue(record.found("28y", ProjectRecord.Documents.none(), List.of(), List.of(),
-            List.of(new ProjectRecord.FoundSignOff(DocumentStep.SPEC, signOff.toString())), List.of()).applied(), "the sprint is found");
+            List.of(new ProjectRecord.FoundSignOff(DocumentStep.SPEC, signOff.toString())), List.of(), null, null, null).applied(), "the sprint is found");
         return record;
     }
 

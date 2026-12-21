@@ -41,6 +41,18 @@ public final class ProjectRecord {
     public enum DocumentStepState { NOT_STARTED, IN_PROGRESS, DONE }
 
     /**
+     * One thing of a sprint that is really his: a spec or plan whose audit lock is open and that waits for his sign-off or his approval.
+     *
+     * @param kind     which thing it is
+     * @param sentence the sentence he reads
+     */
+    public record Wait(Kind kind, String sentence) {
+
+        /** What he is waited for: the sign-off of the spec, the approval of the plan, or the decision of an open showstopper. */
+        public enum Kind { SIGN_OFF, APPROVE_PLAN, SHOWSTOPPER }
+    }
+
+    /**
      * One phase of a sprint: its document, how far it has got and, once he signed it off, the version he signed.
      *
      * @param document the path of the phase's document, or the empty string when it has none
@@ -93,9 +105,25 @@ public final class ProjectRecord {
      * @param releaseAdvice whether the plan advises a release for the stage
      * @param releaseReason why the plan advises (or does not advise) a release
      * @param repositories  the repositories a release of the stage touches
+     * @param phase         the phase of the sprint the stage is in; the empty string for none
      */
     public record FoundStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice,
-        String releaseReason, List<String> repositories) {
+        String releaseReason, List<String> repositories, String phase) {
+
+        /** A stage that is in no phase. */
+        public FoundStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason,
+            List<String> repositories) {
+            this(id, after, title, origin, checkpoint, releaseAdvice, releaseReason, repositories, "");
+        }
+    }
+
+    /**
+     * One phase of a sprint found in the plans folder: its name and the plan document it lives in.
+     *
+     * @param name the phase's name, such as {@code 2e}
+     * @param plan the plan document that holds its stages; the empty string when the sprint's plan holds them
+     */
+    public record FoundPhase(String name, String plan) {
     }
 
     /**
@@ -182,6 +210,12 @@ public final class ProjectRecord {
             return new AuditStep(Audit.Gate.CHECKPOINT, checkpoint == null ? "" : checkpoint);
         }
 
+        /** The refusal of a phase given with a gate other than SPEC_PLAN: the sentence of both doors that take an audit with a phase. */
+        public static String phaseWithOtherGateRefusal(String door, String phase, Audit.Gate gate) {
+            return door + " names the phase " + phase + " with gate " + gate
+                + ": only the plan of a phase is audited, so a phase goes with gate SPEC_PLAN";
+        }
+
         /** What opens the subject of a plan step that is of one phase's own plan; this text is built and read only in this record. */
         private static final String OF_A_PHASE = "phase:";
 
@@ -213,6 +247,92 @@ public final class ProjectRecord {
     public record Override(AuditStep step, String version, Instant at, ReleaseOrder.How how, String words) {
     }
 
+    /**
+     * A showstopper (28i R1.1 C2c H2): a fact the record keeps that an agent raised, when the audits of one step went round and the run cannot go on
+     * until he decides. It is held on the sprint, like an override, and is written and read by the record's file. Which stage or document step it is
+     * of is derived from {@code step}: CHECKPOINT goes to the stage whose checkpoint equals it, RAW_SPEC to the spec, SPEC_PLAN to the plan or the
+     * phase's plan. The rounds are not held: {@link Sprint#roundsOf} counts them from the audits at every read.
+     *
+     * @param id            the id the sprint gave it, such as x1
+     * @param step          the step whose audits it follows
+     * @param requirement   what must be decided
+     * @param watch         the file the raiser watched: the one it points at
+     * @param noErrorFound  whether the rounds found no error, so that the engine put its own Analyse choice first
+     * @param choices       what he may choose, in the order shown
+     * @param raisedAt      when it was raised
+     * @param raisedBy      who raised it
+     * @param decided       how he decided, or null while it is open
+     */
+    public record Showstopper(String id, AuditStep step, String requirement, String watch, boolean noErrorFound, List<Choice> choices, Instant raisedAt,
+        String raisedBy, Decided decided) {
+
+        /** What the engine's own Analyse choice means: its words belong here. */
+        public static final String ANALYSE_MEANS = "find why the audits refuse when the rounds found no error, starting from the history of the lines the rounds changed,"
+            + " and report the cause before any further fix";
+
+        /** The label of the engine's own choice. */
+        public static final String ANALYSE = "Analyse";
+
+        /** What the row says of the cause: that no error was found, or else the requirement. */
+        public String said() {
+            return noErrorFound ? "no error found that explains the refusal" : requirement;
+        }
+
+        /** This showstopper, decided as given: the one copy a decision makes, held by the sprint's decide. */
+        Showstopper decidedBy(Decided how) {
+            return new Showstopper(id, step, requirement, watch, noErrorFound, choices, raisedAt, raisedBy, how);
+        }
+    }
+
+    /**
+     * One thing he may choose on a showstopper.
+     *
+     * @param label what the button says
+     * @param means what choosing it does
+     * @param kind  ORDER is handed to main, OVERRIDE is D17's override of the step
+     */
+    public record Choice(String label, String means, Kind kind) {
+
+        /** What choosing it does to the step: an order handed to main, or his override of the step's lock. A retry is neither. */
+        public enum Kind { ORDER, OVERRIDE }
+    }
+
+    /**
+     * How he decided a showstopper.
+     *
+     * @param choice  the index of the choice he took
+     * @param at      when
+     * @param orderId the id of the order the choice gave, the empty string for an override
+     */
+    public record Decided(int choice, Instant at, String orderId) {
+    }
+
+    /**
+     * One choice as the caller gave it: the kind is the text the caller wrote, which the record reads as ORDER or OVERRIDE and refuses otherwise.
+     *
+     * @param label the choice's label
+     * @param means what choosing it does
+     * @param kind  the kind as written
+     */
+    public record ChoiceAsked(String label, String means, String kind) {
+    }
+
+    /**
+     * What an agent asks when it raises a showstopper. The rounds are not part of it: the record counts them from the audits.
+     *
+     * @param sprint        the sprint
+     * @param gate          the gate text: RAW_SPEC, SPEC_PLAN or CHECKPOINT
+     * @param checkpoint    the checkpoint's name for the CHECKPOINT gate
+     * @param phase         the phase whose plan is meant, for the SPEC_PLAN gate; blank for the sprint's plan
+     * @param requirement   what must be decided
+     * @param watch         the path of the file watched
+     * @param noErrorFound  whether the rounds found no error
+     * @param choices       the caller's choices
+     */
+    public record ShowstopperRequest(String sprint, String gate, String checkpoint, String phase, String requirement, String watch, boolean noErrorFound,
+        List<ChoiceAsked> choices) {
+    }
+
     private final PlanLedger ledger;
     private final PlanRecordFile file;
     private final Clock clock;
@@ -221,7 +341,7 @@ public final class ProjectRecord {
     private static final int HISTORY_LIMIT = 200;
     private final List<CommandEntry> history = new ArrayList<>();
     /** Every order of his, oldest first, each in its envelope; an order to release is the envelope around its release order (28i R1.1 E5a). */
-    private final List<Order> orders = new ArrayList<>();
+    private final OrderList orders = new OrderList();
     private final java.util.List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile ObjectNode shape;
     private volatile String fileState = "in memory: no file";
@@ -239,6 +359,8 @@ public final class ProjectRecord {
     /** The latest of the checks that follow a change of a plan, each started after the one before it ended; guarded by {@link #closingTurn}. */
     private java.util.concurrent.CompletableFuture<Void> closing = java.util.concurrent.CompletableFuture.completedFuture(null);
     private final Object closingTurn = new Object();
+    /** What reads the version of a stage's repositories for its checkpoint: the heads of git by default ({@link #readHeadsWith} replaces it). */
+    private volatile java.util.function.Function<java.util.List<String>, String> heads = StageHeads::versionOf;
 
     /** The record over {@code ledger} and the {@code file} it is kept in. */
     public ProjectRecord(PlanLedger ledger, PlanRecordFile file) {
@@ -281,13 +403,32 @@ public final class ProjectRecord {
 
     /** Saves the record to its file after a change of the record, then tells the listeners; a record with no file keeps nothing. */
     private void changed() {
+        noteTotals();
         file.saveRecord(this);
         announce();
     }
 
     /** Saves the record to its file without telling the listeners: the first save of a command, whose history entry is saved and told next. */
     private void save() {
+        noteTotals();
         file.saveRecord(this);
+    }
+
+    /**
+     * Notes the totals of every sprint before the record is written, the one place every change passes: each row whose total differs from the one the
+     * sprint kept is kept anew and has its {@code steps_changed} entry in the history, which is trimmed to its last {@value #HISTORY_LIMIT} entries.
+     */
+    private synchronized void noteTotals() {
+        if (file.isReading()) {
+            return;
+        }
+        Instant now = clock.instant();
+        for (Sprint held : sprints.values()) {
+            held.noteTotals(now, history::add);
+        }
+        while (history.size() > HISTORY_LIMIT) {
+            history.remove(0);
+        }
     }
 
     /**
@@ -416,6 +557,9 @@ public final class ProjectRecord {
 
     /** Hangs the sprint plan under a stage of a sprint; refused (false) for an unknown plan, sprint or stage. */
     public synchronized boolean attach(PlanId plan, String sprint, String stageId) {
+        if (cannotBeWritten().isPresent()) {
+            return false;
+        }
         Sprint held = sprints.get(sprint);
         if (ledger.marks(plan).isEmpty() || held == null || held.stage(stageId).isEmpty()) {
             return false;
@@ -463,11 +607,53 @@ public final class ProjectRecord {
     public record PlanOf(String document, boolean approved, String phase) {
     }
 
+    /**
+     * What a stage serves: one deliverable of its sprint, or the fixes (a stage that is a fix), or nothing (unplaced). It is never both a
+     * deliverable and a fix. A fix is told apart from a deliverable by this value and by nothing else; it is not read from the stage's origin.
+     *
+     * @param deliverable the deliverable the stage serves, exactly as the sprint holds it; the empty string when it serves none (never null)
+     * @param fixed       whether the stage is a fix (named so that it does not clash with the factory {@link #fix()})
+     */
+    public record Serves(String deliverable, boolean fixed) {
+
+        /** Refuses a deliverable together with a fix, and turns a null deliverable into the empty string. */
+        public Serves {
+            deliverable = deliverable == null ? "" : deliverable;
+            if (!deliverable.isEmpty() && fixed) {
+                throw new IllegalArgumentException("a stage serves a deliverable or is a fix, not both");
+            }
+        }
+
+        /** The serves of a stage that serves the deliverable of that name (stripped). */
+        public static Serves deliverable(String name) {
+            return new Serves(name == null ? "" : name.strip(), false);
+        }
+
+        /** The serves of a stage that is a fix. */
+        public static Serves fix() {
+            return new Serves("", true);
+        }
+
+        /** The serves of a stage placed nowhere. */
+        public static Serves none() {
+            return new Serves("", false);
+        }
+
+        /** The row key of this serves: {@code deliverable:<name>}, {@code fixes} or {@code unplaced}; the only place that composes it. */
+        public String rowKey() {
+            if (!deliverable.isEmpty()) {
+                return "deliverable:" + deliverable;
+            }
+            return fixed ? "fixes" : "unplaced";
+        }
+    }
+
     /** One stage of a sprint. */
     public static final class Stage {
 
         /** The name of the phase the stage is in; the empty string when its sprint is not cut into phases or the stage is in none. */
         private String phase = "";
+        private Serves serves = Serves.none();
         private final String id;
         private final String title;
         private final String origin;
@@ -492,6 +678,11 @@ public final class ProjectRecord {
         /** The name of the phase this stage is in; the empty string when its sprint is not cut into phases or the stage is in none. */
         public String phase() {
             return phase;
+        }
+
+        /** What this stage serves: a deliverable of its sprint, the fixes, or nothing. */
+        public Serves serves() {
+            return serves;
         }
 
         public String id() {
@@ -579,7 +770,13 @@ public final class ProjectRecord {
         private final List<Audit> audits = new ArrayList<>();
         private final List<ImportedSignOff> importedSignOffs = new ArrayList<>();
         private final List<String> unread = new ArrayList<>();
+        /** The headings of the old plan that fit nowhere, for him to settle. */
+        private final List<String> unplaced = new ArrayList<>();
         private final List<Override> overrides = new ArrayList<>();
+        /** The showstoppers agents raised on this sprint, in the order raised. */
+        private final List<Showstopper> showstoppers = new ArrayList<>();
+        /** The total of steps each progress row (and {@code whole}) had when it last changed, when and by how many; noted at every save of the record. */
+        private final Map<String, SprintProgress.Kept> totals = new LinkedHashMap<>();
         /** What the sprint delivers, in the spec's words. A sprint may have deliverables and no stages. */
         private final List<String> deliverables = new ArrayList<>();
         /** The phases the sprint is cut into, in their order; empty for a sprint that is not cut into phases. */
@@ -591,6 +788,107 @@ public final class ProjectRecord {
 
         public String name() {
             return name;
+        }
+
+        /** The sprint's own move to IMPORTED: a FOUND sprint becomes IMPORTED, any other is refused with its standing named; changes nothing when refused. */
+        Answer imported() {
+            if (standing != Standing.FOUND) {
+                return new Answer(false, "import_sprint: sprint " + name + " is " + lower(standing) + "; only a FOUND sprint is imported");
+            }
+            standing = Standing.IMPORTED;
+            return new Answer(true, "");
+        }
+
+        /** The sprint's own move to CLOSED: any sprint not closed yet becomes CLOSED, a closed one is refused; changes nothing when refused. */
+        Answer closed() {
+            if (standing == Standing.CLOSED) {
+                return new Answer(false, "close_sprint: sprint " + name + " is already closed");
+            }
+            standing = Standing.CLOSED;
+            return new Answer(true, "");
+        }
+
+        /**
+         * The sprint's own signing of what it imported: refused when FOUND or CLOSED, or when it is OPEN with nothing left to sign; otherwise every
+         * audit that awaits his signature is signed at {@code now}, each imported sign-off makes its phase DONE with the document the phase has,
+         * and the sprint becomes OPEN. Changes nothing when refused.
+         */
+        Answer signedImport(Instant now) {
+            if (standing == Standing.FOUND) {
+                return new Answer(false, "sign_import: sprint " + name + " is found, not imported; import it first");
+            }
+            if (standing == Standing.CLOSED) {
+                return new Answer(false, "sign_import: sprint " + name + " is closed");
+            }
+            boolean unsigned = audits.stream().anyMatch(Audit::awaitsSignature);
+            boolean everySignOffDone = importedSignOffs.stream().allMatch(signOff -> documentStep(signOff.step()).state() == DocumentStepState.DONE);
+            if (standing == Standing.OPEN && !unsigned && everySignOffDone) {
+                return new Answer(false, "sign_import: sprint " + name + " has nothing imported to sign");
+            }
+            List<Audit> signed = new ArrayList<>();
+            for (Audit audit : audits) {
+                signed.add(audit.signedAt(now));
+            }
+            restoreAudits(signed);
+            for (ImportedSignOff signOff : importedSignOffs) {
+                setDocumentStep(signOff.step(), documentStep(signOff.step()).document(), DocumentStepState.DONE);
+            }
+            standing = Standing.OPEN;
+            return new Answer(true, "");
+        }
+
+        /** The SHA-256 of the document an audit of that gate is measured against: the raw document (else the brainstorm) or the spec; empty for a checkpoint. */
+        private String baselineShaOf(Audit.Gate gate) {
+            if (gate == Audit.Gate.RAW_SPEC) {
+                return shaOfDocument(rawSpecBaselineDocument());
+            }
+            return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(documentStep(DocumentStep.SPEC).document()) : "";
+        }
+
+        private String rawSpecBaselineDocument() {
+            return documents.raw().isEmpty() ? documentStep(DocumentStep.BRAINSTORM).document() : documents.raw();
+        }
+
+        /** The SHA-256 of the document an audit of that gate audits: the spec or the plan; empty for a checkpoint. */
+        private String auditedShaOf(Audit.Gate gate) {
+            if (gate == Audit.Gate.RAW_SPEC) {
+                return shaOfDocument(documentStep(DocumentStep.SPEC).document());
+            }
+            return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(documentStep(DocumentStep.PLAN).document()) : "";
+        }
+
+        /**
+         * The SHA-256 of the document an audit of that step audits: as {@link #auditedShaOf(Audit.Gate)}, and for the plan of one phase that
+         * phase's own plan, so that an audit of a phase's plan is never stamped with the version of the sprint's plan.
+         */
+        private String auditedShaOf(AuditStep step) {
+            return step.phase().isPresent() ? shaOfDocument(planDocument(step)) : auditedShaOf(step.gate());
+        }
+
+        /**
+         * The version an imported audit is stamped as having seen: as {@link #auditedShaOf}, and for a checkpoint the {@link ProjectRecord#checkpointVersion} of the stage
+         * that carries it now (the stamp the hired path takes from the composed order), so that the audit counts for the commits it was imported on.
+         */
+        private String importedAuditedShaOf(Audit.Gate gate, String checkpoint) {
+            Stage carrier = gate == Audit.Gate.CHECKPOINT ? checkpointStage(checkpoint) : null;
+            return carrier == null ? auditedShaOf(new AuditStep(gate, checkpoint == null ? "" : checkpoint)) : checkpointVersion(carrier);
+        }
+
+        /** The first stage of the sprint that carries the checkpoint, or null. */
+        private Stage checkpointStage(String checkpoint) {
+            return stages.stream().filter(stage -> checkpoint != null && !checkpoint.isEmpty() && checkpoint.equals(stage.checkpoint())).findFirst().orElse(null);
+        }
+
+        /**
+         * The version a step would sign or approve now, as {@link ProjectRecord#phaseLock}, {@link ProjectRecord#approvePlan} and {@link ProjectRecord#stageAudit} read it: the SHA-256 of the
+         * SPEC or PLAN document, and {@link ProjectRecord#checkpointVersion} of the stage that carries a checkpoint.
+         */
+        private String versionNow(AuditStep step, Stage carrier) {
+            return switch (step.gate()) {
+                case RAW_SPEC -> shaOfDocument(documentStep(DocumentStep.SPEC).document());
+                case SPEC_PLAN -> shaOfDocument(planDocument(step));
+                case CHECKPOINT -> checkpointVersion(carrier);
+            };
         }
 
         /**
@@ -648,19 +946,95 @@ public final class ProjectRecord {
             }
         }
 
-        /** What of this sprint waits for his sign-off or his approval: the sentence, or empty when nothing does. */
+        /** What of this sprint waits for his sign-off or his approval: the sentence of the first of {@link #waits}, or empty when nothing is his. */
         public Optional<String> waitsForHim() {
             synchronized (ProjectRecord.this) {
-                DocumentStepEntry spec = documentStep(DocumentStep.SPEC);
-                if (spec.state() == DocumentStepState.IN_PROGRESS) {
-                    return Optional.of("the spec of " + name + " waits for your sign-off");
-                }
-                DocumentStepEntry plan = documentStep(DocumentStep.PLAN);
-                if (plan.state() == DocumentStepState.IN_PROGRESS) {
-                    return Optional.of("the plan of " + name + " waits for your approval");
-                }
+                return waits().stream().filter(wait -> wait.kind() != Wait.Kind.SHOWSTOPPER).findFirst().map(Wait::sentence);
+            }
+        }
+
+        /**
+         * What of this sprint is really his: the SPEC step when it is in progress, else the PLAN step when it is in progress, and only when the step's
+         * audit lock is open ({@link ProjectRecord#documentStepLock} is empty), so a step that waits for an audit (none yet, a refusal, another version
+         * of the document) is not his. A CLOSED sprint has none.
+         *
+         * @return one {@code SIGN_OFF} or {@code APPROVE_PLAN}, or an empty list
+         */
+        public List<Wait> waits() {
+            synchronized (ProjectRecord.this) {
+                List<Wait> held = new ArrayList<>();
+                documentWait().ifPresent(held::add);
+                openShowstoppers().forEach(open -> held.add(new Wait(Wait.Kind.SHOWSTOPPER, showstopperSentence(open))));
+                return List.copyOf(held);
+            }
+        }
+
+        /** The sign-off of the spec or the approval of the plan that waits for him, when the step is in progress and its audit lock is open. */
+        private Optional<Wait> documentWait() {
+            Optional<DocumentStep> step = stepInProgress();
+            if (step.isEmpty() || documentStepLock(name, step.get()).isPresent()) {
                 return Optional.empty();
             }
+            return Optional.of(step.get() == DocumentStep.SPEC ? new Wait(Wait.Kind.SIGN_OFF, "the spec of " + name + " waits for your sign-off")
+                : new Wait(Wait.Kind.APPROVE_PLAN, "the plan of " + name + " waits for your approval"));
+        }
+
+        /**
+         * The workflow sentence of the SPEC or PLAN step that is in progress and waits for its audit, such as "the spec of 28i is in its audit (round 2)",
+         * the round being the one the next audit takes. That is not his: it is empty when the step's audit lock is open and for a CLOSED sprint.
+         */
+        public Optional<String> inAudit() {
+            synchronized (ProjectRecord.this) {
+                Optional<DocumentStep> step = stepInProgress();
+                if (step.isEmpty() || documentStepLock(name, step.get()).isEmpty()) {
+                    return Optional.empty();
+                }
+                boolean spec = step.get() == DocumentStep.SPEC;
+                AuditStep audited = spec ? AuditStep.spec() : AuditStep.plan();
+                return Optional.of("the " + (spec ? "spec" : "plan") + " of " + name + " is in its audit (round " + nextRound(audited.gate(), audited.checkpoint()) + ")");
+            }
+        }
+
+        /**
+         * The workflow sentence of what holds {@code stage} and waits for its audit: the sprint's own {@link #inAudit()} when it speaks; else, when
+         * the stage is held by a phase's own plan that is not approved and whose audit lock is closed, "the plan of phase 2e of 28j is in its
+         * audit (round 2)", the round being the one the next audit of that plan takes. Empty for a CLOSED sprint and when nothing waits for an audit.
+         */
+        public Optional<String> inAudit(Stage stage) {
+            synchronized (ProjectRecord.this) {
+                Optional<String> sprintOwn = inAudit();
+                if (sprintOwn.isPresent() || standing == Standing.CLOSED) {
+                    return sprintOwn;
+                }
+                return phasePlanInAudit(stage);
+            }
+        }
+
+        /** The phase half of {@link #inAudit(Stage)}: the sentence of a phase's own plan that is not approved and whose audit lock is closed; empty otherwise and for a CLOSED sprint. */
+        private Optional<String> phasePlanInAudit(Stage stage) {
+            synchronized (ProjectRecord.this) {
+                if (standing == Standing.CLOSED) {
+                    return Optional.empty();
+                }
+                PlanOf plan = planOf(stage);
+                if (plan.phase().isEmpty() || plan.approved()) {
+                    return Optional.empty();
+                }
+                AuditStep audited = AuditStep.plan(plan.phase());
+                if (lockOn(audited, shaOfDocument(plan.document())).isEmpty()) {
+                    return Optional.empty();
+                }
+                return Optional.of("the plan of phase " + plan.phase() + " of " + name + " is in its audit (round "
+                    + nextRound(Audit.Gate.SPEC_PLAN, audited.checkpoint()) + ")");
+            }
+        }
+
+        /** The step he would be waited for: the SPEC step when it is in progress, else the PLAN step when it is; none when neither is. */
+        private Optional<DocumentStep> stepInProgress() {
+            if (documentStep(DocumentStep.SPEC).state() == DocumentStepState.IN_PROGRESS) {
+                return Optional.of(DocumentStep.SPEC);
+            }
+            return documentStep(DocumentStep.PLAN).state() == DocumentStepState.IN_PROGRESS ? Optional.of(DocumentStep.PLAN) : Optional.empty();
         }
 
         /** The stages in their order. */
@@ -668,6 +1042,130 @@ public final class ProjectRecord {
             synchronized (ProjectRecord.this) {
                 return List.copyOf(stages);
             }
+        }
+
+        /**
+         * The sprint's progress counted from the record, in rows: one per deliverable (in {@link #deliverables()} order, also with no stage), then
+         * {@code fixes}, {@code unplaced} and {@code release} each only when a stage needs it, and {@code whole}, the sum of the rows. A stage's steps
+         * are counted in the row of what it serves; a stage that gets a release adds one step more to the release row, passed when its release order
+         * is used.
+         *
+         * @param held the plans the ledger holds, by id
+         */
+        SprintProgress progress(Map<PlanId, PlanLedger.PlanView> held) {
+            List<Stage> all = stages();
+            List<SprintProgress.Row> rows = new java.util.ArrayList<>();
+            for (String deliverable : deliverables()) {
+                rows.add(servedRow(held, all, Serves.deliverable(deliverable).rowKey(), deliverable));
+            }
+            if (all.stream().anyMatch(stage -> stage.serves().rowKey().equals(Serves.fix().rowKey()))) {
+                rows.add(servedRow(held, all, Serves.fix().rowKey(), "Fixes"));
+            }
+            if (all.stream().anyMatch(stage -> stage.serves().rowKey().equals(Serves.none().rowKey()))) {
+                rows.add(servedRow(held, all, Serves.none().rowKey(), "Not placed"));
+            }
+            List<Stage> releasing = all.stream().filter(Stage::getsRelease).toList();
+            if (!releasing.isEmpty()) {
+                int used = (int) releasing.stream().filter(stage -> ProjectRecord.this.releaseOrders().stream()
+                    .anyMatch(order -> order.sprint().equals(name) && order.stage().equals(stage.id()) && order.state() == ReleaseOrder.State.USED)).count();
+                rows.add(new SprintProgress.Row("release", "Release", used, releasing.size(), releasing.stream().map(Stage::id).toList()));
+            }
+            int passed = rows.stream().mapToInt(SprintProgress.Row::passed).sum();
+            int total = rows.stream().mapToInt(SprintProgress.Row::total).sum();
+            java.time.ZoneId zone = clock.getZone();
+            List<SprintProgress.Row> kept = rows.stream().map(row -> row.withKept(totals.get(row.key()), zone)).toList();
+            return new SprintProgress(kept, new SprintProgress.Row("whole", "", passed, total, List.of()).withKept(totals.get("whole"), zone));
+        }
+
+        /** The progress with the plans the ledger holds now. */
+        SprintProgress progress() {
+            return progress(StageProgress.held(ProjectRecord.this));
+        }
+
+        /**
+         * The total of steps of each row of {@link #progress}, in the order of the rows, then the whole under the key {@code whole}. A stage's total
+         * is counted with no audit lock asked, so no checkpoint heads are read, whatever its plans have passed.
+         */
+        private Map<String, Integer> computedTotals(Map<PlanId, PlanLedger.PlanView> held) {
+            List<Stage> all = stages();
+            Map<String, Integer> computed = new LinkedHashMap<>();
+            for (String deliverable : deliverables()) {
+                String key = Serves.deliverable(deliverable).rowKey();
+                computed.put(key, enteredServing(held, all, key));
+            }
+            for (String key : List.of(Serves.fix().rowKey(), Serves.none().rowKey())) {
+                if (all.stream().anyMatch(stage -> stage.serves().rowKey().equals(key))) {
+                    computed.put(key, enteredServing(held, all, key));
+                }
+            }
+            long releasing = all.stream().filter(Stage::getsRelease).count();
+            if (releasing > 0) {
+                computed.put("release", (int) releasing);
+            }
+            computed.put("whole", computed.values().stream().mapToInt(Integer::intValue).sum());
+            return computed;
+        }
+
+        /** How many steps the stages that serve what the key names enter, with no audit lock asked. */
+        private int enteredServing(Map<PlanId, PlanLedger.PlanView> held, List<Stage> all, String key) {
+            int entered = 0;
+            for (Stage stage : all) {
+                if (stage.serves().rowKey().equals(key)) {
+                    entered += StageProgress.enteredOf(ProjectRecord.this, held, this, stage);
+                }
+            }
+            return entered;
+        }
+
+        /**
+         * Notes the totals of this sprint's rows against the ones it kept: a row whose total differs gets a new kept total with {@code now} and the
+         * difference, and one {@code steps_changed} entry is handed to {@code history}, the rows in the order of the progress and the whole last. A
+         * row first seen is noted as added by its total, a row seen no longer counts as total 0, and a row first seen with no steps is not kept.
+         * The entry's arguments are written with their keys in sorted order, as the file writes them, so a record restored from its file says the same.
+         */
+        void noteTotals(Instant now, Consumer<CommandEntry> history) {
+            synchronized (ProjectRecord.this) {
+                Map<String, Integer> computed = computedTotals(StageProgress.held(ProjectRecord.this));
+                Integer whole = computed.remove("whole");
+                for (String key : totals.keySet()) {
+                    if (!key.equals("whole")) {
+                        computed.putIfAbsent(key, 0);
+                    }
+                }
+                computed.put("whole", whole);
+                for (Map.Entry<String, Integer> row : computed.entrySet()) {
+                    SprintProgress.Kept old = totals.get(row.getKey());
+                    int from = old == null ? 0 : old.total();
+                    int to = row.getValue();
+                    if (to == from) {
+                        continue;
+                    }
+                    totals.put(row.getKey(), new SprintProgress.Kept(to, now, to - from));
+                    ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("from", from).put("row", row.getKey()).put("sprint", name).put("to", to);
+                    history.accept(new CommandEntry("steps_changed", arguments, "engine", now, ""));
+                }
+            }
+        }
+
+        /** Replaces the kept totals with what the file held; it saves nothing. The file's reader is the only production caller. */
+        void restoreTotals(Map<String, SprintProgress.Kept> held) {
+            synchronized (ProjectRecord.this) {
+                totals.clear();
+                totals.putAll(held);
+            }
+        }
+
+        /** The row of the stages that serve what the key names, their steps summed. */
+        private SprintProgress.Row servedRow(Map<PlanId, PlanLedger.PlanView> held, List<Stage> all, String key, String rowName) {
+            List<Stage> serving = all.stream().filter(stage -> stage.serves().rowKey().equals(key)).toList();
+            int passed = 0;
+            int total = 0;
+            for (Stage stage : serving) {
+                StageProgress counted = StageProgress.ofStage(ProjectRecord.this, held, this, stage);
+                passed += counted.passed();
+                total += counted.entered();
+            }
+            return new SprintProgress.Row(key, rowName, passed, total, serving.stream().map(Stage::id).toList());
         }
 
         /** The stage of that id, or empty. */
@@ -685,10 +1183,18 @@ public final class ProjectRecord {
         }
 
         /** Replaces what the sprint delivers; it is saved and the listeners are told. */
-        public void holdDeliverables(List<String> held) {
+        public Answer holdDeliverables(List<String> held) {
             synchronized (ProjectRecord.this) {
+                List<String> kept = held == null ? List.of() : held;
+                for (Stage stage : stages) {
+                    String served = stage.serves.deliverable();
+                    if (!served.isEmpty() && !kept.contains(served)) {
+                        return new Answer(false, "stage " + stage.id + " serves deliverable " + served + "; place stage " + stage.id + " first");
+                    }
+                }
                 restoreDeliverables(held);
                 changed();
+                return new Answer(true, "");
             }
         }
 
@@ -731,6 +1237,59 @@ public final class ProjectRecord {
             }
         }
 
+        /**
+         * Places the stage: sets its phase, the deliverable it serves and whether it is a fix. A null argument means "not given": that fact stays as it is;
+         * the empty string for {@code phase} or {@code deliverable} takes the stage out; {@code fix} TRUE or FALSE sets or clears the fix.
+         *
+         * @return not applied, with nothing changed and nothing saved, and the reason, when the sprint holds no such stage, no such phase or no such
+         *         deliverable, or when the stage would serve a deliverable and be a fix
+         */
+        public Answer placeStage(String stageId, String phase, String deliverable, Boolean fix) {
+            synchronized (ProjectRecord.this) {
+                Optional<Stage> held = stage(stageId);
+                if (held.isEmpty()) {
+                    return new Answer(false, "sprint " + name + " holds no stage " + stageId);
+                }
+                if (phase != null && !phase.isEmpty() && phaseNamed(phase).isEmpty()) {
+                    return new Answer(false, "sprint " + name + " has no phase " + phase);
+                }
+                String newDeliverable = deliverable == null ? held.get().serves.deliverable() : deliverable.strip();
+                if (!newDeliverable.isEmpty() && !deliverables.contains(newDeliverable)) {
+                    return new Answer(false, "sprint " + name + " has no deliverable " + newDeliverable);
+                }
+                boolean newFixed = fix == null ? held.get().serves.fixed() : fix;
+                if (!newDeliverable.isEmpty() && newFixed) {
+                    return new Answer(false, "stage " + stageId + " cannot serve a deliverable and be a fix; give one");
+                }
+                if (phase != null) {
+                    held.get().phase = phase;
+                }
+                held.get().serves = new Serves(newDeliverable, newFixed);
+                changed();
+                return new Answer(true, "");
+            }
+        }
+
+        /**
+         * Why the plan of a phase waits for his approval: the phase has a plan document of its own and that plan is not approved. This is the one
+         * sentence for it; the page's list of what waits for him reads it here. A phase without a plan of its own is held by the sprint's plan, and
+         * the sprint's own plan row speaks for it. A phase plan waits for his approval only after its plan audit passed.
+         *
+         * @param phase one of this sprint's phases
+         * @return the sentence; empty when the phase has no plan document of its own, its plan is approved, or its plan audit has not passed
+         */
+        public Optional<String> whyPhasePlanWaits(Phase phase) {
+            synchronized (ProjectRecord.this) {
+                if (phase.planDocument().isEmpty() || phase.approved() != null) {
+                    return Optional.empty();
+                }
+                if (lockOn(AuditStep.plan(phase.name()), shaOfDocument(phase.planDocument())).isPresent()) {
+                    return Optional.empty();
+                }
+                return Optional.of("the plan of phase " + phase.name() + " waits for his approval");
+            }
+        }
+
         /** Puts back the phases a file held, in its order; it saves nothing. The file's reader is the only production caller. */
         void restorePhases(List<Phase> held) {
             synchronized (ProjectRecord.this) {
@@ -758,7 +1317,8 @@ public final class ProjectRecord {
          * Why no plan holds {@code stage}, so that it cannot be built; empty when one does. Asked in this order: the plan {@link #planOf} names
          * is not approved ("has no plan yet" for the sprint's plan; for a phase's own plan the phase is named); it is approved and its document
          * is no file any more ("is missing"); it is approved and its document holds only the template again ("is still the template"). This is
-         * the one sentence for it: the run's stop reads it here, and so does the page's row.
+         * the one sentence for it: the run's stop reads it here, and so does the page's row. For a phase plan that waits for its audit the sentence
+         * is the one of {@link #inAudit(Stage)}.
          *
          * @return the sentence, which begins with the sprint's name and the stage's id; empty when an approved plan with a text of its own holds the stage
          */
@@ -767,6 +1327,9 @@ public final class ProjectRecord {
                 PlanOf plan = planOf(stage);
                 String noPlan = name + " " + stage.id() + " has no plan";
                 if (!plan.approved()) {
+                    if (!plan.phase().isEmpty() && phasePlanInAudit(stage).isPresent()) {
+                        return phasePlanInAudit(stage);
+                    }
                     return Optional.of(plan.phase().isEmpty() ? noPlan + " yet" : noPlan + ": the plan of phase " + plan.phase() + " is not approved");
                 }
                 if (hasBeenEdited(plan.document())) {
@@ -858,9 +1421,19 @@ public final class ProjectRecord {
          */
         public boolean addStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason,
                 List<String> repositories, String phase) {
+            return addStage(id, after, title, origin, checkpoint, releaseAdvice, releaseReason, repositories, phase, Serves.none());
+        }
+
+        /**
+         * As the nine-argument form, and the stage serves what {@code serves} says. A serves that names a deliverable the sprint does not hold is
+         * refused: false, and nothing changes.
+         */
+        public boolean addStage(String id, String after, String title, String origin, String checkpoint, boolean releaseAdvice, String releaseReason,
+                List<String> repositories, String phase, Serves serves) {
             synchronized (ProjectRecord.this) {
                 String in = phase == null ? "" : phase;
-                if (stage(id).isPresent() || (!in.isEmpty() && phaseNamed(in).isEmpty())) {
+                if (stage(id).isPresent() || (!in.isEmpty() && phaseNamed(in).isEmpty())
+                    || (!serves.deliverable().isEmpty() && !deliverables.contains(serves.deliverable()))) {
                     return false;
                 }
                 int at = stages.size();
@@ -873,6 +1446,7 @@ public final class ProjectRecord {
                 }
                 Stage added = new Stage(id, title, origin, checkpoint, releaseAdvice, releaseReason, repositories);
                 added.phase = in;
+                added.serves = serves;
                 stages.add(at, added);
                 renumber();
                 changed();
@@ -1142,6 +1716,24 @@ public final class ProjectRecord {
             }
         }
 
+        /**
+         * The headings of the sprint's old plan that fit nowhere, listed by name for him to settle, in the order held; a container heading carries
+         * its note. Held beside {@link #unread()}.
+         */
+        public List<String> unplaced() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(unplaced);
+            }
+        }
+
+        /** Replaces the held not-placed headings; it saves nothing. */
+        void holdUnplaced(List<String> held) {
+            synchronized (ProjectRecord.this) {
+                unplaced.clear();
+                unplaced.addAll(held);
+            }
+        }
+
         /** Replaces the held unread names; it saves nothing. */
         void holdUnread(List<String> held) {
             synchronized (ProjectRecord.this) {
@@ -1162,6 +1754,113 @@ public final class ProjectRecord {
         public List<Override> overrides() {
             synchronized (ProjectRecord.this) {
                 return List.copyOf(overrides);
+            }
+        }
+
+        /** The showstoppers raised on this sprint, in the order raised. */
+        public List<Showstopper> showstoppers() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(showstoppers);
+            }
+        }
+
+        /**
+         * The showstoppers that wait for him now, in the order held: not decided, and the step's lock still closed on the version the step is read
+         * against now ({@link #versionNow}). A showstopper whose step is gone (no stage carries its checkpoint) or whose lock opened since (it
+         * lapsed) is not open; a CLOSED sprint has none. Open, decided and lapsed are derived at every read and never stored.
+         */
+        public List<Showstopper> openShowstoppers() {
+            synchronized (ProjectRecord.this) {
+                List<Showstopper> open = new ArrayList<>();
+                if (standing == Standing.CLOSED) {
+                    return open;
+                }
+                for (Showstopper held : showstoppers) {
+                    if (held.decided() == null && stillStopsItsStep(held.step())) {
+                        open.add(held);
+                    }
+                }
+                return open;
+            }
+        }
+
+        /** Whether the step exists and its audit lock is closed now. */
+        private boolean stillStopsItsStep(AuditStep step) {
+            Stage carrier = step.gate() == Audit.Gate.CHECKPOINT ? checkpointStage(step.checkpoint()) : null;
+            if (step.gate() == Audit.Gate.CHECKPOINT && carrier == null) {
+                return false;
+            }
+            return lockOn(step, versionNow(step, carrier)).isPresent();
+        }
+
+        /** The sentence he reads of an open showstopper: "&lt;sprint&gt; &lt;what&gt; waits for your decision: &lt;requirement&gt;". */
+        private String showstopperSentence(Showstopper open) {
+            AuditStep step = open.step();
+            String what = switch (step.gate()) {
+                case CHECKPOINT -> checkpointStage(step.checkpoint()).id();
+                case RAW_SPEC -> "spec";
+                case SPEC_PLAN -> step.phase().map(phase -> "plan of phase " + phase).orElse("plan");
+            };
+            return name + " " + what + " waits for your decision: " + open.requirement();
+        }
+
+        /**
+         * The subject of the order that choosing {@code choice} of the showstopper gives: "&lt;sprint&gt; &lt;what&gt;: &lt;label&gt;: &lt;means&gt;". The
+         * "&lt;sprint&gt; &lt;what&gt;" is the front of the showstopper's wait sentence ({@link #showstopperSentence}), so there is one place that says what it is about.
+         */
+        String orderSubjectOf(Showstopper held, int choice) {
+            String sentence = showstopperSentence(held);
+            String about = sentence.substring(0, sentence.length() - (" waits for your decision: " + held.requirement()).length());
+            Choice chosen = held.choices().get(choice);
+            return about + ": " + chosen.label() + ": " + chosen.means();
+        }
+
+        /**
+         * Records that he decided the showstopper {@code id} with the choice, at {@code at}, and the id of the order the choice gave (the empty text
+         * for an override). The only writer of {@code decided} but the file's reader ({@link #restoreShowstoppers}); it saves nothing, the caller saves.
+         */
+        void decide(String id, int choice, Instant at, String orderId) {
+            synchronized (ProjectRecord.this) {
+                showstoppers.replaceAll(held -> held.id().equals(id) ? held.decidedBy(new Decided(choice, at, orderId)) : held);
+            }
+        }
+
+        /**
+         * The sentence of the first open showstopper that stops this stage: one on the stage's own checkpoint, or on the spec or a plan of the sprint;
+         * empty when none does.
+         */
+        Optional<String> showstopperAt(Stage stage) {
+            synchronized (ProjectRecord.this) {
+                return openShowstoppers().stream()
+                    .filter(open -> open.step().gate() != Audit.Gate.CHECKPOINT || open.step().checkpoint().equals(stage.checkpoint()))
+                    .findFirst().map(this::showstopperSentence);
+            }
+        }
+
+        /** Holds a showstopper raised now; the only writer of the list but the file's reader. It saves nothing, the caller saves. */
+        void raise(Showstopper raised) {
+            synchronized (ProjectRecord.this) {
+                showstoppers.add(raised);
+            }
+        }
+
+        /** Replaces the showstoppers with what the file held; it saves nothing. The file's reader is the only production caller. */
+        void restoreShowstoppers(List<Showstopper> held) {
+            synchronized (ProjectRecord.this) {
+                showstoppers.clear();
+                showstoppers.addAll(held);
+            }
+        }
+
+        /** The audits the showstopper's step has had, counted now: the round the step's next audit takes, less one. */
+        public int roundsOf(Showstopper asked) {
+            return nextRound(asked.step().gate(), asked.step().checkpoint()) - 1;
+        }
+
+        /** What the sprint keeps of its rows' totals of steps, by row key ({@code whole} for the whole). */
+        Map<String, SprintProgress.Kept> totals() {
+            synchronized (ProjectRecord.this) {
+                return new LinkedHashMap<>(totals);
             }
         }
 
@@ -1199,7 +1898,7 @@ public final class ProjectRecord {
 
         /**
          * What holds the step back: empty, and the step goes, when the latest audit of the step's gate and checkpoint counts and signs off {@code version};
-         * otherwise the refusal in his words, with the state of that audit and the ways on (hire the auditor, or override).
+         * otherwise the refusal in his words, with the state of that audit and the typed override that lets the step through.
          *
          * @param step    the step that waits for an audit
          * @param version the SHA-256 of the document the step would sign or approve now, or the empty string when it has none
@@ -1208,16 +1907,13 @@ public final class ProjectRecord {
         public Optional<String> lockOn(AuditStep step, String version) {
             synchronized (ProjectRecord.this) {
                 return auditState(step, version).map(state -> switch (step.gate()) {
-                    case RAW_SPEC -> "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; hire the spec-auditor with audit="
-                        + name + "/spec, or Override… in the view, or /override " + name + " spec";
+                    case RAW_SPEC -> "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; /override " + name + " spec";
                     case SPEC_PLAN -> step.phase().isPresent()
                         ? "the plan of phase " + step.phase().get() + " of " + name + " cannot be approved: its spec → plan audit is " + state
-                            + "; hire the spec-auditor with audit=" + name + "/plan/" + step.phase().get() + ", or Override… in the view, or /override "
-                            + name + " plan " + step.phase().get()
-                        : "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit="
-                            + name + "/plan, or Override… in the view, or /override " + name + " plan";
-                    case CHECKPOINT -> "checkpoint " + step.checkpoint() + " of " + name + " waits for its audit: " + state + "; hire the spec-auditor with audit="
-                        + name + "/checkpoint/" + step.checkpoint() + ", or Override… in the view, or /override " + name + " checkpoint " + step.checkpoint();
+                            + "; /override " + name + " plan " + step.phase().get()
+                        : "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; /override " + name + " plan";
+                    case CHECKPOINT -> "checkpoint " + step.checkpoint() + " of " + name + " waits for its audit: " + state + "; /override " + name
+                        + " checkpoint " + step.checkpoint();
                 });
             }
         }
@@ -1264,7 +1960,7 @@ public final class ProjectRecord {
                 return new Reading(AuditDisplay.State.missing, latest, Optional.empty());
             }
             Audit audit = latest.get();
-            if (audit.source() instanceof Audit.Imported imported && imported.signedAt() == null) {
+            if (audit.awaitsSignature()) {
                 return new Reading(AuditDisplay.State.importedUnsigned, latest, Optional.empty());
             }
             AuditDisplay.State state = switch (audit.verdict()) {
@@ -1331,7 +2027,22 @@ public final class ProjectRecord {
 
     /** Where the record is kept, in words for the header: "plans folder", or why the record stayed in the engine's own folder, or that its file could not be read. */
     public String fileState() {
-        return fileState;
+        String unreadable = file.compareWithFile(this);
+        return unreadable != null ? unreadable : fileState;
+    }
+
+    /**
+     * The one word the report adds to {@link #fileState()}: {@code unreadable} when the record's file cannot be read now or could not be read at
+     * the engine's start and was kept aside, or was written by a newer jawata, otherwise {@code none}. It is always one of these two words.
+     */
+    public String fileNote() {
+        return file.compareWithFile(this) != null || file.keptAside() || file.refusal() != null ? "unreadable" : "none";
+    }
+
+    /** Puts into the history that the record's file was changed by something else than this engine and taken up; the file is the only caller. */
+    synchronized void tookUpAnOutsideChange() {
+        newlyClosed();
+        recorded("changed outside the engine", PlanLedger.JSON.createObjectNode(), Channel.HOST);
     }
 
     /**
@@ -1438,13 +2149,13 @@ public final class ProjectRecord {
         }
         String document = held.documentStep(phase).document();
         if (document.isEmpty()) {
-            return new Answer(false, "phase " + phase + " of sprint " + sprint + " has no document to sign off");
+            return new Answer(false, "documentStep " + phase + " of sprint " + sprint + " has no document to sign off");
         }
         byte[] content;
         try {
             content = Files.readAllBytes(Path.of(document));
         } catch (java.io.IOException | RuntimeException unreadable) {
-            return new Answer(false, "the document " + document + " of phase " + phase + " of sprint " + sprint + " does not exist or cannot be read");
+            return new Answer(false, "the document " + document + " of documentStep " + phase + " of sprint " + sprint + " does not exist or cannot be read");
         }
         String sha256 = PlanRecordFile.sha256Hex(content);
         if (phase == DocumentStep.SPEC || phase == DocumentStep.PLAN) {
@@ -1458,7 +2169,7 @@ public final class ProjectRecord {
         held.signOff(phase, document, sha256);
         save();
         recorded("sign_off", arguments, from);
-        publish("phase " + phase + " of sprint " + sprint + " signed off");
+        publish("documentStep " + phase + " of sprint " + sprint + " signed off");
         return new Answer(true, "");
     }
 
@@ -1514,8 +2225,8 @@ public final class ProjectRecord {
         String checkpoint = order.checkpoint() == null ? "" : order.checkpoint();
         int round = held.nextRound(gate, checkpoint);
         String id = auditId(gate, checkpoint, round);
-        String baselineSha = order.composed() ? order.baselineSha() : baselineShaOf(held, gate);
-        String auditedSha = order.composed() ? order.auditedSha() : auditedShaOf(held, new AuditStep(gate, checkpoint));
+        String baselineSha = order.composed() ? order.baselineSha() : held.baselineShaOf(gate);
+        String auditedSha = order.composed() ? order.auditedSha() : held.auditedShaOf(new AuditStep(gate, checkpoint));
         held.recordAudit(new Audit(id, gate, checkpoint, round, Audit.Verdict.readFrom(answer), baselineSha, auditedSha,
             clock.instant(), new Audit.Hired(hireId)));
         changed();
@@ -1526,34 +2237,6 @@ public final class ProjectRecord {
     private String auditId(Audit.Gate gate, String checkpoint, int round) {
         // a checkpoint's name, or the subject of one phase's plan, is part of the id, so two audits of one sprint never share one
         return (gate == Audit.Gate.CHECKPOINT || !checkpoint.isEmpty() ? gate.name() + ":" + checkpoint : gate.name()) + "#" + round;
-    }
-
-    /** The SHA-256 of the document an audit of that gate is measured against: the raw document (else the brainstorm) or the spec; empty for a checkpoint. */
-    private static String baselineShaOf(Sprint held, Audit.Gate gate) {
-        if (gate == Audit.Gate.RAW_SPEC) {
-            return shaOfDocument(rawSpecBaselineDocument(held));
-        }
-        return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.documentStep(DocumentStep.SPEC).document()) : "";
-    }
-
-    private static String rawSpecBaselineDocument(Sprint held) {
-        return held.documents.raw().isEmpty() ? held.documentStep(DocumentStep.BRAINSTORM).document() : held.documents.raw();
-    }
-
-    /** The SHA-256 of the document an audit of that gate audits: the spec or the plan; empty for a checkpoint. */
-    private static String auditedShaOf(Sprint held, Audit.Gate gate) {
-        if (gate == Audit.Gate.RAW_SPEC) {
-            return shaOfDocument(held.documentStep(DocumentStep.SPEC).document());
-        }
-        return gate == Audit.Gate.SPEC_PLAN ? shaOfDocument(held.documentStep(DocumentStep.PLAN).document()) : "";
-    }
-
-    /**
-     * The SHA-256 of the document an audit of that step audits: as {@link #auditedShaOf(Sprint, Audit.Gate)}, and for the plan of one phase that
-     * phase's own plan, so that an audit of a phase's plan is never stamped with the version of the sprint's plan.
-     */
-    private static String auditedShaOf(Sprint held, AuditStep step) {
-        return step.phase().isPresent() ? shaOfDocument(held.planDocument(step)) : auditedShaOf(held, step.gate());
     }
 
     /**
@@ -1579,16 +2262,7 @@ public final class ProjectRecord {
         String named = checkpoint == null ? "" : checkpoint;
         int taken = round > 0 ? round : held.nextRound(gate, named);
         return new Audit(auditId(gate, named, taken), gate, named, taken, Audit.Verdict.readFrom(new String(content, java.nio.charset.StandardCharsets.UTF_8)),
-            baselineShaOf(held, gate), importedAuditedShaOf(held, gate, named), clock.instant(), new Audit.Imported(file, PlanRecordFile.sha256Hex(content), null));
-    }
-
-    /**
-     * The version an imported audit is stamped as having seen: as {@link #auditedShaOf}, and for a checkpoint the {@link #checkpointVersion} of the stage
-     * that carries it now (the stamp the hired path takes from the composed order), so that the audit counts for the commits it was imported on.
-     */
-    private String importedAuditedShaOf(Sprint held, Audit.Gate gate, String checkpoint) {
-        Stage carrier = gate == Audit.Gate.CHECKPOINT ? checkpointStage(held, checkpoint) : null;
-        return carrier == null ? auditedShaOf(held, new AuditStep(gate, checkpoint == null ? "" : checkpoint)) : checkpointVersion(carrier);
+            held.baselineShaOf(gate), held.importedAuditedShaOf(gate, named), clock.instant(), new Audit.Imported(file, PlanRecordFile.sha256Hex(content), null));
     }
 
     /** The bytes of the file, or null when it does not exist or cannot be read. */
@@ -1647,10 +2321,13 @@ public final class ProjectRecord {
      * Enters a sprint found in the plans folder, with its stages, its audits read from their files, the sign-off files it holds and the names of the
      * files that could not be read. Any channel may do it and no history entry is made: it is the importer's, not his command. Everything is checked
      * first and nothing is entered when a check fails, so the record and its file are as they were; nothing is written into the plans folder. A
-     * sign-off file does not make a phase done: that is {@link #signImport}. A null list reads as empty.
+     * sign-off file does not make a phase done: that is {@link #signImport}. The sprint also holds the phases of its plan (each with the plan document it lives in), what it delivers, and
+     * the headings of its old plan that fit nowhere ({@code unplaced}, held beside {@code unread}). A stage that names a phase is entered into it. A
+     * phase name that is blank or given twice, or a stage that names a phase not in {@code phases}, is refused with nothing entered. A null list
+     * reads as empty.
      */
     public synchronized Answer found(String name, Documents documents, List<FoundStage> stages, List<FoundAudit> audits,
-        List<FoundSignOff> signOffs, List<String> unread) {
+        List<FoundSignOff> signOffs, List<String> unread, List<FoundPhase> phases, List<String> deliverables, List<String> unplaced) {
         if (name == null || name.isBlank()) {
             return new Answer(false, "a sprint needs a name");
         }
@@ -1659,6 +2336,18 @@ public final class ProjectRecord {
         }
         List<FoundAudit> foundAudits = audits == null ? List.of() : audits;
         List<FoundSignOff> foundSignOffs = signOffs == null ? List.of() : signOffs;
+        List<FoundPhase> foundPhases = phases == null ? List.of() : phases;
+        java.util.Set<String> phaseNames = new java.util.HashSet<>();
+        for (FoundPhase phase : foundPhases) {
+            if (phase.name() == null || phase.name().isBlank() || !phaseNames.add(phase.name())) {
+                return new Answer(false, "a phase has a name, used once in its sprint: " + phase.name());
+            }
+        }
+        for (FoundStage stage : stages == null ? List.<FoundStage>of() : stages) {
+            if (stage.phase() != null && !stage.phase().isEmpty() && !phaseNames.contains(stage.phase())) {
+                return new Answer(false, "stage " + stage.id() + " names the phase " + stage.phase() + ", which the sprint does not have");
+            }
+        }
         for (FoundAudit audit : foundAudits) {
             if (audit.gate() == Audit.Gate.CHECKPOINT && (audit.checkpoint() == null || audit.checkpoint().isBlank())) {
                 return new Answer(false, "a checkpoint audit names its checkpoint");
@@ -1674,7 +2363,7 @@ public final class ProjectRecord {
         }
         for (FoundSignOff signOff : foundSignOffs) {
             if (signOff.step() == DocumentStep.AUDIT) {
-                return new Answer(false, "the AUDIT phase is worked out from the audits and has no sign-off file");
+                return new Answer(false, "the AUDIT document step is worked out from the audits and has no sign-off file");
             }
         }
         List<ImportedSignOff> held = new ArrayList<>();
@@ -1686,16 +2375,23 @@ public final class ProjectRecord {
             held.add(new ImportedSignOff(signOff.step(), signOff.file(), PlanRecordFile.sha256Hex(content)));
         }
         Sprint sprint = enter(name, documents == null ? Documents.none() : documents, Sprint.Standing.FOUND, "");
+        List<Phase> cuts = new ArrayList<>();
+        for (FoundPhase phase : foundPhases) {
+            cuts.add(new Phase(phase.name(), phase.plan() == null ? "" : phase.plan(), null));
+        }
+        sprint.restorePhases(cuts);
         for (FoundStage stage : stages == null ? List.<FoundStage>of() : stages) {
             sprint.addStage(stage.id(), stage.after(), stage.title(), stage.origin(), stage.checkpoint(), stage.releaseAdvice(), stage.releaseReason(),
-                stage.repositories());
+                stage.repositories(), stage.phase());
         }
+        sprint.restoreDeliverables(deliverables);
         for (int i = 0; i < foundAudits.size(); i++) {
             FoundAudit audit = foundAudits.get(i);
             sprint.recordAudit(importedAudit(sprint, audit.gate(), audit.checkpoint(), audit.file(), auditContents.get(i), audit.round()));
         }
         sprint.holdImportedSignOffs(held);
         sprint.holdUnread(unread == null ? List.of() : unread);
+        sprint.holdUnplaced(unplaced == null ? List.of() : unplaced);
         changed();
         return new Answer(true, "");
     }
@@ -1714,14 +2410,89 @@ public final class ProjectRecord {
         if (held == null) {
             return new Answer(false, "no sprint " + sprint);
         }
-        if (held.standing != Sprint.Standing.FOUND) {
-            return new Answer(false, "import_sprint: sprint " + sprint + " is " + lower(held.standing) + "; only a FOUND sprint is imported");
+        Answer moved = held.imported();
+        if (!moved.applied()) {
+            return moved;
         }
-        held.standing = Sprint.Standing.IMPORTED;
         save();
         recorded("import_sprint", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
         publish("sprint " + sprint + " imported");
         return new Answer(true, "");
+    }
+
+    /**
+     * His command: a brainstorm document, or a folder, inside the plans folder becomes a sprint, entered OPEN through {@link #enter}, the one place a
+     * sprint is made. A file {@code X.md} names the sprint {@code X} (its ending {@code .md} and then a closing {@code -brainstorm} are left off); it is
+     * the sprint's brainstorm, and {@code X-spec.md}, {@code X-plan.md} and {@code X-design.md} beside it are its spec, plan and design when they exist. A
+     * folder names the sprint after itself: with a {@code brainstorm.md} in it (clicking that file is the same) its {@code brainstorm.md},
+     * {@code spec.md}, {@code plan.md} and {@code design.md} are the documents; an empty folder gets its documents from the template
+     * ({@link SprintFolders#create}). Refused, with the reason and nothing changed (no sprint, no file, no history entry): when no plans folder is
+     * named, when the path is not there, when it does not lie inside the plans folder (the plans folder itself too), when the record already holds a
+     * sprint of that name (asked before any file is made), and for a folder that holds other files and no {@code brainstorm.md}. Only HOST.
+     */
+    public synchronized Answer startSprint(Channel from, String document) {
+        String refusal = hisCommandOnly("start_sprint", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Optional<Path> plans = plansFolder();
+        if (plans.isEmpty()) {
+            return new Answer(false, "start_sprint: no plans folder is named, so a sprint cannot be started from " + document + "; use a plans folder first");
+        }
+        Path place;
+        Path inPlans;
+        try {
+            if (document.isBlank() || !Files.exists(Path.of(document))) {
+                return new Answer(false, "start_sprint: " + document + " does not exist");
+            }
+            place = Path.of(document).toRealPath();
+            inPlans = plans.get().toRealPath();
+        } catch (java.io.IOException | java.nio.file.InvalidPathException unreadable) {
+            return new Answer(false, "start_sprint: " + document + " cannot be read: " + unreadable.getMessage());
+        }
+        boolean folder = Files.isDirectory(place);
+        Path target = place;
+        if (!folder && place.getFileName().toString().equals("brainstorm.md")) {
+            target = place.getParent();
+            folder = true;
+        }
+        if (!target.startsWith(inPlans) || target.equals(inPlans)) {
+            return new Answer(false, "start_sprint: " + document + " is not inside the plans folder " + inPlans + "; to start a sprint from it, name its folder with Use as plans folder");
+        }
+        String name = target.getFileName().toString();
+        if (!folder) {
+            name = name.endsWith(".md") ? name.substring(0, name.length() - ".md".length()) : name;
+            name = name.endsWith("-brainstorm") ? name.substring(0, name.length() - "-brainstorm".length()) : name;
+        }
+        if (name.isBlank()) {
+            return new Answer(false, "start_sprint: no sprint name can be made from " + document);
+        }
+        if (sprints.containsKey(name)) {
+            return new Answer(false, "start_sprint: the record already holds a sprint named " + name);
+        }
+        Documents documents;
+        if (folder && !Files.exists(target.resolve("brainstorm.md"))) {
+            SprintFolders.Made made;
+            try {
+                made = SprintFolders.create(target.getParent(), name, null);
+            } catch (java.io.IOException failure) {
+                return new Answer(false, "start_sprint: " + target + " cannot be made into a sprint folder: " + failure.getClass().getSimpleName() + " " + failure.getMessage());
+            }
+            documents = new Documents("", made.brainstorm().toString(), made.spec().toString(), made.plan().toString(), "");
+        } else {
+            Path beside = folder ? target : target.getParent();
+            String stem = folder ? "" : name + "-";
+            documents = new Documents("", folder ? target.resolve("brainstorm.md").toString() : target.toString(), documentThere(beside.resolve(stem + "spec.md")),
+                documentThere(beside.resolve(stem + "plan.md")), documentThere(beside.resolve(stem + "design.md")));
+        }
+        enter(name, documents, Sprint.Standing.OPEN, "");
+        recorded("start_sprint", PlanLedger.JSON.createObjectNode().put("document", document), from);
+        return new Answer(true, "");
+    }
+
+    /** The path of a document that is there, or the empty string. */
+    private static String documentThere(Path document) {
+        return Files.isRegularFile(document) ? document.toString() : "";
     }
 
     /** His command: a FOUND, IMPORTED or OPEN sprint becomes CLOSED. Only HOST. */
@@ -1734,10 +2505,10 @@ public final class ProjectRecord {
         if (held == null) {
             return new Answer(false, "no sprint " + sprint);
         }
-        if (held.standing == Sprint.Standing.CLOSED) {
-            return new Answer(false, "close_sprint: sprint " + sprint + " is already closed");
+        Answer moved = held.closed();
+        if (!moved.applied()) {
+            return moved;
         }
-        held.standing = Sprint.Standing.CLOSED;
         save();
         recorded("close_sprint", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
         publish("sprint " + sprint + " closed");
@@ -1757,31 +2528,10 @@ public final class ProjectRecord {
         if (held == null) {
             return new Answer(false, "no sprint " + sprint);
         }
-        if (held.standing == Sprint.Standing.FOUND) {
-            return new Answer(false, "sign_import: sprint " + sprint + " is found, not imported; import it first");
+        Answer moved = held.signedImport(clock.instant());
+        if (!moved.applied()) {
+            return moved;
         }
-        if (held.standing == Sprint.Standing.CLOSED) {
-            return new Answer(false, "sign_import: sprint " + sprint + " is closed");
-        }
-        boolean unsigned = held.audits.stream().anyMatch(audit -> audit.source() instanceof Audit.Imported imported && imported.signedAt() == null);
-        boolean everySignOffDone = held.importedSignOffs.stream().allMatch(signOff -> held.documentStep(signOff.step()).state() == DocumentStepState.DONE);
-        if (held.standing == Sprint.Standing.OPEN && !unsigned && everySignOffDone) {
-            return new Answer(false, "sign_import: sprint " + sprint + " has nothing imported to sign");
-        }
-        Instant now = clock.instant();
-        List<Audit> signed = new ArrayList<>();
-        for (Audit audit : held.audits) {
-            if (audit.source() instanceof Audit.Imported imported && imported.signedAt() == null) {
-                audit = new Audit(audit.id(), audit.gate(), audit.checkpoint(), audit.round(), audit.verdict(), audit.baselineSha(), audit.auditedSha(),
-                    audit.at(), new Audit.Imported(imported.file(), imported.fileSha(), now));
-            }
-            signed.add(audit);
-        }
-        held.restoreAudits(signed);
-        for (ImportedSignOff signOff : held.importedSignOffs) {
-            held.setDocumentStep(signOff.step(), held.documentStep(signOff.step()).document(), DocumentStepState.DONE);
-        }
-        held.standing = Sprint.Standing.OPEN;
         save();
         recorded("sign_import", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
         publish("import of sprint " + sprint + " signed");
@@ -1847,12 +2597,12 @@ public final class ProjectRecord {
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
         "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override", "give_order",
-        "withdraw_order", "use_plans_folder");
+        "withdraw_order", "use_plans_folder", "start_sprint", "retry_push", "decide");
 
     /**
-     * Routes a command of the person by its name to its method, the seventeen of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
+     * Routes a command of the person by its name to its method, the twenty of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
      * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override,
-     * give_order, withdraw_order, use_plans_folder. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}; a command that
+     * give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}; a command that
      * has more to tell him than that it was applied adds its own keys to the first ({@code use_plans_folder}: {@code sprintsLeftBehind}
      * and {@code said}). Caller arrives in 1.4c (the ACP command).
      */
@@ -1911,15 +2661,20 @@ public final class ProjectRecord {
                 String ofPhase = arguments.path("phase").asText("");
                 if (gate != null && gate != Audit.Gate.SPEC_PLAN && !ofPhase.isBlank()) {
                     // a phase given with another gate is refused and never dropped: the audit would be written under a subject he did not name
-                    yield "add_audit_from_file names the phase " + ofPhase + " with gate " + gate
-                        + ": only the plan of a phase is audited, so a phase goes with gate SPEC_PLAN";
+                    yield AuditStep.phaseWithOtherGateRefusal("add_audit_from_file", ofPhase, gate);
                 }
                 String subject = ofPhase.isBlank() ? arguments.path("checkpoint").asText() : AuditStep.plan(ofPhase).checkpoint();
                 yield gate == null ? "no gate " + gateName : reasonOf(addAuditFromFile(from, sprint, gate, subject,
                     arguments.path("file").asText(), arguments.path("round").asInt(0)));
             }
             case "override" -> overrideRoute(from, sprint, arguments);
-            case "give_order" -> reasonOf(giveOrder(from, arguments.path("kind").asText(""), arguments.path("subject").asText("")));
+            case "give_order" -> {
+                Answer given = giveOrder(from, arguments.path("kind").asText(""), arguments.path("subject").asText(""));
+                if (given.applied() && !given.reason().isEmpty()) {
+                    more.put("said", given.reason());
+                }
+                yield reasonOf(given);
+            }
             case "withdraw_order" -> reasonOf(withdrawOrder(from, arguments.path("order").asText("")));
             case "use_plans_folder" -> {
                 Moved moved = usePlansFolder(from, arguments.path("path").asText(""));
@@ -1928,11 +2683,14 @@ public final class ProjectRecord {
                 }
                 yield reasonOf(moved.answer());
             }
+            case "start_sprint" -> reasonOf(startSprint(from, arguments.path("document").asText("")));
+            case "retry_push" -> reasonOf(retryPush(from));
+            case "decide" -> reasonOf(decide(from, sprint, arguments.path("showstopper").asText(""), arguments.path("choice").asInt(-1)));
             case "sign_off" -> {
                 try {
-                    yield reasonOf(signOff(from, sprint, DocumentStep.valueOf(arguments.path("phase").asText())));
-                } catch (IllegalArgumentException noSuchPhase) {
-                    yield "no phase " + arguments.path("phase").asText();
+                    yield reasonOf(signOff(from, sprint, DocumentStep.valueOf(arguments.path("documentStep").asText())));
+                } catch (IllegalArgumentException noSuchDocumentStep) {
+                    yield "no documentStep " + arguments.path("documentStep").asText();
                 }
             }
             default -> "no command named " + name + "; his commands are " + String.join(", ", HIS_COMMANDS);
@@ -2286,7 +3044,9 @@ public final class ProjectRecord {
      * Why the run does not go on, in the person's words, or empty when it does. The run stops, in this order of asking: when it is missing
      * ("no run is started") or paused ("the run is paused"); then, walking the sprints in the record's order and each sprint's stages in stage
      * order, at the first stage that is marked and has work, where the sprint's own wait for his sign-off or approval answers
-     * ({@link Sprint#waitsForHim}) and none means the run goes on; at a stage that gets a release and has no order that lets this run past
+     * ({@link Sprint#waitsForHim}), then an open showstopper of the stage's checkpoint, of the spec or of a plan ("waits for your decision",
+     * {@link Sprint#showstopperAt}), then the sprint's spec or plan that is in its audit ({@link Sprint#inAudit}), then the stage's missing plan
+     * ({@link Sprint#whyNoPlan}), and none of the four means the run goes on; at a stage that gets a release and has no order that lets this run past
      * ({@link ReleaseOrder#letsTheRunPast}): "waits for your release", or, when a bound order is used but was used after the run began,
      * "is published; it waits for your Run or go on"; and at the end of the walk, with no marked stage with work left. A stage has work when it
      * is not closed ({@link #stageClosed}): its plans have not all passed, or its checkpoint audit lock is closed. Marks and orders are read at
@@ -2307,11 +3067,20 @@ public final class ProjectRecord {
                 boolean hasWork = !stageClosed(sprint.name(), stage.id());
                 if (stage.toDo().marked() && hasWork) {
                     Optional<String> waits = sprint.waitsForHim();
+                    if (waits.isPresent()) {
+                        return waits;
+                    }
+                    Optional<String> decision = sprint.showstopperAt(stage);
+                    if (decision.isPresent()) {
+                        return decision;
+                    }
+                    // a spec or plan, the sprint's or a phase's own, that waits for its audit is the workflow's, not his: the run says so before it asks for a plan
+                    Optional<String> inAudit = sprint.inAudit(stage);
                     // nothing is implemented without a plan: a marked stage that no approved plan holds stops the run, with the sprint's own sentence
-                    return waits.isPresent() ? waits : sprint.whyNoPlan(stage);
+                    return inAudit.isPresent() ? inAudit : sprint.whyNoPlan(stage);
                 }
                 if (stage.getsRelease()) {
-                    List<ReleaseOrder> bound = givenOrders().stream()
+                    List<ReleaseOrder> bound = releaseOrders().stream()
                         .filter(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id())).toList();
                     if (bound.stream().noneMatch(order -> order.letsTheRunPast(run.startedAt()))) {
                         boolean published = bound.stream().anyMatch(order -> order.state() == ReleaseOrder.State.USED);
@@ -2334,7 +3103,7 @@ public final class ProjectRecord {
      * @return whether an open or used order is bound to the stage
      */
     synchronized boolean released(String sprint, String stage) {
-        return givenOrders().stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage)
+        return releaseOrders().stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage)
             && order.state() != org.jawata.mcp.learn.ReleaseOrder.State.ENDED);
     }
 
@@ -2450,7 +3219,7 @@ public final class ProjectRecord {
         if (latestOrderIsOpen()) {
             return new Answer(false, "a release order is already open");
         }
-        orders.add(Order.ofRelease(nextOrderId(),
+        orders.add(Order.ofRelease(orders.nextOrderId(),
             new org.jawata.mcp.learn.ReleaseOrder(sprint, stage, releaseStage, at, how, org.jawata.mcp.learn.ReleaseOrder.State.OPEN)));
         save();
         recorded(entry, arguments, from);
@@ -2465,7 +3234,7 @@ public final class ProjectRecord {
 
     /** The latest release order in any state; empty before the first one was given. */
     public synchronized Optional<org.jawata.mcp.learn.ReleaseOrder> releaseOrder() {
-        int latest = latestRelease();
+        int latest = orders.latestRelease();
         return latest < 0 ? Optional.empty() : Optional.of(orders.get(latest).release());
     }
 
@@ -2485,9 +3254,9 @@ public final class ProjectRecord {
         if (!latestOrderIsOpen()) {
             return false;
         }
-        changeTheLatestRelease(open -> new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(), to,
-            open.gateGreenAt(), open.published(), open.gateGreen(),
-            to == org.jawata.mcp.learn.ReleaseOrder.State.USED ? clock.instant() : open.usedAt()));
+        orders.changeTheLatestRelease(open -> to == org.jawata.mcp.learn.ReleaseOrder.State.USED ? open.used(clock.instant())
+            : new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(), to,
+                open.gateGreenAt(), open.published(), open.gateGreen(), open.usedAt()));
         save();
         recorded(name, arguments, Channel.HOST);
         publish(name);
@@ -2498,7 +3267,7 @@ public final class ProjectRecord {
      * The orders to release that were given, oldest first, each bound to the sprint and stage whose barrier it lifts (or to none): the
      * release orders inside the one list of orders. The run's barrier and the check whether a stage is released read them here.
      */
-    public synchronized java.util.List<org.jawata.mcp.learn.ReleaseOrder> givenOrders() {
+    public synchronized java.util.List<org.jawata.mcp.learn.ReleaseOrder> releaseOrders() {
         return orders.stream().filter(order -> order.kind() == Order.Kind.RELEASE).map(Order::release).toList();
     }
 
@@ -2509,15 +3278,12 @@ public final class ProjectRecord {
      * however it was given, and none is handed on now. It saves nothing while it does.
      */
     synchronized void restoreGivenOrders(List<org.jawata.mcp.learn.ReleaseOrder> restored) {
-        orders.clear();
-        for (org.jawata.mcp.learn.ReleaseOrder release : restored) {
-            orders.add(new Order(nextOrderId(), Order.Kind.RELEASE, null, null, null, null, release.given(), null, null, release));
-        }
+        orders.restoreGiven(restored);
     }
 
     /** Every order that was given, oldest first, each in its envelope. */
     public synchronized List<Order> orders() {
-        return List.copyOf(orders);
+        return orders.all();
     }
 
     /**
@@ -2526,11 +3292,8 @@ public final class ProjectRecord {
      * The file is the only caller, and it saves nothing while it does.
      */
     synchronized void restoreOrders(List<Order> restored) {
-        orders.clear();
         Instant start = clock.instant();
-        for (Order order : restored) {
-            orders.add(order.afterARestart(start));
-        }
+        orders.restore(restored, start);
     }
 
     /**
@@ -2553,6 +3316,9 @@ public final class ProjectRecord {
             return new Answer(false, "no order of the kind " + kindName + ": an order is one of "
                 + java.util.Arrays.stream(Order.Kind.values()).map(Enum::name).collect(java.util.stream.Collectors.joining(", ")));
         }
+        if (kind.get() == Order.Kind.DECISION) {
+            return new Answer(false, "an order of the kind DECISION is given by his decide of a showstopper, not by give_order");
+        }
         String about = subject == null ? "" : subject;
         if (kind.get() == Order.Kind.RELEASE) {
             // his typed word reaches main as his own message; an order from the page does not, and its envelope says so from the one write on
@@ -2562,11 +3328,61 @@ public final class ProjectRecord {
         if (kind.get() == Order.Kind.PHASES && !sprints.containsKey(about)) {
             return new Answer(false, "no sprint " + about);
         }
-        Order given = Order.waiting(nextOrderId(), kind.get(), about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
+        if (kind.get() == Order.Kind.REFRESH) {
+            // one refresh at a time: while one waits or is in work a second give writes nothing and says which order is there
+            Optional<Order> asked = orders.refreshAsked();
+            if (asked.isPresent()) {
+                return new Answer(true, "a refresh is already asked: order " + asked.get().id());
+            }
+            if (about.isBlank()) {
+                about = plansFolder().map(Path::toString).orElse("");
+            }
+        }
+        Order given = Order.waiting(orders.nextOrderId(), kind.get(), about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
         orders.add(given);
         save();
         recorded("give_order", PlanLedger.JSON.createObjectNode().put("kind", kind.get().name()).put("subject", about).put("order", given.id()), from);
         publish("order " + given.id() + " given");
+        return new Answer(true, "");
+    }
+
+    /** The order of the kind REFRESH that waits or is in work; empty when no refresh is asked. The report and the give of a refresh both ask it here. */
+    synchronized Optional<Order> refreshAsked() {
+        return orders.refreshAsked();
+    }
+
+    /**
+     * His command {@code retry_push}: pushes the record that is already saved and committed once more, and does nothing else: no publish of a
+     * change, no check, no audit, no question. What the publisher answers becomes the push state and the listeners are told. When it reads
+     * pushed the command is applied and recorded in the history; when it does not, the command is not applied, the reason is git's own, and no
+     * history entry is made. Only HOST.
+     *
+     * @param from the channel the command arrived on
+     * @return applied; else refused with the reason: another channel than his, no plans repository, or the push's own reason
+     */
+    public synchronized Answer retryPush(Channel from) {
+        String refusal = hisCommandOnly("retry_push", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        RecordPublisher target = publisher;
+        Path saved = controlFile;
+        if (target == null || saved == null) {
+            return new Answer(false, "no plans repository handed over");
+        }
+        RecordPublisher.PushState again;
+        try {
+            again = target.pushAgain(saved);
+        } catch (RuntimeException failure) {
+            again = new RecordPublisher.PushState(RecordPublisher.PUSH_REFUSED,
+                failure.getMessage() == null ? failure.toString() : failure.getMessage(), "");
+        }
+        pushed = again;
+        if (!RecordPublisher.PUSHED.equals(again.state())) {
+            announce();
+            return new Answer(false, again.reason());
+        }
+        recorded("retry_push", PlanLedger.JSON.createObjectNode(), from);
         return new Answer(true, "");
     }
 
@@ -2585,7 +3401,7 @@ public final class ProjectRecord {
         if (refusal != null) {
             return new Answer(false, refusal);
         }
-        int at = orderAt(orderId);
+        int at = orders.orderAt(orderId);
         if (at < 0) {
             return new Answer(false, "no order " + orderId);
         }
@@ -2609,7 +3425,7 @@ public final class ProjectRecord {
      * @return applied; else refused with the reason
      */
     public synchronized Answer orderDone(String orderId) {
-        int at = orderAt(orderId);
+        int at = orders.orderAt(orderId);
         if (at < 0) {
             return new Answer(false, "no order " + orderId);
         }
@@ -2646,7 +3462,8 @@ public final class ProjectRecord {
      * @return the file's sentence; empty when the record can be written
      */
     public Optional<String> cannotBeWritten() {
-        return Optional.ofNullable(file.refusal());
+        String unreadable = file.compareWithFile(this);
+        return Optional.ofNullable(unreadable != null ? unreadable : file.refusal());
     }
 
     /**
@@ -2657,48 +3474,20 @@ public final class ProjectRecord {
      * @return the order after the hand-on; empty, with nothing changed, when no hand-on is owed
      */
     public synchronized Optional<Order> handOnTheNextOrder() {
+        if (cannotBeWritten().isPresent()) {
+            return Optional.empty();
+        }
         Optional<Order> next = orderToHandOn();
         if (next.isEmpty()) {
             return Optional.empty();
         }
-        int at = orderAt(next.get().id());
+        int at = orders.orderAt(next.get().id());
         Order handed = orders.get(at).handedOn(clock.instant());
         orders.set(at, handed);
         save();
         recorded("order handed on", PlanLedger.JSON.createObjectNode().put("order", handed.id()), Channel.HOST);
         publish("order " + handed.id() + " handed on");
         return Optional.of(handed);
-    }
-
-    /** Where the order of that id stands in the list of orders; -1 when the record holds none of that id. */
-    private int orderAt(String orderId) {
-        for (int at = 0; at < orders.size(); at++) {
-            if (orders.get(at).id().equals(orderId)) {
-                return at;
-            }
-        }
-        return -1;
-    }
-
-    /** The id the next order gets: no order is ever taken out of the list, so its length names each order once. */
-    private String nextOrderId() {
-        return "o" + (orders.size() + 1);
-    }
-
-    /** Where the latest order to release stands in the list of orders; -1 before the first one was given. */
-    private int latestRelease() {
-        for (int at = orders.size() - 1; at >= 0; at--) {
-            if (orders.get(at).kind() == Order.Kind.RELEASE) {
-                return at;
-            }
-        }
-        return -1;
-    }
-
-    /** Puts what the change makes of the latest order to release in its place, in its envelope under the same id; the caller has seen that one is there. */
-    private void changeTheLatestRelease(java.util.function.UnaryOperator<org.jawata.mcp.learn.ReleaseOrder> change) {
-        int latest = latestRelease();
-        orders.set(latest, orders.get(latest).withRelease(change.apply(orders.get(latest).release())));
     }
 
     /**
@@ -2725,10 +3514,10 @@ public final class ProjectRecord {
      * are kept. False, with nothing changed, when no order is open.
      */
     public synchronized boolean gateWentGreen(String repository, String commit) {
-        if (!latestOrderIsOpen()) {
+        if (cannotBeWritten().isPresent() || !latestOrderIsOpen()) {
             return false;
         }
-        changeTheLatestRelease(open -> open.withGreen(repository, commit));
+        orders.changeTheLatestRelease(open -> open.withGreen(repository, commit));
         save();
         recorded("release gate green", PlanLedger.JSON.createObjectNode().put("repository", repository).put("commit", commit), Channel.HOST);
         publish("release gate green");
@@ -2742,10 +3531,10 @@ public final class ProjectRecord {
      * refused until a gate is green on the commit to be released. False, with nothing changed, when no order is open.
      */
     public synchronized boolean gateWentRed(String repository, String commit, String reason) {
-        if (!latestOrderIsOpen()) {
+        if (cannotBeWritten().isPresent() || !latestOrderIsOpen()) {
             return false;
         }
-        changeTheLatestRelease(open -> open.withoutGreen(repository));
+        orders.changeTheLatestRelease(open -> open.withoutGreen(repository));
         save();
         recorded("release gate red", PlanLedger.JSON.createObjectNode().put("repository", repository).put("commit", commit).put("reason", reason),
             Channel.HOST);
@@ -2779,6 +3568,9 @@ public final class ProjectRecord {
      * order is open.
      */
     public synchronized boolean repositoryPublished(String repository) {
+        if (cannotBeWritten().isPresent()) {
+            return false;
+        }
         Optional<org.jawata.mcp.learn.ReleaseOrder> held = releaseOrder();
         if (held.isEmpty() || !held.get().shipsSeveral(repositoriesOfTheOrder())) {
             return useReleaseOrder();
@@ -2786,12 +3578,8 @@ public final class ProjectRecord {
         if (!latestOrderIsOpen()) {
             return false;
         }
-        List<String> published = new ArrayList<>(held.get().published());
-        if (!published.contains(repository)) {
-            published.add(repository);
-        }
-        changeTheLatestRelease(open -> new org.jawata.mcp.learn.ReleaseOrder(open.sprint(), open.stage(), open.releaseStage(), open.given(), open.how(),
-            open.state(), open.gateGreenAt(), published, open.gateGreen(), open.usedAt()));
+        List<String> published = held.get().publishedIn(repository).published();
+        orders.changeTheLatestRelease(open -> open.publishedIn(repository));
         save();
         recorded("release repository published", PlanLedger.JSON.createObjectNode().put("repository", repository), Channel.HOST);
         publish("release repository published");
@@ -2814,11 +3602,10 @@ public final class ProjectRecord {
     public synchronized boolean stageClosed(String sprint, String stage) {
         Sprint held = sprints.get(sprint);
         Optional<Stage> found = held == null ? Optional.empty() : held.stage(stage);
-        if (found.isEmpty() || !StageProgress.of(plansUnder(sprint, stage), StageProgress.held(this)).allPassed()) {
+        if (found.isEmpty()) {
             return false;
         }
-        String checkpoint = found.get().checkpoint();
-        return checkpoint == null || checkpoint.isEmpty() || held.lockOn(AuditStep.checkpoint(checkpoint), checkpointVersion(found.get())).isEmpty();
+        return StageProgress.ofStage(this, StageProgress.held(this), held, found.get()).allPassed();
     }
 
     /**
@@ -2828,8 +3615,13 @@ public final class ProjectRecord {
      * @param stage the stage whose checkpoint is asked about
      * @return the version the checkpoint audit must have seen, the empty string when the stage has no readable repositories
      */
-    private String checkpointVersion(Stage stage) {
-        return StageHeads.versionOf(stage.repositories());
+    String checkpointVersion(Stage stage) {
+        return heads.apply(stage.repositories());
+    }
+
+    /** Replaces what reads the heads of a stage's repositories (git by default), so a test can see whether git is asked. */
+    void readHeadsWith(java.util.function.Function<java.util.List<String>, String> reader) {
+        this.heads = reader;
     }
 
     /**
@@ -2873,15 +3665,10 @@ public final class ProjectRecord {
         if (gate == Audit.Gate.SPEC_PLAN && shaOfDocument(held.planDocument(step)).isEmpty()) {
             return "the plan of " + step.phase().map(phase -> "phase " + phase + " of ").orElse("") + name + " has no document to audit";
         }
-        if (gate == Audit.Gate.CHECKPOINT && checkpointStage(held, asked.checkpoint()) == null) {
+        if (gate == Audit.Gate.CHECKPOINT && held.checkpointStage(asked.checkpoint()) == null) {
             return name + " has no stage with checkpoint " + (asked.checkpoint() == null ? "" : asked.checkpoint());
         }
         return null;
-    }
-
-    /** The first stage of the sprint that carries the checkpoint, or null. */
-    private static Stage checkpointStage(Sprint held, String checkpoint) {
-        return held.stages.stream().filter(stage -> checkpoint != null && !checkpoint.isEmpty() && checkpoint.equals(stage.checkpoint())).findFirst().orElse(null);
     }
 
     /** The order of a sprint, gate and checkpoint the record does not refuse: the baseline and the audited version read from the record's own readers. */
@@ -2890,7 +3677,7 @@ public final class ProjectRecord {
         Audit.Gate gate = asked.gate();
         String spec = held.documentStep(DocumentStep.SPEC).document();
         if (gate == Audit.Gate.RAW_SPEC) {
-            String baseline = rawSpecBaselineDocument(held);
+            String baseline = held.rawSpecBaselineDocument();
             return new AuditOrder(name, gate, "", baseline, shaOfDocument(baseline), null, spec, shaOfDocument(spec), true);
         }
         DocumentStepEntry.Signed signed = held.documentStep(DocumentStep.SPEC).signed();
@@ -2901,7 +3688,7 @@ public final class ProjectRecord {
             String plan = held.planDocument(step.phase().isPresent() ? step : AuditStep.plan());
             return new AuditOrder(name, gate, subject, spec, signed.sha256(), signed.at(), plan, shaOfDocument(plan), true);
         }
-        Stage carrier = checkpointStage(held, asked.checkpoint());
+        Stage carrier = held.checkpointStage(asked.checkpoint());
         return new AuditOrder(name, gate, asked.checkpoint(), spec, signed.sha256(), signed.at(), String.join(", ", carrier.repositories()),
             checkpointVersion(carrier), true);
     }
@@ -2956,6 +3743,114 @@ public final class ProjectRecord {
     }
 
     /**
+     * An agent raises a showstopper on the step of one sprint's audits.
+     *
+     * @param from  the channel the call arrived on
+     * @param asked what it asks
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer raiseShowstopper(Channel from, ShowstopperRequest asked) {
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
+        Sprint held = sprints.get(asked.sprint());
+        if (held == null) {
+            return new Answer(false, "no sprint " + asked.sprint());
+        }
+        Audit.Gate gate = asked.gate() == null ? null : gateNamed(asked.gate());
+        if (gate == null) {
+            return new Answer(false, "no such gate " + asked.gate() + "; one of RAW_SPEC, SPEC_PLAN, CHECKPOINT");
+        }
+        AuditStep step = showstopperStep(gate, asked);
+        String refusal = showstopperStepRefusal(held, step);
+        if (refusal == null) {
+            refusal = showstopperTextRefusal(asked);
+        }
+        List<Choice> choices = new ArrayList<>();
+        if (refusal == null) {
+            refusal = showstopperChoices(asked, choices);
+        }
+        if (refusal == null && held.showstoppers.stream().anyMatch(open -> open.step().equals(step) && open.decided() == null)) {
+            refusal = "a showstopper is already open on this step";
+        }
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Showstopper raised = new Showstopper("x" + (held.showstoppers.size() + 1), step, asked.requirement(), asked.watch(), asked.noErrorFound(),
+            List.copyOf(choices), clock.instant(), "agent", null);
+        held.raise(raised);
+        save();
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", asked.sprint()).put("id", raised.id()).put("gate", gate.name())
+            .put("checkpoint", step.checkpoint()).put("rounds", held.roundsOf(raised));
+        recorded("showstopper", arguments, from);
+        publish("showstopper " + raised.id() + " raised on sprint " + asked.sprint());
+        return new Answer(true, "");
+    }
+
+    /** The step a showstopper request is of: the spec, the sprint's plan or the plan of the phase it names, or the checkpoint it names. */
+    private static AuditStep showstopperStep(Audit.Gate gate, ShowstopperRequest asked) {
+        return switch (gate) {
+            case RAW_SPEC -> AuditStep.spec();
+            case SPEC_PLAN -> AuditStep.plan(asked.phase());
+            case CHECKPOINT -> AuditStep.checkpoint(asked.checkpoint());
+        };
+    }
+
+    /**
+     * The first reason the step cannot carry a showstopper, in this order: the checkpoint no stage carries, the phase the sprint does not hold, no
+     * audit run, the step's lock open. Null when none refuses.
+     */
+    private static String showstopperStepRefusal(Sprint held, AuditStep step) {
+        Stage carrier = step.gate() == Audit.Gate.CHECKPOINT ? held.checkpointStage(step.checkpoint()) : null;
+        if (step.gate() == Audit.Gate.CHECKPOINT && carrier == null) {
+            return "sprint " + held.name() + " has no checkpoint " + step.checkpoint();
+        }
+        if (step.phase().isPresent() && held.phaseNamed(step.phase().get()).isEmpty()) {
+            return "sprint " + held.name() + " has no phase " + step.phase().get();
+        }
+        if (held.nextRound(step.gate(), step.checkpoint()) == 1) {
+            return "a showstopper follows the audits of its step; none was run";
+        }
+        return held.lockOn(step, held.versionNow(step, carrier)).isEmpty() ? "nothing stops this step" : null;
+    }
+
+    /** The first reason the words of a showstopper request are refused: a blank requirement, a watch that is not a readable file. Null when none refuses. */
+    private static String showstopperTextRefusal(ShowstopperRequest asked) {
+        if (asked.requirement() == null || asked.requirement().isBlank()) {
+            return "a showstopper needs its requirement: say what must be decided";
+        }
+        String watch = asked.watch() == null ? "" : asked.watch();
+        boolean readable;
+        try {
+            readable = !watch.isBlank() && Files.isRegularFile(Path.of(watch)) && Files.isReadable(Path.of(watch));
+        } catch (java.nio.file.InvalidPathException notAPath) {
+            readable = false;
+        }
+        return readable ? null : "the watch " + watch + " is not a readable file";
+    }
+
+    /**
+     * Puts the choices of a showstopper request into {@code into}, the engine's Analyse choice first when no error was found; answers the refusal
+     * for a kind that is neither ORDER nor OVERRIDE, or for fewer than two choices counted after Analyse. Null when none refuses.
+     */
+    private static String showstopperChoices(ShowstopperRequest asked, List<Choice> into) {
+        if (asked.noErrorFound()) {
+            into.add(new Choice(Showstopper.ANALYSE, Showstopper.ANALYSE_MEANS, Choice.Kind.ORDER));
+        }
+        for (ChoiceAsked given : asked.choices() == null ? List.<ChoiceAsked>of() : asked.choices()) {
+            Choice.Kind kind;
+            try {
+                kind = Choice.Kind.valueOf(given.kind());
+            } catch (IllegalArgumentException | NullPointerException noKind) {
+                return "a choice is ORDER or OVERRIDE, not " + given.kind();
+            }
+            into.add(new Choice(given.label(), given.means(), kind));
+        }
+        return into.size() < 2 ? "a showstopper needs two choices at least" : null;
+    }
+
+    /**
      * His command: overrides the lock of one step of an imported or open sprint, for the version the step would sign or approve now, with his words.
      * Refused, and nothing changes, from any channel but HOST, for an unknown sprint, a found or closed sprint, blank words, a checkpoint no stage
      * of the sprint carries, and a step whose lock is already open. The override is held on the sprint and kept in the file.
@@ -2993,7 +3888,7 @@ public final class ProjectRecord {
             case SPEC_PLAN -> "plan";
             case CHECKPOINT -> "checkpoint";
         };
-        String version = versionNow(held, step, carrier);
+        String version = held.versionNow(step, carrier);
         if (held.lockOn(step, version).isEmpty()) {
             return new Answer(false, "nothing to override: the " + (checkpoint ? word + " " + step.checkpoint() : word) + " audit of " + sprint + " does not lock its step");
         }
@@ -3011,14 +3906,61 @@ public final class ProjectRecord {
     }
 
     /**
-     * The version a step would sign or approve now, as {@link #phaseLock}, {@link #approvePlan} and {@link #stageAudit} read it: the SHA-256 of the
-     * SPEC or PLAN document, and {@link #checkpointVersion} of the stage that carries a checkpoint.
+     * His command {@code decide}: answers an open showstopper with one of its choices. An ORDER choice enters a waiting order of the kind DECISION
+     * for main, an OVERRIDE choice is his override of the showstopper's step ({@link #override}); then the showstopper is decided and the command
+     * is kept once in the history. Refused, and nothing is written, from any channel but HOST, on a record that cannot be written, for an unknown
+     * sprint or showstopper, for a showstopper that is not open (decided, or lapsed) and for a choice out of range.
+     *
+     * @param from       the channel the command arrived on
+     * @param sprint     the name of the sprint
+     * @param showstopper the id of the showstopper, such as x1
+     * @param choice     the index of the choice he took
+     * @return applied, or the reason it was refused
      */
-    private String versionNow(Sprint held, AuditStep step, Stage carrier) {
-        return switch (step.gate()) {
-            case RAW_SPEC -> shaOfDocument(held.documentStep(DocumentStep.SPEC).document());
-            case SPEC_PLAN -> shaOfDocument(held.planDocument(step));
-            case CHECKPOINT -> checkpointVersion(carrier);
-        };
+    public synchronized Answer decide(Channel from, String sprint, String showstopper, int choice) {
+        String refusal = hisCommandOnly("decide", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        Showstopper asked = held.showstoppers().stream().filter(raised -> raised.id().equals(showstopper)).findFirst().orElse(null);
+        if (asked == null) {
+            return new Answer(false, "no showstopper " + showstopper + " in sprint " + sprint);
+        }
+        if (!held.openShowstoppers().contains(asked)) {
+            return new Answer(false, "showstopper " + showstopper + " is not open");
+        }
+        int choices = asked.choices().size();
+        if (choice < 0 || choice >= choices) {
+            return new Answer(false, "no choice " + choice + ": the showstopper has " + choices + " choices (0 to " + (choices - 1) + ")");
+        }
+        Choice chosen = asked.choices().get(choice);
+        Instant now = clock.instant();
+        String orderId = "";
+        String published;
+        if (chosen.kind() == Choice.Kind.ORDER) {
+            Order given = Order.waiting(orders.nextOrderId(), Order.Kind.DECISION, held.orderSubjectOf(asked, choice), ReleaseOrder.How.VIEW, now);
+            orders.add(given);
+            orderId = given.id();
+            published = "order " + orderId + " given";
+        } else {
+            Answer overridden = override(from, sprint, asked.step(), chosen.means(), ReleaseOrder.How.VIEW);
+            if (!overridden.applied()) {
+                return overridden;
+            }
+            published = "showstopper " + showstopper + " of sprint " + sprint + " decided";
+        }
+        held.decide(showstopper, choice, now, orderId);
+        save();
+        recorded("decide", PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("showstopper", showstopper).put("choice", choice).put("order", orderId), from);
+        publish(published);
+        return new Answer(true, "");
     }
 }

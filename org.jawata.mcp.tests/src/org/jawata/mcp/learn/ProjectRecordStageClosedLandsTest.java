@@ -259,7 +259,7 @@ class ProjectRecordStageClosedLandsTest {
         assertTrue(record.signOff(Channel.HOST, "28p", DocumentStep.BRAINSTORM).applied());
 
         assertEquals(before + 1, commitsOnTheRemote());
-        assertTrue(subjectsOnTheRemote().get(0).contains("phase BRAINSTORM of sprint 28p signed off"), subjectsOnTheRemote().toString());
+        assertTrue(subjectsOnTheRemote().get(0).contains("documentStep BRAINSTORM of sprint 28p signed off"), subjectsOnTheRemote().toString());
         assertEquals("pushed", record.pushState());
         assertEquals(git(plans, "rev-parse", "HEAD"), git(bare, "rev-parse", "main"));
     }

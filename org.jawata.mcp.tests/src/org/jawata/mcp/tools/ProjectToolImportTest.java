@@ -62,7 +62,7 @@ class ProjectToolImportTest {
         stageNode(call, "1.1", "First");
         stageNode(call, "1.2", "Second").put("after", "1.1");
         call.withArray("audits").addObject().put("gate", "RAW_SPEC").put("file", file("a1.md", "VERDICT: SIGN-OFF")).put("round", 0);
-        call.withArray("signOffs").addObject().put("phase", "SPEC").put("file", file("spec-signoff.md", "signed"));
+        call.withArray("signOffs").addObject().put("documentStep", "SPEC").put("file", file("spec-signoff.md", "signed"));
         call.withArray("unread").add("odd.txt");
 
         ToolResponse answer = call(record, call);
@@ -148,7 +148,7 @@ class ProjectToolImportTest {
         ObjectNode badGate = foundCall("28k");
         badGate.withArray("audits").addObject().put("gate", "NOT_A_GATE").put("file", file("a1.md", "VERDICT: SIGN-OFF"));
         ObjectNode badPhase = foundCall("28m");
-        badPhase.withArray("signOffs").addObject().put("phase", "NOT_A_PHASE").put("file", file("s.md", "signed"));
+        badPhase.withArray("signOffs").addObject().put("documentStep", "NOT_A_PHASE").put("file", file("s.md", "signed"));
 
         for (ToolResponse answer : List.of(noName, call(record, badGate), call(record, badPhase))) {
             assertFalse(answer.isSuccess());

@@ -99,7 +99,7 @@ class MarkTheWholeTest {
     }
 
     @Test
-    @DisplayName("a box on a phase marks the stages of that phase and no other; the run stops at the step that is his, the approval of that phase's plan, and goes on once he approved it")
+    @DisplayName("a box on a phase marks the stages of that phase and no other; the run stops with the sentence of that phase plan's audit, 'is in its audit (round 1)', and goes on once he approved it")
     void aBoxOnAPhaseMarksItsStagesAndTheRunStopsAtHisStep() throws IOException {
         Sprint sprint = sprintOfTwoPhases();
 
@@ -111,7 +111,7 @@ class MarkTheWholeTest {
             () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
             () -> assertEquals(List.of("X1"), markedOf(sprint)),
             () -> assertEquals(theSprint().put("phase", "2f"), commandsNamed("mark").get(0).arguments()),
-            () -> assertEquals(Optional.of("28h X1 has no plan: the plan of phase 2f is not approved"), stops),
+            () -> assertEquals(Optional.of("the plan of phase 2f of 28h is in its audit (round 1)"), stops),
             () -> assertEquals(Optional.empty(), record.whyTheRunStops(new Run(Clock.systemUTC())), "after his approval the run goes on"));
     }
 
@@ -125,7 +125,7 @@ class MarkTheWholeTest {
     }
 
     @Test
-    @DisplayName("after a box on the whole sprint the run works the stages in order: past the finished stages of the first phase it stops at the first stage of the phase whose plan he has not approved, and goes on once he approved it (PM2's measure in one piece)")
+    @DisplayName("after a box on the whole sprint the run works the stages in order: past the finished stages of the first phase it stops at the first stage of the phase whose plan waits for its audit, with the sentence 'is in its audit (round 1)', and goes on once he approved it (PM2's measure in one piece)")
     void afterABoxOnTheSprintTheRunStopsAtTheFirstStepThatIsHis() throws IOException {
         Sprint sprint = sprintOfTwoPhases();
         record.command(Channel.HOST, "mark", theSprint());
@@ -140,7 +140,7 @@ class MarkTheWholeTest {
 
         assertAll(
             () -> assertEquals(Optional.empty(), atTheStart, "the run works the first stage, whose phase's plan is approved"),
-            () -> assertEquals(Optional.of("28h X1 has no plan: the plan of phase 2f is not approved"), pastTheFirstPhase,
+            () -> assertEquals(Optional.of("the plan of phase 2f of 28h is in its audit (round 1)"), pastTheFirstPhase,
                 "past the two finished stages the run stops at the step that is his"),
             () -> assertEquals(Optional.empty(), afterHisApproval, "after his approval the run goes on with that stage"));
     }

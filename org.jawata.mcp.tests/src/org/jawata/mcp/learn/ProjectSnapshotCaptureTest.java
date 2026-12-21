@@ -37,7 +37,13 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json"};
+
+    /** The phases, deliverables and not-placed headings of the found sprint 28k in import-found.json. */
+    private static final List<ProjectRecord.FoundPhase> FOUND_PHASES = List.of(new ProjectRecord.FoundPhase("2e", "plans/2e-plan.md"),
+        new ProjectRecord.FoundPhase("2f", "plans/2f-plan.md"));
+    private static final List<String> FOUND_DELIVERABLES = List.of("A. One", "B. Two");
+    private static final List<String> FOUND_UNPLACED = List.of("Traceability", "6. Phase 2 — x — container, children placed");
 
     private static final ObjectMapper JSON = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT)
         .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
@@ -66,6 +72,12 @@ class ProjectSnapshotCaptureTest {
         Run run = new Run();
         run.pause();
         texts.put("single-paused.json", fileText(started, folder, new ProjectSnapshot.RunBlock("chat-1", run.paused(), "single")));
+        ProjectRecord found = placed(folder, "import-found");
+        found.found("28k", ProjectRecord.Documents.none(),
+            List.of(new ProjectRecord.FoundStage("W1", "", "title W1", "found", "", false, "", List.of(), "2e"),
+                new ProjectRecord.FoundStage("W2", "", "title W2", "found", "", false, "", List.of(), "2f")),
+            List.of(), List.of(), List.of("odd.txt"), FOUND_PHASES, FOUND_DELIVERABLES, FOUND_UNPLACED);
+        texts.put("import-found.json", fileText(found, folder));
         return texts;
     }
 
@@ -187,11 +199,15 @@ class ProjectSnapshotCaptureTest {
                     fixVolatile(value, folder, planIds, commands);
                 } else if ("at".equals(name)) {
                     object.put(name, String.format("2026-12-11T09:%02d:00Z", ++commands[0]));
+                } else if ("changedAt".equals(name)) {
+                    // G6: the instant the sprint's total last changed is the record's own clock, so it is fixed like the instant of a command
+                    object.put(name, "2026-12-11T09:30:00Z");
                 } else if ("hash".equals(name)) {
                     object.put(name, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest(("fixture command " + commands[0]).getBytes(StandardCharsets.UTF_8))));
                 } else {
-                    String text = value.asText().replace(folder, "/home/me/fixture");
+                    String text = value.asText().replace(folder, "/home/me/fixture")
+                        .replaceAll("(added|taken away) on \\d{4}-\\d{2}-\\d{2}", "$1 on 2026-12-11");
                     object.put(name, java.util.regex.Pattern.compile("plan-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}").matcher(text)
                         .replaceAll(found -> planIds.computeIfAbsent(found.group(), id -> String.format("plan-fixture-%02d", planIds.size() + 1))));
                 }
@@ -244,11 +260,11 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
-    @DisplayName("empty.json: an empty record gives format 1 and no sprints")
+    @DisplayName("empty.json: an empty record gives format 2 and no sprints")
     void theEmptyRecordHasNoSprints() throws Exception {
         JsonNode snapshot = parsed(built(scratch), "empty.json");
 
-        assertEquals(1, snapshot.path("format").asInt());
+        assertEquals(2, snapshot.path("format").asInt());
         assertTrue(snapshot.path("sprints").isArray() && snapshot.path("sprints").isEmpty(), snapshot.toString());
     }
 
@@ -257,7 +273,7 @@ class ProjectSnapshotCaptureTest {
     void theBugfixesSprintHasFourteenStagesAndOneMarked() throws Exception {
         JsonNode snapshot = parsed(built(scratch), "stages-28h-bugfixes.json");
 
-        assertEquals(1, snapshot.path("format").asInt());
+        assertEquals(2, snapshot.path("format").asInt());
         JsonNode sprint = snapshot.path("sprints").get(0);
         assertEquals("28h-bugfixes", sprint.path("name").asText());
         assertEquals(List.of("1", "1a", "1b", "2a", "2a_2", "2b", "2b_0", "2b_1", "2b_2", "2c", "2d", "2e", "3", "4"), stageIds(sprint));
@@ -281,8 +297,8 @@ class ProjectSnapshotCaptureTest {
         JsonNode two = parsed(texts, "marked-two.json");
         JsonNode three = parsed(texts, "marked-three.json");
 
-        assertEquals(1, two.path("format").asInt());
-        assertEquals(1, three.path("format").asInt());
+        assertEquals(2, two.path("format").asInt());
+        assertEquals(2, three.path("format").asInt());
         assertEquals(2, markedStages(two).size(), markedStages(two).toString());
         assertEquals(3, markedStages(three).size(), markedStages(three).toString());
         assertTrue(markedStages(three).containsAll(markedStages(two)), markedStages(two) + " not inside " + markedStages(three));
@@ -294,7 +310,7 @@ class ProjectSnapshotCaptureTest {
     void theReleaseRowWaitsForHim() throws Exception {
         JsonNode snapshot = parsed(built(scratch), "release-waiting.json");
 
-        assertEquals(1, snapshot.path("format").asInt());
+        assertEquals(2, snapshot.path("format").asInt());
         JsonNode waiting = snapshot.path("waitingForYou");
         assertEquals(1, waiting.size(), snapshot.toString());
         assertEquals("ready", waiting.get(0).path("state").asText());
@@ -310,7 +326,7 @@ class ProjectSnapshotCaptureTest {
     void aPausedSingleRunShowsInTheRunBlock() throws Exception {
         JsonNode snapshot = parsed(built(scratch), "single-paused.json");
 
-        assertEquals(1, snapshot.path("format").asInt());
+        assertEquals(2, snapshot.path("format").asInt());
         JsonNode run = snapshot.path("run");
         assertEquals("chat-1", run.path("chat").asText(), run.toString());
         assertTrue(run.path("paused").isBoolean() && run.path("paused").asBoolean(), run.toString());
@@ -338,13 +354,13 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
-    @DisplayName("every file parses, holds format 1 and keeps the keys of each object in ascending order, with the volatile values fixed")
+    @DisplayName("every file parses, holds format 2 and keeps the keys of each object in ascending order, with the volatile values fixed")
     void theFilesAreKeySortedAndFixed() throws Exception {
         Map<String, String> texts = built(scratch);
 
         for (String file : FILES) {
             JsonNode snapshot = parsed(texts, file);
-            assertEquals(1, snapshot.path("format").asInt(), file);
+            assertEquals(2, snapshot.path("format").asInt(), file);
             assertNull(unsortedObject(snapshot), file + " has an object whose keys are not sorted");
             assertTrue(!texts.get(file).contains(scratch.toString()), file + " holds the temporary folder");
             assertTrue(!texts.get(file).matches("(?s).*plan-[0-9a-f]{8}-[0-9a-f]{4}-.*"), file + " holds a plan id of this run");
@@ -377,15 +393,43 @@ class ProjectSnapshotCaptureTest {
         // 28i 1.9 I8a: single-paused.json joins the five; until the chat repository holds it (the capture of I8b) it alone may be absent, and its
         // comparison is skipped, while the five stay compared and are skipped as a whole only when one of them is missing.
         for (String file : FILES) {
-            assumeTrue(Files.isRegularFile(folder.resolve(file)) || "single-paused.json".equals(file), "fixture not found at " + folder.resolve(file));
+            assumeTrue(Files.isRegularFile(folder.resolve(file)) || "single-paused.json".equals(file) || "import-found.json".equals(file), "fixture not found at " + folder.resolve(file));
         }
         for (String file : FILES) {
             if (!Files.isRegularFile(folder.resolve(file))) {
                 continue;
             }
             String held =Files.readString(folder.resolve(file), StandardCharsets.UTF_8);
-            assertEquals(1, JSON.readTree(held).path("format").asInt(), file + " does not hold format 1");
+            assertEquals(2, JSON.readTree(held).path("format").asInt(), file + " does not hold format 2");
             assertEquals(texts.get(file), held, file + " differs from what the record produces now");
         }
+    }
+
+    @Test
+    @DisplayName("import-found.json: the seventh fixture is built; the found sprint 28k holds its two phases with their plans, two stages, two deliverables and the two unplaced headings; no imported sprint")
+    void theFoundSprintFixtureHoldsItsPhasesAndHeadings() throws Exception {
+        Map<String, String> texts = built(scratch);
+
+        assertNotNull(texts.get("import-found.json"), "no scenario was built for import-found.json");
+        assertEquals(7, FILES.length);
+        assertEquals("import-found.json", FILES[6]);
+        JsonNode snapshot = parsed(texts, "import-found.json");
+        JsonNode row = snapshot.path("notInTheRecordYet").path("sprints").get(0);
+        assertEquals("28k", row.path("name").asText(), row.toString());
+        JsonNode phases = row.path("phases");
+        assertEquals(2, phases.size(), phases.toString());
+        assertEquals("2e", phases.get(0).path("name").asText());
+        assertEquals("plans/2e-plan.md", phases.get(0).path("plan").asText());
+        assertEquals("2f", phases.get(1).path("name").asText());
+        assertEquals("plans/2f-plan.md", phases.get(1).path("plan").asText());
+        assertEquals(2, row.path("stageCount").asInt(), row.toString());
+        assertEquals(2, row.path("deliverables").size(), row.path("deliverables").toString());
+        List<String> unplaced = new ArrayList<>();
+        row.path("unplaced").forEach(one -> unplaced.add(one.asText()));
+        assertEquals(List.of("Traceability", "6. Phase 2 — x — container, children placed"), unplaced);
+        List<String> keys = new ArrayList<>();
+        row.path("documents").fieldNames().forEachRemaining(keys::add);
+        assertEquals(List.of("brainstorm", "design", "plan", "raw", "spec"), keys.stream().sorted().toList());
+        assertEquals(0, snapshot.path("sprints").size(), snapshot.path("sprints").toString());
     }
 }

@@ -70,16 +70,40 @@ public final class GitRecordPublisher implements RecordPublisher {
                 return new PushState(NOT_PUBLISHED, committed.getError().getMessage(), "");
             }
             commit = GitTool.git(folder, "rev-parse", "HEAD");
-            ToolResponse pushed = push.push(folder, JSON.createObjectNode());
-            if (!pushed.isSuccess()) {
-                return new PushState(PUSH_REFUSED, pushed.getError().getMessage(), commit);
-            }
-            return new PushState(PUSHED, "", commit);
+            return pushTheCommit(folder, commit);
         } catch (IOException e) {
             return new PushState(commit.isEmpty() ? NOT_PUBLISHED : PUSH_REFUSED, e.getMessage(), commit);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new PushState(commit.isEmpty() ? NOT_PUBLISHED : PUSH_REFUSED, "interrupted", commit);
         }
+    }
+
+    /**
+     * Pushes the commits the record file's repository already holds, once more, and does nothing else: no commit, no other git action of the
+     * engine. The push is the one of {@link #publish}; a folder that is no git work tree publishes nothing.
+     */
+    @Override
+    public PushState pushAgain(Path recordFile) {
+        String commit = "";
+        try {
+            Path folder = recordFile.toRealPath().getParent();
+            commit = GitTool.git(folder, "rev-parse", "HEAD");
+            return pushTheCommit(folder, commit);
+        } catch (IOException e) {
+            return new PushState(commit.isEmpty() ? NOT_PUBLISHED : PUSH_REFUSED, e.getMessage(), commit);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new PushState(commit.isEmpty() ? NOT_PUBLISHED : PUSH_REFUSED, "interrupted", commit);
+        }
+    }
+
+    /** The one push of the publisher: pushes the folder's current branch and answers {@code pushed}, or the refusal with git's own reason and the commit. */
+    private PushState pushTheCommit(Path folder, String commit) throws IOException, InterruptedException {
+        ToolResponse pushed = push.push(folder, JSON.createObjectNode());
+        if (!pushed.isSuccess()) {
+            return new PushState(PUSH_REFUSED, pushed.getError().getMessage(), commit);
+        }
+        return new PushState(PUSHED, "", commit);
     }
 }

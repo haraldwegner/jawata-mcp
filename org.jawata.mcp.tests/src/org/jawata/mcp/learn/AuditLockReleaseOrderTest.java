@@ -79,7 +79,7 @@ class AuditLockReleaseOrderTest {
         assertAll(
             () -> assertFalse(answer.applied()),
             () -> assertEquals(refused("28p", "S1", "C1", "not audited"), answer.reason()),
-            () -> assertTrue(record.givenOrders().isEmpty(), "no order given"),
+            () -> assertTrue(record.releaseOrders().isEmpty(), "no order given"),
             () -> assertEquals(history, record.history().size(), "no history entry"),
             () -> assertEquals(Optional.empty(), record.releaseOrder()));
     }
@@ -167,7 +167,7 @@ class AuditLockReleaseOrderTest {
 
         assertAll(
             () -> assertTrue(answer.applied(), answer.reason()),
-            () -> assertEquals(1, record.givenOrders().size()),
+            () -> assertEquals(1, record.releaseOrders().size()),
             () -> assertEquals(history + 1, record.history().size()));
     }
 
@@ -243,7 +243,7 @@ class AuditLockReleaseOrderTest {
         assertAll(
             () -> assertFalse(answer.applied()),
             () -> assertEquals("a release order is already open", answer.reason()),
-            () -> assertEquals(1, record.givenOrders().size()));
+            () -> assertEquals(1, record.releaseOrders().size()));
     }
 
     @Test

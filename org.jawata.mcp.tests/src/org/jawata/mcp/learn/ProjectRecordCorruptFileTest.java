@@ -59,7 +59,7 @@ class ProjectRecordCorruptFileTest {
         assertAll(
             () -> assertTrue(record.sprints().isEmpty(), "no sprint: " + record.sprints().stream().map(ProjectRecord.Sprint::name).toList()),
             () -> assertTrue(record.history().isEmpty(), "no history"),
-            () -> assertTrue(record.givenOrders().isEmpty(), "no given order"),
+            () -> assertTrue(record.releaseOrders().isEmpty(), "no given order"),
             () -> assertTrue(record.ledger().plans.isEmpty(), "the ledger holds no plan"));
     }
 
@@ -73,7 +73,7 @@ class ProjectRecordCorruptFileTest {
 
         assertAll(
             () -> assertTrue(record.history().isEmpty(), "no history: " + record.history().size() + " entries"),
-            () -> assertTrue(record.givenOrders().isEmpty(), "no given order"),
+            () -> assertTrue(record.releaseOrders().isEmpty(), "no given order"),
             () -> assertTrue(record.sprints().isEmpty(), "no sprint"));
     }
 

@@ -172,8 +172,8 @@ public final class TurnBoundary {
             return java.util.Optional.empty();
         }
         return held.handOnTheNextOrder().map(order -> order.kind() == org.jawata.mcp.learn.Order.Kind.RELEASE
-            ? "[jawata] order " + order.id() + ", given by him with Release… in the Project Manager:\n" + order.words()
-            : "[jawata] order " + order.id() + ", given by him in the Project Manager:\n" + order.words() + "\n" + session.mode().orderLine(order.id()));
+            ? order.handOnText()
+            : order.handOnText() + "\n" + session.mode().orderLine(order.id()));
     }
 
     /** The step of the person that stands before the plan's next step, when one does. */

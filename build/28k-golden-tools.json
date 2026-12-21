@@ -922,19 +922,21 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override, give_order, withdraw_order, use_plans_folder are his commands: refused for agents, they change nothing.",
+     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override, give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide are his commands: refused for agents, they change nothing.",
      "enum": [
       "list",
       "add",
       "remove",
       "sprint_add",
       "stage_add",
+      "stage_place",
       "phase_add",
       "sprint_deliverables",
       "status",
       "sprint_found",
       "unowned_decisions",
       "order_done",
+      "showstopper",
       "mark",
       "unmark",
       "release_yes",
@@ -951,7 +953,10 @@
       "override",
       "give_order",
       "withdraw_order",
-      "use_plans_folder"
+      "use_plans_folder",
+      "start_sprint",
+      "retry_push",
+      "decide"
      ],
      "type": "string"
     },
@@ -993,8 +998,46 @@
      },
      "type": "array"
     },
+    "checkpoint": {
+     "description": "showstopper: the checkpoint's name for gate CHECKPOINT; or give stage.",
+     "type": "string"
+    },
+    "choices": {
+     "description": "showstopper: what he may choose; two at least, counted after the engine's own Analyse choice.",
+     "items": {
+      "properties": {
+       "kind": {
+        "description": "ORDER is handed to main; OVERRIDE is his override of the step.",
+        "enum": [
+         "ORDER",
+         "OVERRIDE"
+        ],
+        "type": "string"
+       },
+       "label": {
+        "description": "what the choice is called.",
+        "type": "string"
+       },
+       "means": {
+        "description": "what choosing it does.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "label",
+       "means",
+       "kind"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "deliverable": {
+     "description": "stage_add: the deliverable of the sprint the stage serves (optional); one of the sprint's deliverables, held with sprint_deliverables. stage_place: the deliverable to put the stage into (optional); \"\" takes the stage out of its deliverable.",
+     "type": "string"
+    },
     "deliverables": {
-     "description": "sprint_deliverables: what the sprint delivers, each in the spec's words.",
+     "description": "sprint_deliverables and sprint_found: what the sprint delivers, each in the spec's words. For sprint_found, when absent and documents.spec names a file that can be read, they are read from its Deliverables section.",
      "items": {
       "type": "string"
      },
@@ -1026,6 +1069,19 @@
      },
      "type": "object"
     },
+    "fix": {
+     "description": "stage_add: true enters the stage as a fix (optional); a stage serves a deliverable or is a fix, not both. stage_place: true makes the stage a fix, false takes it out of the fixes (optional).",
+     "type": "boolean"
+    },
+    "gate": {
+     "description": "showstopper: the gate whose audits went round: RAW_SPEC (the spec), SPEC_PLAN (the plan, or a phase's plan with phase) or CHECKPOINT (with checkpoint or stage).",
+     "enum": [
+      "RAW_SPEC",
+      "SPEC_PLAN",
+      "CHECKPOINT"
+     ],
+     "type": "string"
+    },
     "id": {
      "description": "stage_add: the stage's id; an id is used once.",
      "type": "string"
@@ -1033,6 +1089,10 @@
     "name": {
      "description": "sprint_add and sprint_found: the sprint's name. phase_add: the phase's name, used once in its sprint.",
      "type": "string"
+    },
+    "noErrorFound": {
+     "description": "showstopper: true when the rounds found no error; the engine then puts its own choice Analyse first.",
+     "type": "boolean"
     },
     "order": {
      "description": "order_done: the id of the order for work that is done, for example o3.",
@@ -1043,8 +1103,28 @@
      "type": "string"
     },
     "phase": {
-     "description": "stage_add: the name of the phase of the sprint the stage is in (optional); a phase is a slice of several stages.",
+     "description": "stage_add: the name of the phase of the sprint the stage is in (optional); a phase is a slice of several stages. stage_place: the phase to put the stage into (optional); \"\" takes the stage out of its phase. showstopper: with gate SPEC_PLAN, the phase whose own plan is meant (optional); without it the sprint's plan.",
      "type": "string"
+    },
+    "phases": {
+     "description": "sprint_found: his phases of the sprint, each with the plan document that holds its stages. When absent and documents.plan names a file that can be read, they are read from that old plan.",
+     "items": {
+      "properties": {
+       "name": {
+        "description": "the phase's name, such as 2e; used once in the sprint.",
+        "type": "string"
+       },
+       "plan": {
+        "description": "path of the plan document that holds the phase's stages (optional).",
+        "type": "string"
+       }
+      },
+      "required": [
+       "name"
+      ],
+      "type": "object"
+     },
+     "type": "array"
     },
     "plan": {
      "description": "unowned_decisions: path of the plan, where no sprint is named or its record holds none.",
@@ -1085,16 +1165,16 @@
      },
      "type": "array"
     },
+    "requirement": {
+     "description": "showstopper: what must be decided, in words.",
+     "type": "string"
+    },
     "signOffs": {
      "description": "sprint_found: the sign-off files found; held until his sign_import.",
      "items": {
       "properties": {
-       "file": {
-        "description": "path of the sign-off file.",
-        "type": "string"
-       },
-       "phase": {
-        "description": "the phase the file signs off.",
+       "documentStep": {
+        "description": "the document step the file signs off.",
         "enum": [
          "BRAINSTORM",
          "SPEC",
@@ -1104,10 +1184,14 @@
          "PLAN"
         ],
         "type": "string"
+       },
+       "file": {
+        "description": "path of the sign-off file.",
+        "type": "string"
        }
       },
       "required": [
-       "phase",
+       "documentStep",
        "file"
       ],
       "type": "object"
@@ -1119,7 +1203,11 @@
      "type": "string"
     },
     "sprint": {
-     "description": "stage_add: the sprint the stage enters. unowned_decisions: the sprint whose spec and plan are read.",
+     "description": "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on.",
+     "type": "string"
+    },
+    "stage": {
+     "description": "stage_place: the id of the stage, held by the sprint, that is placed: put into a phase or a deliverable, made a fix, or taken out. showstopper: with gate CHECKPOINT, the stage whose checkpoint is meant, in place of checkpoint.",
      "type": "string"
     },
     "stages": {
@@ -1140,6 +1228,10 @@
        },
        "origin": {
         "description": "his quoted words, finding ids, or 'from the plan'.",
+        "type": "string"
+       },
+       "phase": {
+        "description": "the name of one of the sprint's phases (see phases) the stage is in (optional).",
         "type": "string"
        },
        "releaseAdvice": {
@@ -1184,12 +1276,23 @@
      "description": "stage_add: the stage's title.",
      "type": "string"
     },
+    "unplaced": {
+     "description": "sprint_found: the headings of the old plan that fit nowhere, by name, for him to settle. When phases is absent and documents.plan can be read, they are read from it.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
     "unread": {
      "description": "sprint_found: names of files in the sprint's folder that could not be read.",
      "items": {
       "type": "string"
      },
      "type": "array"
+    },
+    "watch": {
+     "description": "showstopper: the path of a readable file that shows what the rounds changed.",
+     "type": "string"
     }
    },
    "required": [

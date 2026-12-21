@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.Audit.Gate;
 import org.jawata.mcp.learn.Audit.Verdict;
 import org.jawata.mcp.learn.AuditDisplay.State;
@@ -315,8 +316,8 @@ class ProjectSnapshotAuditRowsTest {
     private static JsonNode documentStepRow(JsonNode snapshot, String sprint, DocumentStep phase) {
         for (JsonNode shown : snapshot.path("sprints")) {
             if (shown.path("name").asText().equals(sprint)) {
-                for (JsonNode row : shown.path("phases")) {
-                    if (row.path("phase").asText().equals(phase.name())) {
+                for (JsonNode row : shown.path("documentSteps")) {
+                    if (row.path("documentStep").asText().equals(phase.name())) {
                         return row;
                     }
                 }
@@ -450,6 +451,32 @@ class ProjectSnapshotAuditRowsTest {
             () -> assertEquals("missing", stageRow(snapshot, "28p", "S1").path("audit").path("state").asText()),
             () -> assertFalse(stageRow(snapshot, "28p", "S2").has("audit")),
             () -> assertFalse(stageRow(snapshot, "28p", "S1").has("lock"), "a stage carries no lock"));
+    }
+
+    @Test
+    @DisplayName("R5: the stage row's noPlan is the sprint's own whyNoPlan sentence for a stage no approved plan holds, for a phase's unapproved plan, and null when an approved plan holds the stage")
+    void theStageRowReadsTheSprintsOwnNoPlanSentence() throws IOException {
+        Sprint sprint = sprint();
+        Path phasePlan = folder.resolve("plan-2e.md");
+        Files.writeString(phasePlan, "the plan of phase 2e");
+        sprint.addPhase("2e", phasePlan.toString());
+        sprint.addStage("P1", "", "in a phase", "from the plan", "", false, "", List.of(), "2e");
+        Sprint held = record.addSprint("28r", Files.createDirectories(folder.resolve("plans")), null);
+        Files.writeString(Path.of(held.documents().plan()), "the plan of 28r");
+        AuditFixtures.signOffSpecPlan(held);
+        held.addStage("H1", "", "held", "from the plan", "", false, "");
+        assertTrue(record.approvePlan(Channel.HOST, "28r", "").applied(), "the plan of 28r is approved");
+        JsonNode snapshot = ProjectSnapshot.of(record);
+
+        String sentence = sprint.whyNoPlan(sprint.stage("S1").orElseThrow()).orElseThrow();
+        String phaseSentence = sprint.whyNoPlan(sprint.stage("P1").orElseThrow()).orElseThrow();
+        assertAll(
+            () -> assertEquals(sentence, stageRow(snapshot, "28p", "S1").path("noPlan").asText()),
+            () -> assertTrue(sentence.startsWith("28p S1"), sentence),
+            () -> assertEquals(phaseSentence, stageRow(snapshot, "28p", "P1").path("noPlan").asText()),
+            () -> assertTrue(phaseSentence.contains("the plan of phase 2e of 28p is in its audit (round 1)"), phaseSentence),
+            () -> assertTrue(held.whyNoPlan(held.stage("H1").orElseThrow()).isEmpty(), "an approved plan holds H1"),
+            () -> assertTrue(stageRow(snapshot, "28r", "H1").path("noPlan").isNull(), "noPlan is JSON null: " + stageRow(snapshot, "28r", "H1")));
     }
 
     @Test

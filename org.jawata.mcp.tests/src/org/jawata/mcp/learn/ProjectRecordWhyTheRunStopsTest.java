@@ -173,6 +173,7 @@ class ProjectRecordWhyTheRunStopsTest {
         sprint.mark(Channel.HOST, "T");
         sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.NOT_STARTED);
         sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffRawSpec(sprint);
 
         assertEquals(Optional.of("the spec of 28j waits for your sign-off"), record.whyTheRunStops(new Run(clock)));
     }
@@ -189,6 +190,7 @@ class ProjectRecordWhyTheRunStopsTest {
         sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
         AuditFixtures.signOffRawSpec(sprint);
         record.signOff(Channel.HOST, "28j", DocumentStep.SPEC);
+        AuditFixtures.signOffSpecPlan(sprint);
 
         assertEquals(Optional.of("the plan of 28j waits for your approval"), record.whyTheRunStops(new Run(clock)));
     }
@@ -232,6 +234,7 @@ class ProjectRecordWhyTheRunStopsTest {
         sprint.addStage("T", "", "T", "from the plan", "", false, "");
         sprint.mark(Channel.HOST, "T");
         Files.writeString(Path.of(sprint.documents().spec()), "# Sprint 28j - spec\nwhat the sprint builds\n");
+        AuditFixtures.signOffRawSpec(sprint);
         Optional<String> before = record.whyTheRunStops(new Run(clock));
 
         AuditFixtures.signOffRawSpec(sprint);

@@ -81,8 +81,7 @@ class AuditOverrideTest {
     }
 
     private static String specSentence(String name) {
-        return "the spec of " + name + " cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit=" + name
-            + "/spec, or Override… in the view, or /override " + name + " spec";
+        return "the spec of " + name + " cannot be signed: its raw → spec audit is not audited; /override " + name + " spec";
     }
 
     private static String reasonOfCommand(JsonNode answer) {
@@ -95,6 +94,11 @@ class AuditOverrideTest {
 
     private boolean historyHas(String command) {
         return record.history().stream().anyMatch(entry -> entry.name().equals(command));
+    }
+
+    /** The history without the rows the engine itself notes at a save (steps_changed, channel engine): what the commands wrote. */
+    private List<ProjectRecord.CommandEntry> commandRows() {
+        return record.history().stream().filter(entry -> !entry.name().equals("steps_changed")).toList();
     }
 
     private Answer overrideSpec(String sprint) {
@@ -270,7 +274,7 @@ class AuditOverrideTest {
         Sprint blank = sprintNamed("blank");
         Sprint closed = sprintNamed("closed");
         closed.restoreStanding(Sprint.Standing.CLOSED, closed.documents(), closed.cutFrom());
-        assertTrue(record.found("found", ProjectRecord.Documents.none(), List.of(), List.of(), List.of(), List.of()).applied());
+        assertTrue(record.found("found", ProjectRecord.Documents.none(), List.of(), List.of(), List.of(), List.of(), null, null, null).applied());
         Sprint nameless = sprintNamed("nameless");
         int historyBefore = record.history().size();
 
@@ -332,8 +336,8 @@ class AuditOverrideTest {
         Sprint sprint = sprintNamed("s");
         overrideSpec("s");
         record.override(Channel.HOST, "s", AuditStep.checkpoint("C2"), "for the checkpoint", TYPED);
-        ProjectRecord.CommandEntry specEntry = record.history().get(0);
-        ProjectRecord.CommandEntry checkpointEntry = record.history().get(1);
+        ProjectRecord.CommandEntry specEntry = commandRows().get(0);
+        ProjectRecord.CommandEntry checkpointEntry = commandRows().get(1);
 
         for (int more = 0; more < 201; more++) {
             assertTrue(record.run(Channel.HOST).applied());
@@ -377,8 +381,8 @@ class AuditOverrideTest {
         JsonNode specRow = null;
         for (JsonNode sprintRow : snapshot.path("sprints")) {
             if (sprintRow.path("name").asText().equals("s")) {
-                for (JsonNode row : sprintRow.path("phases")) {
-                    if (row.path("phase").asText().equals("SPEC")) {
+                for (JsonNode row : sprintRow.path("documentSteps")) {
+                    if (row.path("documentStep").asText().equals("SPEC")) {
                         specRow = row;
                     }
                 }
@@ -403,7 +407,7 @@ class AuditOverrideTest {
     @DisplayName("P105 T12: HIS_COMMANDS holds override as its fourteenth entry; since 28i R1.1 E5b the two commands of the orders follow it, and since E7 use_plans_folder, 17 in all")
     void overrideIsHisFourteenthCommand() {
         assertAll(
-            () -> assertEquals(17, ProjectRecord.HIS_COMMANDS.size()),
+            () -> assertEquals(20, ProjectRecord.HIS_COMMANDS.size()),
             () -> assertEquals("override", ProjectRecord.HIS_COMMANDS.get(13)),
             () -> assertEquals(List.of("give_order", "withdraw_order", "use_plans_folder"), ProjectRecord.HIS_COMMANDS.subList(14, 17)));
     }

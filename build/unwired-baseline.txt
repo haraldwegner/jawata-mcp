@@ -199,3 +199,14 @@ org.jawata.mcp.learn.ProjectRecord#resumable(Run)
 # state ENDED are kept for an end that is not his to wait out and is not built yet, his own withdrawal of an order; the tests of an ended
 # order build one with it.
 org.jawata.mcp.learn.ProjectRecord#endReleaseOrder(String)
+# 28i R1.1 B2-2 C-B2-2, 2026-12-20, pm's decision on the chief engineer's reading (28i-evidence-b2/R1.1-b2-2-engine-evidence.md, `## Hollow member fix, result`): these ten members came with base 3efe1d58 (their four files are byte-identical between 3efe1d58 and c50ef915) and their production callers are the Eclipse plug-in's, in the jawata-eclipse repository, which this gate's call graph does not cross: SettingKeys#all, #labelOf and #isOnOff and SettingKey#meaningFor are called from JawataPreferencePage and MemoryPreferencePage, SeatSettings.Change#switched, #brain, #reset, #place and #defaultPlace from SeatChanges, MachineAgents#setting from EclipseEngine.
+org.jawata.mcp.engine.MachineAgents#setting(String)
+org.jawata.mcp.engine.SeatSettings.Change#brain(String,String)
+org.jawata.mcp.engine.SeatSettings.Change#defaultPlace()
+org.jawata.mcp.engine.SeatSettings.Change#place(String,String,String)
+org.jawata.mcp.engine.SeatSettings.Change#reset()
+org.jawata.mcp.engine.SeatSettings.Change#switched(boolean)
+org.jawata.mcp.engine.SettingKey#meaningFor(boolean)
+org.jawata.mcp.engine.SettingKeys#all()
+org.jawata.mcp.engine.SettingKeys#isOnOff(SettingKey)
+org.jawata.mcp.engine.SettingKeys#labelOf(SettingKey)
