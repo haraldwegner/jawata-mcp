@@ -26,6 +26,45 @@ public record AuditOrder(String sprint, Audit.Gate gate, String checkpoint, Stri
     }
 
     /**
+     * The audit a spec-auditor hire stands for, read from the hire's {@code audit} argument (28i R1.1 P7): the one place the object is read, for
+     * the refusal of a malformed one before the hire starts and for the write into the project record when it ends; the inverse of
+     * {@link ProjectRecord.AuditStep#asArgument}.
+     *
+     * @param audit the value of the {@code audit} argument, which is not null
+     * @return the order, whose checkpoint is the empty string for the gates RAW_SPEC and SPEC_PLAN
+     * @throws IllegalArgumentException when the value is no object, its sprint is blank, its gate is not the exact name of a gate, or its gate is
+     *     CHECKPOINT and its checkpoint is blank; the message is the sentence that names what is wrong
+     */
+    public static AuditOrder from(com.fasterxml.jackson.databind.JsonNode audit) {
+        if (!audit.isObject()) {
+            throw new IllegalArgumentException("audit is not an object: give {sprint, gate, checkpoint}, for example {\"sprint\":\"28k\",\"gate\":\"RAW_SPEC\"}");
+        }
+        String sprint = audit.path("sprint").asText("");
+        if (sprint.isBlank()) {
+            throw new IllegalArgumentException("audit has no sprint: name the sprint the audit is of");
+        }
+        String gateName = audit.path("gate").asText("");
+        Audit.Gate gate;
+        try {
+            gate = Audit.Gate.valueOf(gateName);
+        } catch (IllegalArgumentException unknown) {
+            throw new IllegalArgumentException("audit gate '" + gateName + "' is not a gate: it is one of " + java.util.Arrays.toString(Audit.Gate.values()));
+        }
+        boolean atCheckpoint = gate == Audit.Gate.CHECKPOINT;
+        String checkpoint = audit.path("checkpoint").asText("");
+        if (atCheckpoint && checkpoint.isBlank()) {
+            throw new IllegalArgumentException("audit gate CHECKPOINT needs its checkpoint: name it, for example {\"checkpoint\":\"C1\"}");
+        }
+        String phase = audit.path("phase").asText("");
+        if (!phase.isBlank() && gate != Audit.Gate.SPEC_PLAN) {
+            throw new IllegalArgumentException(ProjectRecord.AuditStep.phaseWithOtherGateRefusal("audit", phase, gate));
+        }
+        // the subject of a plan audit of one phase is built by the record's own key, never taken from the checkpoint argument
+        String subject = atCheckpoint ? checkpoint : ProjectRecord.AuditStep.plan(phase).checkpoint();
+        return new AuditOrder(sprint, gate, phase.isBlank() && !atCheckpoint ? "" : subject);
+    }
+
+    /**
      * What the record answered to a request for a composed order.
      *
      * @param order   the composed order, or null when the record refused

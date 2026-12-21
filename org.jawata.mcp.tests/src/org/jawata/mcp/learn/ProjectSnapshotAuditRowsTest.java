@@ -359,7 +359,28 @@ class ProjectSnapshotAuditRowsTest {
             () -> assertEquals(sprint.lockOn(AuditStep.spec(), versionOf(sprint, DocumentStep.SPEC)).orElseThrow(), spec.path("lock").asText()),
             () -> assertEquals("missing", plan.path("audit").path("state").asText()),
             () -> assertTrue(plan.path("lock").isTextual(), "plan lock is a string"),
-            () -> assertEquals(sprint.lockOn(AuditStep.plan(), versionOf(sprint, DocumentStep.PLAN)).orElseThrow(), plan.path("lock").asText()));
+            () -> assertEquals(sprint.lockOn(AuditStep.plan(), versionOf(sprint, DocumentStep.PLAN)).orElseThrow(), plan.path("lock").asText()),
+            () -> assertEquals(AuditStep.spec().asArgument("28p"), spec.path("lockHire"), "spec lockHire is the hire call"),
+            () -> assertTrue(spec.path("lockHire").isObject()),
+            () -> assertEquals(AuditStep.plan().asArgument("28p"), plan.path("lockHire"), "plan lockHire is the hire call"),
+            () -> assertTrue(plan.path("lockHire").isObject()));
+    }
+
+    @Test
+    @DisplayName("F2: the row's lockHire is JSON null exactly when its lock is null, and the key is always written")
+    void lockHireIsNullExactlyWhenLockIsNull() throws IOException {
+        Sprint sprint = sprint();
+        record(sprint, Gate.SPEC_PLAN, "", versionOf(sprint, DocumentStep.PLAN), Kind.HIRED_SIGN_OFF);
+        JsonNode snapshot = ProjectSnapshot.of(record);
+        JsonNode spec = documentStepRow(snapshot, "28p", DocumentStep.SPEC);
+        JsonNode plan = documentStepRow(snapshot, "28p", DocumentStep.PLAN);
+
+        assertAll(
+            () -> assertTrue(plan.has("lock") && plan.has("lockHire"), "both keys are written"),
+            () -> assertTrue(plan.path("lock").isNull(), "a signed audit leaves the plan with no lock"),
+            () -> assertTrue(plan.path("lockHire").isNull(), "and no hire call"),
+            () -> assertTrue(spec.path("lock").isTextual()),
+            () -> assertTrue(spec.path("lockHire").isObject()));
     }
 
     @Test

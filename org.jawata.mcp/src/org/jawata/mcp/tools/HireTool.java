@@ -346,46 +346,6 @@ public class HireTool extends NeutralTool {
     }
 
     /**
-     * The audit a spec-auditor hire stands for, read from the hire's {@code audit} argument (28i R1.1 P7): the one place the object is read, for
-     * the refusal of a malformed one before the hire starts and for the write into the project record when it ends.
-     *
-     * @param audit the value of the {@code audit} argument, which is not null
-     * @return the order, whose checkpoint is the empty string for the gates RAW_SPEC and SPEC_PLAN
-     * @throws IllegalArgumentException when the value is no object, its sprint is blank, its gate is not the exact name of a gate, or its gate is
-     *     CHECKPOINT and its checkpoint is blank; the message is the sentence that names what is wrong
-     */
-    private static org.jawata.mcp.learn.AuditOrder auditOrderOf(JsonNode audit) {
-        if (!audit.isObject()) {
-            throw new IllegalArgumentException("audit is not an object: give {sprint, gate, checkpoint}, for example {\"sprint\":\"28k\",\"gate\":\"RAW_SPEC\"}");
-        }
-        String sprint = audit.path("sprint").asText("");
-        if (sprint.isBlank()) {
-            throw new IllegalArgumentException("audit has no sprint: name the sprint the audit is of");
-        }
-        String gateName = audit.path("gate").asText("");
-        org.jawata.mcp.learn.Audit.Gate gate;
-        try {
-            gate = org.jawata.mcp.learn.Audit.Gate.valueOf(gateName);
-        } catch (IllegalArgumentException unknown) {
-            throw new IllegalArgumentException("audit gate '" + gateName + "' is not a gate: it is one of "
-                + java.util.Arrays.toString(org.jawata.mcp.learn.Audit.Gate.values()));
-        }
-        boolean atCheckpoint = gate == org.jawata.mcp.learn.Audit.Gate.CHECKPOINT;
-        String checkpoint = audit.path("checkpoint").asText("");
-        if (atCheckpoint && checkpoint.isBlank()) {
-            throw new IllegalArgumentException("audit gate CHECKPOINT needs its checkpoint: name it, for example {\"checkpoint\":\"C1\"}");
-        }
-        String phase = audit.path("phase").asText("");
-        if (!phase.isBlank() && gate != org.jawata.mcp.learn.Audit.Gate.SPEC_PLAN) {
-            throw new IllegalArgumentException(
-                org.jawata.mcp.learn.ProjectRecord.AuditStep.phaseWithOtherGateRefusal("audit", phase, gate));
-        }
-        // the subject of a plan audit of one phase is built by the record's own key, never taken from the checkpoint argument
-        String subject = atCheckpoint ? checkpoint : org.jawata.mcp.learn.ProjectRecord.AuditStep.plan(phase).checkpoint();
-        return new org.jawata.mcp.learn.AuditOrder(sprint, gate, phase.isBlank() && !atCheckpoint ? "" : subject);
-    }
-
-    /**
      * A hire does not need a loaded project, and its GATES answer for themselves: refusing the whole hire with
      * {@code PROJECT_NOT_LOADED} would tell a reader nothing about the brain, the brief or the gates. The brain runs, each gate
      * reports whether it could answer, and a gate that needed a project says so in its own row. That is the difference between one
@@ -954,7 +914,7 @@ public class HireTool extends NeutralTool {
         if (auditGiven != null && !auditGiven.isNull()) {
             org.jawata.mcp.learn.AuditOrder asked;
             try {
-                asked = auditOrderOf(auditGiven);
+                asked = org.jawata.mcp.learn.AuditOrder.from(auditGiven);
             } catch (IllegalArgumentException malformed) {
                 return ToolResponse.invalidParameter("audit", malformed.getMessage());
             }

@@ -292,8 +292,8 @@ class PublishReleaseOrderTest {
     }
 
     @Test
-    @DisplayName("R-A7: an AI-author unpushed commit refused AGENT_ATTRIBUTION ends the release order and pushes nothing")
-    void anAttributionRefusalEndsTheOrderAndPushesNothing() throws Exception {
+    @DisplayName("an AGENT_ATTRIBUTION refusal leaves the release order OPEN and pushes nothing")
+    void anAttributionRefusalLeavesTheOrderOpenAndPushesNothing() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
         String upstreamBefore = run(upstream, "rev-parse", "main");
         Files.writeString(repo.resolve("c.txt"), "three\n");
@@ -306,8 +306,23 @@ class PublishReleaseOrderTest {
         assertFalse(answer.isSuccess(), "a release was made over an AI-author commit");
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
         assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
-        assertEquals(ReleaseOrder.State.ENDED, record.releaseOrder().orElseThrow().state());
+        assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
         assertEquals(upstreamBefore, run(upstream, "rev-parse", "main"), "the upstream branch moved");
+        assertTheRefusalIsInTheHistory("AGENT_ATTRIBUTION");
+        assertTheReleaseManagerIsStillAccepted();
+    }
+
+    /** The history holds exactly one entry {@code release refused}, and its arguments hold the code of the refusal. */
+    private void assertTheRefusalIsInTheHistory(String code) {
+        java.util.List<org.jawata.mcp.learn.ProjectRecord.CommandEntry> refused = record.history().stream()
+            .filter(entry -> entry.name().equals("release refused")).toList();
+        assertEquals(1, refused.size(), "one history entry 'release refused'");
+        assertEquals(code, refused.get(0).arguments().path("code").asText());
+    }
+
+    /** A new hire of the release manager is still accepted under the order: nothing says no open order serves its stage. */
+    private void assertTheReleaseManagerIsStillAccepted() {
+        assertEquals(java.util.Optional.empty(), record.noOpenOrderFor(record.releaseOrder().orElseThrow().releaseStage()));
     }
 
     @Test
@@ -324,6 +339,7 @@ class PublishReleaseOrderTest {
         assertEquals("TAG_EXISTS", answer.getError().getCode());
         assertEquals(upstreamBefore, run(upstream, "rev-parse", "main"), "the upstream branch moved");
         assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
+        assertTheRefusalIsInTheHistory("TAG_EXISTS");
     }
 
     /** A release call with the given release notes, publish off. */
@@ -334,8 +350,8 @@ class PublishReleaseOrderTest {
     }
 
     @Test
-    @DisplayName("R-A7: a release whose notes hold an AI credit line is refused AGENT_ATTRIBUTION and ends the release order")
-    void aCreditLineInTheNotesEndsTheOrder() throws Exception {
+    @DisplayName("an AGENT_ATTRIBUTION refusal of notes with an AI credit line leaves the release order OPEN and pushes nothing")
+    void aCreditLineInTheNotesLeavesTheOrderOpen() throws Exception {
         theChatHoldsAnOpenOrderForStage("");
         assertTrue(record.gateWentGreen(repo.toAbsolutePath().normalize().toString(), run(repo, "rev-parse", "HEAD")), "CONTROL: the green gate was not taken by the order");
         String upstreamBefore = run(upstream, "rev-parse", "main");
@@ -346,7 +362,9 @@ class PublishReleaseOrderTest {
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
         assertFalse(upstreamHasTag("v1.0.1"), "the tag reached the upstream");
         assertEquals(upstreamBefore, run(upstream, "rev-parse", "main"), "the upstream branch moved");
-        assertEquals(ReleaseOrder.State.ENDED, record.releaseOrder().orElseThrow().state());
+        assertEquals(ReleaseOrder.State.OPEN, record.releaseOrder().orElseThrow().state());
+        assertTheRefusalIsInTheHistory("AGENT_ATTRIBUTION");
+        assertTheReleaseManagerIsStillAccepted();
     }
 
     @Test

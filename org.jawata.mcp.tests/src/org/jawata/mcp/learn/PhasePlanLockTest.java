@@ -90,11 +90,12 @@ class PhasePlanLockTest {
         Sprint sprint = sprintWithAPhase(record);
 
         Answer answer = record.approvePlan(Channel.HOST, "28h", "2e");
+        ProjectRecord.Lock phaseLock = sprint.lockOf(AuditStep.plan("2e"), "").orElseThrow();
 
         assertAll(
             () -> assertFalse(answer.applied()),
-            () -> assertEquals("the plan of phase 2e of 28h cannot be approved: its spec → plan audit is not audited; hire the spec-auditor with audit="
-                + "{\"sprint\":\"28h\",\"gate\":\"SPEC_PLAN\",\"phase\":\"2e\"}, or /override 28h plan 2e", answer.reason()),
+            () -> assertEquals(new ProjectRecord.Lock("28h", AuditStep.plan("2e"), "not audited", ""), phaseLock),
+            () -> assertEquals(phaseLock.sentence(), answer.reason()),
             () -> assertNull(sprint.phaseNamed("2e").orElseThrow().approved()),
             () -> assertEquals(0, approvals(record), "no approval of a phase's plan in the history"),
             () -> assertFalse(sprint.whyNoPlan(sprint.stage("W1").orElseThrow()).isEmpty()),
@@ -157,10 +158,12 @@ class PhasePlanLockTest {
         auditOfThePhasesPlan(sprint, Verdict.SIGN_OFF, AuditFixtures.shaOf(sprint.documents().plan()), HIRED);
 
         Answer answer = record.approvePlan(Channel.HOST, "28i", "");
+        ProjectRecord.Lock lock = sprint.lockOf(AuditStep.plan(), AuditFixtures.shaOf(sprint.documents().plan())).orElseThrow();
 
         assertAll(
             () -> assertFalse(answer.applied()),
-            () -> assertTrue(answer.reason().startsWith("the plan of 28i cannot be approved: its spec → plan audit is not audited"), answer.reason()));
+            () -> assertEquals(new ProjectRecord.Lock("28i", AuditStep.plan(), "not audited", ""), lock),
+            () -> assertEquals(lock.sentence(), answer.reason()));
     }
 
     @Test

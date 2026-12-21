@@ -49,9 +49,11 @@ class ProjectRecordApprovePlanDocumentTest {
         return "the plan of " + sprint + " has no readable document to approve";
     }
 
-    private static String lockSentence(String sprint) {
-        return "the plan of " + sprint + " cannot be approved: its spec → plan audit is not audited; hire the spec-auditor with audit="
-            + "{\"sprint\":\"" + sprint + "\",\"gate\":\"SPEC_PLAN\"}, or /override " + sprint + " plan";
+    /** The Lock of the sprint's plan with no audit: what the record's own lock says; its sentence is rendered by the Lock alone. */
+    private static ProjectRecord.Lock planLockOf(Sprint sprint) {
+        ProjectRecord.Lock lock = sprint.lockOf(ProjectRecord.AuditStep.plan(), "").orElseThrow();
+        assertEquals(new ProjectRecord.Lock(sprint.name(), ProjectRecord.AuditStep.plan(), "not audited", ""), lock);
+        return lock;
     }
 
     /** A sprint of that name whose plan document is the given path text. */
@@ -117,7 +119,7 @@ class ProjectRecordApprovePlanDocumentTest {
         Answer answer = record.approvePlan(Channel.HOST, "s", "");
 
         assertAll(
-            () -> assertNotEquals(lockSentence("s"), answer.reason(), "not the lock's sentence"),
+            () -> assertNotEquals(planLockOf(sprint).sentence(), answer.reason(), "not the lock's sentence"),
             () -> assertRefusedAsNoDocument(record, sprint, answer));
     }
 

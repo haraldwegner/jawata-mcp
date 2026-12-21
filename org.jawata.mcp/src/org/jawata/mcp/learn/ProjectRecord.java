@@ -232,6 +232,48 @@ public final class ProjectRecord {
             boolean ofAPhase = gate == Audit.Gate.SPEC_PLAN && checkpoint != null && checkpoint.startsWith(OF_A_PHASE);
             return ofAPhase ? Optional.of(checkpoint.substring(OF_A_PHASE.length())) : Optional.empty();
         }
+
+        /**
+         * The {@code audit} argument of a hire that stands for this step, the inverse of {@link AuditOrder#from}: the sprint and the gate, then the
+         * checkpoint of a checkpoint step and the phase of a phase's plan, nothing else.
+         */
+        public ObjectNode asArgument(String sprint) {
+            ObjectNode argument = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("gate", gate.name());
+            if (gate == Audit.Gate.CHECKPOINT) {
+                argument.put("checkpoint", checkpoint);
+            }
+            phase().ifPresent(of -> argument.put("phase", of));
+            return argument;
+        }
+    }
+
+    /**
+     * What locks a step: the sprint, the step, the state of its audit in his words, and the id of the stage that carries the checkpoint (the empty
+     * string when none, or when the step is no checkpoint). The one place that composes the person's sentence and the agents' hire call.
+     */
+    public record Lock(String sprint, AuditStep step, String state, String stage) {
+
+        /**
+         * The sentence shown to the person, on the page and in the chat: that the step waits for its audit, in what state, and the typed override that
+         * lets it through. It names no seat and no argument; the agents' exact hire call is {@link #hireCall()}.
+         */
+        public String sentence() {
+            String waits = " of " + sprint + " waits for its audit: " + state + ".";
+            String letThrough = " to let it through.";
+            return switch (step.gate()) {
+                case RAW_SPEC -> "The spec" + waits + " Type /override " + sprint + " spec" + letThrough;
+                case SPEC_PLAN -> step.phase().isPresent()
+                    ? "The plan of phase " + step.phase().get() + waits + " Type /override " + sprint + " plan " + step.phase().get() + letThrough
+                    : "The plan" + waits + " Type /override " + sprint + " plan" + letThrough;
+                case CHECKPOINT -> "Checkpoint " + step.checkpoint() + waits
+                    + (stage.isEmpty() ? "" : " Type /override " + sprint + " checkpoint " + stage + letThrough);
+            };
+        }
+
+        /** The exact {@code audit} argument a hire takes for this step, for the agents that read the snapshot. */
+        public ObjectNode hireCall() {
+            return step.asArgument(sprint);
+        }
     }
 
     /**
@@ -1904,23 +1946,23 @@ public final class ProjectRecord {
          * @param version the SHA-256 of the document the step would sign or approve now, or the empty string when it has none
          * @return empty when the step may go on, else the refusal sentence
          */
-        public Optional<String> lockOn(AuditStep step, String version) {
+        public Optional<Lock> lockOf(AuditStep step, String version) {
             synchronized (ProjectRecord.this) {
-                return auditState(step, version).map(state -> switch (step.gate()) {
-                    case RAW_SPEC -> "the spec of " + name + " cannot be signed: its raw → spec audit is " + state + "; hire the spec-auditor with audit="
-                        + "{\"sprint\":\"" + name + "\",\"gate\":\"RAW_SPEC\"}, or /override " + name + " spec";
-                    case SPEC_PLAN -> step.phase().isPresent()
-                        ? "the plan of phase " + step.phase().get() + " of " + name + " cannot be approved: its spec → plan audit is " + state
-                            + "; hire the spec-auditor with audit={\"sprint\":\"" + name + "\",\"gate\":\"SPEC_PLAN\",\"phase\":\"" + step.phase().get() + "\"}, or /override "
-                            + name + " plan " + step.phase().get()
-                        : "the plan of " + name + " cannot be approved: its spec → plan audit is " + state + "; hire the spec-auditor with audit="
-                            + "{\"sprint\":\"" + name + "\",\"gate\":\"SPEC_PLAN\"}, or /override " + name + " plan";
-                    case CHECKPOINT -> "checkpoint " + step.checkpoint() + " of " + name + " waits for its audit: " + state + "; hire the spec-auditor with audit="
-                        + "{\"sprint\":\"" + name + "\",\"gate\":\"CHECKPOINT\",\"checkpoint\":\"" + step.checkpoint() + "\"}"
-                        + stages.stream().filter(stage -> step.checkpoint().equals(stage.checkpoint())).findFirst()
-                            .map(stage -> ", or /override " + name + " checkpoint " + stage.id).orElse("");
-                });
+                String stageOfIt = step.gate() != Audit.Gate.CHECKPOINT ? "" : stages.stream().filter(stage -> step.checkpoint().equals(stage.checkpoint()))
+                    .findFirst().map(stage -> stage.id).orElse("");
+                return auditState(step, version).map(state -> new Lock(name, step, state, stageOfIt));
             }
+        }
+
+        /**
+         * The sentence of {@link #lockOf}: what the person is shown when the step is locked.
+         *
+         * @param step    the step that waits for an audit
+         * @param version the SHA-256 of the document the step would sign or approve now, or the empty string when it has none
+         * @return empty when the step may go on, else the refusal sentence
+         */
+        public Optional<String> lockOn(AuditStep step, String version) {
+            return lockOf(step, version).map(Lock::sentence);
         }
 
         /**
@@ -3528,6 +3570,26 @@ public final class ProjectRecord {
         return true;
     }
 
+    /**
+     * Notes that a release under the open order was refused, with the refusal's code and message: a history entry {@code release refused}. No state
+     * of the order changes: no refusal of a release ends it (his words of 2026-12-15: one release command means the failures are fixed until it is
+     * released), the attribution finding included; the cause is fixed and the release given again under the same order. False, with nothing
+     * changed, when no order is open.
+     *
+     * @param code    the code the release was refused with
+     * @param message the refusal's own sentence
+     * @return whether the entry was written
+     */
+    public synchronized boolean releaseRefused(String code, String message) {
+        if (cannotBeWritten().isPresent() || !latestOrderIsOpen()) {
+            return false;
+        }
+        save();
+        recorded("release refused", PlanLedger.JSON.createObjectNode().put("code", code).put("message", message), Channel.HOST);
+        publish("release refused");
+        return true;
+    }
+
     /** The sentence that says an order is needed and the record holds none. */
     public static final String NONE_HELD = org.jawata.mcp.learn.ReleaseOrder.NEEDED + " and none is held";
 
@@ -3696,6 +3758,22 @@ public final class ProjectRecord {
     }
 
     /**
+     * What locks the SPEC or PLAN phase of a sprint, as a value: the {@link Lock} {@link Sprint#lockOf} answers for the step and the sha of the
+     * phase's document now. Read-only.
+     *
+     * @param sprint the name of the sprint
+     * @param phase  the phase
+     * @return the lock; empty when nothing locks the step, and wherever {@link #documentStepAudit} is empty
+     */
+    public synchronized Optional<Lock> documentStepLockOf(String sprint, DocumentStep phase) {
+        if (documentStepAudit(sprint, phase).isEmpty()) {
+            return Optional.empty();
+        }
+        Sprint held = sprints.get(sprint);
+        return held.lockOf(phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.documentStep(phase).document()));
+    }
+
+    /**
      * What locks the SPEC or PLAN phase of a sprint, the sentence {@link Sprint#lockOn} answers for the step and the sha of the phase's document now.
      * Read-only.
      *
@@ -3704,11 +3782,7 @@ public final class ProjectRecord {
      * @return the lock sentence; empty when nothing locks the step, and wherever {@link #phaseAudit} is empty
      */
     public synchronized Optional<String> documentStepLock(String sprint, DocumentStep phase) {
-        if (documentStepAudit(sprint, phase).isEmpty()) {
-            return Optional.empty();
-        }
-        Sprint held = sprints.get(sprint);
-        return held.lockOn(phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.documentStep(phase).document()));
+        return documentStepLockOf(sprint, phase).map(Lock::sentence);
     }
 
     /**

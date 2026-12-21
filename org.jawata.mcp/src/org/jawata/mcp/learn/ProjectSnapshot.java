@@ -145,7 +145,10 @@ public final class ProjectSnapshot {
                     Optional<AuditDisplay> audit = record.documentStepAudit(sprint.name(), step);
                     if (audit.isPresent()) {
                         writeAudit(stepRow.putObject("audit"), audit.get());
-                        stepRow.put("lock", record.documentStepLock(sprint.name(), step).orElse(null));
+                        Optional<ProjectRecord.Lock> lock = record.documentStepLockOf(sprint.name(), step);
+                        stepRow.put("lock", lock.map(ProjectRecord.Lock::sentence).orElse(null));
+                        // the agents' exact hire call for the locked step: the person's sentence names no argument, this field does
+                        stepRow.set("lockHire", lock.isPresent() ? lock.get().hireCall() : stepRow.nullNode());
                     }
                 }
                 phasesOf(shown.putArray("phases"), sprint, true);

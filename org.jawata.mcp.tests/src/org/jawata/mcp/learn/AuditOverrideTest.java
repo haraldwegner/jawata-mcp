@@ -80,11 +80,6 @@ class AuditOverrideTest {
         return AuditFixtures.shaOf(sprint.documentStep(phase).document());
     }
 
-    private static String specSentence(String name) {
-        return "the spec of " + name + " cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit="
-            + "{\"sprint\":\"" + name + "\",\"gate\":\"RAW_SPEC\"}, or /override " + name + " spec";
-    }
-
     private static String reasonOfCommand(JsonNode answer) {
         return answer.path("refused").asText();
     }
@@ -252,12 +247,14 @@ class AuditOverrideTest {
 
         Files.writeString(Path.of(sprint.documentStep(DocumentStep.SPEC).document()), "the spec, edited after the override");
         String second = shaOf(sprint, DocumentStep.SPEC);
-        Optional<String> lockAfterEdit = sprint.lockOn(AuditStep.spec(), second);
+        Optional<ProjectRecord.Lock> lockAfterEdit = sprint.lockOf(AuditStep.spec(), second);
+        Optional<String> sentenceAfterEdit = sprint.lockOn(AuditStep.spec(), second);
         Answer again = record.override(Channel.HOST, "s", AuditStep.spec(), "again", VIEW);
 
         assertAll(
             () -> assertTrue(!first.equals(second), "the bytes changed"),
-            () -> assertEquals(Optional.of(specSentence("s")), lockAfterEdit),
+            () -> assertEquals(Optional.of(new ProjectRecord.Lock("s", AuditStep.spec(), "not audited", "")), lockAfterEdit),
+            () -> assertEquals(lockAfterEdit.map(ProjectRecord.Lock::sentence), sentenceAfterEdit),
             () -> assertTrue(again.applied(), again.reason()),
             () -> assertEquals(2, sprint.overrides().size()),
             () -> assertEquals(kept, sprint.overrides().get(0)),

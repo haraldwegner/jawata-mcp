@@ -99,8 +99,9 @@ public final class PublishTool implements Tool {
         Optional<ToolResponse> refused = candidate.refusal(orderOf, remote);
         if (refused.isPresent()) {
             ToolResponse answer = refused.get();
-            if (orderOf != null && !answer.isSuccess() && "AGENT_ATTRIBUTION".equals(answer.getError().getCode())) {
-                orderOf.endReleaseOrder("an attribution finding: " + answer.getError().getMessage());
+            if (orderOf != null && !answer.isSuccess()) {
+                // no refusal of a release ends the order: the cause is fixed and the release given again under it
+                orderOf.releaseRefused(answer.getError().getCode(), answer.getError().getMessage());
             }
             return answer;
         }

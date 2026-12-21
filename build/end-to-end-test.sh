@@ -596,8 +596,8 @@ json.dump(d, open(p, "w"), indent=1)' "$file" "$sp-outside"
 }
 
 # The phases: a sprint cut into two phases with the brain's project tool (phase_add), a stage placed in a phase (stage_place), the snapshot shows both phases and the
-# stage in its phase; his approve_plan of a phase whose own plan has no passed audit is refused with the lock's sentence (ProjectRecord.Sprint#lockOn: "the plan of
-# phase <p> of <sprint> cannot be approved: its spec → plan audit is <state>; /override <sprint> plan <p>") and the snapshot shows the phase not approved and no
+# stage in its phase; his approve_plan of a phase whose own plan has no passed audit is refused with the lock's sentence (ProjectRecord.Lock#sentence: "The plan of
+# phase <p> of <sprint> waits for its audit: <state>. Type /override <sprint> plan <p> to let it through.") and the snapshot shows the phase not approved and no
 # approval in the history. FINAL CONSUMER: the snapshot read back through the person's client.
 check_b2_phases_front_door() {
     local name="b2-phases-front-door" plans="$WS/plans-b2phases" sp="b2phases" plan_b added phase_a phase_b stage_b ans phase_names stage_phase refused_ok refused_why approved_b approvals
@@ -623,11 +623,11 @@ check_b2_phases_front_door() {
     approved_b="$(s2_py "$WS/b2phases.json" '[p.get("approved") for s in R[2]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp")"
     approvals="$(s2_py "$WS/b2phases.json" '[h["name"] for h in R[2]["result"]["history"] if h["name"] == "approve_plan"]')"
     if [ "$phase_names" = "['A', 'B']" ] && [ "$stage_phase" = "['A']" ] && [ "$refused_ok" = "False" ] \
-        && printf '%s' "$refused_why" | grep -qF "the plan of phase B of $sp cannot be approved: its spec" && printf '%s' "$refused_why" | grep -qF ", or /override $sp plan B" \
+        && printf '%s' "$refused_why" | grep -qF "The plan of phase B of $sp waits for its audit: " && printf '%s' "$refused_why" | grep -qF "Type /override $sp plan B to let it through." \
         && [ "$approved_b" = "[False]" ] && [ "$approvals" = "[]" ]; then
         pass "$name the snapshot shows the phases $phase_names of $sp and stage b2p-1 in phase A; approve_plan of phase B was refused with the lock sentence ('$refused_why'), the snapshot shows phase B approved $approved_b and no approve_plan in the history"
     else
-        fail "$name wanted phases ['A', 'B'], stage b2p-1 in ['A'], approve_plan of phase B refused 'the plan of phase B of $sp cannot be approved: its spec' ... ', or /override $sp plan B', phase B approved [False] and no approve_plan in the history; got phases '$phase_names' stage phase '$stage_phase' ok '$refused_ok' why '$refused_why' approved '$approved_b' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) stage_add: $(printf '%s' "$stage_b" | head -c 200) answers: $ans"
+        fail "$name wanted phases ['A', 'B'], stage b2p-1 in ['A'], approve_plan of phase B refused 'The plan of phase B of $sp waits for its audit: ' ... 'Type /override $sp plan B to let it through.', phase B approved [False] and no approve_plan in the history; got phases '$phase_names' stage phase '$stage_phase' ok '$refused_ok' why '$refused_why' approved '$approved_b' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) stage_add: $(printf '%s' "$stage_b" | head -c 200) answers: $ans"
     fi
     stop_resident
     start_resident
@@ -707,7 +707,7 @@ check_b2_phase_plan_approval_front_door() {
     rows_c="$(s2_py "$WS/b2approve.json" '[w for w in R[7]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
     approved_c="$(s2_py "$WS/b2approve.json" '[p.get("approved") for s in R[7]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp")"
     approvals="$(s2_py "$WS/b2approve.json" '[h["name"] for h in R[7]["result"]["history"] if h["name"] == "approve_plan"]')"
-    if [ "$rows_a" = "[]" ] && [ "$rows_a2" = "[]" ] && [ "$refused_ok" = "False" ] && printf '%s' "$refused_why" | grep -qF "the plan of phase B of $sp cannot be approved" \
+    if [ "$rows_a" = "[]" ] && [ "$rows_a2" = "[]" ] && [ "$refused_ok" = "False" ] && printf '%s' "$refused_why" | grep -qF "The plan of phase B of $sp waits for its audit" \
         && [ "$audit_ok" = "True" ] && [ "$import_ok" = "True" ] && [ "$rows_b" = "['the plan of phase B waits for his approval']" ] && [ "$approved_b" = "[False]" ] \
         && [ "$approve_ok" = "True" ] && [ "$approved_c" = "[True]" ] && [ "$rows_c" = "[]" ] && [ "$approvals" = "['approve_plan']" ]; then
         pass "$name before any audit phase B's plan was not shown as waiting and approve_plan was refused ('$refused_why'); after add_audit_from_file (SIGN-OFF) and sign_import the snapshot showed one approvePlan row $rows_b with phase B approved $approved_b; approve_plan ok, phase B approved $approved_c, the row gone, the history holds $approvals"
@@ -1622,7 +1622,7 @@ S3A_ADD="$(call project '{"action":"sprint_add","name":"'"$S3A_SP"'"}')"
 answered stage3-d17-spec-signoff-refused "$S3A_ADD" && true
 s3_run "$WS/s3-a.json" '[{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3A_SP"'","documentStep":"SPEC"}},{"op":"snapshot"}]'
 S3A_GOT="$(s3_py "$WS/s3-a.json" 'R[0]["result"].get("refused")')"
-S3A_WANT="the spec of $S3A_SP cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit={\"sprint\":\"$S3A_SP\",\"gate\":\"RAW_SPEC\"}, or /override $S3A_SP spec"
+S3A_WANT="The spec of $S3A_SP waits for its audit: not audited. Type /override $S3A_SP spec to let it through."
 S3A_STATE="$(s3_phase "$WS/s3-a.json" 1 "$S3A_SP" SPEC)"
 if [ "$S3A_GOT" = "$S3A_WANT" ] && [ -n "$S3A_STATE" ] && [ "$S3A_STATE" != "DONE" ]; then
     pass "stage3-d17-spec-signoff-refused his sign_off of the spec of a sprint with no spec audit was refused with: $S3A_GOT; the snapshot's SPEC phase reads $S3A_STATE"
@@ -1642,7 +1642,7 @@ S3B_ADD="$(call project '{"action":"sprint_add","name":"'"$S3B_SP"'"}')"
 answered stage3-d17-plan-approval-refused "$S3B_ADD" && true
 s3_run "$WS/s3-b.json" '[{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$S3B_SP"'"}},{"op":"snapshot"}]'
 S3B_GOT="$(s3_py "$WS/s3-b.json" 'R[0]["result"].get("refused")')"
-S3B_WANT="the plan of $S3B_SP cannot be approved: its spec → plan audit is not audited; hire the spec-auditor with audit={\"sprint\":\"$S3B_SP\",\"gate\":\"SPEC_PLAN\"}, or /override $S3B_SP plan"
+S3B_WANT="The plan of $S3B_SP waits for its audit: not audited. Type /override $S3B_SP plan to let it through."
 S3B_STATE="$(s3_phase "$WS/s3-b.json" 1 "$S3B_SP" PLAN)"
 if [ "$S3B_GOT" = "$S3B_WANT" ] && [ -n "$S3B_STATE" ] && [ "$S3B_STATE" != "DONE" ]; then
     pass "stage3-d17-plan-approval-refused his approve_plan of a sprint with no plan audit was refused with: $S3B_GOT; the snapshot's PLAN phase reads $S3B_STATE"
@@ -1719,7 +1719,7 @@ S3E_ADD="$(call project '{"action":"sprint_add","name":"'"$S3E_SP"'"}')"
 answered stage3-d18-override-lets-the-spec-through "$S3E_ADD" && true
 s3_run "$WS/s3-e.json" '[{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3E_SP"'","documentStep":"SPEC"}},{"op":"prompt","text":"/override '"$S3E_SP"' spec"},{"op":"command","name":"sign_off","arguments":{"sprint":"'"$S3E_SP"'","documentStep":"SPEC"}},{"op":"snapshot"}]'
 S3E_BEFORE="$(s3_py "$WS/s3-e.json" 'R[0]["result"].get("refused")')"
-S3E_WANT="the spec of $S3E_SP cannot be signed: its raw → spec audit is not audited; hire the spec-auditor with audit={\"sprint\":\"$S3E_SP\",\"gate\":\"RAW_SPEC\"}, or /override $S3E_SP spec"
+S3E_WANT="The spec of $S3E_SP waits for its audit: not audited. Type /override $S3E_SP spec to let it through."
 S3E_TEXT="$(s3_py "$WS/s3-e.json" 'R[1]["text"]')"
 S3E_AFTER="$(s3_py "$WS/s3-e.json" 'R[2]["result"].get("ok")')"
 S3E_STATE="$(s3_phase "$WS/s3-e.json" 3 "$S3E_SP" SPEC)"
