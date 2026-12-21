@@ -471,7 +471,48 @@ class ProjectSnapshotAuditRowsTest {
             () -> assertEquals(KEYS, keysOf(stageRow(snapshot, "28p", "S1").path("audit"))),
             () -> assertEquals("missing", stageRow(snapshot, "28p", "S1").path("audit").path("state").asText()),
             () -> assertFalse(stageRow(snapshot, "28p", "S2").has("audit")),
-            () -> assertFalse(stageRow(snapshot, "28p", "S1").has("lock"), "a stage carries no lock"));
+            () -> assertFalse(stageRow(snapshot, "28p", "S2").has("lock") || stageRow(snapshot, "28p", "S2").has("lockHire"), "a stage without a checkpoint carries no lock"));
+    }
+
+    @Test
+    @DisplayName("FIX-E4 c1: a stage whose checkpoint has no audit carries lock (the sentence of lockOn) and lockHire (an object that AuditOrder.from reads as the CHECKPOINT order of that checkpoint)")
+    void aStageRowOfAnUnauditedCheckpointCarriesItsLockAndItsHireCall() throws IOException {
+        Sprint sprint = sprint();
+        JsonNode row = stageRow(ProjectSnapshot.of(record), "28p", "S1");
+        Optional<String> oracle = sprint.lockOn(AuditStep.checkpoint("C1"), "");
+
+        assertAll(
+            () -> assertTrue(oracle.isPresent(), "lockOn locks the checkpoint"),
+            () -> assertTrue(row.path("lock").isTextual(), "lock is a string: " + row.path("lock")),
+            () -> assertEquals(oracle.orElseThrow(), row.path("lock").asText()),
+            () -> assertTrue(row.path("lockHire").isObject(), "lockHire is an object: " + row.path("lockHire")),
+            () -> {
+                AuditOrder order = AuditOrder.from(row.path("lockHire"));
+                assertEquals(Gate.CHECKPOINT, order.gate());
+                assertEquals("28p", order.sprint());
+                assertEquals("C1", order.checkpoint());
+            });
+    }
+
+    @Test
+    @DisplayName("FIX-E4 c2: a stage whose checkpoint audit counts has lock and lockHire as JSON null; a stage with an empty checkpoint and every stage of a CLOSED sprint have neither key")
+    void aStageRowCarriesNullLocksWhenTheAuditCountsAndNoKeysWithoutAnAuditView() throws IOException {
+        Sprint sprint = sprint();
+        AuditFixtures.signOffCheckpoint(sprint, "C1");
+        Sprint closed = record.addSprint("28q");
+        closed.addStage("S1", "", "first", "from the plan", "C1", false, "");
+        closed.restoreStanding(Sprint.Standing.CLOSED, closed.documents(), closed.cutFrom());
+        JsonNode snapshot = ProjectSnapshot.of(record);
+        JsonNode signed = stageRow(snapshot, "28p", "S1");
+        JsonNode noCheckpoint = stageRow(snapshot, "28p", "S2");
+        JsonNode ofClosed = stageRow(snapshot, "28q", "S1");
+
+        assertAll(
+            () -> assertTrue(signed.has("lock") && signed.has("lockHire"), "both keys are written: " + signed),
+            () -> assertTrue(signed.path("lock").isNull(), "a counting audit leaves no lock"),
+            () -> assertTrue(signed.path("lockHire").isNull(), "and no hire call"),
+            () -> assertFalse(noCheckpoint.has("lock") || noCheckpoint.has("lockHire"), "an empty checkpoint: " + noCheckpoint),
+            () -> assertFalse(ofClosed.has("lock") || ofClosed.has("lockHire"), "a closed sprint: " + ofClosed));
     }
 
     @Test

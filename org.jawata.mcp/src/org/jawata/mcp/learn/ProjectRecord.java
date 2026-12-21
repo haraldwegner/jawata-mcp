@@ -3803,6 +3803,39 @@ public final class ProjectRecord {
     }
 
     /**
+     * What locks the plan of one phase of a sprint, as a value: the {@link Lock} {@link Sprint#lockOf} answers for the phase's plan step and the sha of
+     * the phase's own plan document now. Read-only; the snapshot's phase row takes its {@code lock} and {@code lockHire} from it.
+     *
+     * @param sprint the name of the sprint
+     * @param phase  the name of the phase in it
+     * @return the lock; empty when nothing locks the plan, and for an unknown sprint or phase, a CLOSED sprint, or a phase with no plan document of its own
+     */
+    public synchronized Optional<Lock> phaseLockOf(String sprint, String phase) {
+        Sprint held = sprints.get(sprint);
+        if (held == null || held.standing() == Standing.CLOSED) {
+            return Optional.empty();
+        }
+        return held.phaseNamed(phase).filter(found -> !found.planDocument().isEmpty())
+            .flatMap(found -> held.lockOf(AuditStep.plan(found.name()), shaOfDocument(found.planDocument())));
+    }
+
+    /**
+     * What locks the checkpoint of one stage of a sprint, as a value: the {@link Lock} {@link Sprint#lockOf} answers for the stage's checkpoint step and
+     * {@link #checkpointVersion}. Read-only; the snapshot's stage row takes its {@code lock} and {@code lockHire} from it.
+     *
+     * @param sprint the name of the sprint
+     * @param stage  the id of the stage in it
+     * @return the lock; empty when nothing locks the checkpoint, and wherever {@link #stageAudit} is empty
+     */
+    public synchronized Optional<Lock> stageLockOf(String sprint, String stage) {
+        if (stageAudit(sprint, stage).isEmpty()) {
+            return Optional.empty();
+        }
+        Sprint held = sprints.get(sprint);
+        return held.stage(stage).flatMap(found -> held.lockOf(AuditStep.checkpoint(found.checkpoint()), checkpointVersion(found)));
+    }
+
+    /**
      * An agent raises a showstopper on the step of one sprint's audits.
      *
      * @param from  the channel the call arrived on

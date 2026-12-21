@@ -151,7 +151,7 @@ public final class ProjectSnapshot {
                         stepRow.set("lockHire", lock.isPresent() ? lock.get().hireCall() : stepRow.nullNode());
                     }
                 }
-                phasesOf(shown.putArray("phases"), sprint, true);
+                phasesOf(shown.putArray("phases"), record, sprint, true);
                 ArrayNode deliverables = shown.putArray("deliverables");
                 sprint.deliverables().forEach(deliverables::add);
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
@@ -319,7 +319,13 @@ public final class ProjectSnapshot {
         shown.put("running", progress.running());
         shown.put("noPlan", sprint.whyNoPlan(stage).orElse(null));
         shown.set("plans", plans);
-        record.stageAudit(sprint.name(), stage.id()).ifPresent(audit -> writeAudit(shown.putObject("audit"), audit));
+        Optional<AuditDisplay> checkpointAudit = record.stageAudit(sprint.name(), stage.id());
+        if (checkpointAudit.isPresent()) {
+            writeAudit(shown.putObject("audit"), checkpointAudit.get());
+            Optional<ProjectRecord.Lock> lock = record.stageLockOf(sprint.name(), stage.id());
+            shown.put("lock", lock.map(ProjectRecord.Lock::sentence).orElse(null));
+            shown.set("lockHire", lock.isPresent() ? lock.get().hireCall() : shown.nullNode());
+        }
         return shown;
     }
 
@@ -374,7 +380,7 @@ public final class ProjectSnapshot {
         sprint.unread().forEach(unread::add);
         ArrayNode unplaced = row.putArray("unplaced");
         sprint.unplaced().forEach(unplaced::add);
-        phasesOf(row.putArray("phases"), sprint, false);
+        phasesOf(row.putArray("phases"), record, sprint, false);
         ArrayNode deliverables = row.putArray("deliverables");
         sprint.deliverables().forEach(deliverables::add);
     }
@@ -417,15 +423,21 @@ public final class ProjectSnapshot {
     /**
      * His phases of a sprint, in the sprint's order, one row each: the name and the phase's plan document (the empty text when the sprint's plan holds its
      * stages). With {@code withApproval} a row says too whether the plan that holds the phase is approved, as {@link Sprint#planOf} decides it: the phase's own
-     * plan when it has one, else the sprint's plan.
+     * plan when it has one, else the sprint's plan. For a phase with a plan of its own in a sprint that is not CLOSED the row carries {@code lock} (the lock's
+     * sentence) and {@code lockHire} (the agents' hire call), each JSON null when nothing locks the plan, as the SPEC and PLAN rows of the sprint do.
      */
-    private static void phasesOf(ArrayNode into, Sprint sprint, boolean withApproval) {
+    private static void phasesOf(ArrayNode into, ProjectRecord record, Sprint sprint, boolean withApproval) {
         for (ProjectRecord.Phase phase : sprint.phases()) {
             ObjectNode row = into.addObject();
             row.put("name", phase.name()).put("plan", phase.planDocument());
             if (withApproval) {
                 boolean own = !phase.planDocument().isEmpty();
                 row.put("approved", own ? phase.approved() != null : sprint.documentStep(DocumentStep.PLAN).state() == ProjectRecord.DocumentStepState.DONE);
+                if (own && sprint.standing() != Sprint.Standing.CLOSED) {
+                    Optional<ProjectRecord.Lock> lock = record.phaseLockOf(sprint.name(), phase.name());
+                    row.put("lock", lock.map(ProjectRecord.Lock::sentence).orElse(null));
+                    row.set("lockHire", lock.isPresent() ? lock.get().hireCall() : row.nullNode());
+                }
             }
         }
     }

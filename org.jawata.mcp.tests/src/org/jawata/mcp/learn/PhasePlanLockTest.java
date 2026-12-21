@@ -229,6 +229,74 @@ class PhasePlanLockTest {
             () -> assertTrue(back.whyNoPlan(back.stage("W1").orElseThrow()).isEmpty()));
     }
 
+    /** The row of the phase in the snapshot's rows of sprints (the open and closed sprints, or the found ones under notInTheRecordYet). */
+    private static JsonNode phaseRow(JsonNode sprints, String sprint, String phase) {
+        for (JsonNode shown : sprints) {
+            if (shown.path("name").asText().equals(sprint)) {
+                for (JsonNode row : shown.path("phases")) {
+                    if (row.path("name").asText().equals(phase)) {
+                        return row;
+                    }
+                }
+            }
+        }
+        throw new AssertionError("no phase row " + sprint + "/" + phase + " in " + sprints);
+    }
+
+    @Test
+    @DisplayName("FIX-E4 a: the phase row of a plan no audit covers carries lock (the sentence of lockOn) and lockHire (an object that AuditOrder.from reads as the SPEC_PLAN order of that phase)")
+    void thePhaseRowOfAnUnauditedPlanCarriesItsLockAndItsHireCall() throws IOException {
+        ProjectRecord record = ProjectRecord.inMemory();
+        Sprint sprint = sprintWithAPhase(record);
+        JsonNode row = phaseRow(ProjectSnapshot.of(record).path("sprints"), "28h", "2e");
+        Optional<String> oracle = sprint.lockOn(AuditStep.plan("2e"), versionOfThePhasesPlan(sprint));
+
+        assertAll(
+            () -> assertTrue(oracle.isPresent(), "lockOn locks the phase's plan"),
+            () -> assertTrue(row.path("lock").isTextual(), "lock is a string: " + row),
+            () -> assertEquals(oracle.orElseThrow(), row.path("lock").asText()),
+            () -> assertTrue(row.path("lockHire").isObject(), "lockHire is an object: " + row),
+            () -> {
+                AuditOrder order = AuditOrder.from(row.path("lockHire"));
+                assertEquals(Gate.SPEC_PLAN, order.gate());
+                assertEquals("28h", order.sprint());
+                assertEquals(AuditStep.plan("2e").checkpoint(), order.checkpoint());
+            });
+    }
+
+    @Test
+    @DisplayName("FIX-E4 b1: the phase row of a plan whose audit counts carries both keys, JSON null")
+    void thePhaseRowOfAnAuditedPlanCarriesNullLocks() throws IOException {
+        ProjectRecord record = ProjectRecord.inMemory();
+        Sprint sprint = sprintWithAPhase(record);
+        auditOfThePhasesPlan(sprint, Verdict.SIGN_OFF, versionOfThePhasesPlan(sprint), HIRED);
+        JsonNode row = phaseRow(ProjectSnapshot.of(record).path("sprints"), "28h", "2e");
+
+        assertAll(
+            () -> assertTrue(row.has("lock") && row.has("lockHire"), "both keys are written: " + row),
+            () -> assertTrue(row.path("lock").isNull(), "a counting audit leaves no lock: " + row),
+            () -> assertTrue(row.path("lockHire").isNull(), "and no hire call: " + row));
+    }
+
+    @Test
+    @DisplayName("FIX-E4 b2: a phase with no plan document of its own carries neither lock nor lockHire; nor does any phase of a found sprint")
+    void aPhaseWithNoLockViewCarriesNoLockKeys() throws IOException {
+        ProjectRecord record = ProjectRecord.inMemory();
+        Sprint sprint = sprintWithAPhase(record);
+        sprint.addPhase("3", "");
+        Path foundPlan = Files.writeString(folder.resolve("plan-found-2e.md"), "the plan of phase 2e of a found sprint");
+        assertTrue(record.found("28f", ProjectRecord.Documents.none(), List.of(), List.of(), List.of(), List.of(),
+            List.of(new ProjectRecord.FoundPhase("2e", foundPlan.toString())), null, null).applied(), "the sprint is found");
+        JsonNode snapshot = ProjectSnapshot.of(record);
+        JsonNode withNoPlan = phaseRow(snapshot.path("sprints"), "28h", "3");
+        JsonNode ofFound = phaseRow(snapshot.path("notInTheRecordYet").path("sprints"), "28f", "2e");
+
+        assertAll(
+            () -> assertFalse(withNoPlan.has("lock") || withNoPlan.has("lockHire"), "no plan of its own: " + withNoPlan),
+            () -> assertEquals(foundPlan.toString(), ofFound.path("plan").asText(), "the found phase has a plan of its own"),
+            () -> assertFalse(ofFound.has("lock") || ofFound.has("lockHire"), "a found sprint's phase: " + ofFound));
+    }
+
     private static List<String> iterable(java.util.Iterator<String> names) {
         List<String> all = new java.util.ArrayList<>();
         names.forEachRemaining(all::add);

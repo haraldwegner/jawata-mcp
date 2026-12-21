@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -27,6 +30,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 class AuditOrderRoundTripTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
 
     private static JsonNode json(String text) throws Exception {
         return JSON.readTree(text);
@@ -86,5 +90,45 @@ class AuditOrderRoundTripTest {
             () -> assertEquals("The spec of s waits for its audit: not audited. Type /override s spec to let it through.", lock.sentence()),
             () -> assertEquals(AuditStep.spec().asArgument("s"), lock.hireCall()),
             () -> assertEquals(lock.sentence(), sprint.lockOn(AuditStep.spec(), "").orElseThrow()));
+    }
+
+    @Test
+    @DisplayName("FIX-E4 d: in one snapshot the lockHire of the SPEC row, the PLAN row, the phase row and the stage row each read back as the order of the step the row belongs to")
+    void everyLockHireOfASnapshotReadsBackAsItsStepsOrder() throws IOException {
+        Path folder = Files.createTempDirectory("jawata-e4-roundtrip");   // a name the suite's clean-up of /tmp takes away
+        ProjectRecord record = ProjectRecord.inMemory();
+        Sprint sprint = record.addSprint("rt", Files.createDirectories(folder.resolve("plans")), null);
+        Files.writeString(Path.of(sprint.documents().spec()), "the spec of rt");
+        Files.writeString(Path.of(sprint.documents().plan()), "the plan of rt");
+        sprint.addPhase("B", Files.writeString(folder.resolve("plan-b.md"), "the plan of phase B").toString());
+        sprint.addStage("S1", "", "first", "from the plan", "C1", false, "");
+        JsonNode shown = ProjectSnapshot.of(record).path("sprints").get(0);
+        JsonNode spec = row(shown.path("documentSteps"), "documentStep", "SPEC");
+        JsonNode plan = row(shown.path("documentSteps"), "documentStep", "PLAN");
+        JsonNode phase = row(shown.path("phases"), "name", "B");
+        JsonNode stage = row(shown.path("stages"), "id", "S1");
+
+        assertAll(
+            () -> assertOrder(spec, Gate.RAW_SPEC, ""),
+            () -> assertOrder(plan, Gate.SPEC_PLAN, ""),
+            () -> assertOrder(phase, Gate.SPEC_PLAN, AuditStep.plan("B").checkpoint()),
+            () -> assertOrder(stage, Gate.CHECKPOINT, "C1"));
+    }
+
+    private static JsonNode row(JsonNode rows, String key, String value) {
+        for (JsonNode row : rows) {
+            if (row.path(key).asText().equals(value)) {
+                return row;
+            }
+        }
+        throw new AssertionError("no row with " + key + " " + value + " in " + rows);
+    }
+
+    private static void assertOrder(JsonNode row, Gate gate, String checkpoint) {
+        AuditOrder order = AuditOrder.from(row.path("lockHire"));
+        assertAll(row.toString(),
+            () -> assertEquals("rt", order.sprint()),
+            () -> assertEquals(gate, order.gate()),
+            () -> assertEquals(checkpoint, order.checkpoint()));
     }
 }
