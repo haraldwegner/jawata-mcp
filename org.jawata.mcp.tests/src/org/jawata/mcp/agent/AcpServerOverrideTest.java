@@ -238,7 +238,7 @@ class AcpServerOverrideTest {
         ProjectRecord record = recordWithARefusedPhasePlan();
         Answer before = record.approvePlan(Channel.HOST, "s", "2e");
         String sentence = before.reason();
-        String word = sentence.substring(sentence.indexOf("/override"));
+        String word = sentence.substring(sentence.indexOf("/override"), sentence.indexOf(" to let it through."));
         AcpServer server = serverOver(record);
         String session = openSession(server);
 
