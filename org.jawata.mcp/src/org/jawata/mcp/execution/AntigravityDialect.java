@@ -38,6 +38,7 @@ public final class AntigravityDialect implements BrainDialect {
 
     private final String binary;
     private final String model;
+    private AcpAdapter.Writes seatWrites;
 
     /**
      * @param binary the program to run; {@code agy} when blank
@@ -46,6 +47,12 @@ public final class AntigravityDialect implements BrainDialect {
     public AntigravityDialect(String binary, String model) {
         this.binary = binary == null || binary.isBlank() ? "agy" : binary;
         this.model = model;
+    }
+
+    /** The seat's own writes, so the dialect reports what the adapter reports for them (ClaudeCodeDialect#withWrites is the model). */
+    AntigravityDialect withWrites(AcpAdapter.Writes writes) {
+        this.seatWrites = writes;
+        return this;
     }
 
     @Override
@@ -67,8 +74,10 @@ public final class AntigravityDialect implements BrainDialect {
 
     @Override
     public WriteContainment writeContainment() {
-        // Until the hook guard is measured, the hire's record and the engine's status answer claim no mechanism for Antigravity; only the program-by-role table states the adapter's claim for a writing seat.
-        return SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(true, false, List.of(), ""));
+        // The dialect reports what the adapter reports for the seat's own writes (design section 8.2, target, of ARCHITECTURE-28h-bugfixes-2f.md):
+        // the hook guard is the adapter's claim, not a measured one. A dialect built without withWrites keeps the read-only answer it always gave.
+        AcpAdapter.Writes writes = seatWrites != null ? seatWrites : new AcpAdapter.Writes(true, false, List.of(), "");
+        return SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(writes);
     }
 
     @Override

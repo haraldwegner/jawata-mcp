@@ -483,7 +483,7 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
             // config, out of band. Passing one would be a flag invented rather than measured.
             case COPILOT -> new CopilotDialect();
             case CODEX -> new CodexDialect();
-            case ANTIGRAVITY -> new AntigravityDialect("agy", flag);
+            case ANTIGRAVITY -> new AntigravityDialect("agy", flag).withWrites(writes());
             case SCRIPT -> new ScriptDialect(script, List.of());
         };
     }
