@@ -37,6 +37,7 @@ import org.jawata.spi.host.EngineHost;
 import org.jawata.spi.host.HostWorkspace;
 import org.jawata.spi.lang.BuildVerdict;
 import org.jawata.spi.lang.ChangePaths;
+import org.jawata.spi.lang.EditingRule;
 import org.jawata.spi.lang.LanguageProvider;
 import org.jawata.spi.lang.LoadedWorkspace;
 import org.jawata.spi.lang.ProviderContext;
@@ -118,6 +119,12 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
     @Override
     public java.util.Set<String> sourceExtensions() {
         return java.util.Set.of(".java", "pom.xml", "build.gradle", ".classpath", "MANIFEST.MF");
+    }
+
+    /** Java's files are written only by authoring, read through jawata, and a shell write to one is watched. */
+    @Override
+    public EditingRule editing() {
+        return EditingRule.JAVA;
     }
 
     /**

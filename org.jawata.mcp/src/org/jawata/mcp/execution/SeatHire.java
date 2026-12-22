@@ -234,7 +234,7 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
      * list holds Edit, Write, MultiEdit or NotebookEdit, directly or through a category.
      */
     public boolean editsFiles() {
-        return ProgramOwnTools.holdsEditor(tools);
+        return RoleTools.holdsEditor(tools);
     }
 
     /**

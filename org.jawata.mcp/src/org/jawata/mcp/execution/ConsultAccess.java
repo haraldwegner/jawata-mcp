@@ -17,10 +17,7 @@ public final class ConsultAccess {
     private static final Set<String> KEYS = ConcurrentHashMap.newKeySet();
 
     /** The tools that read and analyse; {@code files} and {@code experience} only for what reads. */
-    private static final Set<String> TOOLS = Set.of("analyze", "compile_workspace", "get_diagnostics", "find_duplicate_code", "find_field_writes",
-        "find_modernization", "find_pattern_usages", "find_quality_issue", "find_references", "find_string_literals", "find_tests",
-        "get_at_position", "get_call_hierarchy", "go_to_definition", "health_check", "inspect", "search_symbols", "validate_syntax", "lookup",
-        "files", "experience");
+    private static final Set<String> TOOLS = RoleTools.consultTools();
     private static final Set<String> FILE_ACTIONS = Set.of("read", "search");
     private static final Set<String> STORE_KINDS = Set.of("recall", "nominate", "decide", "primer", "list", "stats");
 

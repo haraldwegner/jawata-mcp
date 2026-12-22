@@ -45,6 +45,14 @@ public interface LanguageProvider {
         return java.util.Set.of();
     }
 
+    /**
+     * The rule for the program's own editors and readers on this language's files; default free. A language that names none keeps
+     * its files open to the program's own editors and readers.
+     */
+    default EditingRule editing() {
+        return EditingRule.FREE;
+    }
+
     /** The errors and warnings it finds in a source file without a build; empty when the language has no such check. */
     default Optional<SourceDiagnostics> diagnostics(ProviderContext context) {
         return Optional.empty();
