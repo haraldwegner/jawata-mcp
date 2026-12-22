@@ -18,8 +18,10 @@ import org.junit.jupiter.api.Test;
  */
 class ProjectHoldingFileTest {
 
-    private static LoadedWorkspace.ProjectInfo project(String key, String root) {
-        return new LoadedWorkspace.ProjectInfo(key, Path.of(root), "maven", 0, 0, 0, 0, Instant.EPOCH, key);
+    private static final Path ROOT = Path.of("").toAbsolutePath().getRoot();
+
+    private static LoadedWorkspace.ProjectInfo project(String key, Path root) {
+        return new LoadedWorkspace.ProjectInfo(key, root, "maven", 0, 0, 0, 0, Instant.EPOCH, key);
     }
 
     private static LoadedWorkspace workspaceOf(List<LoadedWorkspace.ProjectInfo> projects) {
@@ -88,17 +90,17 @@ class ProjectHoldingFileTest {
 
     @Test
     void theDeepestRootThatHoldsTheFileAnswers() {
-        LoadedWorkspace workspace = workspaceOf(List.of(project("a", "/w/a"), project("nested", "/w/a/nested")));
+        LoadedWorkspace workspace = workspaceOf(List.of(project("a", ROOT.resolve("w/a")), project("nested", ROOT.resolve("w/a/nested"))));
 
-        assertEquals("nested", workspace.projectHoldingFile(Path.of("/w/a/nested/src/X.java")).orElseThrow().key());
-        assertEquals("a", workspace.projectHoldingFile(Path.of("/w/a/src/X.java")).orElseThrow().key());
+        assertEquals("nested", workspace.projectHoldingFile(ROOT.resolve("w/a/nested/src/X.java")).orElseThrow().key());
+        assertEquals("a", workspace.projectHoldingFile(ROOT.resolve("w/a/src/X.java")).orElseThrow().key());
     }
 
     @Test
     void aPathInsideNoRootAnswersNone() {
-        LoadedWorkspace workspace = workspaceOf(List.of(project("a", "/w/a"), project("nested", "/w/a/nested")));
+        LoadedWorkspace workspace = workspaceOf(List.of(project("a", ROOT.resolve("w/a")), project("nested", ROOT.resolve("w/a/nested"))));
 
-        assertEquals(Optional.empty(), workspace.projectHoldingFile(Path.of("/elsewhere/X.java")));
+        assertEquals(Optional.empty(), workspace.projectHoldingFile(ROOT.resolve("elsewhere/X.java")));
     }
 
     @Test
@@ -112,14 +114,14 @@ class ProjectHoldingFileTest {
 
     @Test
     void aPathWithDotDotSegmentsIsNormalisedBeforeItIsJudged() {
-        LoadedWorkspace workspace = workspaceOf(List.of(project("a", "/w/a"), project("b", "/w/b")));
+        LoadedWorkspace workspace = workspaceOf(List.of(project("a", ROOT.resolve("w/a")), project("b", ROOT.resolve("w/b"))));
 
-        assertEquals("b", workspace.projectHoldingFile(Path.of("/w/a/../b/X.java")).orElseThrow().key());
-        assertTrue(workspaceOf(List.of(project("a", "/w/a"))).projectHoldingFile(Path.of("/w/a/../b/X.java")).isEmpty());
+        assertEquals("b", workspace.projectHoldingFile(ROOT.resolve("w/a/../b/X.java")).orElseThrow().key());
+        assertTrue(workspaceOf(List.of(project("a", ROOT.resolve("w/a")))).projectHoldingFile(ROOT.resolve("w/a/../b/X.java")).isEmpty());
     }
 
     @Test
     void noProjectLoadedAnswersNone() {
-        assertEquals(Optional.empty(), workspaceOf(List.of()).projectHoldingFile(Path.of("/w/a/src/X.java")));
+        assertEquals(Optional.empty(), workspaceOf(List.of()).projectHoldingFile(ROOT.resolve("w/a/src/X.java")));
     }
 }

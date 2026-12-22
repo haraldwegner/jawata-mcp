@@ -13,9 +13,11 @@ import org.junit.jupiter.api.Test;
 class CallPlacesTest {
 
     @Test
-    void anAbsoluteFilePathIsReturned() throws Exception {
-        JsonNode arguments = new ObjectMapper().readTree("{\"filePath\":\"/x/a/Scratch.java\"}");
-        assertEquals(List.of(Path.of("/x/a/Scratch.java")), CallPlaces.absolute(arguments));
+    void anAbsoluteFilePathIsReturned() {
+        Path file = Path.of("").toAbsolutePath().getRoot().resolve("x/a/Scratch.java");
+        var arguments = new ObjectMapper().createObjectNode();
+        arguments.put("filePath", file.toString());
+        assertEquals(List.of(file), CallPlaces.absolute(arguments));
     }
 
     @Test
