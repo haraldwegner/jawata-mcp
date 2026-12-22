@@ -20,8 +20,9 @@ import org.jawata.spi.lang.TestRuntime;
  * @param anchors the anchors of the one bound provider that has them, or null while none or several have them
  * @param tests   the test runtime of the one bound provider that can run tests, or null while none or several can
  * @param languages the names of the languages bound now, in the order they bound; empty while none is
+ * @param testLanguages the names of the bound languages whose providers answer tests, in the order they bound; empty while none does
  */
-public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes, java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations) {
+public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes, java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations, Supplier<java.util.List<String>> testLanguages) {
 
     /** The ports over the languages bound on {@code board} now and later, each provider asked under {@code context}. */
     public static ProviderPorts over(EngineWhiteboard board, ProviderContext context) {
@@ -57,6 +58,10 @@ public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntim
             () -> board.providers().stream()
                 .map((LanguageProvider provider) -> provider.navigation(context))
                 .flatMap(Optional::stream)
+                .toList(),
+            () -> board.providers().stream()
+                .filter((LanguageProvider provider) -> provider.tests(context).isPresent())
+                .map(LanguageProvider::language)
                 .toList());
     }
 

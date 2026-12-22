@@ -306,6 +306,287 @@ class RunTestsToolTest {
         assertEquals(2, summary.get("skipped"), "summary: " + summary);
     }
 
+    /** A runtime that is no JvmTestRuntime and runs nothing itself: it records the selection it is asked to run and answers a canned report. */
+    private static final class StandInRuntime implements org.jawata.spi.lang.TestRuntime {
+        final java.util.List<org.jawata.spi.lang.TestSelection> asked = new java.util.ArrayList<>();
+
+        @Override public java.util.Optional<String> buildAndCheck(String projectName, org.eclipse.core.runtime.IProgressMonitor monitor) {
+            throw new AssertionError("the tool must leave the build to the runtime's run");
+        }
+        @Override public java.util.Optional<String> frameworkFor(String projectName, String requested) {
+            return java.util.Optional.of("stand-in-framework");
+        }
+        @Override public java.nio.file.Path workingFolder(String projectName) {
+            throw new AssertionError("the tool must leave the working folder to the runtime's run");
+        }
+        @Override public java.util.Optional<org.jawata.spi.lang.TestTarget> testAt(java.nio.file.Path file, int line, int column, boolean wantMethod) {
+            return java.util.Optional.empty();
+        }
+        @Override public org.jawata.spi.lang.TestReport run(org.jawata.spi.lang.TestSelection selection, org.eclipse.core.runtime.IProgressMonitor monitor) {
+            asked.add(selection);
+            return org.jawata.spi.lang.TestReport.of(
+                java.util.List.of(new org.jawata.spi.lang.TestRow("a.B#c", org.jawata.spi.lang.TestRow.Outcome.PASSED, 3, "out")),
+                "tail", java.util.Map.of("canned", "yes"));
+        }
+    }
+
+    /** A workspace that holds one project; the tool asks it nothing else for a class scope. */
+    private static org.jawata.spi.lang.LoadedWorkspace workspaceOfOneProject() {
+        java.util.List<org.jawata.spi.lang.LoadedWorkspace.ProjectInfo> held = java.util.List.of(new org.jawata.spi.lang.LoadedWorkspace.ProjectInfo(
+            "p", java.nio.file.Path.of("/tmp/p"), "stand", 1, 1, 1, 0, java.time.Instant.EPOCH, "p"));
+        return (org.jawata.spi.lang.LoadedWorkspace) java.lang.reflect.Proxy.newProxyInstance(
+            org.jawata.spi.lang.LoadedWorkspace.class.getClassLoader(), new Class<?>[] {org.jawata.spi.lang.LoadedWorkspace.class},
+            (proxy, method, args) -> {
+                if (method.getName().equals("projects")) {
+                    return held;
+                }
+                throw new UnsupportedOperationException("a stand-in workspace answers only projects(), not " + method.getName());
+            });
+    }
+
+    @Test
+    @DisplayName("a stand-in runtime (no JvmTestRuntime) behind the tool is run through TestRuntime#run, and its rows and details are the answer")
+    void aStandInRuntimeRunsThroughTestRuntimeRun() {
+        StandInRuntime standIn = new StandInRuntime();
+        RunTestsTool standInTool = new RunTestsTool(RunTestsToolTest::workspaceOfOneProject, () -> standIn);
+        ObjectNode args = objectMapper.createObjectNode();
+        ObjectNode scope = args.putObject("scope");
+        scope.put("kind", "class");
+        scope.put("typeName", "com.example.SampleTest");
+
+        ToolResponse r = standInTool.execute(args);
+
+        assertTrue(r.isSuccess(), "got: " + r.getError());
+        java.util.Map<?, ?> data = (java.util.Map<?, ?>) r.getData();
+        assertEquals("yes", data.get("canned"), "the report's details are the answer's: " + data);
+        java.util.List<?> rows = (java.util.List<?>) data.get("rows");
+        assertNotNull(rows, "the report's rows are in the answer: " + data);
+        assertEquals(1, rows.size(), "rows: " + rows);
+        assertEquals("a.B#c", ((java.util.Map<?, ?>) rows.get(0)).get("name"), "rows: " + rows);
+        assertEquals(1, standIn.asked.size(), "the runtime is asked once");
+        assertEquals(java.util.List.of("com.example.SampleTest"), standIn.asked.get(0).classes(), "the class scope is the selection's classes");
+        assertTrue(standIn.asked.get(0).packages().isEmpty() && standIn.asked.get(0).methods().isEmpty(), "selection: " + standIn.asked.get(0));
+        assertEquals("p", standIn.asked.get(0).projectName(), "the project the run is for");
+    }
+
+    @Test
+    @DisplayName("the tool calls specFor, rootsOf and runtimeClasspath only on a JvmTestRuntime, and only its coverage, start and mutation members name that type")
+    void theToolHoldsNoJvmSpecificCall() throws java.io.IOException {
+        java.nio.file.Path file = null;
+        for (java.nio.file.Path here = java.nio.file.Path.of("").toAbsolutePath(); here != null; here = here.getParent()) {
+            java.nio.file.Path candidate = here.resolve("org.jawata.mcp/src/org/jawata/mcp/tools/RunTestsTool.java");
+            if (java.nio.file.Files.isRegularFile(candidate)) {
+                file = candidate;
+                break;
+            }
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(file != null, "the source is not present in this run: the fence is UNPROVEN here, not passing");
+        java.util.List<String> lines = java.nio.file.Files.readAllLines(file);
+        String text = String.join("\n", lines);
+
+        java.util.Set<String> jvmNames = new java.util.HashSet<>();
+        java.util.regex.Matcher jvmDeclared = java.util.regex.Pattern.compile("\\bJvmTestRuntime\\s+(\\w+)\\s*[=;,)]").matcher(text);
+        while (jvmDeclared.find()) {
+            jvmNames.add(jvmDeclared.group(1));
+        }
+        java.util.List<String> offences = new java.util.ArrayList<>();
+        java.util.regex.Matcher calls = java.util.regex.Pattern.compile("(\\w+)\\.(specFor|rootsOf|runtimeClasspath)\\(").matcher(text);
+        while (calls.find()) {
+            if (!jvmNames.contains(calls.group(1))) {
+                offences.add(calls.group(0) + " is not called on a JvmTestRuntime");
+            }
+        }
+        java.util.regex.Matcher casted = java.util.regex.Pattern.compile("\\)\\s*\\.(specFor|rootsOf|runtimeClasspath)\\(").matcher(text);
+        while (casted.find()) {
+            offences.add("a call of " + casted.group(1) + " on a cast expression");
+        }
+
+        java.util.Set<String> mayNameJvm = java.util.Set.of("handleCoverageImport", "handleCoverageMutation", "launchJvmRun", "jvmOf", "notAJvmRuntime");
+        java.util.regex.Pattern header = java.util.regex.Pattern.compile("^    [A-Za-z].*?(\\w+)\\(");
+        String member = "";
+        for (String line : lines) {
+            java.util.regex.Matcher h = header.matcher(line);
+            if (h.find() && !line.trim().endsWith(";")) {
+                member = h.group(1);
+            }
+            String code = line.strip();
+            if (code.startsWith("*") || code.startsWith("//") || code.startsWith("/*") || code.startsWith("import ")) {
+                continue;
+            }
+            if (code.contains("JvmTestRuntime") && !mayNameJvm.contains(member)) {
+                offences.add("the member " + member + " names JvmTestRuntime: " + code);
+            }
+        }
+        assertEquals(java.util.List.of(), offences);
+        assertFalse(jvmNames.isEmpty(), "the fence reads nothing if the tool names no JvmTestRuntime at all");
+    }
+
+    @Test
+    @DisplayName("a test runtime that does not override run answers a refusal that says it does not run tests")
+    void aTestRuntimeThatDoesNotOverrideRunAnswersARefusalNamingIt() {
+        org.jawata.spi.lang.TestRuntime plain = new org.jawata.spi.lang.TestRuntime() {
+            @Override public java.util.Optional<String> buildAndCheck(String projectName, org.eclipse.core.runtime.IProgressMonitor monitor) {
+                return java.util.Optional.empty();
+            }
+            @Override public java.util.Optional<String> frameworkFor(String projectName, String requested) {
+                return java.util.Optional.empty();
+            }
+            @Override public java.nio.file.Path workingFolder(String projectName) {
+                return java.nio.file.Path.of("/tmp");
+            }
+            @Override public java.util.Optional<org.jawata.spi.lang.TestTarget> testAt(java.nio.file.Path file, int line, int column, boolean wantMethod) {
+                return java.util.Optional.empty();
+            }
+        };
+
+        org.jawata.spi.lang.TestReport report = plain.run(
+            new org.jawata.spi.lang.TestSelection("p", "auto", java.util.List.of(), java.util.List.of(), java.util.List.of(), 10),
+            new org.eclipse.core.runtime.NullProgressMonitor());
+
+        assertNotNull(report, "the default run answers a report");
+        assertTrue(report.refusal().isPresent(), "the report refuses: " + report);
+        assertTrue(report.refusal().get().contains("does not run tests"), "the refusal names it: " + report.refusal());
+        assertTrue(report.rows().isEmpty(), "a refusal carries no rows");
+    }
+
+    @Test
+    @DisplayName("one Java run of a small fixture class through the tool keeps its summary and failures keys")
+    void aJavaRunStillAnswersWhatItAnsweredBefore() {
+        ObjectNode args = objectMapper.createObjectNode();
+        ObjectNode scope = args.putObject("scope");
+        scope.put("kind", "class");
+        scope.put("typeName", "com.example.SampleTest");
+        args.put("framework", "junit5");
+        args.put("timeoutSeconds", 120);
+
+        ToolResponse r = tool.execute(args);
+
+        assertTrue(r.isSuccess(), "got: " + r.getError());
+        java.util.Map<?, ?> data = (java.util.Map<?, ?>) r.getData();
+        assertEquals("run_tests", data.get("operation"), "data: " + data.keySet());
+        assertEquals(1, data.get("projectsTested"), "data: " + data.keySet());
+        assertNotNull(data.get("project"), "data: " + data.keySet());
+        assertNotNull(data.get("framework"), "data: " + data.keySet());
+        java.util.Map<?, ?> summary = (java.util.Map<?, ?>) data.get("summary");
+        assertNotNull(summary, "data: " + data.keySet());
+        assertEquals(7, summary.get("total"), "summary: " + summary);
+        assertEquals(1, summary.get("failed"), "summary: " + summary);
+        java.util.List<?> failures = (java.util.List<?>) data.get("failures");
+        assertNotNull(failures, "data: " + data.keySet());
+        assertEquals(1, failures.size(), "failures: " + failures);
+        assertNotNull(data.get("stdoutTail"), "data: " + data.keySet());
+        assertNotNull(data.get("stderrTail"), "data: " + data.keySet());
+    }
+
+    /** A provider of a stand-in language: it takes its verdict, paths and anchors from the stand-in language, holds one project, and answers tests only when given a runtime. */
+    private static final class StandInProvider implements org.jawata.spi.lang.LanguageProvider {
+        private final org.jawata.standin.FakeLanguageProvider fake = new org.jawata.standin.FakeLanguageProvider();
+        private final String language;
+        private final org.jawata.spi.lang.TestRuntime runtime;
+
+        StandInProvider(String language, org.jawata.spi.lang.TestRuntime runtime) {
+            this.language = language;
+            this.runtime = runtime;
+        }
+
+        @Override public String language() {
+            return language;
+        }
+        @Override public org.jawata.spi.lang.BuildVerdict verdict(org.jawata.spi.lang.ProviderContext context) {
+            return fake.verdict(context);
+        }
+        @Override public org.jawata.spi.lang.ChangePaths paths(org.jawata.spi.lang.ProviderContext context) {
+            return fake.paths(context);
+        }
+        @Override public org.jawata.spi.lang.SymbolAnchors anchors(org.jawata.spi.lang.ProviderContext context) {
+            return fake.anchors(context);
+        }
+        @Override public java.util.Optional<org.jawata.spi.lang.TestRuntime> tests(org.jawata.spi.lang.ProviderContext context) {
+            return java.util.Optional.ofNullable(runtime);
+        }
+        @Override public java.util.Optional<org.jawata.spi.lang.LoadedWorkspace> workspace(org.jawata.spi.lang.ProviderContext context) {
+            return java.util.Optional.of(workspaceOfOneProject());
+        }
+        @Override public java.util.Set<String> sourceExtensions() {
+            return java.util.Set.of("x.build");
+        }
+    }
+
+    @Test
+    @DisplayName("a stand-in project that answers tests applies for run_tests through the engine's judge, and run_tests answers its rows through TestRuntime#run")
+    void aStandInProjectAnsweringAppliesForRunTestsRunsThroughTestRuntime() throws Exception {
+        org.jawata.mcp.engine.EngineStateStandIn.reset();
+        try {
+            StandInRuntime standIn = new StandInRuntime();
+            org.jawata.mcp.engine.EngineWhiteboard board = new org.jawata.mcp.engine.EngineWhiteboard();
+            board.bindProvider(new StandInProvider("fake", standIn));
+            org.jawata.mcp.engine.ProviderPorts ports = org.jawata.mcp.engine.ProviderPorts.over(board, null);
+            org.jawata.mcp.tools.ToolRegistry registry = new org.jawata.mcp.tools.ToolRegistry();
+            registry.register(new RunTestsTool(RunTestsToolTest::workspaceOfOneProject, ports.tests(), null, ports.testLanguages()));
+            registry.setLanguages(() -> org.jawata.mcp.engine.BoundLanguages.over(board, null));
+            ObjectNode args = objectMapper.createObjectNode();
+            ObjectNode scope = args.putObject("scope");
+            scope.put("kind", "class");
+            scope.put("typeName", "a.B");
+
+            ToolResponse r = registry.callTool("run_tests", args);
+
+            assertTrue(r.isSuccess(), "the judge lets run_tests run over a project of a stand-in language that answers tests; got: " + r.getError());
+            java.util.Map<?, ?> data = (java.util.Map<?, ?>) r.getData();
+            assertEquals("yes", data.get("canned"), "data: " + data);
+            assertEquals(1, ((java.util.List<?>) data.get("rows")).size(), "data: " + data);
+            assertEquals(1, standIn.asked.size(), "the stand-in's run was asked once");
+        } finally {
+            org.jawata.mcp.engine.EngineStateStandIn.reset();
+        }
+    }
+
+    @Test
+    @DisplayName("run_tests renders its languages from the providers that answer tests, at each call")
+    void runTestsRendersItsLanguagesFromTheProvidersThatAnswerTests() {
+        org.jawata.mcp.engine.EngineWhiteboard board = new org.jawata.mcp.engine.EngineWhiteboard();
+        board.bindProvider(new StandInProvider("alpha", new StandInRuntime()));
+        board.bindProvider(new StandInProvider("beta", null));
+        org.jawata.mcp.engine.ProviderPorts ports = org.jawata.mcp.engine.ProviderPorts.over(board, null);
+        RunTestsTool rendered = new RunTestsTool(RunTestsToolTest::workspaceOfOneProject, ports.tests(), null, ports.testLanguages());
+
+        assertEquals(java.util.List.of("alpha"), new java.util.ArrayList<>(rendered.languages()), "only the provider that answers tests");
+        assertTrue(rendered.routedThroughProviders(), "an empty rendering must refuse, not run everywhere");
+
+        board.bindProvider(new StandInProvider("gamma", new StandInRuntime()));
+
+        assertEquals(java.util.List.of("alpha", "gamma"), new java.util.ArrayList<>(rendered.languages()), "the rendering is read at each call, in board order");
+    }
+
+    @Test
+    @DisplayName("with no provider answering tests, the judge answers NOT_APPLICABLE for run_tests and its body never runs")
+    void aBoardWithNoProviderAnsweringTestsMakesRunTestsNotApplicable() throws Exception {
+        org.jawata.mcp.engine.EngineStateStandIn.reset();
+        try {
+            org.jawata.mcp.engine.EngineWhiteboard board = new org.jawata.mcp.engine.EngineWhiteboard();
+            board.bindProvider(new StandInProvider("beta", null));
+            org.jawata.mcp.engine.ProviderPorts ports = org.jawata.mcp.engine.ProviderPorts.over(board, null);
+            org.jawata.mcp.tools.ToolRegistry registry = new org.jawata.mcp.tools.ToolRegistry();
+            registry.register(new RunTestsTool(RunTestsToolTest::workspaceOfOneProject, ports.tests(), null, ports.testLanguages()));
+            registry.setLanguages(() -> org.jawata.mcp.engine.BoundLanguages.over(board, null));
+            ObjectNode args = objectMapper.createObjectNode();
+            ObjectNode scope = args.putObject("scope");
+            scope.put("kind", "class");
+            scope.put("typeName", "a.B");
+
+            ToolResponse r = registry.callTool("run_tests", args);
+
+            assertFalse(r.isSuccess(), "run_tests refuses where no language answers tests");
+            assertEquals("NOT_APPLICABLE", r.getError().getCode(), "got: " + r.getError());
+            java.util.Map<?, ?> data = (java.util.Map<?, ?>) r.getData();
+            assertNotNull(data, "the refusal carries the judge's data");
+            assertEquals("NO_ANSWERING_LANGUAGE", String.valueOf(data.get("reason")),
+                "the judge refuses because no language answers run_tests, not because a named language has no project: " + data);
+        } finally {
+            org.jawata.mcp.engine.EngineStateStandIn.reset();
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static java.util.Map<String, Object> summaryOf(ToolResponse r) {
         java.util.Map<String, Object> data = (java.util.Map<String, Object>) r.getData();

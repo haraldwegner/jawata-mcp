@@ -38,7 +38,8 @@ class ShippedPlanStepsReachesTheRecordTest {
         ShippedTools.Wiring wiring = InertShippedTools.wiring(new ToolRegistry(), JawataEngine.projectRecordFor(host));
         JavaProvider javaProvider = InertShippedTools.javaProvider();
         ShippedTools.Built built = ShippedTools.neutral(wiring, new ProviderPorts(javaProvider.memoryAnchors(), javaProvider::testRuntime,
-            List::of, () -> LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null, () -> javaProvider.navigation(null).stream().toList()));
+            List::of, () -> LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null, () -> javaProvider.navigation(null).stream().toList(),
+            () -> List.of(javaProvider.language())));
         Tool planSteps = built.tools().stream().filter(tool -> "plan_steps".equals(tool.getName())).findFirst().orElseThrow();
 
         ToolResponse response = planSteps.execute(new ObjectMapper().readTree("""

@@ -45,7 +45,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
     private static final Logger log = LoggerFactory.getLogger(RunTestsTool.class);
 
     /** The reason a run is refused when the project it would test does not compile. */
-    static final String PROJECT_DOES_NOT_COMPILE = "PROJECT_DOES_NOT_COMPILE";
+    public static final String PROJECT_DOES_NOT_COMPILE = "PROJECT_DOES_NOT_COMPILE";
 
     /**
      * Every action {@link #executeWithService} accepts, in one place.
@@ -84,6 +84,9 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
     /** What a forked run of the loaded project needs, asked for at each use (contract §4.5, E10); the language provider's port. */
     private final Supplier<TestRuntime> testRuntime;
 
+    /** The languages of the providers that answer tests, asked at each use. */
+    private final Supplier<List<String>> testLanguages;
+
     /** The tool over the given test runtime: the producer hands in the one its provider builds (E12, ledger 28k-C3-8). */
     public RunTestsTool(Supplier<? extends LoadedWorkspace> workspace, Supplier<TestRuntime> testRuntime) {
         this(workspace, testRuntime, new org.jawata.mcp.coverage.CoverageService(
@@ -93,9 +96,19 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
     /** The tool over the given test runtime and coverage evidence: the engine hands in the evidence over the host's own folder. */
     public RunTestsTool(Supplier<? extends LoadedWorkspace> workspace, Supplier<TestRuntime> testRuntime,
             org.jawata.mcp.coverage.CoverageService coverage) {
+        this(workspace, testRuntime, coverage, () -> testRuntime.get() != null ? List.of("java") : List.of());
+    }
+
+    /**
+     * The tool over the given test runtime and coverage evidence, rendering the languages it applies to from the given supplier: the
+     * languages of the providers that answer tests, read at each call (35a M3).
+     */
+    public RunTestsTool(Supplier<? extends LoadedWorkspace> workspace, Supplier<TestRuntime> testRuntime,
+            org.jawata.mcp.coverage.CoverageService coverage, Supplier<List<String>> languages) {
         super(workspace);
         this.testRuntime = testRuntime;
         this.coverage = coverage;
+        this.testLanguages = languages;
     }
 
     @Override
@@ -103,10 +116,16 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
         return "run_tests";
     }
 
-    /** It names no language, but the tests it runs are the Java tests of the loaded projects (28hb-292, E5a). */
+    /** The languages of the providers that answer tests, read at each call (35a M3): a project of one of them is what the run is for. */
     @Override
     public java.util.Set<String> languages() {
-        return java.util.Set.of("java");
+        return new java.util.LinkedHashSet<>(testLanguages.get());
+    }
+
+    /** The languages come from the providers, so a call where none answers tests is refused as not applicable, not run. */
+    @Override
+    public boolean routedThroughProviders() {
+        return true;
     }
 
     /**
@@ -413,6 +432,87 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
                     scope.get("packageName").asText());
             }
 
+            // The synchronous run without evidence is the language's own: the selection goes to its test runtime and its report is the
+            // answer. An async start and a run that records coverage are a forked JVM's alone (35a M3, D3).
+            if (!"start".equals(action) && !recording) {
+                return runThroughTestRuntime(arguments, loaded, tests, spec, frameworkRaw, frameworkLabel, selection);
+            }
+            return launchJvmRun(action, arguments, loaded, tests, spec, frameworkRaw, frameworkLabel, selection);
+        } catch (Exception e) {
+            log.warn("run_tests threw unexpectedly: {}", e.getMessage(), e);
+            return ToolResponse.internalError(e);
+        }
+    }
+
+    /**
+     * The synchronous run without coverage or attribution: the scope as a selection, run by the project's language through
+     * {@link TestRuntime#run}, and what it reports as the answer. The report's details are the answer's own fields, added unchanged after
+     * the facts only this tool knows; a report that carries no summary of its own has its rows in the answer.
+     */
+    private ToolResponse runThroughTestRuntime(JsonNode arguments, LoadedWorkspace.ProjectInfo loaded, TestRuntime tests,
+            ForkedTestRunner.Spec spec, String frameworkRaw, String frameworkLabel, Map<String, Object> selection) {
+        List<String> extraClasspath = new ArrayList<>();
+        if (arguments.has("extraClasspath") && arguments.get("extraClasspath").isArray()) {
+            arguments.get("extraClasspath").forEach(n -> extraClasspath.add(n.asText()));
+        }
+        org.jawata.spi.lang.TestSelection toRun = new org.jawata.spi.lang.TestSelection(loaded.buildName(), frameworkRaw,
+            List.copyOf(spec.selectPackages), List.copyOf(spec.selectClasses), List.copyOf(spec.selectMethods), spec.timeoutSeconds,
+            List.copyOf(spec.vmArgs), extraClasspath);
+        org.jawata.spi.lang.TestReport report = tests.run(toRun, new NullProgressMonitor());
+        if (report.refusal().isPresent()) {
+            return refusalOf(report);
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("operation", "run_tests");
+        data.put("framework", frameworkLabel);
+        data.put("projectsTested", 1);
+        data.put("project", loaded.key());
+        if (selection != null) data.put("selection", selection);
+        data.putAll(report.details());
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (org.jawata.spi.lang.TestRow row : report.rows()) {
+            Map<String, Object> shown = new LinkedHashMap<>();
+            shown.put("name", row.name());
+            shown.put("outcome", row.outcome().name());
+            shown.put("millis", row.millis());
+            shown.put("outputTail", row.outputTail());
+            rows.add(shown);
+        }
+        if (!report.details().containsKey("summary")) {
+            data.put("rows", rows);
+            data.put("outputTail", report.outputTail());
+        }
+        int total = report.details().get("summary") instanceof Map<?, ?> summary && summary.get("total") instanceof Number counted
+            ? counted.intValue() : rows.size();
+        return ToolResponse.success(data, ResponseMeta.builder()
+            .totalCount(total)
+            .returnedCount(rows.size())
+            .build());
+    }
+
+    /** A report that refuses, as the answer the old path gave: the code, parameter or reason code and message the runtime kept in its details. */
+    private static ToolResponse refusalOf(org.jawata.spi.lang.TestReport report) {
+        Map<String, Object> kept = report.details();
+        String message = String.valueOf(kept.getOrDefault("errorMessage", report.refusal().orElse("")));
+        Object code = kept.get("errorCode");
+        String named = String.valueOf(kept.get("errorParameter"));
+        if ("INVALID_PARAMETER".equals(code)) {
+            return ToolResponse.invalidParameter(named, message);
+        }
+        if ("PRECONDITION_NOT_MET".equals(code)) {
+            return ToolResponse.preconditionNotMet(message, named);
+        }
+        return ToolResponse.preconditionNotMet(message, "TEST_RUN_REFUSED");
+    }
+
+    /**
+     * An async start, or a run that records coverage or attribution: a forked JVM's alone, reached through the project's
+     * {@link org.jawata.spi.lang.JvmTestRuntime}; another language's runtime answers NOT_APPLICABLE (coverage for another language is 35c).
+     */
+    private ToolResponse launchJvmRun(String action, JsonNode arguments, LoadedWorkspace.ProjectInfo loaded, TestRuntime tests,
+            ForkedTestRunner.Spec spec, String frameworkRaw, String frameworkLabel, Map<String, Object> selection) {
+        String projectName = loaded.buildName();
+        try {
             // Evidence needs compiled classes: build, and refuse honestly on
             // compile errors instead of running tests against stale bytes.
             String buildProblem = tests.buildAndCheck(projectName, new NullProgressMonitor()).orElse(null);
@@ -430,7 +530,11 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             }
 
             boolean testng = "testng".equalsIgnoreCase(frameworkRaw);
-            RunnerSpec runnerSpec = tests.specFor(projectName, testng);
+            if (!(tests instanceof org.jawata.spi.lang.JvmTestRuntime)) {
+                return notAJvmRuntime();
+            }
+            final org.jawata.spi.lang.JvmTestRuntime jvm = (org.jawata.spi.lang.JvmTestRuntime) tests;
+            RunnerSpec runnerSpec = jvm.specFor(projectName, testng);
             if (runnerSpec.isRefused()) {
                 return ToolResponse.invalidParameter("project", runnerSpec.refusalReason());
             }
@@ -474,7 +578,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
                     Thread finalizer = new Thread(() -> {
                         try {
                             ForkedTestRunner.Result done = running.await();
-                            coverage.finalizeArtifact(covArtifact, covProject, tests.rootsOf(projectName), spec, done,
+                            coverage.finalizeArtifact(covArtifact, covProject, jvm.rootsOf(projectName), spec, done,
                                 covFramework, evidenceKind);
                         } catch (Exception e) {
                             log.warn("coverage artifact {} not finalized: {}",
@@ -505,7 +609,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
                 return ToolResponse.invalidParameter("concurrency", limit.getMessage());
             }
             if (withCoverage) {
-                coverage.finalizeArtifact(artifactId, loaded, tests.rootsOf(projectName), spec, r, frameworkLabel, evidenceKind);
+                coverage.finalizeArtifact(artifactId, loaded, jvm.rootsOf(projectName), spec, r, frameworkLabel, evidenceKind);
             }
 
             Map<String, Object> data = new LinkedHashMap<>();
@@ -1151,6 +1255,12 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
 
     
 
+    /** The answer for an async start, a coverage or a mutation run over a language whose tests do not run in a forked JVM. */
+    private static ToolResponse notAJvmRuntime() {
+        return ToolResponse.error("NOT_APPLICABLE", "async start, coverage and mutation are Java's; coverage for another language is 35c",
+            "run the tests synchronously without coverage");
+    }
+
     /** Stage 8 — import an external exec file; class-id gate applies at analysis. */
     private ToolResponse handleCoverageImport(LoadedWorkspace workspace, JsonNode arguments) {
         try {
@@ -1169,7 +1279,11 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
                 return ToolResponse.projectLoading();
             }
             String evidenceKind = getStringParam(arguments, "evidenceKind", "imported");
-            String id = coverage.importArtifact(project, tests.rootsOf(project.buildName()),
+            if (!(tests instanceof org.jawata.spi.lang.JvmTestRuntime)) {
+                return notAJvmRuntime();
+            }
+            final org.jawata.spi.lang.JvmTestRuntime jvm = (org.jawata.spi.lang.JvmTestRuntime) tests;
+            String id = coverage.importArtifact(project, jvm.rootsOf(project.buildName()),
                 Path.of(execFile), evidenceKind);
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("operation", "run_tests");
@@ -1877,6 +1991,10 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             if (tests == null) {
                 return ToolResponse.projectLoading();
             }
+            if (!(tests instanceof org.jawata.spi.lang.JvmTestRuntime)) {
+                return notAJvmRuntime();
+            }
+            final org.jawata.spi.lang.JvmTestRuntime jvm = (org.jawata.spi.lang.JvmTestRuntime) tests;
             String projectName = project.buildName();
             String buildProblem = tests.buildAndCheck(projectName, new NullProgressMonitor()).orElse(null);
             if (buildProblem != null) {
@@ -1884,7 +2002,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
             }
             // The sources PIT reads are the ones that exist on disk.
             java.util.List<String> sourceRoots = new ArrayList<>();
-            for (String root : tests.rootsOf(projectName).sourceRoots()) {
+            for (String root : jvm.rootsOf(projectName).sourceRoots()) {
                 if (java.nio.file.Files.isDirectory(Path.of(root))) {
                     sourceRoots.add(root);
                 }
@@ -1907,7 +2025,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
                 unreadDiff = diffFailed.getMessage();
             }
             org.jawata.mcp.coverage.MutationService.Result r =
-                new org.jawata.mcp.coverage.MutationService().run(projectName, tests.runtimeClasspath(projectName), tests.workingFolder(projectName), targetClasses, targetTests, sourceRoots, timeout, changedLines);
+                new org.jawata.mcp.coverage.MutationService().run(projectName, jvm.runtimeClasspath(projectName), tests.workingFolder(projectName), targetClasses, targetTests, sourceRoots, timeout, changedLines);
 
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("operation", "run_tests");
@@ -2120,7 +2238,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
      * compiler's "Unresolved compilation problem". Each such failure names the files whose type its stack trace runs through; one whose trace
      * names none of them names them all, since the run cannot tell which it reached.
      */
-    static List<String> brokenFilesReached(ForkedTestRunner.Result r, List<Path> broken) {
+    public static List<String> brokenFilesReached(ForkedTestRunner.Result r, List<Path> broken) {
         java.util.Set<String> reached = new java.util.LinkedHashSet<>();
         for (ForkedTestRunner.CaseResult failure : r.failures) {
             String text = (failure.message == null ? "" : failure.message) + "\n" + (failure.stackTrace == null ? "" : failure.stackTrace);
@@ -2140,7 +2258,7 @@ public class RunTestsTool extends WorkspaceTool<LoadedWorkspace> {
     }
 
     /** Map a runner result onto the response shape (shared by run/status/cancel). */
-    static void appendResult(Map<String, Object> data, ForkedTestRunner.Result r) {
+    public static void appendResult(Map<String, Object> data, ForkedTestRunner.Result r) {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("total", r.total);
         summary.put("passed", r.passed);

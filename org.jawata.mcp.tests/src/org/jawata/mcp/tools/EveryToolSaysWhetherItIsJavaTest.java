@@ -45,6 +45,10 @@ class EveryToolSaysWhetherItIsJavaTest {
     private static final Set<String> NEUTRAL_THAT_ANSWER_ABOUT_JAVA =
         Set.of("get_diagnostics", "compile_workspace", "run_tests", "refresh_workspace", "refactoring");
 
+    /** The same five without run_tests: on an engine where no provider answers tests, run_tests renders no language and carries no mark (M3). */
+    private static final Set<String> NEUTRAL_THAT_ANSWER_ABOUT_JAVA_WITH_NO_TEST_LANGUAGE =
+        Set.of("get_diagnostics", "compile_workspace", "refresh_workspace", "refactoring");
+
     private static final Set<String> NOT_JAVA = Set.of("health_check", "field", "hire", "hire_wait", "team", "plan_steps",
         "plan_board", "files", "lookup", "git", "publish", "shell", "shell_wait", "brains", "experience");
 
@@ -130,7 +134,7 @@ class EveryToolSaysWhetherItIsJavaTest {
     }
 
     @Test
-    @DisplayName("an engine that serves no Java marks exactly the five, and a tool of another language is not marked")
+    @DisplayName("an engine that serves no Java marks exactly the four that answer about Java code without a test language (run_tests renders its languages from the providers that answer tests, M3), and a tool of another language is not marked")
     void anEngineWithoutJavaMarksTheSixAndNotAnotherLanguagesTool(@TempDir Path scratch) {
         FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of(
             SettingKeys.EXPERIENCE_STORE.name(), "memory",
@@ -139,13 +143,13 @@ class EveryToolSaysWhetherItIsJavaTest {
         try {
             List<Map<String, Object>> neutral = engine.api().tools().getToolDefinitions();
             assertEquals(23, neutral.size(), "the tools that name no language: the 21 and search_symbols and find_references, built neutral in M2");
-            assertEquals(NEUTRAL_THAT_ANSWER_ABOUT_JAVA, marked(neutral));
+            assertEquals(NEUTRAL_THAT_ANSWER_ABOUT_JAVA_WITH_NO_TEST_LANGUAGE, marked(neutral));
 
             FakeLanguageProvider language = new FakeLanguageProvider();
             engine.whiteboard().bindProvider(language);
             List<Map<String, Object>> withLanguage = engine.api().tools().getToolDefinitions();
             assertTrue(namesOf(withLanguage).contains("fake_echo"), "the other language's tool is published");
-            assertEquals(NEUTRAL_THAT_ANSWER_ABOUT_JAVA, marked(withLanguage), "a tool of a language that is not Java is no Java tool");
+            assertEquals(NEUTRAL_THAT_ANSWER_ABOUT_JAVA_WITH_NO_TEST_LANGUAGE, marked(withLanguage), "a tool of a language that is not Java is no Java tool");
             engine.whiteboard().unbindProvider(language);
         } finally {
             engine.stop();

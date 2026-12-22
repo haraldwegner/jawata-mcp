@@ -159,7 +159,8 @@ class EveryTypeNamingToolRefusesAnAmbiguousNameTest {
         JavaProvider javaProvider = new JavaProvider(() -> service);
         ShippedTools.Built neutral = ShippedTools.neutral(wiring, new ProviderPorts(javaProvider.memoryAnchors(),
             javaProvider::testRuntime, java.util.List::of, () -> org.jawata.spi.lang.LoadedWorkspace.NONE,
-            () -> null, () -> null, () -> null, files -> null, () -> javaProvider.navigation(null).stream().toList()));
+            () -> null, () -> null, () -> null, files -> null, () -> javaProvider.navigation(null).stream().toList(),
+            () -> java.util.List.of(javaProvider.language())));
         List<Tool> all = new ArrayList<>(neutral.tools());
         all.addAll(javaProvider.tools(neutral.needs()));
         registry.publish(ShippedTools.published(neutral, all).tools());
