@@ -147,7 +147,9 @@ class CureTierTest {
             }
         }
 
-        // ADVISE — cures declared, none runnable (design-only).
+        // ADVISE — cures declared, none runnable (design-only): only `coupling` is design-only in every registry.
+        // composition_over_inheritance and encapsulation are asserted on explicit registries below, because the
+        // process registry is shared by every test class of the JVM and a class run earlier may have published the shipped tools.
         //
         // `cqs` IS NOT ONE OF THESE, and used to be listed here under this comment. It
         // declares a RUNNABLE recipe (apply_cleanup kind=return_modified_value), so the
@@ -155,13 +157,44 @@ class CureTierTest {
         // by the STEP-NOT-REGISTERED rule instead, because no registry is wired in a unit
         // test. Two true statements about two different registry states, filed under one
         // false rationale — found by a C4 audit reading the comment against the table.
-        for (String kind : List.of("coupling", "composition_over_inheritance",
-                "encapsulation")) {
-            CureTier.Derivation d = CureTier.derive(kind);
-            assertEquals(CureTier.Tier.CONSIDER, d.tier(),
-                () -> kind + " is cured by a design decision — nothing automates it,"
-                    + " so nothing can be PERFORMED: " + d);
+        CureTier.Derivation coupling = CureTier.derive("coupling");
+        assertEquals(CureTier.Tier.CONSIDER, coupling.tier(),
+            () -> "coupling is cured by a design decision — nothing automates it,"
+                + " so nothing can be PERFORMED: " + coupling);
+
+        // The two kinds with runnable recipes, asserted on EXPLICIT registries only.
+        List<String> registryA = new ArrayList<>(RefactorToPatternTool.patternKinds());
+        for (String recipe : List.of("hierarchy kind=replace_superclass_with_delegate",
+                "data kind=encapsulate_field", "data kind=encapsulate_collection",
+                "data kind=encapsulate_record", "data kind=remove_setting_method")) {
+            assertTrue(!registryA.contains(recipe),
+                "guard: the pattern kinds must hold none of the five recipes, but hold " + recipe);
         }
+
+        CureTier.Derivation compositionA = CureTier.derive("composition_over_inheritance", registryA);
+        assertEquals(CureTier.Tier.CONSIDER, compositionA.tier(), () -> "composition without its recipe: " + compositionA);
+        assertTrue(compositionA.runnable().isEmpty(), () -> "composition without its recipe runs nothing: " + compositionA);
+        assertTrue(compositionA.reason().contains("hierarchy kind=replace_superclass_with_delegate"),
+            () -> "composition's reason names its missing step: " + compositionA.reason());
+
+        CureTier.Derivation encapsulationA = CureTier.derive("encapsulation", registryA);
+        assertEquals(CureTier.Tier.CONSIDER, encapsulationA.tier(), () -> "encapsulation without its recipes: " + encapsulationA);
+        assertTrue(encapsulationA.runnable().isEmpty(), () -> "encapsulation without its recipes runs nothing: " + encapsulationA);
+        assertTrue(encapsulationA.reason().contains("data kind=encapsulate_field"),
+            () -> "encapsulation's reason names its missing step: " + encapsulationA.reason());
+
+        List<String> registryB = new ArrayList<>(registryA);
+        registryB.add("hierarchy kind=replace_superclass_with_delegate");
+        CureTier.Derivation compositionB = CureTier.derive("composition_over_inheritance", registryB);
+        assertEquals(CureTier.Tier.RUN, compositionB.tier(), () -> "composition with its recipe: " + compositionB);
+        assertEquals(1, compositionB.runnable().size(), () -> "composition with its recipe runs one: " + compositionB);
+
+        List<String> registryC = new ArrayList<>(registryA);
+        registryC.addAll(List.of("data kind=encapsulate_field", "data kind=encapsulate_collection",
+            "data kind=encapsulate_record", "data kind=remove_setting_method"));
+        CureTier.Derivation encapsulationB = CureTier.derive("encapsulation", registryC);
+        assertEquals(CureTier.Tier.RUN, encapsulationB.tier(), () -> "encapsulation with its recipes: " + encapsulationB);
+        assertEquals(4, encapsulationB.runnable().size(), () -> "encapsulation with its recipes runs four: " + encapsulationB);
 
         // `cqs` WITH BOTH STEPS REGISTERED — RUN, with two, and this row is where the whole
         // reversal can be read in one place.
