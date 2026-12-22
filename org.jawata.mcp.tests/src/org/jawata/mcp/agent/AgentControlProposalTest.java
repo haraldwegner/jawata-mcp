@@ -303,8 +303,8 @@ class AgentControlProposalTest {
 
         assertEquals(1, accepted.verdicts().size(), accepted.written.toString());
         assertEquals("verdict_" + yes.id, accepted.verdicts().get(0).path("key").asText());
-        assertTrue(accepted.verdicts().get(0).path("his").asText().contains("accepted"), accepted.verdicts().toString());
-        assertTrue(rejected.verdicts().get(0).path("his").asText().contains("rejected"), rejected.verdicts().toString());
+        assertTrue(accepted.verdicts().get(0).path("agent").asText().contains("accepted"), accepted.verdicts().toString());
+        assertTrue(rejected.verdicts().get(0).path("agent").asText().contains("rejected"), rejected.verdicts().toString());
         assertEquals(0, cancelled.verdicts().size(), "a question that chose nothing was recorded as a verdict: " + cancelled.verdicts());
     }
 
