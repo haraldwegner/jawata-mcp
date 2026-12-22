@@ -177,7 +177,7 @@ public final class AgentFace implements RoutedFace {
             return true;
         }
         return switch (method) {
-            case "session/set_config_option", "session/cancel", "_jawata/hire/stop", "_jawata/hire/stopAll", "_jawata/hire/brain", "_jawata/hire/transcript", "_jawata/hire/figures", "_jawata/hire/team", "_jawata/brains" -> true;
+            case "session/set_config_option", "session/cancel", "_jawata/hire/stop", "_jawata/hire/stopAll", "_jawata/hire/brain", "_jawata/hire/transcript", "_jawata/hire/figures", "_jawata/hire/team", "_jawata/brains", "_jawata/complete" -> true;
             default -> false;
         };
     }
@@ -216,6 +216,8 @@ public final class AgentFace implements RoutedFace {
         String recording = attached.settings() == null ? null : attached.settings().get(AgentRecorder.SETTING).orElse(null);
         AgentRecorder recorder = new AgentRecorder(attached.tools(), AgentRecorder.Depth.of(recording));
         Supplier<List<AdvertisedCommand>> advertised = commands != null ? commands : () -> servedSeats(attached);
+        // 28i 3.1b: one opened connection is one start of a host session, and the completion door reads his words and the project names afresh then
+        CompletionDoor.shared().connectionOpened();
         AcpServer server = new AcpServer(brain, advertised, out, boundary, recorder, sideBrains);
         if (attached.settings() != null) {
             attached.settings().get("jawata.agent.historyPage").flatMap(AgentFace::positive).ifPresent(server::pageOf);

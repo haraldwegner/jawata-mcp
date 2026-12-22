@@ -209,6 +209,7 @@ public final class AcpServer {
             case "_jawata/consult/brief" -> consultBrief(id, params);
             case "_jawata/project/snapshot" -> projectSnapshot(id);
             case "_jawata/project/command" -> projectCommand(id, params, from);
+            case "_jawata/complete" -> CompletionDoor.shared().answer(id, params, from);
             default ->JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + request.getMethod(), null);
         };
     }

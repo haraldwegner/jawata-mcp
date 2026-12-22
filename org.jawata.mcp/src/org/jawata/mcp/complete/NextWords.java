@@ -21,22 +21,24 @@ public final class NextWords {
         this.dictionary = dictionary;
     }
 
-    public List<String> complete(String before, int limit) {
+    /**
+     * The words to offer after {@code before}. A non-null {@code prefix} is used as given; a null one is the last word of
+     * {@code before}, which is empty after a space or punctuation. Every source is asked for all its candidates, the typo guard
+     * is applied, and the answer is cut at {@code limit} after the guard.
+     */
+    public List<String> complete(String before, String prefix, int limit) {
         if (before == null || limit <= 0) {
             return List.of();
         }
-        String prefix = lastWord(before);
-        if (prefix.isEmpty()) {
-            return List.of();
-        }
+        String chosen = prefix != null ? prefix : lastWord(before);
         Set<String> offered = new LinkedHashSet<>();
         for (WordSource source : sources) {
-            for (String candidate : source.candidates(prefix, limit)) {
-                if (offered.size() >= limit) {
-                    return List.copyOf(offered);
-                }
+            for (String candidate : source.candidates(chosen, Integer.MAX_VALUE)) {
                 if (dictionary.contains(candidate) || names.contains(candidate)) {
                     offered.add(candidate);
+                    if (offered.size() >= limit) {
+                        return List.copyOf(offered);
+                    }
                 }
             }
         }

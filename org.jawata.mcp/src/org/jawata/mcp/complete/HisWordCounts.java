@@ -41,7 +41,7 @@ public final class HisWordCounts implements WordSource {
 
     @Override
     public List<String> candidates(String prefix, int limit) {
-        if (prefix == null || prefix.isEmpty() || limit <= 0) {
+        if (prefix == null || limit <= 0) {
             return List.of();
         }
         sync();

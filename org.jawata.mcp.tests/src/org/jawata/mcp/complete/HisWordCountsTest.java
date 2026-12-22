@@ -77,6 +77,25 @@ class HisWordCountsTest {
     }
 
     @Test
+    void theEmptyPrefixAnswersEveryWordByCountThenAlphabet() {
+        FakeHisMessages his = new FakeHisMessages(List.of("compose compile compile alpha"));
+        assertEquals(List.of("compile", "alpha", "compose"), new HisWordCounts(his).candidates("", 10));
+    }
+
+    @Test
+    void theEmptyPrefixWithLimitTwoAnswersTheTwoMostTypedWords() {
+        FakeHisMessages his = new FakeHisMessages(List.of("compose compile compile alpha"));
+        assertEquals(List.of("compile", "alpha"), new HisWordCounts(his).candidates("", 2));
+    }
+
+    @Test
+    void aNullPrefixOrALimitOfZeroAnswersNothingEvenForTheEmptyPrefix() {
+        FakeHisMessages his = new FakeHisMessages(List.of("compose compile"));
+        assertEquals(List.of(), new HisWordCounts(his).candidates(null, 10));
+        assertEquals(List.of(), new HisWordCounts(his).candidates("", 0));
+    }
+
+    @Test
     void anInnerApostropheIsPartOfAWordAndOuterApostrophesAreNot() {
         FakeHisMessages his = new FakeHisMessages(List.of("don't 'quoted'"));
         HisWordCounts counts = new HisWordCounts(his);

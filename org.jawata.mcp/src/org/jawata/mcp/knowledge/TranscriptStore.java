@@ -675,6 +675,47 @@ public final class TranscriptStore {
     }
 
     /**
+     * The texts he typed (the HE segments only), oldest first across all sessions.
+     *
+     * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
+     * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
+     *
+     * @param since the earliest turn time wanted (inclusive), or {@code null} for all
+     * @return his texts in the order of the turns that hold them; empty when the lane is off or cannot be read (logged)
+     */
+    public List<String> hisMessages(Instant since) {
+        if (!enabled()) {
+            purge();
+            return List.of();
+        }
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    List<String> out = new ArrayList<>();
+                    String sql = "SELECT body FROM transcript_turn"
+                        + (since == null ? "" : " WHERE ts >= ?")
+                        + " ORDER BY ts ASC, id ASC";
+                    try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                        if (since != null) {
+                            ps.setTimestamp(1, Timestamp.from(since));
+                        }
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                out.addAll(decode(decompress(rs.getBytes(1))).getOrDefault(Who.HE, List.of()));
+                            }
+                        }
+                    }
+                    return out;
+                } catch (Exception e) {
+                    log.error("transcript hisMessages failed", e);
+                    return List.<String>of();
+                }
+            }
+        });
+    }
+
+    /**
      * One session the lane holds.
      *
      * @param sessionId the session

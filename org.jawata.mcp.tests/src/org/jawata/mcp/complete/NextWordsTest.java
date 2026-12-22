@@ -54,7 +54,7 @@ class NextWordsTest {
         WordSource second = (prefix, limit) -> List.of("beta", "gamma");
         NextWords words = new NextWords(List.of(first, second), namesOf(),
             new Dictionary(Set.of("alpha", "beta", "gamma")));
-        assertEquals(List.of("alpha", "beta", "gamma"), words.complete("go", 10));
+        assertEquals(List.of("alpha", "beta", "gamma"), words.complete("go", null, 10));
     }
 
     @Test
@@ -62,11 +62,11 @@ class NextWordsTest {
         WordSource source = (prefix, limit) -> List.of("zqxv");
         NextWords refused = new NextWords(List.of(source), namesOf(),
             new Dictionary(Set.of("compile")));
-        assertEquals(List.of(), refused.complete("go", 10));
+        assertEquals(List.of(), refused.complete("go", null, 10));
 
         NextWords accepted = new NextWords(List.of(source), namesOf(),
             new Dictionary(Set.of("zqxv")));
-        assertEquals(List.of("zqxv"), accepted.complete("go", 10));
+        assertEquals(List.of("zqxv"), accepted.complete("go", null, 10));
     }
 
     @Test
@@ -74,7 +74,7 @@ class NextWordsTest {
         WordSource source = (prefix, limit) -> List.of("TranscriptStore");
         NextWords words = new NextWords(List.of(source), namesOf("TranscriptStore"),
             new Dictionary(Set.of("transcript")));
-        assertEquals(List.of("TranscriptStore"), words.complete("go", 10));
+        assertEquals(List.of("TranscriptStore"), words.complete("go", null, 10));
     }
 
     @Test
@@ -90,10 +90,10 @@ class NextWordsTest {
             new Dictionary(dictionaryWords));
         Set<String> hisWords = Set.of("compile", "the", "refactoring", "tool", "step");
 
-        assertEquals(List.of("compile"), words.complete("comp", 50));
+        assertEquals(List.of("compile"), words.complete("comp", null, 50));
         for (String prefix : List.of("a", "c", "co", "com", "comp", "r", "re", "t", "th",
                 "s", "st", "z", "q", "qu", "agent")) {
-            for (String offered : words.complete(prefix, 50)) {
+            for (String offered : words.complete(prefix, null, 50)) {
                 assertTrue(hisWords.contains(offered),
                     "offered a word that is not his: " + offered + " for prefix " + prefix);
             }
@@ -105,9 +105,42 @@ class NextWordsTest {
         WordSource source = (prefix, limit) -> List.of("alpha");
         NextWords words = new NextWords(List.of(source), namesOf(),
             new Dictionary(Set.of("alpha")));
-        assertEquals(List.of(), words.complete("", 10));
-        assertEquals(List.of(), words.complete(null, 10));
-        assertEquals(List.of(), words.complete("This is ", 10));
+        assertEquals(List.of("alpha"), words.complete("", null, 10));
+        assertEquals(List.of(), words.complete(null, null, 10));
+        assertEquals(List.of("alpha"), words.complete("This is ", null, 10));
+    }
+
+    @Test
+    void hisWordsAfterASpaceAreOfferedByCountThenAlphabet() {
+        FakeHisMessages his = new FakeHisMessages(List.of("compile compile compose alpha"));
+        NextWords words = new NextWords(List.of(new HisWordCounts(his)), namesOf(),
+            new Dictionary(Set.of("compile", "compose", "alpha")));
+        assertEquals(List.of("compile", "alpha", "compose"), words.complete("go on ", null, 10));
+    }
+
+    @Test
+    void anExplicitPrefixOverridesTheLastWordOfBefore() {
+        FakeHisMessages his = new FakeHisMessages(List.of("compile compile compose alpha"));
+        NextWords words = new NextWords(List.of(new HisWordCounts(his)), namesOf(),
+            new Dictionary(Set.of("compile", "compose", "alpha")));
+        assertEquals(List.of("compile", "compose"), words.complete("go on ", "com", 10));
+        assertEquals(List.of("alpha"), words.complete("go on com", "alp", 10));
+    }
+
+    @Test
+    void aTypoOfHisOwnIsNotOfferedAfterASpace() {
+        FakeHisMessages his = new FakeHisMessages(List.of("zqxv zqxv compile"));
+        NextWords words = new NextWords(List.of(new HisWordCounts(his)), namesOf(),
+            new Dictionary(Set.of("compile")));
+        assertEquals(List.of("compile"), words.complete("go on ", null, 10));
+    }
+
+    @Test
+    void theLimitCutsAfterTheTypoGuard() {
+        FakeHisMessages his = new FakeHisMessages(List.of("typoa typoa typoa typob typob typoc valid"));
+        NextWords words = new NextWords(List.of(new HisWordCounts(his)), namesOf(),
+            new Dictionary(Set.of("valid")));
+        assertEquals(List.of("valid"), words.complete("go on ", null, 2));
     }
 
     @Test
@@ -115,6 +148,6 @@ class NextWordsTest {
         WordSource source = (prefix, limit) -> prefix.equals("ac") ? List.of("accept") : List.of();
         NextWords words = new NextWords(List.of(source), namesOf(),
             new Dictionary(Set.of("accept")));
-        assertEquals(List.of("accept"), words.complete("This is ac", 10));
+        assertEquals(List.of("accept"), words.complete("This is ac", null, 10));
     }
 }
