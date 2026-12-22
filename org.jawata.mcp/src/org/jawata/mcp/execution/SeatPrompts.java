@@ -85,8 +85,55 @@ public final class SeatPrompts implements PromptSource {
         return prompts;
     }
 
+    /**
+     * A file on offer with what the typed-word table reads of it (S2 W5): its word, the seat's own name, its purpose, its kind, the hint its
+     * {@code input:} gives, whether its {@code acts:} says it acts only at the start of a message, whether a person types it, and its text.
+     *
+     * @param name      the word: the seat's {@code command:}, or the file's name
+     * @param seatName  the seat's name, which a hire of the seat is made by
+     * @param kind      {@code command} when the file's {@code kind:} says so, else {@code skill}
+     * @param hint      the file's {@code input:}, or empty
+     * @param startOnly the file's {@code acts:} is {@code start}
+     * @param typed     the file does not say {@code typed: false}
+     */
+    public record Word(String name, String seatName, String description, String kind, String hint, boolean startOnly, boolean typed, String text) {
+    }
+
     /** A seat that is on offer: what the list shows of it, what a get returns, and whether a person starts it by typing. */
-    private record Offered(Prompt prompt, String text, boolean typed) {
+    private record Offered(Prompt prompt, String text, boolean typed, String seatName, String kind, String hint, boolean startOnly) {
+    }
+
+    /** What the file's frontmatter says under the key, stripped; empty when it says nothing. */
+    private static String valueOf(SeatFiles.SeatFile seat, String key) {
+        String value = seat.front().get(key);
+        return value == null ? "" : value.strip();
+    }
+
+    /** Whether the file says {@code kind: template}: a template is read by name for what it holds and is never on offer as a prompt. */
+    private static boolean isTemplate(SeatFiles.SeatFile seat) {
+        String kind = seat.front().get("kind");
+        return kind != null && "template".equals(kind.strip());
+    }
+
+    /** Every file on offer, those a person types and those the file switches off, with the keys the typed-word table reads (S2 W5). */
+    public List<Word> words() {
+        List<Word> words = new ArrayList<>();
+        for (Offered offered : offered().values()) {
+            words.add(new Word(offered.prompt().name(), offered.seatName(), offered.prompt().description(), offered.kind(), offered.hint(),
+                offered.startOnly(), offered.typed(), offered.text()));
+        }
+        return words;
+    }
+
+    /**
+     * The body of the template file of this name, the file whose {@code kind:} is {@code template}; a template is never a word.
+     *
+     * @param name the template's name
+     * @return its body, stripped, or empty when no such file is in the folder
+     */
+    public Optional<String> templateText(String name) {
+        return folder.get().flatMap(where -> SeatFiles.read(where).seats().stream()
+            .filter(seat -> isTemplate(seat) && name.equals(seat.name())).findFirst()).map(seat -> seat.body().strip());
     }
 
     /** The seats on offer now, by prompt name, in the order of their files. A name two seats claim goes to the first, and the log says so. */
@@ -109,6 +156,9 @@ public final class SeatPrompts implements PromptSource {
                 log.warning(() -> seat.file().getFileName() + ": " + e.getMessage() + ", so it is NOT offered as a prompt");
                 continue;
             }
+            if (isTemplate(seat)) {
+                continue;
+            }
             String stance = seat.body().strip();
             if (stance.isEmpty()) {
                 log.warning(() -> seat.file().getFileName() + " has no text below its frontmatter, so it is NOT offered as a prompt");
@@ -118,7 +168,9 @@ public final class SeatPrompts implements PromptSource {
             String name = command == null ? seat.name() : command;
             String title = command == null ? seat.name() : seat.name() + " (/" + command + ")";
             String purpose = Frontmatter.emptyToNull(seat.front().get("purpose"));
-            Offered prompt = new Offered(new Prompt(name, title, purpose == null ? "" : purpose), stance, Frontmatter.readSwitch("typed", seat.front().get("typed"), true));
+            String kind = "command".equals(valueOf(seat, "kind")) ? "command" : "skill";
+            Offered prompt = new Offered(new Prompt(name, title, purpose == null ? "" : purpose), stance, Frontmatter.readSwitch("typed", seat.front().get("typed"), true),
+                seat.name(), kind, valueOf(seat, "input"), "start".equals(valueOf(seat, "acts")));
             if (offered.putIfAbsent(name, prompt) != null) {
                 log.warning(() -> seat.file().getFileName() + " claims the prompt name '" + name + "' that another seat already has, so it is NOT offered");
             }

@@ -1026,7 +1026,9 @@ public class HireTool extends NeutralTool {
             ? org.jawata.mcp.execution.PrincipalGrant.refuseHire(call.getServing().map(caller -> caller.id()).orElse(null), hired,
                 declaredTree.tree().roleOf(hired),
                 Optional.ofNullable(recordOfChat.apply(call.getServing().map(caller -> HireRegistry.shared().rootOf(caller.id())).orElse(null)))
-                    .flatMap(record -> record.releaseOrder()))
+                    .flatMap(record -> record.releaseOrder()),
+                // S2 W6: his typed hire word is his permission for that one hire in Single; the key is the one PersonsWords holds his message under
+                org.jawata.mcp.execution.PersonsWords.hireSeatsOf(call.getServing().map(caller -> caller.id()).orElse(null)))
             : Optional.empty();
         if (switchedOff.isPresent()) {
             return ToolResponse.error("HIRE_NOT_ALLOWED", switchedOff.get(),

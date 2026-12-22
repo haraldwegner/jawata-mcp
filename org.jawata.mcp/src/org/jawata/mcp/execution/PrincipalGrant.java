@@ -111,6 +111,20 @@ public final class PrincipalGrant {
     }
 
     /**
+     * Why the hire of this seat is refused to this caller, with the seats his last message named by their hire words (S2 W6): his typed hire
+     * word is his permission for that one hire, as the release order is for the release manager. The release manager is judged by the release
+     * order alone; any other seat he named is not refused; the rest are judged as {@link #refuseHire(String, String, Optional, Optional)}.
+     *
+     * @param namedByHim the names of the seats his last message named by their hire words
+     */
+    public static Optional<String> refuseHire(String callerKey, String seat, Optional<Role> hired, Optional<ReleaseOrder> held, Set<String> namedByHim) {
+        if (!ReleaseManagerSeat.NAME.equals(seat) && namedByHim.contains(seat)) {
+            return Optional.empty();
+        }
+        return refuseHire(callerKey, seat, hired, held);
+    }
+
+    /**
      * Why the hire of a seat is refused in this mode: in Single, every seat but a reviewer; none in Team.
      *
      * @param hired the role of the seat to hire as the seat tree declares it; none when the tree does not know the seat

@@ -76,6 +76,7 @@ class AgentFaceAdvertisesSeatsTest {
         Files.writeString(seats.resolve("report.md"), "---\nname: report\ncommand: report\npurpose: Drafts a bug report.\n---\n\nYou are the report seat.\n");
         Files.writeString(seats.resolve("observer.md"), "---\nname: observer\ncommand: observer\ntyped: false\npurpose: Watches.\n---\n\nYou watch.\n");
         Files.writeString(skills.resolve("sprint.md"), "---\nname: sprint\npurpose: Runs the pipeline.\n---\n\nThe sprint text.\n");
+        Files.writeString(skills.resolve("_hire.md"), "---\nname: _hire\nkind: template\n---\n\nHe typed {words} and it is his order.\n\nHire {seat}: {message}\n");
         EngineSettings settings = key -> switch (key) {
             case ScheduledHires.SEATS_SETTING -> Optional.of(seats.toString());
             case AgentFace.SKILLS_SETTING -> Optional.of(skills.toString());
@@ -100,7 +101,8 @@ class AgentFaceAdvertisesSeatsTest {
         var prompt = JSON.createObjectNode().put("sessionId", sessionId);
         prompt.putArray("prompt").addObject().put("type", "text").put("text", "/sprint the plan");
         server.receive(JsonRpcMessage.request(2, "session/prompt", prompt));
-        assertTrue(prompts.get(0).startsWith("The sprint text.") && prompts.get(0).endsWith("ARGUMENTS: the plan"), "picking a word runs what it stands for: " + prompts);
+        assertTrue(prompts.get(0).startsWith("He typed /sprint and it is his order.") && prompts.get(0).contains("The sprint text.")
+            && prompts.get(0).endsWith("ARGUMENTS: the plan"), "picking a word runs what it stands for, under the head line of the hire template: " + prompts);
     }
 
     @Test

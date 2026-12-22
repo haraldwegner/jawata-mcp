@@ -208,6 +208,45 @@ class PrincipalGrantTest {
     }
 
     @Test
+    @DisplayName("S2 W6: in Single a seat he named by its hire word is not refused, one he did not name is, the release manager stays with the release order, Team refuses nothing")
+    void aHireWordHeTypedIsHisPermissionForThatHireInSingle() {
+        String key = "principal-w6-typed-hire";
+        Optional<SeatTree.Role> worker = Optional.of(SeatTree.Role.WORKER);
+        Optional<org.jawata.mcp.learn.ReleaseOrder> noOrder = Optional.empty();
+        try {
+            PrincipalGrant.set(key, Mode.SINGLE);
+            Optional<String> single = PrincipalGrant.refuseHire(key, "developer", worker, noOrder, Set.of());
+            assertAll(
+                () -> assertTrue(PrincipalGrant.refuseHire(key, "debugger", worker, noOrder, Set.of("debugger")).isEmpty(),
+                    "a worker-role seat he named was refused"),
+                () -> assertTrue(single.orElse("").contains("the mode is Single"), "a seat he did not name was not refused with the Single sentence: " + single),
+                () -> assertTrue(PrincipalGrant.refuseHire(key, "developer", worker, noOrder, Set.of("debugger")).isPresent(),
+                    "naming the debugger let the developer through"),
+                () -> assertEquals(single, PrincipalGrant.refuseHire(key, "developer", worker, noOrder), "the four-argument overload answers as with no seat named"),
+                () -> assertEquals(org.jawata.mcp.learn.ReleaseOrder.refusesHire(noOrder),
+                    PrincipalGrant.refuseHire(key, ReleaseManagerSeat.NAME, worker, noOrder, Set.of(ReleaseManagerSeat.NAME)),
+                    "the release manager is judged by the release order alone, even when his word named it"));
+            PrincipalGrant.set(key, Mode.TEAM);
+            assertAll(
+                () -> assertTrue(PrincipalGrant.refuseHire(key, "developer", worker, noOrder, Set.of()).isEmpty(), "Team refused a hire"),
+                () -> assertTrue(PrincipalGrant.refuseHire(key, "debugger", worker, noOrder, Set.of("debugger")).isEmpty(), "Team refused a named hire"));
+        } finally {
+            PrincipalGrant.remove(key);
+        }
+    }
+
+    @Test
+    @DisplayName("F21 guard: in Team main's tools still hold files, and the shell and the editors are dropped; no engine rule stops main writing a plan")
+    void mainInTeamStillHoldsFilesToWriteAPlan() {
+        List<String> team = PrincipalGrant.mainTools(List.of("files", "shell", "Edit"), Mode.TEAM);
+
+        assertAll(
+            () -> assertTrue(team.contains("files"), "Team took files from main: " + team),
+            () -> assertFalse(team.contains("shell"), "Team left the shell: " + team),
+            () -> assertFalse(team.contains("Edit"), "Team left an editor: " + team));
+    }
+
+    @Test
     @DisplayName("1.5 a2: a caller with no grant answers empty from the mode reader; so does a null key")
     void aCallerWithNoGrantHasNoMode() {
         String key = "principal-a2-none";
