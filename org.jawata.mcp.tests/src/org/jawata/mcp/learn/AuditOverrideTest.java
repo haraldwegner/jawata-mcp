@@ -405,7 +405,7 @@ class AuditOverrideTest {
     @DisplayName("P105 T12: HIS_COMMANDS holds override as its fourteenth entry; since 28i R1.1 E5b the two commands of the orders follow it, and since E7 use_plans_folder, 17 in all")
     void overrideIsHisFourteenthCommand() {
         assertAll(
-            () -> assertEquals(22, ProjectRecord.HIS_COMMANDS.size()),
+            () -> assertEquals(23, ProjectRecord.HIS_COMMANDS.size()),
             () -> assertEquals("override", ProjectRecord.HIS_COMMANDS.get(13)),
             () -> assertEquals(List.of("give_order", "withdraw_order", "use_plans_folder"), ProjectRecord.HIS_COMMANDS.subList(14, 17)));
     }

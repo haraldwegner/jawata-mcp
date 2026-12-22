@@ -67,6 +67,7 @@ public class HealthCheckTool implements Tool {
 
             USAGE: Call on startup to verify server is operational.
             OUTPUT: Server status, project info, capabilities, and WORKSPACE HEALTH.
+            AGENTS: `agents` is the number of hired agents running in this engine now.
 
             WORKFLOW:
             1. Call health_check to verify server is running
@@ -112,6 +113,7 @@ public class HealthCheckTool implements Tool {
         // handshake uses), not a hardcoded literal.
         status.put("version", org.jawata.mcp.protocol.McpProtocolHandler.serverVersion());
         status.put("startedAt", startTime.toString());
+        status.put("agents", org.jawata.mcp.execution.HireRegistry.shared().runningCount());
         // 28h-bugfixes 1a M1a: the one permission set; the studio's Permissions section reads and writes this file and keeps no copy
         org.jawata.mcp.access.AccessCheck.installedFile().ifPresent(file -> status.put("accessPolicy", file.toString()));
         status.put("uptime", getUptimeString());

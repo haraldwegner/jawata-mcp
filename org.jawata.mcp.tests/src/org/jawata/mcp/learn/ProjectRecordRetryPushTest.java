@@ -85,10 +85,10 @@ class ProjectRecordRetryPushTest {
     }
 
     @Test
-    @DisplayName("(1) retry_push is in HIS_COMMANDS and is its fourth entry from the end (since 28i R1.1 C2c H4 decide follows it, and since 28i S2 finding_seen_live and finding_close)")
+    @DisplayName("(1) retry_push is in HIS_COMMANDS and is its fifth entry from the end (since 28i R1.1 C2c H4 decide follows it, and since 28i S2 finding_seen_live, finding_close and finding_read_in)")
     void retryPushIsTheLastOfHisCommands() {
         assertTrue(ProjectRecord.HIS_COMMANDS.contains("retry_push"));
-        assertEquals("retry_push", ProjectRecord.HIS_COMMANDS.get(ProjectRecord.HIS_COMMANDS.size() - 4));
+        assertEquals("retry_push", ProjectRecord.HIS_COMMANDS.get(ProjectRecord.HIS_COMMANDS.size() - 5));
     }
 
     @Test

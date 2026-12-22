@@ -922,7 +922,7 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override, give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close are his commands: refused for agents, they change nothing.",
+     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override, give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close, finding_read_in are his commands: refused for agents, they change nothing.",
      "enum": [
       "list",
       "add",
@@ -960,7 +960,8 @@
       "retry_push",
       "decide",
       "finding_seen_live",
-      "finding_close"
+      "finding_close",
+      "finding_read_in"
      ],
      "type": "string"
     },

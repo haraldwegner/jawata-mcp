@@ -2665,12 +2665,12 @@ public final class ProjectRecord {
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
         "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override", "give_order",
-        "withdraw_order", "use_plans_folder", "start_sprint", "retry_push", "decide", "finding_seen_live", "finding_close");
+        "withdraw_order", "use_plans_folder", "start_sprint", "retry_push", "decide", "finding_seen_live", "finding_close", "finding_read_in");
 
     /**
-     * Routes a command of the person by its name to its method, the twenty-two of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
+     * Routes a command of the person by its name to its method, the twenty-three of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
      * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override,
-     * give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}; a command that
+     * give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close, finding_read_in. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}; a command that
      * has more to tell him than that it was applied adds its own keys to the first ({@code use_plans_folder}: {@code sprintsLeftBehind}
      * and {@code said}). Caller arrives in 1.4c (the ACP command).
      */
@@ -2762,6 +2762,52 @@ public final class ProjectRecord {
                         : findingSeenLive(from, sprint, findingId, words);
                     if (answered.applied()) {
                         recorded(name, PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("finding", findingId).put("words", words), from);
+                    }
+                    yield reasonOf(answered);
+                }
+            }
+            case "finding_read_in" -> {
+                String ledgerPath = arguments.path("ledger").asText("");
+                String stagesPath = arguments.path("stages").asText("");
+                for (String[] named : new String[][] {{"ledger", ledgerPath}, {"stages", stagesPath}}) {
+                    boolean absolute;
+                    try {
+                        absolute = !named[1].isBlank() && Path.of(named[1]).isAbsolute();
+                    } catch (java.nio.file.InvalidPathException notAPath) {
+                        absolute = false;
+                    }
+                    if (!absolute) {
+                        yield "finding_read_in: " + named[0] + " must be the absolute path of a file";
+                    }
+                }
+                String ledgerText;
+                try {
+                    ledgerText = Files.readString(Path.of(ledgerPath), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (java.io.IOException unreadable) {
+                    yield "finding_read_in: cannot read " + ledgerPath;
+                }
+                String stagesText;
+                try {
+                    stagesText = Files.readString(Path.of(stagesPath), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (java.io.IOException unreadable) {
+                    yield "finding_read_in: cannot read " + stagesPath;
+                }
+                Optional<Sprint> target = sprint(sprint);
+                if (target.isEmpty()) {
+                    yield "no sprint " + sprint;
+                }
+                synchronized (this) {
+                    LedgerReadIn.Result read = LedgerReadIn.read(ledgerText, LedgerReadIn.stagesFrom(stagesText), id -> target.get().stage(id).isPresent());
+                    Answer answered = readInFindings(from, sprint, read);
+                    if (answered.applied()) {
+                        more.put("report", read.report()).put("rows", read.rows()).put("imported", read.imports().size());
+                        com.fasterxml.jackson.databind.node.ArrayNode irregular = more.putArray("irregular");
+                        read.irregular().forEach(bad -> irregular.addObject().put("id", bad.id()).put("why", bad.why()));
+                        ObjectNode perState = more.putObject("perState");
+                        read.perState().forEach((word, count) -> perState.put(word, count));
+                        ObjectNode perHome = more.putObject("perHome");
+                        read.perHome().forEach((home, count) -> perHome.put(home, count));
+                        recorded(name, PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("ledger", ledgerPath).put("stages", stagesPath), from);
                     }
                     yield reasonOf(answered);
                 }
@@ -4064,6 +4110,56 @@ public final class ProjectRecord {
         held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
             SprintFinding.State.SEEN_LIVE, found.enteredAt(), history));
         changed();
+        return new Answer(true, "");
+    }
+
+    /**
+     * His read-in of a findings ledger: the findings of a read ledger enter the sprint, once.
+     *
+     * @param from   the channel the call arrived on
+     * @param sprint the sprint
+     * @param read   what {@link LedgerReadIn#read} made of the ledger
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer readInFindings(Channel from, String sprint, LedgerReadIn.Result read) {
+        String refusal = hisCommandOnly("finding_read_in", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        for (SprintFinding present : held.findings) {
+            for (SprintFinding.Row row : present.history()) {
+                if (row.what().equals("imported")) {
+                    return new Answer(false, "findings of sprint " + sprint + " were already read in; a second read-in is refused");
+                }
+            }
+        }
+        Instant now = clock.instant();
+        for (LedgerReadIn.Import imported : read.imports()) {
+            LedgerReadIn.Row row = imported.row();
+            StringBuilder words = new StringBuilder("ledger row ").append(row.id()).append(", ").append(row.stateWord()).append(": imported");
+            if (imported.state() == SprintFinding.State.SEEN_LIVE) {
+                words.append(", not seen run");
+            }
+            if (!row.reason().isBlank()) {
+                words.append("; reason: ").append(row.reason());
+            }
+            if (!row.closedByTest().isBlank()) {
+                words.append("; closed by: ").append(row.closedByTest());
+            }
+            held.findings.add(new SprintFinding("f" + (held.findings.size() + 1), row.source().isBlank() ? "ledger" : row.source(), "ledger",
+                row.finding(), imported.stage(), imported.state(), now, List.of(new SprintFinding.Row(now, from.name(), "imported", words.toString()))));
+        }
+        if (!read.imports().isEmpty()) {
+            changed();
+        }
         return new Answer(true, "");
     }
 
