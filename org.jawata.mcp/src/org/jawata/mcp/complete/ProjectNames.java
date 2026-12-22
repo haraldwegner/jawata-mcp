@@ -1,0 +1,59 @@
+package org.jawata.mcp.complete;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeSet;
+
+/**
+ * The loaded projects' names, offered whole. The set is rebuilt only when the feed's generation
+ * differs from the generation of the last build.
+ */
+public final class ProjectNames implements WordSource {
+
+    private final NameFeed feed;
+    private TreeSet<String> names = new TreeSet<>();
+    private long builtGeneration;
+    private boolean built;
+
+    public ProjectNames(NameFeed feed) {
+        this.feed = feed;
+    }
+
+    private void sync() {
+        if (!built || feed.generation() != builtGeneration) {
+            TreeSet<String> fresh = new TreeSet<>();
+            for (String name : feed.names()) {
+                fresh.add(name);
+            }
+            names = fresh;
+            builtGeneration = feed.generation();
+            built = true;
+        }
+    }
+
+    @Override
+    public List<String> candidates(String prefix, int limit) {
+        if (prefix == null || prefix.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+        sync();
+        List<String> out = new ArrayList<>();
+        for (String name : names) {
+            if (out.size() >= limit) {
+                break;
+            }
+            if (name.regionMatches(true, 0, prefix, 0, prefix.length()) && !name.equalsIgnoreCase(prefix)) {
+                out.add(name);
+            }
+        }
+        return out;
+    }
+
+    public boolean contains(String name) {
+        if (name == null) {
+            return false;
+        }
+        sync();
+        return names.contains(name);
+    }
+}
