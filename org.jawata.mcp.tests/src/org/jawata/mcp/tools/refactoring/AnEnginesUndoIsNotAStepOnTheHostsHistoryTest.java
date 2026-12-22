@@ -81,12 +81,12 @@ class AnEnginesUndoIsNotAStepOnTheHostsHistoryTest {
     @DisplayName("undo_refactoring performs the take-back in the UNDO mode, so a host keeps it off the person's undo history, and the file is restored")
     void theTakeBackIsPerformedInTheUndoMode() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
-        ChangeContext base = JavaLifecycle.changes(service).get();
+        ChangeContext base = JavaLifecycle.changes(service).apply(List.of());
         Recording writes = new Recording(base.writes());
         ChangeContext context = new ChangeContext(writes, base.reconciler(), base.verdict(), base.paths());
         RefactoringChangeCache cache = new RefactoringChangeCache();
-        ApplyRefactoringTool apply = new ApplyRefactoringTool(() -> service, cache, () -> context);
-        UndoRefactoringTool undo = new UndoRefactoringTool(() -> service, cache, () -> context);
+        ApplyRefactoringTool apply = new ApplyRefactoringTool(() -> service, cache, files -> context);
+        UndoRefactoringTool undo = new UndoRefactoringTool(() -> service, cache, files -> context);
         Path target = helper.getTempDirectory().resolve("simple-maven/src/main/java/com/example/RefactoringTarget.java");
         String original = Files.readString(target);
 
@@ -115,11 +115,11 @@ class AnEnginesUndoIsNotAStepOnTheHostsHistoryTest {
     @DisplayName("CONTROL: the change the person keeps is not performed in the UNDO mode")
     void theChangeTheEngineKeepsIsNotATakeBack() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
-        ChangeContext base = JavaLifecycle.changes(service).get();
+        ChangeContext base = JavaLifecycle.changes(service).apply(List.of());
         Recording writes = new Recording(base.writes());
         ChangeContext context = new ChangeContext(writes, base.reconciler(), base.verdict(), base.paths());
         RefactoringChangeCache cache = new RefactoringChangeCache();
-        ApplyRefactoringTool apply = new ApplyRefactoringTool(() -> service, cache, () -> context);
+        ApplyRefactoringTool apply = new ApplyRefactoringTool(() -> service, cache, files -> context);
         Path target = helper.getTempDirectory().resolve("simple-maven/src/main/java/com/example/RefactoringTarget.java");
         ICompilationUnit unit = service.getCompilationUnit(target);
         TextFileChange change = new TextFileChange("insert marker", (IFile) unit.getResource());

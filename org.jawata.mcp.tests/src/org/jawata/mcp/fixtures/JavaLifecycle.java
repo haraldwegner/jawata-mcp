@@ -24,8 +24,8 @@ public final class JavaLifecycle {
     }
 
     /** What a change against this service is applied under. */
-    public static Supplier<ChangeContext> changes(IJdtService service) {
-        return () -> JavaChange.contextFor(service);
+    public static java.util.function.Function<java.util.List<String>, ChangeContext> changes(IJdtService service) {
+        return files -> JavaChange.contextFor(service);
     }
 
     /** The lifecycle door over this service, with no store behind the plan advice. */

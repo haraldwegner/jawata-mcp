@@ -42,7 +42,7 @@ public class RefactoringTool extends WorkspaceTool<LoadedWorkspace> implements F
      * @param plans     the language's plan actions, or null while no language has offered them
      */
     public RefactoringTool(Supplier<? extends LoadedWorkspace> workspace, RefactoringChangeCache cache,
-                           Supplier<ChangeContext> changes, Supplier<PlanLifecycle> plans) {
+                           java.util.function.Function<java.util.List<String>, ChangeContext> changes, Supplier<PlanLifecycle> plans) {
         super(workspace);
         this.apply = new ApplyRefactoringTool(workspace, cache, changes);
         this.undo = new UndoRefactoringTool(workspace, cache, changes);

@@ -1,57 +1,99 @@
 package org.jawata.mcp.engine;
 
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 import org.jawata.spi.lang.LanguageProvider;
+import org.jawata.spi.lang.LoadedWorkspace;
 import org.jawata.spi.lang.ProviderContext;
 import org.jawata.spi.lang.SymbolAnchors;
 import org.jawata.spi.lang.TestRuntime;
 
 /**
  * What the tools that name no language hold of the languages (Sprint 28k, E19; contract §4.5): memory's symbol anchors and the
- * forked-run port, each read at the moment of the ask from the first bound provider that has one, and answering null while none
- * does. A tool holding these never names a provider, and starts working when a language arrives.
+ * forked-run port. Each is read at the moment of the ask from the one bound provider that has it; while several providers have one,
+ * and no place says which, it answers null. A tool holding these never names a provider, and starts working when a language arrives.
  *
- * @param anchors the first bound provider's anchors, or null while no language has anything to anchor to
- * @param tests   the first bound provider's test runtime, or null while no language can run tests
+ * @param anchors the anchors of the one bound provider that has them, or null while none or several have them
+ * @param tests   the test runtime of the one bound provider that can run tests, or null while none or several can
  * @param languages the names of the languages bound now, in the order they bound; empty while none is
  */
-public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Supplier<org.jawata.mcp.change.ChangeContext> changes) {
+public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes) {
 
     /** The ports over the languages bound on {@code board} now and later, each provider asked under {@code context}. */
     public static ProviderPorts over(EngineWhiteboard board, ProviderContext context) {
         return new ProviderPorts(
-            () -> board.providers().stream()
+            () -> only(choice(board, context, List.of()).stream()
                 .map(provider -> provider.anchors(context))
                 .filter(Objects::nonNull)
-                .findFirst().orElse(null),
-            () -> board.providers().stream()
+                .toList(), null),
+            () -> only(choice(board, context, List.of()).stream()
                 .map((LanguageProvider provider) -> provider.tests(context))
                 .flatMap(Optional::stream)
-                .findFirst().orElse(null),
+                .toList(), null),
             () -> board.providers().stream().map(LanguageProvider::language).toList(),
-            () -> board.providers().stream()
+            () -> only(choice(board, context, List.of()).stream()
                 .map((LanguageProvider provider) -> provider.workspace(context))
                 .flatMap(Optional::stream)
-                .findFirst().orElse(org.jawata.spi.lang.LoadedWorkspace.NONE),
-            () -> board.providers().stream()
+                .toList(), LoadedWorkspace.NONE),
+            () -> only(choice(board, context, List.of()).stream()
                 .map((LanguageProvider provider) -> provider.verdict(context))
                 .filter(Objects::nonNull)
-                .findFirst().orElse(null),
-            () -> board.providers().stream()
+                .toList(), null),
+            () -> only(choice(board, context, List.of()).stream()
                 .map((LanguageProvider provider) -> provider.diagnostics(context))
                 .flatMap(Optional::stream)
-                .findFirst().orElse(null),
-            () -> board.providers().stream()
+                .toList(), null),
+            () -> only(choice(board, context, List.of()).stream()
                 .map((LanguageProvider provider) -> provider.sourceUnits(context))
                 .flatMap(Optional::stream)
-                .findFirst().orElse(null),
-            // What a change is applied under: the host's writes and reconciler, and the first bound language's verdict and paths.
-            () -> board.providers().stream()
-                .map((LanguageProvider provider) -> new org.jawata.mcp.change.ChangeContext(context.writes(), context.reconciler(),
-                    provider.verdict(context), provider.paths(context)))
-                .findFirst().orElse(null));
+                .toList(), null),
+            // What a change is applied under: the host's writes and reconciler, and the verdict and paths of the one bound language
+            // that owns its files; none or several owners answer null.
+            files -> changeFor(board, context, files));
+    }
+
+    /** The change context of the one provider that owns the files, or null while none or several own them. */
+    private static org.jawata.mcp.change.ChangeContext changeFor(EngineWhiteboard board, ProviderContext context, List<String> files) {
+        List<Path> places = files.stream().map(ProviderPorts::parsed).flatMap(Optional::stream).filter(Path::isAbsolute).toList();
+        List<LanguageProvider> providers = choice(board, context, places);
+        if (providers.size() != 1) {
+            return null;
+        }
+        LanguageProvider provider = providers.iterator().next();
+        return new org.jawata.mcp.change.ChangeContext(context.writes(), context.reconciler(), provider.verdict(context),
+            provider.paths(context));
+    }
+
+    /** The providers a call is for: the owner of the first place that has one, otherwise every bound provider. */
+    private static List<LanguageProvider> choice(EngineWhiteboard board, ProviderContext context, List<Path> places) {
+        if (places.isEmpty()) {
+            return board.providers();
+        }
+        BoundLanguages bound = BoundLanguages.over(board, context);
+        for (Path place : places) {
+            Optional<LanguageProvider> owner = bound.ownerOf(place);
+            if (owner.isPresent()) {
+                return List.of(owner.get());
+            }
+        }
+        return board.providers();
+    }
+
+    /** The path of a file string, or nothing when the string is not a valid path of the platform. */
+    private static Optional<Path> parsed(String file) {
+        try {
+            return Optional.of(Path.of(file));
+        } catch (java.nio.file.InvalidPathException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** The port when exactly one provider answered it, otherwise the given answer for none or several. */
+    private static <T> T only(List<T> ports, T otherwise) {
+        return ports.size() == 1 ? ports.iterator().next() : otherwise;
     }
 }

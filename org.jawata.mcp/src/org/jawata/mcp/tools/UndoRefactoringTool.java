@@ -29,10 +29,10 @@ public class UndoRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
     private final RefactoringChangeCache changeCache;
 
     /** What a change is applied under, asked at each use: the host's writes and reconciler and the language's verdict and paths. */
-    private final Supplier<ChangeContext> changes;
+    private final java.util.function.Function<java.util.List<String>, ChangeContext> changes;
 
     public UndoRefactoringTool(Supplier<? extends LoadedWorkspace> workspace,
-                               RefactoringChangeCache changeCache, Supplier<ChangeContext> changes) {
+                               RefactoringChangeCache changeCache, java.util.function.Function<java.util.List<String>, ChangeContext> changes) {
         super(workspace);
         this.changeCache = changeCache;
         this.changes = changes;
@@ -85,7 +85,7 @@ public class UndoRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
         }
 
         // A take-back is not a step the person made: the host is told so, and keeps it off its own undo history (28k A18-2).
-        ChangeEngine.ApplyOutcome outcome = ChangeEngine.perform(entry.get().change(), changes.get(), WorkspaceWrites.WriteMode.UNDO);
+        ChangeEngine.ApplyOutcome outcome = ChangeEngine.perform(entry.get().change(), changes.apply(entry.get().filePaths()), WorkspaceWrites.WriteMode.UNDO);
         if (outcome.validationError() != null) {
             return ToolResponse.error(
                 "REFACTORING_FAILED",

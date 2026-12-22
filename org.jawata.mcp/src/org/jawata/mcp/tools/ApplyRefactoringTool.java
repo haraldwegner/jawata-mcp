@@ -24,10 +24,10 @@ public class ApplyRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
     private final RefactoringChangeCache changeCache;
 
     /** What a change is applied under, asked at each use: the host's writes and reconciler and the language's verdict and paths. */
-    private final Supplier<ChangeContext> changes;
+    private final java.util.function.Function<java.util.List<String>, ChangeContext> changes;
 
     public ApplyRefactoringTool(Supplier<? extends LoadedWorkspace> workspace,
-                                RefactoringChangeCache changeCache, Supplier<ChangeContext> changes) {
+                                RefactoringChangeCache changeCache, java.util.function.Function<java.util.List<String>, ChangeContext> changes) {
         super(workspace);
         this.changeCache = changeCache;
         this.changes = changes;
@@ -90,7 +90,7 @@ public class ApplyRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
         // ones it mattered most for: they wrap them in PreparedRefactoring, which answers
         // OK to both LTK condition checks on purpose.
         org.jawata.mcp.change.GatedApply.Result gated =
-            org.jawata.mcp.change.GatedApply.perform(entry.get().change(), changes.get(), entry.get().gateMode());
+            org.jawata.mcp.change.GatedApply.perform(entry.get().change(), changes.apply(entry.get().filePaths()), entry.get().gateMode());
         ChangeEngine.ApplyOutcome outcome = gated.outcome();
         if (outcome.validationError() != null) {
             return ToolResponse.error(

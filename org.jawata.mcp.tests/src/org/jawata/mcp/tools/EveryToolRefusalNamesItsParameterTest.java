@@ -126,7 +126,7 @@ class EveryToolRefusalNamesItsParameterTest {
         // "No project loaded" over a loaded project and was exempted by name; the product was never at fault.
         ShippedTools.Built neutral = ShippedTools.neutral(wiring, new ProviderPorts(javaProvider.memoryAnchors(),
             javaProvider::testRuntime, List::of, () -> javaProvider.workspace(null).orElse(org.jawata.spi.lang.LoadedWorkspace.NONE),
-            () -> null, () -> null, () -> null, () -> null));
+            () -> null, () -> null, () -> null, files -> null));
         List<Tool> all = new ArrayList<>(neutral.tools());
         all.addAll(javaProvider.tools(neutral.needs()));
         return ShippedTools.published(neutral, all).tools();

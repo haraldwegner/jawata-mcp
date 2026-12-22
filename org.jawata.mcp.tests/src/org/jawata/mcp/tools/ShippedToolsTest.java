@@ -61,7 +61,7 @@ class ShippedToolsTest {
     void buildingTheSetRegistersNothing() {
         ToolRegistry registry = new ToolRegistry();
 
-        ShippedTools.neutral(InertShippedTools.wiring(registry), new ProviderPorts(() -> null, () -> null, java.util.List::of, () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, () -> null));
+        ShippedTools.neutral(InertShippedTools.wiring(registry), new ProviderPorts(() -> null, () -> null, java.util.List::of, () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null));
 
         assertEquals(0, registry.getToolCount(),
             "the producer builds; only the application registers what it returns");
@@ -71,7 +71,7 @@ class ShippedToolsTest {
     private static String shippedBoardDrawnFrom(ProjectRecord record, Path directory) throws IOException {
         ShippedTools.Wiring wiring = InertShippedTools.wiring(new ToolRegistry(), record);
         ShippedTools.Built built = ShippedTools.neutral(wiring, new ProviderPorts(() -> null, () -> null, java.util.List::of,
-            () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, () -> null));
+            () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null));
         Tool board = built.tools().stream().filter(tool -> "plan_board".equals(tool.getName())).findFirst().orElseThrow();
         Path file = directory.resolve("shipped-plan.md");
         Files.writeString(file, "# Plan\n\n" + PlanBoardTool.BEGIN + "\n" + PlanBoardTool.END + "\n");

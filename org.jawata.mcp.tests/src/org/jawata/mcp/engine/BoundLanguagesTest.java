@@ -182,6 +182,39 @@ public class BoundLanguagesTest {
     }
 
     @Test
+    void aPlaceUnderTheSecondProviderReachesTheSecondInEitherOrder() throws IOException {
+        Path first = tempFolder();
+        Path second = tempFolder();
+        StandProvider java = new StandProvider("java", workspace(project("app", first)), Set.of());
+        StandProvider x = new StandProvider("x", workspace(project("lib", second)), Set.of());
+        Path underSecond = file(second, "B.x");
+        Path underFirst = file(first, "A.java");
+        for (boolean javaFirst : new boolean[] {true, false}) {
+            EngineWhiteboard board = new EngineWhiteboard();
+            if (javaFirst) {
+                board.bindProvider(java);
+                board.bindProvider(x);
+            } else {
+                board.bindProvider(x);
+                board.bindProvider(java);
+            }
+            BoundLanguages languages = BoundLanguages.over(board, null);
+            assertEquals(Optional.of("x"), languages.ownerOf(underSecond).map(LanguageProvider::language));
+            assertEquals(Optional.of("java"), languages.ownerOf(underFirst).map(LanguageProvider::language));
+            assertEquals(Optional.of("x"), languages.ownerOf(second.resolve("NotYet.x")).map(LanguageProvider::language),
+                    "a place that does not exist yet under a root is owned by it");
+            assertEquals(Optional.empty(), languages.ownerOf(tempFolder().resolve("C.java")), "a place under neither root");
+            assertEquals(Optional.empty(), languages.ownerOf(Path.of("relative/B.x")), "a relative place");
+        }
+        StandProvider twin = new StandProvider("y", workspace(project("twin", first)), Set.of());
+        EngineWhiteboard tied = new EngineWhiteboard();
+        tied.bindProvider(java);
+        tied.bindProvider(twin);
+        assertEquals(Optional.empty(), BoundLanguages.over(tied, null).ownerOf(underFirst),
+                "two languages holding the place at the same depth answer none");
+    }
+
+    @Test
     void toolWithNoLanguageAppliesWhateverElseHolds() {
         Applicability answer = boundLanguages(List.of())
                 .verdictFor(Set.of(), List.of(), ProjectLoadingState.LOADED);

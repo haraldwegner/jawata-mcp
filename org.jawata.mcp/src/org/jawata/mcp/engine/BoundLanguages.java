@@ -26,9 +26,11 @@ public final class BoundLanguages {
     }
 
     private final List<Bound> bounds;
+    private final List<LanguageProvider> providers;
 
-    private BoundLanguages(List<Bound> bounds) {
+    private BoundLanguages(List<Bound> bounds, List<LanguageProvider> providers) {
         this.bounds = List.copyOf(bounds);
+        this.providers = List.copyOf(providers);
     }
 
     /**
@@ -37,6 +39,7 @@ public final class BoundLanguages {
      */
     public static BoundLanguages over(EngineWhiteboard board, ProviderContext context) {
         List<Bound> out = new ArrayList<>();
+        List<LanguageProvider> bound = new ArrayList<>();
         for (LanguageProvider provider : board.providers()) {
             LoadedWorkspace workspace = provider.workspace(context).orElse(LoadedWorkspace.NONE);
             Set<String> buildFiles = new TreeSet<>();
@@ -46,8 +49,45 @@ public final class BoundLanguages {
                 }
             }
             out.add(new Bound(provider.language(), workspace, buildFiles));
+            bound.add(provider);
         }
-        return new BoundLanguages(out);
+        return new BoundLanguages(out, bound);
+    }
+
+    /**
+     * The provider that owns an absolute place: the one whose bound workspace has the deepest project root holding the place. A tie
+     * between two different providers at that depth, a relative place, or no holder answers empty. The place need not exist yet.
+     */
+    public java.util.Optional<LanguageProvider> ownerOf(Path place) {
+        if (!place.isAbsolute()) {
+            return java.util.Optional.empty();
+        }
+        Path target = place.toAbsolutePath().normalize();
+        LanguageProvider best = null;
+        int bestDepth = -1;
+        boolean tie = false;
+        for (int i = 0; i < bounds.size(); i++) {
+            for (ProjectInfo project : bounds.get(i).workspace().projects()) {
+                Path root = project.root().toAbsolutePath().normalize();
+                if (!underRoot(target, root)) {
+                    continue;
+                }
+                int depth = root.getNameCount();
+                if (depth > bestDepth) {
+                    best = providers.get(i);
+                    bestDepth = depth;
+                    tie = false;
+                } else if (depth == bestDepth && providers.get(i) != best) {
+                    tie = true;
+                }
+            }
+        }
+        return tie ? java.util.Optional.empty() : java.util.Optional.ofNullable(best);
+    }
+
+    /** Whether a place lies under a project root: the one predicate both the verdict and the owner of a place use. */
+    private static boolean underRoot(Path place, Path root) {
+        return place.startsWith(root);
     }
 
     /** The bound languages, in the order given. */
@@ -120,7 +160,7 @@ public final class BoundLanguages {
         }
         for (Path place : existing) {
             for (ProjectInfo project : projects) {
-                if (place.startsWith(project.root()) || project.root().startsWith(place)) {
+                if (underRoot(place, project.root()) || project.root().startsWith(place)) {
                     return java.util.Optional.empty();
                 }
             }
