@@ -122,6 +122,11 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
         }
 
         @Override
+        public Optional<org.jawata.spi.lang.SymbolNavigation> navigation(ProviderContext context) {
+            return Optional.of(JavaNavigationStandIn.navigationOfJava());
+        }
+
+        @Override
         public List<Tool> tools(ToolNeeds needs) {
             return inner.tools(needs);
         }
@@ -326,25 +331,7 @@ class AChatWindowWithNoListIsHeldByTheEngineThatLoadsItsFoldersTest {
 
     /** A tool marked as one that answers about Java, standing for search_symbols, which the stand-in language does not publish. */
     private void registerJavaStandIn() {
-        if (engine.getToolRegistry().getTool("search_symbols").isEmpty()) {
-            engine.getToolRegistry().register(new Tool() {
-                @Override public String getName() {
-                    return "search_symbols";
-                }
-                @Override public String getDescription() {
-                    return "a stand-in for a tool marked as one that answers about Java";
-                }
-                @Override public Map<String, Object> getInputSchema() {
-                    return Map.of();
-                }
-                @Override public java.util.Set<String> languages() {
-                    return java.util.Set.of("java");
-                }
-                @Override public ToolResponse execute(JsonNode arguments) {
-                    return ToolResponse.success(Map.of("projects", "this engine's"));
-                }
-            });
-        }
+        // the stand-in provider bound in the set-up publishes the navigation the neutral search tool renders its languages from
     }
 
     private ToolResponse javaToolOf(String key) throws Exception {

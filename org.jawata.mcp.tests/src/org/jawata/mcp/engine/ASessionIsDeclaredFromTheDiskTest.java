@@ -435,26 +435,8 @@ class ASessionIsDeclaredFromTheDiskTest {
         String chat = sessionNew(server, params(elsewhere, "win-x", List.of()));
         prompt(server, chat, key);
 
-        // the engine of this class holds no project, so the tool list has no search_symbols yet: a stand-in marked as Java stands for it
-        if (engine.getToolRegistry().getTool("search_symbols").isEmpty()) {
-            engine.getToolRegistry().register(new org.jawata.mcp.tools.Tool() {
-                @Override public String getName() {
-                    return "search_symbols";
-                }
-                @Override public String getDescription() {
-                    return "a stand-in for a tool marked as one that answers about Java";
-                }
-                @Override public java.util.Map<String, Object> getInputSchema() {
-                    return java.util.Map.of();
-                }
-                @Override public java.util.Set<String> languages() {
-                    return java.util.Set.of("java");
-                }
-                @Override public ToolResponse execute(JsonNode arguments) {
-                    return ToolResponse.success(java.util.Map.of("projects", "this engine's"));
-                }
-            });
-        }
+        // the engine of this class holds no project: a Java stand-in bound on its board stands for the Java language whose navigation the neutral search tool renders its languages from
+        engine.whiteboard().bindProvider(new JavaNavigationStandIn(new org.jawata.standin.FakeLanguageProvider()));
         ToolResponse java = engine.api().tools().callTool("search_symbols", JSON.createObjectNode().put("query", "*"), CallerIdentity.supplied(key));
         ToolResponse health = engine.api().tools().callTool("health_check", JSON.createObjectNode(), CallerIdentity.supplied(key));
 
