@@ -651,6 +651,11 @@ public final class SeatSettingsService implements SeatSettings {
 
     @Override
     public Map<String, String> storedSeatChoice(String seat, String brain, String model) {
+        // 2f S5b: a brain whose cell for this seat is REFUSED is not stored; the cell's own sentence is the error, as in check().
+        Optional<String> refused = refusalOnBrain(seat == null ? "" : seat.strip(), brain);
+        if (refused.isPresent()) {
+            throw new IllegalArgumentException(refused.get());
+        }
         String registry = settings.get(Hirer.BRAINS_SETTING).orElse("");
         SeatBrains.Store store = openStore();
         SeatBrains.Notice notice = store.save(seat, brain, model, registry);
@@ -660,6 +665,22 @@ public final class SeatSettingsService implements SeatSettings {
         row.put("model", notice.model());
         row.put("applies", "applies from the next hire of this seat");
         return row;
+    }
+
+    /**
+     * The sentence of a REFUSED cell the seat's own file gives it on {@code brainWord}; empty when no seat file has that name, the brain is not
+     * set or is no brain a hire starts by name, or the cell is anything but a refusal (a WARNED cell stores).
+     */
+    private Optional<String> refusalOnBrain(String seat, String brainWord) {
+        if (brainWord == null) {
+            return Optional.empty();
+        }
+        for (SeatFiles.SeatFile file : source.get().seats()) {
+            if (file.name().equals(seat)) {
+                return refusal(cellOnItsBrain(file.name(), brainWord, Frontmatter.list(file.front().get("tools")))).map(SeatSettings.Refusal::sentence);
+            }
+        }
+        return Optional.empty();
     }
 
     private Store openStore() {
