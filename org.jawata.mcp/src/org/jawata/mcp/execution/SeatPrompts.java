@@ -74,33 +74,23 @@ public final class SeatPrompts implements PromptSource {
             .map(seat -> seat.front().get(key)).filter(value -> value != null && !value.isBlank()).map(String::strip);
     }
 
-    /** The seats a person starts by typing their word (D53 (d)): those whose file does not say {@code typed: false}. */
-    public List<Prompt> typedByAPerson() {
-        List<Prompt> prompts = new ArrayList<>();
-        for (Offered offered : offered().values()) {
-            if (offered.typed()) {
-                prompts.add(offered.prompt());
-            }
-        }
-        return prompts;
-    }
-
     /**
      * A file on offer with what the typed-word table reads of it (S2 W5): its word, the seat's own name, its purpose, its kind, the hint its
-     * {@code input:} gives, whether its {@code acts:} says it acts only at the start of a message, whether a person types it, and its text.
+     * {@code input:} gives, whether its {@code acts:} says it acts only at the start of a message, whether its file declares a command, and
+     * its text.
      *
      * @param name      the word: the seat's {@code command:}, or the file's name
      * @param seatName  the seat's name, which a hire of the seat is made by
      * @param kind      {@code command} when the file's {@code kind:} says so, else {@code skill}
      * @param hint      the file's {@code input:}, or empty
      * @param startOnly the file's {@code acts:} is {@code start}
-     * @param typed     the file does not say {@code typed: false}
+     * @param commanded the file declares a non-blank {@code command:}, so the word is the command and not the file's name
      */
-    public record Word(String name, String seatName, String description, String kind, String hint, boolean startOnly, boolean typed, String text) {
+    public record Word(String name, String seatName, String description, String kind, String hint, boolean startOnly, boolean commanded, String text) {
     }
 
-    /** A seat that is on offer: what the list shows of it, what a get returns, and whether a person starts it by typing. */
-    private record Offered(Prompt prompt, String text, boolean typed, String seatName, String kind, String hint, boolean startOnly) {
+    /** A seat that is on offer: what the list shows of it, what a get returns, and whether its file declares a command. */
+    private record Offered(Prompt prompt, String text, boolean commanded, String seatName, String kind, String hint, boolean startOnly) {
     }
 
     /** What the file's frontmatter says under the key, stripped; empty when it says nothing. */
@@ -115,12 +105,12 @@ public final class SeatPrompts implements PromptSource {
         return kind != null && "template".equals(kind.strip());
     }
 
-    /** Every file on offer, those a person types and those the file switches off, with the keys the typed-word table reads (S2 W5). */
+    /** Every file on offer, with the keys the typed-word table reads (S2 W5); the table keeps a seat's word only when its file declares a command. */
     public List<Word> words() {
         List<Word> words = new ArrayList<>();
         for (Offered offered : offered().values()) {
             words.add(new Word(offered.prompt().name(), offered.seatName(), offered.prompt().description(), offered.kind(), offered.hint(),
-                offered.startOnly(), offered.typed(), offered.text()));
+                offered.startOnly(), offered.commanded(), offered.text()));
         }
         return words;
     }
@@ -169,7 +159,7 @@ public final class SeatPrompts implements PromptSource {
             String title = command == null ? seat.name() : seat.name() + " (/" + command + ")";
             String purpose = Frontmatter.emptyToNull(seat.front().get("purpose"));
             String kind = "command".equals(valueOf(seat, "kind")) ? "command" : "skill";
-            Offered prompt = new Offered(new Prompt(name, title, purpose == null ? "" : purpose), stance, Frontmatter.readSwitch("typed", seat.front().get("typed"), true),
+            Offered prompt = new Offered(new Prompt(name, title, purpose == null ? "" : purpose), stance, command != null,
                 seat.name(), kind, valueOf(seat, "input"), "start".equals(valueOf(seat, "acts")));
             if (offered.putIfAbsent(name, prompt) != null) {
                 log.warning(() -> seat.file().getFileName() + " claims the prompt name '" + name + "' that another seat already has, so it is NOT offered");

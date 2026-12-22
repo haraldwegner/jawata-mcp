@@ -1022,13 +1022,15 @@ public class HireTool extends NeutralTool {
         // 28i 1.9 (a) I6a3: the release manager is judged by the chat's release order alone, whatever the mode, and also when no session serves the call
         // (the person's own script); every other seat is judged as before, and none when no session serves.
         boolean releaseManager = org.jawata.mcp.execution.ReleaseManagerSeat.NAME.equals(hired);
+        // 2f-arch-7: the mode and his words are both held under the key of the chain's root, so one key is read for both
+        String principalKey = call.getServing().map(caller -> HireRegistry.shared().principalKeyOf(caller.id())).orElse(null);
         Optional<String> switchedOff = call.getServing().isPresent() || releaseManager
-            ? org.jawata.mcp.execution.PrincipalGrant.refuseHire(call.getServing().map(caller -> HireRegistry.shared().principalKeyOf(caller.id())).orElse(null), hired,
+            ? org.jawata.mcp.execution.PrincipalGrant.refuseHire(principalKey, hired,
                 declaredTree.tree().roleOf(hired),
                 Optional.ofNullable(recordOfChat.apply(call.getServing().map(caller -> HireRegistry.shared().rootOf(caller.id())).orElse(null)))
                     .flatMap(record -> record.releaseOrder()),
                 // S2 W6: his typed hire word is his permission for that one hire in Single; the key is the one PersonsWords holds his message under
-                org.jawata.mcp.execution.PersonsWords.hireSeatsOf(call.getServing().map(caller -> caller.id()).orElse(null)))
+                org.jawata.mcp.execution.PersonsWords.hireSeatsOf(principalKey))
             : Optional.empty();
         if (switchedOff.isPresent()) {
             return ToolResponse.error("HIRE_NOT_ALLOWED", switchedOff.get(),

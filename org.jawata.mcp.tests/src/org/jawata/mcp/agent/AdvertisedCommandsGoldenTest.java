@@ -37,6 +37,8 @@ class AdvertisedCommandsGoldenTest {
         + "{\"name\":\"debug\",\"description\":\"Purpose of debugger.\",\"_meta\":{\"jawata/group\":\"seat\"}},"
         + "{\"name\":\"javadocs\",\"description\":\"Purpose of javadoc-writer.\",\"_meta\":{\"jawata/group\":\"seat\"}},"
         + "{\"name\":\"main\",\"description\":\"Purpose of main.\",\"_meta\":{\"jawata/group\":\"seat\"}},"
+        // 2f-arch-6b: observer has a command:, so it is a word now even though its file's old typed: false line is no longer read
+        + "{\"name\":\"observer\",\"description\":\"Purpose of observer.\",\"_meta\":{\"jawata/group\":\"seat\"}},"
         + "{\"name\":\"pm\",\"description\":\"Purpose of pm.\",\"_meta\":{\"jawata/group\":\"seat\"}},"
         + "{\"name\":\"profile\",\"description\":\"Purpose of profiler.\",\"_meta\":{\"jawata/group\":\"seat\"}},"
         + "{\"name\":\"release\",\"description\":\"Purpose of release-manager.\",\"_meta\":{\"jawata/group\":\"seat\"}},"
@@ -51,15 +53,15 @@ class AdvertisedCommandsGoldenTest {
         + "{\"name\":\"setup\",\"description\":\"Purpose of setup.\",\"_meta\":{\"jawata/group\":\"skill\"}},"
         + "{\"name\":\"sprint\",\"description\":\"Purpose of sprint.\",\"_meta\":{\"jawata/group\":\"skill\"}}]";
 
-    /** The UTF-8 byte length of EXPECTED_TEXT, captured on the code before the change. */
-    private static final int EXPECTED_BYTES = 1778;
+    /** The UTF-8 byte length of EXPECTED_TEXT: 1778 before the change, plus the 89 bytes of the observer entry (2f-arch-6b). */
+    private static final int EXPECTED_BYTES = 1867;
 
     /** The names in the order the array has them. */
     private static final List<String> EXPECTED_NAMES = List.of("refactor", "catalogue", "chief-engineer", "consult", "debug", "javadocs",
-        "main", "pm", "profile", "release", "report", "review", "rottenmeier", "test-manager", "cover", "ux", "brainstorm", "memorize",
-        "setup", "sprint");
+        "main", "observer", "pm", "profile", "release", "report", "review", "rottenmeier", "test-manager", "cover", "ux", "brainstorm",
+        "memorize", "setup", "sprint");
 
-    /** name, command (empty: none), typed ("true" or "false"). */
+    /** name, command (empty: none), typed ("true" or "false"); the typed column is written into the file and is no longer read (2f-arch-6b). */
     private static final String[][] SEATS = {
         {"test-manager", "test-manager", "true"},
         {"main", "main", "true"},
@@ -150,14 +152,14 @@ class AdvertisedCommandsGoldenTest {
     }
 
     @Test
-    void theTypedSeatsAndTheSkillsAreListedInOrderAndTheSeatsSwitchedOffAreNot(@TempDir Path dir) throws Exception {
+    void aSeatIsListedByItsCommandAndTheOldTypedLineIsNoLongerRead(@TempDir Path dir) throws Exception {
         List<String> names = new ArrayList<>();
         listedText(dir, names);
         assertEquals(EXPECTED_NAMES, names, "the names the array lists, in order");
         for (String[] seat : SEATS) {
-            boolean typed = "true".equals(seat[2]);
-            String word = seat[1].isEmpty() ? seat[0] : seat[1];
-            assertEquals(typed, names.contains(word), "seat " + seat[0] + " typed=" + typed + " listed as " + word);
+            // 2f-arch-6b: a seat is a word only by its command:; the typed column is no longer read, so a seat with a command is listed either way
+            boolean commanded = !seat[1].isEmpty();
+            assertEquals(commanded, names.contains(commanded ? seat[1] : seat[0]), "seat " + seat[0] + " commanded=" + commanded);
         }
     }
 }

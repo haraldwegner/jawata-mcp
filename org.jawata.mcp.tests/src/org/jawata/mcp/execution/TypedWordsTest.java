@@ -45,13 +45,15 @@ class TypedWordsTest {
 
         List<TypedWords.Entry> list = TypedWords.over(() -> Optional.of(seats), () -> Optional.of(skills)).list();
 
+        // 2f-arch-6b: a seat file with no command: is no word, so main and tester are not listed; only architect (which has a command) is a seat word.
         List<TypedWords.Entry> seatEntries = list.stream().filter(entry -> "seat".equals(entry.kind())).toList();
         List<TypedWords.Entry> skillEntries = list.stream().filter(entry -> "skill".equals(entry.kind())).toList();
-        assertEquals(list, List.of(seatEntries.get(0), seatEntries.get(1), skillEntries.get(0), skillEntries.get(1)),
+        assertEquals(list, List.of(seatEntries.get(0), skillEntries.get(0), skillEntries.get(1)),
             "the seats come first, then the skills");
-        assertEquals(2, seatEntries.size(), "two typed seats are listed");
-        assertEquals(List.of("refactor", "main"), seatEntries.stream().map(TypedWords.Entry::name).toList(),
-            "a seat is named by its command, or by its seat name when it has none");
+        assertEquals(1, seatEntries.size(), "one seat is listed: the one whose file declares a command");
+        assertEquals(List.of("refactor"), seatEntries.stream().map(TypedWords.Entry::name).toList(),
+            "a seat is named by its command");
+        assertFalse(list.stream().anyMatch(entry -> "main".equals(entry.name())), "the seat with no command is not listed");
         assertEquals("Purpose of architect.", seatEntries.get(0).description(), "the purpose is the description");
         assertEquals(List.of("brainstorm", "memorize"), skillEntries.stream().map(TypedWords.Entry::name).toList(), "the skills by name");
         assertFalse(list.stream().anyMatch(entry -> "tester".equals(entry.name())), "the typed-false seat is not listed");
@@ -68,7 +70,8 @@ class TypedWordsTest {
 
         assertEquals("You are the architect seat.", words.text("refactor").orElseThrow(), "a seat word answers the seat's body");
         assertEquals("The brainstorm text.", words.text("brainstorm").orElseThrow(), "a skill word answers the skill's body");
-        assertEquals("You are the tester seat.", words.text("tester").orElseThrow(), "a typed-false seat answers by its name");
+        // 2f-arch-6b: tester has no command:, so it is no word and its name answers nothing; the old typed: false line is not read.
+        assertEquals(Optional.empty(), words.text("tester"), "a seat with no command answers nothing");
         assertEquals(Optional.empty(), words.text("nosuchword"), "an unknown word answers nothing");
     }
 
@@ -105,5 +108,20 @@ class TypedWordsTest {
 
         assertEquals(List.of("report"), words.list().stream().map(TypedWords.Entry::name).toList(),
             "the file written after the table was built is seen on the next call");
+    }
+
+    @Test
+    void aSeatWithACommandAndAnOldTypedFalseLineIsAWordAndASeatWithoutCommandIsNone(@TempDir Path dir) throws Exception {
+        // 2f-arch-6b: the old typed: false line is not read; a command makes the word, and a seat without a command is no word.
+        Path seats = Files.createDirectory(dir.resolve("seats"));
+        Path skills = Files.createDirectory(dir.resolve("skills"));
+        seat(seats, "observer.md", "observer", "watch", false, "You watch.");
+        seat(seats, "bare.md", "bare", "", true, "You are bare.");
+        TypedWords words = TypedWords.over(() -> Optional.of(seats), () -> Optional.of(skills));
+
+        assertEquals(List.of("watch"), words.list().stream().map(TypedWords.Entry::name).toList(),
+            "the seat with a command is a word despite its typed: false line; the seat without one is not");
+        assertEquals(Optional.of("You watch."), words.text("watch"), "the word answers the seat's body");
+        assertEquals(Optional.empty(), words.text("bare"), "a seat without a command answers nothing");
     }
 }

@@ -17,8 +17,8 @@ import java.util.regex.Pattern;
  * The words a person types to start a seat or a skill: the seat files and the skill files, read again on every call, so a file changed on
  * disk is seen on the next call and nothing is held between calls (S2 W1, W5).
  *
- * <p>The seats come first, each by the word {@link SeatPrompts} offers for it (its {@code command:} or its name) and without those whose file
- * says {@code typed: false}; the skills follow, each by its name. A word claimed twice inside one folder stays as {@link SeatPrompts} handles
+ * <p>The seats come first, each by its {@code command:}: a seat file with no {@code command:} is no word, and a {@code typed:} line in a seat
+ * file is not read at all; the skills follow, each by its name. A word claimed twice inside one folder stays as {@link SeatPrompts} handles
  * it: the first wins and the log says so. A word claimed by a seat file and by a skill file makes the whole table refused: no word is
  * offered, {@link #text(String)} answers nothing, and {@link #refusal()} says which word it was, because a word that starts one of two things
  * cannot be told apart by the person who typed it.</p>
@@ -90,8 +90,8 @@ public final class TypedWords {
     private Snapshot snapshot() {
         SeatPrompts seats = new SeatPrompts(seatsFolder);
         SeatPrompts skills = new SeatPrompts(skillsFolder);
-        return new Snapshot(seats.words().stream().filter(SeatPrompts.Word::typed).toList(),
-            skills.words().stream().filter(SeatPrompts.Word::typed).toList(), skills.templateText(HIRE_TEMPLATE));
+        return new Snapshot(seats.words().stream().filter(SeatPrompts.Word::commanded).toList(),
+            skills.words().stream().toList(), skills.templateText(HIRE_TEMPLATE));
     }
 
     /** The typed words, the seats first and then the skills, each group in the order {@link SeatPrompts} gives; empty when the table is refused. */
@@ -106,17 +106,19 @@ public final class TypedWords {
     }
 
     /**
-     * The body of the seat or skill a word starts: the seat's when a seat has the word, else the skill's. A seat that says {@code typed: false}
-     * answers by its name too, because the word is looked up and not filtered on whether a person types it.
+     * The body of the seat or skill a word starts: the seat's when a seat holds the word as its command, else the skill's. A seat file with no
+     * command has no word, so a skill's word such as {@code btw} answers the skill's body and never the seat's of the same name.
      *
-     * @param word the word, as a seat's command or name or a skill's name
+     * @param word the word, as a seat's command or a skill's name
      * @return the body, or empty when no seat or skill has the word or the table is refused
      */
     public Optional<String> text(String word) {
         if (refusal().isPresent()) {
             return Optional.empty();
         }
-        return new SeatPrompts(seatsFolder).text(word).or(() -> new SeatPrompts(skillsFolder).text(word));
+        Snapshot now = snapshot();
+        return now.seatNamed(word).map(SeatPrompts.Word::text)
+            .or(() -> new SeatPrompts(skillsFolder).text(word));
     }
 
     /**
