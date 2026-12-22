@@ -138,7 +138,7 @@ class EveryToolSaysWhetherItIsJavaTest {
         JawataEngine engine = JawataEngine.assemble(host);
         try {
             List<Map<String, Object>> neutral = engine.api().tools().getToolDefinitions();
-            assertEquals(21, neutral.size(), "the tools that name no language");
+            assertEquals(23, neutral.size(), "the tools that name no language: the 21 and search_symbols and find_references, built neutral in M2");
             assertEquals(NEUTRAL_THAT_ANSWER_ABOUT_JAVA, marked(neutral));
 
             FakeLanguageProvider language = new FakeLanguageProvider();

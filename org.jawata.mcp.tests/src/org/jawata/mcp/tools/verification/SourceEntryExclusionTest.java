@@ -52,7 +52,7 @@ class SourceEntryExclusionTest {
     @Test
     @DisplayName("P0-c: search_symbols finds exactly ONE Widget — the .claude/.edit-baks copy is excluded")
     void search_excludesEditBakDuplicate() {
-        SearchSymbolsTool search = new SearchSymbolsTool(() -> service);
+        SearchSymbolsTool search = org.jawata.mcp.tools.JavaNavigationTools.search(() -> service);
         ObjectNode args = mapper.createObjectNode();
         args.put("query", "Widget");
         args.put("kind", "Class");

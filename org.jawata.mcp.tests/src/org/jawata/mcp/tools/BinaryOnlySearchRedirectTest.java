@@ -55,7 +55,7 @@ class BinaryOnlySearchRedirectTest {
     @BeforeEach
     void setUp() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
-        tool = new SearchSymbolsTool(() -> service);
+        tool = JavaNavigationTools.search(() -> service);
         // The redirect exists only once the server knows what it is. Installed per test and
         // taken back down in @AfterEach: this is a STATIC holder, and one left set poisons
         // every later test in the same JVM.

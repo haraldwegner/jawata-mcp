@@ -1,0 +1,1 @@
+{"success":true,"data":{"query":"Calculator","results":[{"name":"Calculator","kind":"Class","filePath":"src/main/java/com/example/Calculator.java","line":5,"column":13,"qualifiedName":"com.example.Calculator","package":"com.example"}],"lineAnchor":"name","pagination":{"hasMore":false,"offset":0,"returned":1}}}

@@ -84,7 +84,7 @@ class LineAnchorIsDeclaredTest {
         int declarationLine = lineContaining("/**");
         int nameLine = lineContaining("public class AnchorTarget");
 
-        Map<String, Object> search = dataOf(new SearchSymbolsTool(() -> service)
+        Map<String, Object> search = dataOf(JavaNavigationTools.search(() -> service)
             .execute(OM.createObjectNode().put("query", "AnchorTarget").put("kind", "Class")));
 
         ObjectNode docArgs = OM.createObjectNode();

@@ -243,6 +243,14 @@ public interface Tool {
     }
 
     /**
+     * Whether this tool's languages are rendered at each call from the providers that answer it, so an empty set means no provider
+     * answers it, not that the tool names no language.
+     */
+    default boolean routedThroughProviders() {
+        return false;
+    }
+
+    /**
      * Whether the registry names what this call searched in {@code meta.searched} when it succeeds, an empty answer too (28i, R1.1 stage 5
      * repair, finding 15). It is the tool's own declaration, and it is NOT derived from the tool's name: it is true when the call, with these
      * arguments, only searches or reads, so it writes no source, no project file, no store and no process state. A tool that answers an empty

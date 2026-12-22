@@ -35,7 +35,7 @@ class RidersTest {
     @DisplayName("search_symbols: a bare substring that matches nothing exact is retried as *substring*")
     void bareSubstring_findsViaWildcardFallback() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("visibility");
-        SearchSymbolsTool tool = new SearchSymbolsTool(() -> service);
+        SearchSymbolsTool tool = org.jawata.mcp.tools.JavaNavigationTools.search(() -> service);
 
         ObjectNode args = mapper.createObjectNode();
         args.put("query", "idget");   // substring of Widget; no wildcard, no exact match

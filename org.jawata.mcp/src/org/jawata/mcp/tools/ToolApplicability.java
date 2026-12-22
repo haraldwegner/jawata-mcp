@@ -37,6 +37,9 @@ final class ToolApplicability {
      * skipped: it is the undecided verdict, which refuses the call and says so.
      */
     Optional<Held> judge(Tool tool, JsonNode arguments) {
+        if (tool.routedThroughProviders() && tool.languages().isEmpty()) {
+            return Optional.of(new Held(Applicability.noAnsweringLanguage(tool.getName()), Map.of()));
+        }
         if (tool.languages().isEmpty() || !tool.requiresProject()) {
             return Optional.empty();
         }

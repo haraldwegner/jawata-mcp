@@ -29,7 +29,8 @@ public final class Applicability {
     /** Why a language does not apply; each constant carries the string the refusal publishes, which the studio also reads. */
     public enum Reason {
         NO_PROJECT_OF_LANGUAGE,
-        OUTSIDE_EVERY_PROJECT_OF_LANGUAGE;
+        OUTSIDE_EVERY_PROJECT_OF_LANGUAGE,
+        NO_ANSWERING_LANGUAGE;
 
         public String published() {
             return name();
@@ -45,6 +46,12 @@ public final class Applicability {
     private final Map<String, Map<String, Object>> perLanguage;
     private final Map<String, List<String>> projectsSearched;
     private final String undecidedMessage;
+
+    /** The verdict of a routed tool that no bound provider answers: its refusal says nothing is bound that it could run on. */
+    public static Applicability noAnsweringLanguage(String toolName) {
+        return new Applicability(Kind.NOT_APPLICABLE, List.of(), List.of(), List.of(), Reason.NO_ANSWERING_LANGUAGE, null,
+                Map.of(), Map.of());
+    }
 
     /** The verdict of a judgement that could not be made: it refuses the call of the tool and names the failure. */
     public static Applicability undecided(String toolName, RuntimeException cause) {
@@ -84,6 +91,20 @@ public final class Applicability {
         }
         if (kind != Kind.NOT_APPLICABLE) {
             return Optional.empty();
+        }
+        if (reason == Reason.NO_ANSWERING_LANGUAGE) {
+            Map<String, Object> noAnswer = new LinkedHashMap<>();
+            noAnswer.put("tool", toolName);
+            noAnswer.put("toolLanguages", toolLanguages);
+            noAnswer.put("languagesServed", languagesServed);
+            noAnswer.put("languagesHere", languagesHere);
+            noAnswer.put("reason", reason.published());
+            noAnswer.put("place", place);
+            noAnswer.put("perLanguage", perLanguage);
+            return Optional.of(ToolResponse.error("NOT_APPLICABLE",
+                    "No language that answers " + toolName + " is bound in this workspace, so the call has nothing to run on.",
+                    "Bind a project of a language this tool serves (project action=add_project), or read health_check for what is bound.",
+                    noAnswer));
         }
         String names = toolNames();
         String buildSentence = buildFileSentence(buildFilesByLanguage);

@@ -21,7 +21,7 @@ import org.jawata.spi.lang.TestRuntime;
  * @param tests   the test runtime of the one bound provider that can run tests, or null while none or several can
  * @param languages the names of the languages bound now, in the order they bound; empty while none is
  */
-public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes) {
+public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes, java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations) {
 
     /** The ports over the languages bound on {@code board} now and later, each provider asked under {@code context}. */
     public static ProviderPorts over(EngineWhiteboard board, ProviderContext context) {
@@ -53,7 +53,11 @@ public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntim
                 .toList(), null),
             // What a change is applied under: the host's writes and reconciler, and the verdict and paths of the one bound language
             // that owns its files; none or several owners answer null.
-            files -> changeFor(board, context, files));
+            files -> changeFor(board, context, files),
+            () -> board.providers().stream()
+                .map((LanguageProvider provider) -> provider.navigation(context))
+                .flatMap(Optional::stream)
+                .toList());
     }
 
     /** The change context of the one provider that owns the files, or null while none or several own them. */

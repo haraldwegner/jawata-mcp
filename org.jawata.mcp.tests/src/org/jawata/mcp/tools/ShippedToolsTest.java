@@ -61,7 +61,7 @@ class ShippedToolsTest {
     void buildingTheSetRegistersNothing() {
         ToolRegistry registry = new ToolRegistry();
 
-        ShippedTools.neutral(InertShippedTools.wiring(registry), new ProviderPorts(() -> null, () -> null, java.util.List::of, () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null));
+        ShippedTools.neutral(InertShippedTools.wiring(registry), new ProviderPorts(() -> null, () -> null, java.util.List::of, () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null, java.util.List::of));
 
         assertEquals(0, registry.getToolCount(),
             "the producer builds; only the application registers what it returns");
@@ -71,7 +71,7 @@ class ShippedToolsTest {
     private static String shippedBoardDrawnFrom(ProjectRecord record, Path directory) throws IOException {
         ShippedTools.Wiring wiring = InertShippedTools.wiring(new ToolRegistry(), record);
         ShippedTools.Built built = ShippedTools.neutral(wiring, new ProviderPorts(() -> null, () -> null, java.util.List::of,
-            () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null));
+            () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null, java.util.List::of));
         Tool board = built.tools().stream().filter(tool -> "plan_board".equals(tool.getName())).findFirst().orElseThrow();
         Path file = directory.resolve("shipped-plan.md");
         Files.writeString(file, "# Plan\n\n" + PlanBoardTool.BEGIN + "\n" + PlanBoardTool.END + "\n");
@@ -122,5 +122,51 @@ class ShippedToolsTest {
             "READ_ONLY_NAMES and NO_STEER hold names of tools that no longer ship. A policy keyed"
                 + " by name fails open when a tool is renamed, because no reference-updating"
                 + " refactoring touches a string; this is the check that does");
+    }
+
+    /** The production source folder org.jawata.mcp/src, found by walking up from the working folder. */
+    private static Path productionSourceFolder() {
+        Path folder = Path.of("").toAbsolutePath();
+        while (folder != null && !folder.resolve("org.jawata.mcp/src").toFile().isDirectory()) {
+            folder = folder.getParent();
+        }
+        assertTrue(folder != null, "org.jawata.mcp/src not found above the working folder");
+        return folder.resolve("org.jawata.mcp/src");
+    }
+
+    @Test
+    @DisplayName("each navigation tool has one production constructor, and ShippedTools is the one place that builds it")
+    void eachNavigationToolHasOneProductionConstructor() throws IOException {
+        Path source = productionSourceFolder();
+        for (Class<?> type : List.of(SearchSymbolsTool.class, FindRefsTool.class)) {
+            String name = type.getSimpleName();
+            assertEquals(1, type.getConstructors().length, name + " has more than one public constructor");
+            java.util.regex.Pattern construction =
+                java.util.regex.Pattern.compile("new\\s+(org\\.jawata\\.mcp\\.tools\\.)?" + name + "\\s*\\(");
+            List<String> sites = new ArrayList<>();
+            try (java.util.stream.Stream<Path> walk = Files.walk(source)) {
+                for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
+                    java.util.regex.Matcher matcher = construction.matcher(Files.readString(file));
+                    while (matcher.find()) {
+                        sites.add(file.getFileName().toString());
+                    }
+                }
+            }
+            assertEquals(List.of("ShippedTools.java"), sites,
+                name + " is constructed in production code at: " + sites);
+        }
+    }
+
+    @Test
+    @DisplayName("the neutral navigation tools name no JDT type, no IJdtService and nothing of org.jawata.mcp.java")
+    void theNeutralNavigationToolsNameNoJdtType() throws IOException {
+        Path tools = productionSourceFolder().resolve("org/jawata/mcp/tools");
+        for (String file : List.of("SearchSymbolsTool.java", "FindRefsTool.java")) {
+            String text = Files.readString(tools.resolve(file));
+            assertAll(
+                () -> assertFalse(text.contains("IJdtService"), file + " names IJdtService"),
+                () -> assertFalse(text.contains("org.eclipse.jdt"), file + " names org.eclipse.jdt"),
+                () -> assertFalse(text.contains("org.jawata.mcp.java"), file + " names org.jawata.mcp.java"));
+        }
     }
 }

@@ -59,7 +59,7 @@ class ActionVerbRoutingTest {
     @Test
     @DisplayName("find_references: kinds present; each routes to its narrow delegate")
     void find_references_routes() {
-        FindRefsTool tool = new FindRefsTool(() -> service);
+        FindRefsTool tool = JavaNavigationTools.refs(() -> service);
         assertTrue(enumOf(tool, "kind").containsAll(List.of("references", "implementations", "method_references")));
         Map<String, AbstractTool> narrow = Map.of(
             "references", new FindReferencesTool(() -> service),

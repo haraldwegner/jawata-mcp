@@ -1,7 +1,6 @@
 package org.jawata.mcp.tools;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import org.jawata.core.IJdtService;
 import org.jawata.mcp.models.ToolResponse;
 
 import java.util.LinkedHashMap;
@@ -14,7 +13,7 @@ import java.util.function.Supplier;
  * find_references / find_implementations / find_method_references by {@code kind}.
  * Read-only; delegates self-validate their position/symbol inputs.
  */
-public class FindRefsTool extends AbstractTool {
+public class FindRefsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedWorkspace> {
 
     /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
     @Override
@@ -24,15 +23,36 @@ public class FindRefsTool extends AbstractTool {
 
     private static final List<String> KINDS = List.of("references", "implementations", "method_references");
 
-    private final FindReferencesTool references;
-    private final FindImplementationsTool implementations;
-    private final FindMethodReferencesTool methodReferences;
+    /** The navigations the languages offer now, read at each call. */
+    private final Supplier<List<org.jawata.spi.lang.SymbolNavigation>> navigations;
 
-    public FindRefsTool(Supplier<IJdtService> serviceSupplier) {
-        super(serviceSupplier);
-        this.references = new FindReferencesTool(serviceSupplier);
-        this.implementations = new FindImplementationsTool(serviceSupplier);
-        this.methodReferences = new FindMethodReferencesTool(serviceSupplier);
+    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /**
+     * @param workspace   the neutral workspace, read at call time
+     * @param navigations the navigations of the languages, in board order, read at each call
+     */
+    public FindRefsTool(Supplier<? extends org.jawata.spi.lang.LoadedWorkspace> workspace,
+            Supplier<List<org.jawata.spi.lang.SymbolNavigation>> navigations) {
+        super(workspace);
+        this.navigations = navigations;
+    }
+
+    /** The languages whose navigations answer some reference kind, in board order. */
+    @Override
+    public java.util.Set<String> languages() {
+        java.util.Set<String> languages = new java.util.LinkedHashSet<>();
+        for (org.jawata.spi.lang.SymbolNavigation navigation : navigations.get()) {
+            if (!navigation.referenceKinds().isEmpty()) {
+                languages.add(navigation.language());
+            }
+        }
+        return languages;
+    }
+
+    @Override
+    public boolean routedThroughProviders() {
+        return true;
     }
 
     @Override
@@ -82,7 +102,7 @@ public class FindRefsTool extends AbstractTool {
     }
 
     @Override
-    protected ToolResponse executeWithService(IJdtService service, JsonNode arguments) {
+    protected ToolResponse executeWithWorkspace(org.jawata.spi.lang.LoadedWorkspace workspace, JsonNode arguments) {
         String kind = getStringParam(arguments, "kind");
         if (kind == null || kind.isBlank()) {
             return ToolResponse.invalidParameter("kind", "kind is required; one of " + KINDS);
@@ -96,19 +116,36 @@ public class FindRefsTool extends AbstractTool {
                 && arguments instanceof com.fasterxml.jackson.databind.node.ObjectNode obj) {
             obj.put("symbol", query);
         }
-        // A file no loaded project holds is said so once for every kind, the symbol form excepted: the kinds below would each say the position does
-        // not resolve (the post-release audit found implementations and method_references answering that way).
-        // after the kind is known to be one of ours: an unknown kind is a parameter error first, whatever file it carries
-        ToolResponse unresolved = KINDS.contains(kind) ? org.jawata.mcp.tools.shared.UnresolvedFile.ofTheFileNamed(service, arguments) : null;
-        if (unresolved != null) {
-            return unresolved;
+        if (!KINDS.contains(kind)) {
+            return ToolResponse.invalidParameter("kind", "Unknown kind '" + kind + "'. Allowed: " + KINDS);
         }
-        return switch (kind) {
-            case "references"        -> references.executeWithService(service, arguments);
-            case "implementations"   -> implementations.executeWithService(service, arguments);
-            case "method_references" -> methodReferences.executeWithService(service, arguments);
-            default -> ToolResponse.invalidParameter("kind",
-                "Unknown kind '" + kind + "'. Allowed: " + KINDS);
-        };
+        org.jawata.spi.lang.SymbolNavigation.ReferenceKind asked = null;
+        for (org.jawata.spi.lang.SymbolNavigation.ReferenceKind candidate : org.jawata.spi.lang.SymbolNavigation.ReferenceKind.values()) {
+            if (candidate.name().toLowerCase(java.util.Locale.ROOT).equals(kind)) {
+                asked = candidate;
+            }
+        }
+        List<org.jawata.spi.lang.SymbolNavigation> answering = new java.util.ArrayList<>();
+        for (org.jawata.spi.lang.SymbolNavigation navigation : navigations.get()) {
+            if (navigation.referenceKinds().contains(asked)) {
+                answering.add(navigation);
+            }
+        }
+        if (answering.isEmpty()) {
+            return ToolResponse.invalidParameter("kind", "No bound language answers kind '" + kind + "'.");
+        }
+        Map<String, Object> handed = MAPPER.convertValue(arguments,
+            new com.fasterxml.jackson.core.type.TypeReference<java.util.LinkedHashMap<String, Object>>() {});
+        ToolResponse firstRefusal = null;
+        for (org.jawata.spi.lang.SymbolNavigation navigation : answering) {
+            ToolResponse response = NavigationAnswers.toResponse(navigation.references(asked, handed));
+            if (response.isSuccess()) {
+                return response;
+            }
+            if (firstRefusal == null) {
+                firstRefusal = response;
+            }
+        }
+        return firstRefusal;
     }
 }

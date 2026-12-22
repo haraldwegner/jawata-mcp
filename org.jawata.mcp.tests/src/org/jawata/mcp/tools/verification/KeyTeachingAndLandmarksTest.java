@@ -53,7 +53,7 @@ class KeyTeachingAndLandmarksTest {
     @Test
     @DisplayName("D3: an EXACT-name hit teaches the direct address")
     void exactHitTeachesTheAddress() {
-        SearchSymbolsTool tool = new SearchSymbolsTool(() -> service);
+        SearchSymbolsTool tool = org.jawata.mcp.tools.JavaNavigationTools.search(() -> service);
         ObjectNode args = om.createObjectNode();
         args.put("query", "Calculator");
         args.put("kind", "Class");
@@ -72,7 +72,7 @@ class KeyTeachingAndLandmarksTest {
     @Test
     @DisplayName("D3: a WILDCARD sweep teaches nothing — there is no single address")
     void wildcardTeachesNothing() {
-        SearchSymbolsTool tool = new SearchSymbolsTool(() -> service);
+        SearchSymbolsTool tool = org.jawata.mcp.tools.JavaNavigationTools.search(() -> service);
         ObjectNode args = om.createObjectNode();
         args.put("query", "Calc*");
         args.put("kind", "Class");
@@ -116,7 +116,7 @@ class KeyTeachingAndLandmarksTest {
         // hands an agent a name to reuse must verify that name resolves through the SAME
         // path the agent will use. So that is what this test does — it takes what the tool
         // teaches and feeds it straight back in.
-        SearchSymbolsTool search = new SearchSymbolsTool(() -> service);
+        SearchSymbolsTool search = org.jawata.mcp.tools.JavaNavigationTools.search(() -> service);
         ObjectNode args = om.createObjectNode();
         args.put("query", "add");
         args.put("kind", "Method");

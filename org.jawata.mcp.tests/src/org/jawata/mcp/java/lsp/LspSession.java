@@ -57,10 +57,10 @@ final class LspSession {
         Map<String, Tool> byName = new java.util.HashMap<>(Map.of(
             "get_at_position", new GetAtPositionTool(() -> service),
             "go_to_definition", new GoToDefinitionTool(() -> service),
-            "find_references", new FindRefsTool(() -> service),
+            "find_references", org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service),
             "inspect", new InspectTool(() -> service),
             "get_call_hierarchy", new GetCallHierarchyTool(() -> service),
-            "search_symbols", new SearchSymbolsTool(() -> service),
+            "search_symbols", org.jawata.mcp.tools.JavaNavigationTools.search(() -> service),
             "rename_symbol", new RenameSymbolTool(() -> service, new RefactoringChangeCache(), () -> null),
             "quick_fix", new org.jawata.mcp.tools.QuickFixTool(() -> service),
             "organize_imports", new org.jawata.mcp.tools.OrganizeImportsTool(() -> service, new RefactoringChangeCache()),

@@ -92,7 +92,7 @@ class ResolveOrRelocateTest {
         assertTrue(moved.isSuccess(), "the move must land: " + moved.getError());
 
         // Now the stale memory is used. ONE call: not-there + found-here.
-        FindRefsTool refs = new FindRefsTool(() -> service);
+        FindRefsTool refs = org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service);
         ToolResponse r = refs.execute(refsBySymbol("com.example.Calculator"));
 
         assertFalse(r.isSuccess(), "a stale name must NOT silently resolve to something else");
@@ -117,7 +117,7 @@ class ResolveOrRelocateTest {
         renameArgs.put("newName", "times");
         assertTrue(rename.execute(renameArgs).isSuccess(), "the rename must land");
 
-        FindRefsTool refs = new FindRefsTool(() -> service);
+        FindRefsTool refs = org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service);
         // WAIT for the Java model to settle after the mutation — the way a real agent's
         // next dispatch does. This used to assert immediately and merely SAY it had let
         // the model settle, which raced JDT's index rebuild and failed roughly one run in
@@ -145,7 +145,7 @@ class ResolveOrRelocateTest {
     @Test
     @DisplayName("a name that is GONE, not moved: an honest not-found, no invented correction")
     void genuinelyAbsent_saysSo() {
-        FindRefsTool refs = new FindRefsTool(() -> service);
+        FindRefsTool refs = org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service);
         ToolResponse r = refs.execute(refsBySymbol("com.example.NeverExistedAnywhere"));
 
         assertFalse(r.isSuccess());
@@ -162,7 +162,7 @@ class ResolveOrRelocateTest {
         // nothing but a "get" prefix must NOT ride along. A wrong suggestion is
         // worse than one fewer suggestion.
         // A tool call first: relocate() reads the JDT index, which a dispatch refreshes.
-        FindRefsTool warm = new FindRefsTool(() -> service);
+        FindRefsTool warm = org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service);
         warm.execute(refsBySymbol("com.example.Calculator"));
 
         List<String> candidates =
@@ -180,7 +180,7 @@ class ResolveOrRelocateTest {
     @Test
     @DisplayName("dogfood v2.11.0: the type exists but the member does not — say THAT, not 'gone'")
     void typeExistsButMemberDoesNot() {
-        FindRefsTool refs = new FindRefsTool(() -> service);
+        FindRefsTool refs = org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service);
         ToolResponse r = refs.execute(refsBySymbol("com.example.Calculator#totallyUnrelatedXyz"));
 
         assertFalse(r.isSuccess());
@@ -219,7 +219,7 @@ class ResolveOrRelocateTest {
         // The relocation search reads the JDT INDEX, which a tool call refreshes on
         // dispatch. In production relocate() only ever runs inside such a call; here
         // we make one first, exactly as the caller would.
-        FindRefsTool refs = new FindRefsTool(() -> service);
+        FindRefsTool refs = org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service);
         assertTrue(refs.execute(refsBySymbol("com.example.math.Calculator")).isSuccess(),
             "the moved class resolves under its new name");
 
