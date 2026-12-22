@@ -58,7 +58,7 @@ class AcpServerTypedWordsTest {
 
         @Override
         public List<AdvertisedCommand> ownCommands() {
-            return List.of(new AdvertisedCommand("compact", "Compacts the conversation", "utility"));
+            return List.of(new AdvertisedCommand("compact", "Compacts the conversation", "command"));
         }
 
         @Override

@@ -502,7 +502,22 @@ public final class SeatSettingsService implements SeatSettings {
             return Optional.of(String.join("; ", problems));
         }
         SeatTree.Loaded loaded = SeatTree.fromSeatFiles(withWorkflow(files, overrides.workflow()), codeChangingTools);
-        return loaded.refused() ? Optional.of("the engine would refuse this tree: " + String.join("; ", loaded.refusals())) : Optional.empty();
+        if (loaded.refused()) {
+            return Optional.of("the engine would refuse this tree: " + String.join("; ", loaded.refusals()));
+        }
+        // W8 (F16): a seat whose brain the proposal changes is asked what its brain makes of its tools; a REFUSED cell is the hire's own sentence.
+        Map<String, String[]> storedBrains = storedOverrides().brains();
+        for (SeatFiles.SeatFile file : files) {
+            String[] picked = overrides.brains().get(file.name());
+            if (picked == null || java.util.Arrays.equals(picked, storedBrains.get(file.name()))) {
+                continue;
+            }
+            Optional<String> refused = refusal(cellOnItsBrain(file.name(), picked[0], Frontmatter.list(file.front().get("tools")))).map(SeatSettings.Refusal::sentence);
+            if (refused.isPresent()) {
+                return refused;
+            }
+        }
+        return Optional.empty();
     }
 
     /**

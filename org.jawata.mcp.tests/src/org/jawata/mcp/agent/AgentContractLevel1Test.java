@@ -204,8 +204,8 @@ class AgentContractLevel1Test {
             }
             for (JsonNode command : update.path("availableCommands")) {
                 JsonNode group = command.path("_meta").path("jawata/group");
-                if (!group.isMissingNode() && !Set.of("seat", "skill", "utility").contains(group.asText())) {
-                    out.add(at + ": command " + command.path("name").asText() + ": group " + group + " is not one of seat, skill, utility");
+                if (!group.isMissingNode() && !Set.of("seat", "skill", "command").contains(group.asText())) {
+                    out.add(at + ": command " + command.path("name").asText() + ": group " + group + " is not one of seat, skill, command");
                 }
             }
             JsonNode options = msg.path("result").has("configOptions") ? msg.path("result").path("configOptions") : update.path("configOptions");

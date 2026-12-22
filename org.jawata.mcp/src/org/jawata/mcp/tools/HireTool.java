@@ -1023,7 +1023,7 @@ public class HireTool extends NeutralTool {
         // (the person's own script); every other seat is judged as before, and none when no session serves.
         boolean releaseManager = org.jawata.mcp.execution.ReleaseManagerSeat.NAME.equals(hired);
         Optional<String> switchedOff = call.getServing().isPresent() || releaseManager
-            ? org.jawata.mcp.execution.PrincipalGrant.refuseHire(call.getServing().map(caller -> caller.id()).orElse(null), hired,
+            ? org.jawata.mcp.execution.PrincipalGrant.refuseHire(call.getServing().map(caller -> HireRegistry.shared().principalKeyOf(caller.id())).orElse(null), hired,
                 declaredTree.tree().roleOf(hired),
                 Optional.ofNullable(recordOfChat.apply(call.getServing().map(caller -> HireRegistry.shared().rootOf(caller.id())).orElse(null)))
                     .flatMap(record -> record.releaseOrder()),

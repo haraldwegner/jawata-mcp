@@ -70,6 +70,13 @@ class SeatWritesTest {
         for (SeatHire.Brain brain : SeatHire.Brain.programs()) {
             for (ProgramRoleTable.Role role : ProgramRoleTable.Role.values()) {
                 SeatHire seat = new SeatHire(role.word(), brain, null, role.tools(), HiredBrain.Ceilings.none(), "");
+                if (brain == SeatHire.Brain.ANTIGRAVITY && !seat.writes().readOnly()) {
+                    // the one exception, finding 28hb-318: the hook guard is the adapter's claim and is not measured, so the dialect keeps the answer it was measured with
+                    assertEquals(ProgramRoleTable.Role.WRITER, role, "only the writing role is the exception");
+                    assertEquals("NONE", seat.dialect(RESIDENT, List.of()).writeContainment().basis().name(), brain + " | " + role.word() + " dialect");
+                    assertEquals("MECHANISM", brain.adapter().writeContainment(seat.writes()).basis().name(), brain + " | " + role.word() + " adapter");
+                    continue;
+                }
                 assertEquals(brain.adapter().writeContainment(seat.writes()), seat.dialect(RESIDENT, List.of()).writeContainment(), brain + " | " + role.word());
             }
         }

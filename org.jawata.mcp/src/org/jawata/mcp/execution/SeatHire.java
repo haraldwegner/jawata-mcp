@@ -90,7 +90,7 @@ public record SeatHire(String seat, Brain brain, String model, List<String> tool
         COPILOT(new ProgramFacts("Copilot", "copilot", "copilot login", Set.of(Can.START_UNHELD_AGENTS),
             List.of(new Start("copilot", List.of("--acp"), "npm install -g @github/copilot")), List.of(), ""), new CopilotAcpAdapter(), "copilot"),
         /** Google's Antigravity command-line agent, started over ACP as {@code agy acp}, or in print mode through {@link AntigravityDialect} (28h z54). */
-        ANTIGRAVITY(new ProgramFacts("Antigravity", "agy", "agy acp --login", Set.of(Can.TAKE_A_MODEL, Can.START_UNHELD_AGENTS),
+        ANTIGRAVITY(new ProgramFacts("Antigravity", "agy", "agy acp --login", Set.of(Can.TAKE_A_MODEL, Can.CHANGE_CODE, Can.READ_FILES, Can.START_UNHELD_AGENTS),
             List.of(new Start("agy", List.of("acp"), "curl -fsSL https://antigravity.google/cli/install.sh | bash")), List.of(), ""), new AntigravityAcpAdapter(), "antigravity", "agy"),
         /**
          * Any executable, named by the seat's {@code script:} line — {@link ScriptDialect}, the

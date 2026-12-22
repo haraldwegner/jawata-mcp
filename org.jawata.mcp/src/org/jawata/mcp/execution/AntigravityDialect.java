@@ -67,7 +67,8 @@ public final class AntigravityDialect implements BrainDialect {
 
     @Override
     public WriteContainment writeContainment() {
-        return SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), ""));
+        // Until the hook guard is measured, the hire's record and the engine's status answer claim no mechanism for Antigravity; only the program-by-role table states the adapter's claim for a writing seat.
+        return SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(true, false, List.of(), ""));
     }
 
     @Override

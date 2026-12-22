@@ -52,17 +52,19 @@ class AcpAdapterWritesTest {
             assertEquals(SeatHire.Brain.CODEX.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), sandbox)),
                 new CodexDialect("codex", sandbox).writeContainment(), "codex " + sandbox);
         }
-        assertEquals(SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), "")),
+        assertEquals(SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(true, false, List.of(), "")),
             new AntigravityDialect(null, null).writeContainment());
     }
 
     @Test
-    @DisplayName("the answers are the programs' own: Claude's read-only hire with the resident is bounded by a mechanism, Antigravity's is not bounded, and no answer is empty")
+    @DisplayName("the answers are the programs' own: Claude's read-only hire with the resident is bounded by a mechanism, Antigravity's writing hire is held by the hook guard its adapter claims, a seat that must not write is not bounded, and no answer is empty")
     void theAnswersAreEachProgramsOwn() {
         assertEquals(WriteContainment.Basis.MECHANISM,
             SeatHire.Brain.CLAUDE_CODE.adapter().writeContainment(new AcpAdapter.Writes(true, true, List.of(), "")).basis());
-        assertEquals(WriteContainment.Basis.NONE,
+        assertEquals(WriteContainment.Basis.MECHANISM,
             SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), "")).basis());
+        assertEquals(WriteContainment.Basis.NONE,
+            SeatHire.Brain.ANTIGRAVITY.adapter().writeContainment(new AcpAdapter.Writes(true, false, List.of(), "")).basis());
         assertEquals(WriteContainment.Basis.MECHANISM,
             SeatHire.Brain.CODEX.adapter().writeContainment(new AcpAdapter.Writes(false, false, List.of(), "read-only")).basis());
         assertEquals(WriteContainment.Basis.INSTRUCTION,
@@ -93,12 +95,21 @@ class AcpAdapterWritesTest {
     }
 
     @Test
-    @DisplayName("Cursor and Antigravity: the writes are the neutral default, read-only when the hire is in plan mode, no resident, no built-ins, no sandbox")
-    void cursorAndAntigravityTakeTheNeutralDefault() {
-        for (SeatHire.Brain brain : List.of(SeatHire.Brain.CURSOR, SeatHire.Brain.ANTIGRAVITY)) {
-            assertEquals(new AcpAdapter.Writes(true, false, List.of(), ""), brain.adapter().writesOf(false, true, List.of("Read")), brain + " plan mode");
-            assertEquals(new AcpAdapter.Writes(false, false, List.of(), ""), brain.adapter().writesOf(false, false, List.of()), brain + " no plan mode");
-        }
+    @DisplayName("Cursor: the writes are the neutral default, read-only when the hire is in plan mode, no resident, no built-ins, no sandbox")
+    void cursorTakesTheNeutralDefault() {
+        SeatHire.Brain brain = SeatHire.Brain.CURSOR;
+        assertEquals(new AcpAdapter.Writes(true, false, List.of(), ""), brain.adapter().writesOf(false, true, List.of("Read")), brain + " plan mode");
+        assertEquals(new AcpAdapter.Writes(false, false, List.of(), ""), brain.adapter().writesOf(false, false, List.of()), brain + " no plan mode");
+    }
+
+    @Test
+    @DisplayName("Antigravity: the writes follow the seat, read-only when the seat does not edit files and not read-only when it does, whatever the plan mode; no resident, no built-ins, no sandbox")
+    void antigravityWritesFollowTheSeat() {
+        SeatHire.Brain brain = SeatHire.Brain.ANTIGRAVITY;
+        assertEquals(new AcpAdapter.Writes(true, false, List.of(), ""), brain.adapter().writesOf(false, false, List.of()), "a seat that does not edit files, no plan mode");
+        assertEquals(new AcpAdapter.Writes(true, false, List.of(), ""), brain.adapter().writesOf(false, true, List.of("Read")), "a seat that does not edit files, plan mode");
+        assertEquals(new AcpAdapter.Writes(false, false, List.of(), ""), brain.adapter().writesOf(true, false, List.of()), "a seat that edits files, no plan mode");
+        assertEquals(new AcpAdapter.Writes(false, false, List.of(), ""), brain.adapter().writesOf(true, true, List.of("Read")), "a seat that edits files, plan mode");
     }
 
     @Test
