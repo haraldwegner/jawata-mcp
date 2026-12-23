@@ -22,7 +22,20 @@ import org.jawata.spi.lang.TestRuntime;
  * @param languages the names of the languages bound now, in the order they bound; empty while none is
  * @param testLanguages the names of the bound languages whose providers answer tests, in the order they bound; empty while none does
  */
-public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes, java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations, Supplier<java.util.List<String>> testLanguages) {
+public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes, java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations, Supplier<java.util.List<String>> testLanguages, Supplier<String> editingRules) {
+
+    /** The ports without the editing rules of the bound languages: the rules of no provider, as the render over an empty list. */
+    public ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages,
+                         java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace,
+                         java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict,
+                         java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics,
+                         java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits,
+                         java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes,
+                         java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations,
+                         Supplier<java.util.List<String>> testLanguages) {
+        this(anchors, tests, languages, workspace, verdict, diagnostics, sourceUnits, changes, navigations, testLanguages,
+            () -> new org.jawata.mcp.execution.RoleTools(List.of()).render());
+    }
 
     /** The ports over the languages bound on {@code board} now and later, each provider asked under {@code context}. */
     public static ProviderPorts over(EngineWhiteboard board, ProviderContext context) {
@@ -62,7 +75,9 @@ public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntim
             () -> board.providers().stream()
                 .filter((LanguageProvider provider) -> provider.tests(context).isPresent())
                 .map(LanguageProvider::language)
-                .toList());
+                .toList(),
+            // The editing rules of the providers bound now, read at each ask.
+            () -> new org.jawata.mcp.execution.RoleTools(board.providers()).render());
     }
 
     /** The change context of the one provider that owns the files, or null while none or several own them. */

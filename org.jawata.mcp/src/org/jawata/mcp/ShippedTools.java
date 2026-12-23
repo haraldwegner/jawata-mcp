@@ -190,7 +190,7 @@ public final class ShippedTools {
 
         // health_check answers with the registry's own count and the application's load state.
         tools.add(new HealthCheckTool(w.projectLoaded(), w.toolCount(), w.loadingState(),
-            w.loadingError(), ports.workspace(), ports.languages()));
+            w.loadingError(), ports.workspace(), ports.languages(), ports.editingRules()));
 
         // project(action) collapses list/add/remove_project; load_project stays separate because it
         // installs the workspace service, and it is Java's: the Java provider builds it with its tools.
