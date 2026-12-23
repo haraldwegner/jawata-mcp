@@ -20,6 +20,13 @@
 
     <build>
         <sourceDirectory>${project.basedir}/../../org.jawata.cpp.tests/src</sourceDirectory>
+        <!-- 35a M7: the C++ sample project rides in this jar under /sample; the fixture copies it out under /tmp and configures it there, it is never built in the checkout. -->
+        <resources>
+            <resource>
+                <directory>${project.basedir}/../../org.jawata.cpp.tests/sample</directory>
+                <targetPath>sample</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
