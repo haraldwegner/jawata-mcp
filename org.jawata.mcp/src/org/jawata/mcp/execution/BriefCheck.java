@@ -32,10 +32,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 public final class BriefCheck {
 
     /** The brains' own tools that read or edit a file that must be there, and the argument that names it. */
-    private static final Set<String> OWN_TOOLS_ON_A_FILE = Set.of("Edit", "MultiEdit", "Read", "NotebookEdit");
+    private static final Set<String> OWN_TOOLS_ON_A_FILE = java.util.stream.Stream.concat(
+        // Write is left out on purpose: a Write may create the file it names
+        RoleTools.editors().stream().filter(name -> !"Write".equals(name)), Set.of("Read").stream())
+        .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
     /** The brains' own tools that change something. */
-    private static final Set<String> OWN_TOOLS_THAT_CHANGE = Set.of("Edit", "MultiEdit", "Write", "NotebookEdit", "Bash");
+    private static final Set<String> OWN_TOOLS_THAT_CHANGE = java.util.stream.Stream.concat(RoleTools.editors().stream(), Set.of("Bash").stream())
+        .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
     private static final List<String> FILE_ARGUMENTS = List.of("file_path", "notebook_path", "path", "filePath");
 

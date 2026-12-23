@@ -93,6 +93,11 @@ public final class RoleTools {
         return ProgramOwnTools.MAIN_EDITORS;
     }
 
+    /** The file editors the program offers: the one owner hands the set out. */
+    public static java.util.Set<String> editors() {
+        return ProgramOwnTools.EDITORS;
+    }
+
     /** The consult tools a role may hold. */
     public static Set<String> consultTools() {
         return CONSULT_TOOLS;

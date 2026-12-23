@@ -242,10 +242,10 @@ class RoleToolsTest {
     }
 
     @Test
-    @DisplayName("the editor names occur only in ProgramOwnTools among the production classes; the baseline is the six named classes")
+    @DisplayName("the editor names occur only in ProgramOwnTools among the production classes; the baseline is the three named classes")
     void editorNamesOccurOnlyInProgramOwnTools() throws Exception {
         Scan scan = scanProductionClasses();
-        Set<String> baseline = Set.of("HiredRun", "RunEffects", "Instructions", "BriefCheck", "AcpBrainSession", "ProgramRoleTable");
+        Set<String> baseline = Set.of("Instructions", "BriefCheck", "ProgramRoleTable");
         Set<String> offenders = new java.util.HashSet<>();
         scan.namesByOuterClass().forEach((outer, held) -> {
             if (!outer.equals("ProgramOwnTools") && !held.isEmpty()) {
@@ -304,5 +304,11 @@ class RoleToolsTest {
         assertAll(
             () -> assertEquals(21, expected.size()),
             () -> assertEquals(expected, RoleTools.consultTools()));
+    }
+
+    @Test
+    @DisplayName("RoleTools.editors() hands out the four editor names the program offers")
+    void editorsHandsOutTheFourEditorNames() {
+        assertEquals(EDITOR_NAMES, RoleTools.editors());
     }
 }

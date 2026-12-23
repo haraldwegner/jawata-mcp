@@ -25,35 +25,6 @@ import org.jawata.spi.lang.TestRuntime;
 public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages, java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace, java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict, java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics, java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits, java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes, java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations, Supplier<java.util.List<String>> testLanguages, Supplier<String> editingRules,
                           Supplier<java.util.List<String>> diagnosticLanguages, Supplier<java.util.List<String>> buildLanguages) {
 
-    /** The ports without the editing rules of the bound languages: the rules of no provider, as the render over an empty list. */
-    public ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages,
-                         java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace,
-                         java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict,
-                         java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics,
-                         java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits,
-                         java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes,
-                         java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations,
-                         Supplier<java.util.List<String>> testLanguages) {
-        this(anchors, tests, languages, workspace, verdict, diagnostics, sourceUnits, changes, navigations, testLanguages,
-            () -> new org.jawata.mcp.execution.RoleTools(List.of()).render());
-    }
-
-    /**
-     * The ports with the diagnostic and build language lists of the eleven-argument form: until a language names its own, the two lists
-     * are the Java language alone.
-     */
-    public ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntime> tests, Supplier<java.util.List<String>> languages,
-                         java.util.function.Supplier<org.jawata.spi.lang.LoadedWorkspace> workspace,
-                         java.util.function.Supplier<org.jawata.spi.lang.BuildVerdict> verdict,
-                         java.util.function.Supplier<org.jawata.spi.lang.SourceDiagnostics> diagnostics,
-                         java.util.function.Supplier<org.jawata.spi.lang.SourceUnits> sourceUnits,
-                         java.util.function.Function<java.util.List<String>, org.jawata.mcp.change.ChangeContext> changes,
-                         java.util.function.Supplier<java.util.List<org.jawata.spi.lang.SymbolNavigation>> navigations,
-                         Supplier<java.util.List<String>> testLanguages, Supplier<String> editingRules) {
-        this(anchors, tests, languages, workspace, verdict, diagnostics, sourceUnits, changes, navigations, testLanguages, editingRules,
-            () -> java.util.List.of("java"), () -> java.util.List.of("java"));
-    }
-
     /** The ports over the languages bound on {@code board} now and later, each provider asked under {@code context}. */
     public static ProviderPorts over(EngineWhiteboard board, ProviderContext context) {
         return new ProviderPorts(

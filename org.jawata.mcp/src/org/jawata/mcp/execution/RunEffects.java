@@ -43,9 +43,9 @@ import java.util.function.Function;
 public final class RunEffects {
 
     /** The brain CLIs' own file editors, by the names the measured dialects emit. */
-    private static final Set<String> CLI_EDITORS = Set.of(
-        "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "str_replace_editor",
-        "str_replace_based_edit_tool", "create", "edit", "write_file", "replace");
+    private static final Set<String> CLI_EDITORS = java.util.stream.Stream.concat(RoleTools.editors().stream(),
+        Set.of("apply_patch", "str_replace_editor", "str_replace_based_edit_tool", "create", "edit", "write_file", "replace").stream())
+        .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
     /** The brain CLIs' own shells. */
     private static final Set<String> CLI_SHELLS = Set.of(
