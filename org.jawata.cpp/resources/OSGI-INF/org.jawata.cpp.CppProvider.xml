@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sprint 35a M6: the empty C++ language. It binds no host, as the stand-in's descriptor does: a service the engine's whiteboard tracker
+     picks up beside the Java provider. -->
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.3.0" name="org.jawata.cpp.CppProvider" immediate="true">
+  <implementation class="org.jawata.cpp.CppProvider"/>
+  <service>
+    <provide interface="org.jawata.spi.lang.LanguageProvider"/>
+  </service>
+</scr:component>

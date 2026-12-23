@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sprint 35a M6: org.jawata.cpp.tests compiled as an OSGi FRAGMENT of org.jawata.cpp, so a test in the org.jawata.cpp package reaches the
+     provider's package-private members, as the resident tests do with their host. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.jawata</groupId>
+        <artifactId>org.jawata.build</artifactId>
+        <version>4.6.45</version>
+    </parent>
+
+    <artifactId>org.jawata.cpp.tests</artifactId>
+
+    <dependencies>
+        <dependency><groupId>org.jawata</groupId><artifactId>org.jawata.cpp</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version></dependency>
+    </dependencies>
+
+    <build>
+        <sourceDirectory>${project.basedir}/../../org.jawata.cpp.tests/src</sourceDirectory>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive><manifestFile>${project.basedir}/META-INF/MANIFEST.MF</manifestFile></archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
