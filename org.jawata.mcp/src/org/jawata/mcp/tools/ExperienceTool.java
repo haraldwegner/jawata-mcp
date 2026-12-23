@@ -600,6 +600,8 @@ public final class ExperienceTool implements Tool {
             "recall, lane=transcript alone: N most recent sessions."));
         props.put("full", Map.of("type", "boolean", "description",
             "recall, lane=transcript alone with a session: every turn in full."));
+        props.put("typed", Map.of("type", "boolean", "description",
+            "recall, lane=transcript alone: every message he typed, oldest first, full length, each with its session, turn and time."));
         // 28h-bugfixes 2a_2 P3: the session was taken but never declared, so agents guessed its name (`id`) and read the wrong conversation
         props.put("session", Map.of("type", "string", "description",
             "transcript_append: the conversation the turn belongs to. recall, lane=transcript alone: the conversation read by full, turns and recent."));
@@ -3619,6 +3621,15 @@ public final class ExperienceTool implements Tool {
             return ToolResponse.success(listSessions
                 ? org.jawata.mcp.knowledge.TranscriptAnswer.sessions(transcript, Math.max(1, args.get("sessions").asInt()))
                 : org.jawata.mcp.knowledge.TranscriptAnswer.turns(transcript, text(args, "session")));
+        }
+        // 3.2r: the whole lane of what he typed, oldest first, at full length, with session, turn and time. Like `recent` it carries
+        // no cue, so it is the transcript lane ALONE.
+        if (args != null && args.path("typed").asBoolean(false)) {
+            if (!scope.contains(org.jawata.mcp.knowledge.KnowledgeLane.TRANSCRIPT) || scope.lanes().size() != 1) {
+                return ToolResponse.invalidParameter("typed",
+                    "typed reads everything he typed: name lane=transcript, and no other lane.");
+            }
+            return ToolResponse.success(org.jawata.mcp.knowledge.TranscriptAnswer.typed(transcript));
         }
         // Sprint 28g S21 — the thread to pick up after a compaction: what he typed most recently,
         // newest first. It carries no cue, so it is the transcript lane ALONE.

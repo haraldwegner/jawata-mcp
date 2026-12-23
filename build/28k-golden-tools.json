@@ -4044,6 +4044,10 @@
      "description": "record: domain_fact, lesson, failure_mode, api_contract, naming_convention, ...",
      "type": "string"
     },
+    "typed": {
+     "description": "recall, lane=transcript alone: every message he typed, oldest first, full length, each with its session, turn and time.",
+     "type": "boolean"
+    },
     "unit": {
      "description": "describe done: unit from next.",
      "type": "string"

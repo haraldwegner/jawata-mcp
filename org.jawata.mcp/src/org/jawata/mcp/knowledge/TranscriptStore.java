@@ -675,6 +675,58 @@ public final class TranscriptStore {
     }
 
     /**
+     * One message he typed, with the session and turn that hold it and the time of that turn.
+     *
+     * @param sessionId the session that holds the turn
+     * @param turnNo the number of the turn in its session
+     * @param ts the time of the turn
+     * @param text the message at full length, as stored
+     */
+    public record TypedMessage(String sessionId, int turnNo, Instant ts, String text) {
+    }
+
+    /**
+     * Every message he typed, one record per HE segment of every turn, oldest first by (time, id), at full length.
+     *
+     * @param since the earliest turn time wanted (inclusive), or {@code null} for the whole lane
+     * @return his messages with their session, turn and time; empty when the lane is off or cannot be read (logged)
+     */
+    public List<TypedMessage> typedMessages(Instant since) {
+        if (!enabled()) {
+            purge();
+            return List.of();
+        }
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    List<TypedMessage> out = new ArrayList<>();
+                    String sql = "SELECT session_id, turn_no, ts, body FROM transcript_turn"
+                        + (since == null ? "" : " WHERE ts >= ?")
+                        + " ORDER BY ts ASC, id ASC";
+                    try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                        if (since != null) {
+                            ps.setTimestamp(1, Timestamp.from(since));
+                        }
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                Instant at = rs.getTimestamp(3).toInstant();
+                                for (String text : decode(decompress(rs.getBytes(4))).getOrDefault(Who.HE, List.of())) {
+                                    out.add(new TypedMessage(rs.getString(1), rs.getInt(2), at, text));
+                                }
+                            }
+                        }
+                    }
+                    return out;
+                } catch (Exception e) {
+                    log.error("transcript typedMessages failed", e);
+                    return List.<TypedMessage>of();
+                }
+            }
+        });
+    }
+
+    /**
      * One session the lane holds.
      *
      * @param sessionId the session
