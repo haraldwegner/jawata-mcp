@@ -196,6 +196,21 @@ public class MoveClassTool extends AbstractRefactoringTool
                     "Target package equals source package in the source project; nothing to move");
             }
 
+            if (destinationKey == null || destinationKey.isBlank()) {
+                java.util.List<String> holders = new java.util.ArrayList<>();
+                for (LoadedProject loaded : service.allProjects()) {
+                    if (projectContainsPackage(loaded.javaProject(), targetPackage)) {
+                        holders.add(loaded.projectKey());
+                    }
+                }
+                if (holders.size() >= 2) {
+                    return ToolResponse.invalidParameter("targetProjectKey",
+                        "Package '" + targetPackage + "' is in " + holders.size() + " loaded projects: "
+                            + String.join(", ", holders)
+                            + ". targetProjectKey (or projectKey) names the project that receives the type.");
+                }
+            }
+
             // Determine target project for cross-project moves:
             //   1. explicit targetProjectKey → look it up
             //   2. auto-detect: scan loaded projects for one that already has
@@ -418,9 +433,8 @@ public class MoveClassTool extends AbstractRefactoringTool
      *       {@code INVALID_PARAMETER}.</li>
      *   <li>Auto-detect: scan loaded projects for one whose source roots
      *       already contain {@code targetPackage} AND that isn't the source
-     *       project. First match wins (deterministic in practice — same
-     *       package across multiple projects is rare; when it happens, the
-     *       caller should pass {@code targetProjectKey} explicitly).</li>
+     *       project. Two or more holders are refused by executeWithService
+     *       before this scan runs, so only a single holder reaches it.</li>
      *   <li>Fallback: source project (preserves the v1.7.0 intra-project
      *       behaviour when no cross-project hint is given).</li>
      * </ol>
