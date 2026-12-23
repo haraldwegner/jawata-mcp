@@ -22,6 +22,7 @@ org.jawata.mcp.tests/src/org/jawata/mcp/tools/verification/HostBoundaryRulesTest
 org.jawata.mcp.tests/src/org/jawata/mcp/tools/verification/PdeExternalPoolTest.java	jawata.dist.root must be set (the boot sets it)
 org.jawata.mcp.tests/src/org/jawata/mcp/tools/verification/RcpLaunchShapeTest.java	test framework was not booted from a single jar; RCP fixture premise absent
 org.jawata.mcp.tests/src/org/jawata/mcp/tools/verification/RunTestsShapesTest.java	local repository must hold the fixture jars (our own build guarantees them)
+org.jawata.mcp.tests/src/org/jawata/mcp/tools/verification/RunTestsToolTest.java	the source is not present in this run: the fence is UNPROVEN here, not passing
 org.jawata.resident.tests/src/org/jawata/resident/project/BuildSystemLoadTest.java	the Gradle Tooling API produced no model here — it needs a Gradle distribution and returns nothing by design when there is none. UNPROVEN in this environment, not passing.
 org.jawata.resident.tests/src/org/jawata/resident/project/BuildSystemLoadTest.java	the Gradle model resolved but listed no jars. The fixture declares a flat-dir dependency, so this means the model could not resolve it — UNPROVEN, not passing.
 org.jawata.resident.tests/src/org/jawata/resident/project/ClasspathGoldenParityTest.java	jawata.dist.root must be set (the boot sets it)
