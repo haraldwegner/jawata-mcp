@@ -32,15 +32,16 @@ class CompletePackageFenceTest {
         "org.jawata.mcp.complete.Dictionary",
         "org.jawata.mcp.complete.ProjectNames",
         "org.jawata.mcp.complete.HisWordCounts",
-        "org.jawata.mcp.complete.NextWords");
+        "org.jawata.mcp.complete.NextWords",
+        "org.jawata.mcp.complete.RankedWords");
 
     private static PackageFence fence() {
         return new PackageFence("org/jawata/", List.of(PACKAGE));
     }
 
     @Test
-    void theClassListHoldsSevenClasses() {
-        assertEquals(7, CLASSES.size());
+    void theClassListHoldsEightClasses() {
+        assertEquals(8, CLASSES.size());
     }
 
     @Test

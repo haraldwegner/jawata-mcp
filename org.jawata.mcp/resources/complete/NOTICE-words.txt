@@ -492,4 +492,5 @@ from the Ispell distribution they are under the Ispell copyright:
   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
   POSSIBILITY OF SUCH DAMAGE.
 
+words-ranked.txt is the same words ordered by the SCOWL size tiers (modified): the smallest size list first, then shorter words, then alphabetical.
 words.txt is the lowercased, sorted union (modified) of the two lists above.

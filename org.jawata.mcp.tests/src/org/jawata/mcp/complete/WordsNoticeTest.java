@@ -31,6 +31,9 @@ class WordsNoticeTest {
         "WordNet 1.6 Copyright 1997 by Princeton University.");
     private static final String LAST_LINE =
         "words.txt is the lowercased, sorted union (modified) of the two lists above.";
+    private static final String TIER_SENTENCE =
+        "words-ranked.txt is the same words ordered by the SCOWL size tiers (modified): "
+            + "the smallest size list first, then shorter words, then alphabetical.";
 
     private static List<String> notice() throws IOException {
         try (InputStream in = WordsNoticeTest.class.getResourceAsStream(RESOURCE)) {
@@ -95,5 +98,27 @@ class WordsNoticeTest {
             }
         }
         assertEquals(LAST_LINE, last);
+    }
+
+    @Test
+    void theNoticeNamesNoCreativeCommonsShareAlikeSource() throws IOException {
+        for (String line : notice()) {
+            String lower = line.toLowerCase(java.util.Locale.ROOT);
+            assertTrue(!lower.contains("hermitdave"), line);
+            assertTrue(!lower.contains("hermit dave"), line);
+            assertTrue(!lower.contains("cc-by-sa"), line);
+        }
+    }
+
+    @Test
+    void theNoticeStatesTheTierOrderJustAboveTheClosingSentence() throws IOException {
+        List<String> nonEmpty = new ArrayList<>();
+        for (String line : notice()) {
+            if (!line.isBlank()) {
+                nonEmpty.add(line);
+            }
+        }
+        assertEquals(LAST_LINE, nonEmpty.get(nonEmpty.size() - 1));
+        assertEquals(TIER_SENTENCE, nonEmpty.get(nonEmpty.size() - 2));
     }
 }
