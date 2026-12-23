@@ -194,6 +194,34 @@ public final class TranscriptAnswer {
         return out;
     }
 
+    /**
+     * Every message he typed, oldest first, at full length, each with its session, turn and time.
+     *
+     * @return {@code typed} (each row with {@code session}, {@code turnNo}, {@code ts} and {@code text}), {@code of}: the number of
+     *     rows, and a {@code transcript_note} in words when the lane is not installed or switched off
+     */
+    public static Map<String, Object> typed(TranscriptStore transcript) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        if (transcript == null) {
+            out.put("transcript_note", "The transcript lane is NOT INSTALLED on this resident.");
+        } else if (!TranscriptStore.enabled()) {
+            out.put("transcript_note", "The transcript lane is switched OFF on this deployment.");
+        } else {
+            for (TranscriptStore.TypedMessage m : transcript.typedMessages(null)) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("session", m.sessionId());
+                row.put("turnNo", m.turnNo());
+                row.put("ts", m.ts().toString());
+                row.put("text", m.text());
+                rows.add(row);
+            }
+        }
+        out.put("typed", rows);
+        out.put("of", rows.size());
+        return out;
+    }
+
     /** One stored turn as a row of an answer: its number, when it ended, and what he, the agent and the tools said in it. */
     private static Map<String, Object> turnRow(TranscriptStore.TurnText t) {
         Map<String, Object> row = new LinkedHashMap<>();
