@@ -200,12 +200,12 @@ public final class ShippedTools {
         // use. The registry's in-flight record lets `pile` report calls that never came back.
         tools.add(new FieldTool(w.fieldDir(), w.inFlight()));
 
-        tools.add(new GetDiagnosticsTool(ports.workspace(), ports.diagnostics()));
+        tools.add(new GetDiagnosticsTool(ports.workspace(), ports.diagnostics(), ports.diagnosticLanguages()));
         // search_symbols is neutral: it answers through the navigations the languages offer.
         tools.add(new org.jawata.mcp.tools.SearchSymbolsTool(ports.workspace(), ports.navigations()));
         // find_references is neutral too: it answers through the navigations that answer a reference kind.
         tools.add(new org.jawata.mcp.tools.FindRefsTool(ports.workspace(), ports.navigations()));
-        tools.add(new CompileWorkspaceTool(ports.workspace(), ports.verdict(), w.reconciler()));
+        tools.add(new CompileWorkspaceTool(ports.workspace(), ports.verdict(), w.reconciler(), ports.buildLanguages()));
         tools.add(runTests);
 
         // The hire path. The REGISTRY supplier breaks a real cycle (the tool sits in the registry its

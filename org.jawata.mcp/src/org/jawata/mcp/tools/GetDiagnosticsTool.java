@@ -36,13 +36,27 @@ public class GetDiagnosticsTool extends WorkspaceTool<LoadedWorkspace> {
     /** The language's per-file check, read at call time because a language may arrive after the tool is built. */
     private final Supplier<SourceDiagnostics> diagnostics;
 
+    /** The languages of the providers that answer a per-file check, read at each call (35a M4). */
+    private final Supplier<List<String>> languages;
+
     /**
      * @param workspace   the language's loaded workspace
      * @param diagnostics the language's per-file problem check
      */
     public GetDiagnosticsTool(Supplier<? extends LoadedWorkspace> workspace, Supplier<SourceDiagnostics> diagnostics) {
+        this(workspace, diagnostics, () -> List.of("java"));
+    }
+
+    /**
+     * @param workspace   the language's loaded workspace
+     * @param diagnostics the language's per-file problem check
+     * @param languages   the names of the bound languages whose providers answer a per-file check, read at each call
+     */
+    public GetDiagnosticsTool(Supplier<? extends LoadedWorkspace> workspace, Supplier<SourceDiagnostics> diagnostics,
+            Supplier<List<String>> languages) {
         super(workspace);
         this.diagnostics = diagnostics;
+        this.languages = languages;
     }
 
     @Override
@@ -50,10 +64,16 @@ public class GetDiagnosticsTool extends WorkspaceTool<LoadedWorkspace> {
         return "get_diagnostics";
     }
 
-    /** It names no language, but the diagnostics it answers are the compiler's problems in the Java of the loaded projects (28hb-292, E5a). */
+    /** The languages come from the providers that answer a per-file check, read at each call (35a M4, spec D2), not a fixed name. */
     @Override
     public java.util.Set<String> languages() {
-        return java.util.Set.of("java");
+        return new java.util.LinkedHashSet<>(languages.get());
+    }
+
+    /** The languages come from the providers, so a call where none answers a per-file check is refused as not applicable, not run. */
+    @Override
+    public boolean routedThroughProviders() {
+        return true;
     }
 
     /**

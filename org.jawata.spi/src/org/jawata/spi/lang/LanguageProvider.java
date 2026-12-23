@@ -58,6 +58,14 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    /**
+     * Its own build of the projects it owns (35a M4); empty when the language names none, and then the host builds the projects of that
+     * language.
+     */
+    default Optional<LanguageBuild> build(ProviderContext context) {
+        return Optional.empty();
+    }
+
     /** The source files it holds and what they declare, for the experience store to describe; empty when it holds none to describe. */
     default Optional<SourceUnits> sourceUnits(ProviderContext context) {
         return Optional.empty();

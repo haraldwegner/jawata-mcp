@@ -45,9 +45,13 @@ class EveryToolSaysWhetherItIsJavaTest {
     private static final Set<String> NEUTRAL_THAT_ANSWER_ABOUT_JAVA =
         Set.of("get_diagnostics", "compile_workspace", "run_tests", "refresh_workspace", "refactoring");
 
-    /** The same five without run_tests: on an engine where no provider answers tests, run_tests renders no language and carries no mark (M3). */
+    /**
+     * The same five without run_tests and without get_diagnostics and compile_workspace: on an engine where no provider answers tests, run_tests
+     * renders no language and carries no mark (M3); on an engine with no language, get_diagnostics and compile_workspace render their languages
+     * from the providers that answer, so they carry no mark either (M4, plan step M4).
+     */
     private static final Set<String> NEUTRAL_THAT_ANSWER_ABOUT_JAVA_WITH_NO_TEST_LANGUAGE =
-        Set.of("get_diagnostics", "compile_workspace", "refresh_workspace", "refactoring");
+        Set.of("refresh_workspace", "refactoring");
 
     private static final Set<String> NOT_JAVA = Set.of("health_check", "field", "hire", "hire_wait", "team", "plan_steps",
         "plan_board", "files", "lookup", "git", "publish", "shell", "shell_wait", "brains", "experience");
@@ -134,7 +138,7 @@ class EveryToolSaysWhetherItIsJavaTest {
     }
 
     @Test
-    @DisplayName("an engine that serves no Java marks exactly the four that answer about Java code without a test language (run_tests renders its languages from the providers that answer tests, M3), and a tool of another language is not marked")
+    @DisplayName("an engine that serves no Java marks exactly the two that answer about Java code with no language bound (get_diagnostics and compile_workspace render their languages from the providers that answer, plan step M4; run_tests from those that answer tests, M3), and a tool of another language is not marked")
     void anEngineWithoutJavaMarksTheSixAndNotAnotherLanguagesTool(@TempDir Path scratch) {
         FakeHost host = new FakeHost(scratch.resolve("engine"), Map.of(
             SettingKeys.EXPERIENCE_STORE.name(), "memory",

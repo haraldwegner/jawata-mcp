@@ -531,7 +531,9 @@ public class JawataEngine {
 		// Sprint 21d: strict disk sync — every tool call reconciles external edits
 		// before executing; the unchanged-tree fast path is the only skip.
 		// Sprint 28h S14 (D15): the scan's source suffixes are asked of the bound languages on every call, not written in the scan.
-		org.jawata.spi.host.Reconciler reconciler = new LanguageAwareReconciler(this.host().reconciler(), whiteboard::providers);
+		// 35a M4: the reconciler is built before the context the languages are asked under exists, so it reads that context from a holder set below.
+		java.util.concurrent.atomic.AtomicReference<ProviderContext> contextHolder = new java.util.concurrent.atomic.AtomicReference<>();
+		org.jawata.spi.host.Reconciler reconciler = new LanguageAwareReconciler(this.host().reconciler(), whiteboard::providers, contextHolder::get);
 		this.getToolRegistry().setReconciler(reconciler);
 
 		// Sprint 21e (item A): tool-initiated project mutations refresh + backfill the
@@ -565,6 +567,7 @@ public class JawataEngine {
 				return host().writes();
 			}
 		};
+		contextHolder.set(languageContext);
 		// What the tools that name no language hold of the languages, read at call time from whichever has bound.
 		ProviderPorts ports = ProviderPorts.over(whiteboard, languageContext);
 		this.getToolRegistry().setLanguages(() -> BoundLanguages.over(whiteboard, languageContext));

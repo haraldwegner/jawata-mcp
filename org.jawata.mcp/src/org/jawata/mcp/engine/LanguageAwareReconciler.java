@@ -24,10 +24,19 @@ public final class LanguageAwareReconciler implements Reconciler {
 
     private final Reconciler host;
     private final Supplier<List<LanguageProvider>> languages;
+    /** The context the providers are asked under, read at each call; null when the reconciler has none (every project goes to the host). */
+    private final Supplier<org.jawata.spi.lang.ProviderContext> context;
 
+    /** A reconciler with no context: every project goes to the host, as before 35a M4. */
     public LanguageAwareReconciler(Reconciler host, Supplier<List<LanguageProvider>> languages) {
+        this(host, languages, null);
+    }
+
+    public LanguageAwareReconciler(Reconciler host, Supplier<List<LanguageProvider>> languages,
+            Supplier<org.jawata.spi.lang.ProviderContext> context) {
         this.host = host;
         this.languages = languages;
+        this.context = context;
     }
 
     /** The union of what every language bound now declares for its source files. */
@@ -49,8 +58,41 @@ public final class LanguageAwareReconciler implements Reconciler {
         return host.syncBeforeCall(sourceExtensions);
     }
 
+    /**
+     * Splits the scope by owner (35a M4): each provider whose own build is present builds the scope's projects that its verdict owns, and
+     * the host builds the rest. With no context, no scope, or no provider holding a build of its own, the call goes to the host unchanged.
+     */
     @Override
     public Set<String> rebuild(BuildScope scope, BuildKind kind, IProgressMonitor monitor) throws CoreException {
-        return host.rebuild(scope, kind, monitor);
+        if (context == null || scope == null) {
+            return host.rebuild(scope, kind, monitor);
+        }
+        org.jawata.spi.lang.ProviderContext ctx = context.get();
+        if (languages.get().stream().noneMatch(provider -> provider.build(ctx).isPresent())) {
+            return host.rebuild(scope, kind, monitor);
+        }
+        java.util.List<String> remaining = new java.util.ArrayList<>(scope.projects());
+        Set<String> built = new HashSet<>();
+        for (LanguageProvider provider : languages.get()) {
+            java.util.Optional<org.jawata.spi.lang.LanguageBuild> own = provider.build(ctx);
+            if (own.isEmpty()) {
+                continue;
+            }
+            org.jawata.spi.lang.BuildVerdict verdict = provider.verdict(ctx);
+            if (verdict == null) {
+                continue;
+            }
+            Set<String> owned = new HashSet<>(verdict.owned().projects());
+            java.util.List<String> mine = remaining.stream().filter(owned::contains).toList();
+            if (mine.isEmpty()) {
+                continue;
+            }
+            remaining.removeAll(mine);
+            built.addAll(own.get().build(new BuildScope(mine), kind, monitor));
+        }
+        if (!remaining.isEmpty()) {
+            built.addAll(host.rebuild(new BuildScope(remaining), kind, monitor));
+        }
+        return built;
     }
 }
