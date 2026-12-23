@@ -51,12 +51,13 @@ class RankedWordsTiersTest {
     }
 
     @Test
-    void aTierOneWordComesBeforeATierTwoOnlyWord() throws IOException {
+    void aSizeTenWordComesBeforeASizeThirtyFiveOnlyWord() throws IOException {
         List<String> ranked = lines("/complete/words-ranked.txt");
-        int tierOne = ranked.indexOf("zoo");
-        int tierTwo = ranked.indexOf("aa");
-        assertNotEquals(-1, tierOne, "zoo found");
-        assertNotEquals(-1, tierTwo, "aa found");
-        assertTrue(tierOne < tierTwo, "zoo (tier 1) before aa (tier 2 only)");
+        int sizeTen = ranked.indexOf("misunderstanding");
+        int sizeThirtyFive = ranked.indexOf("abaci");
+        assertNotEquals(-1, sizeTen, "misunderstanding found");
+        assertNotEquals(-1, sizeThirtyFive, "abaci found");
+        assertTrue(sizeTen < sizeThirtyFive,
+                "misunderstanding (smallest size 10) before abaci (smallest size 35)");
     }
 }

@@ -32,8 +32,7 @@ class WordsNoticeTest {
     private static final String LAST_LINE =
         "words.txt is the lowercased, sorted union (modified) of the two lists above.";
     private static final String TIER_SENTENCE =
-        "words-ranked.txt is the same words ordered by the SCOWL size tiers (modified): "
-            + "the smallest size list first, then shorter words, then alphabetical.";
+        "words-ranked.txt is the same words ordered by the SCOWL size tiers (modified): size 10 first, then sizes 20, 35, 40 and 50, then any word in none of them; inside a size, shorter words first, then alphabetical.";
 
     private static List<String> notice() throws IOException {
         try (InputStream in = WordsNoticeTest.class.getResourceAsStream(RESOURCE)) {
@@ -120,5 +119,16 @@ class WordsNoticeTest {
         }
         assertEquals(LAST_LINE, nonEmpty.get(nonEmpty.size() - 1));
         assertEquals(TIER_SENTENCE, nonEmpty.get(nonEmpty.size() - 2));
+    }
+
+    @Test
+    void theNoticeHoldsTheUpstreamAtkinsonAndTitzePassages() throws IOException {
+        List<String> stripped = notice().stream().map(String::strip).toList();
+        for (String required : List.of(
+            "Copyright 2000-2018 by Kevin Atkinson",
+            "Copyright 2000-2016 by Kevin Atkinson",
+            "Copyright 2016 by Benjamin Titze")) {
+            assertTrue(stripped.contains(required), "the notice lacks the line: " + required);
+        }
     }
 }
