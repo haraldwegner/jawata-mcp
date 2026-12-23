@@ -339,6 +339,49 @@ class GitToolTest {
     }
 
     @Test
+    @DisplayName("28hb-324 (c): a staged deletion of another file does not block the by-plan commit of this hire's file, and the commit holds only that file")
+    void aStagedDeletionOfAnotherFileDoesNotBlockTheCommitOfThisHiresFile() throws Exception {
+        Files.createDirectories(repo.resolve("src"));
+        Files.writeString(repo.resolve("src/B.java"), "class B {\n  int helper() { return 1; }\n}\n");
+        run(repo, "add", "src/B.java");
+        run(repo, "commit", "-q", "-m", "B");
+        run(repo, "rm", "-q", "src/B.java");
+        Files.createDirectories(repo.resolve("src"));
+        Files.writeString(repo.resolve("src/A.java"), "class A { int x = 1; }\n");
+        String plan = hireThatChanged(true, "src/A.java");
+
+        ToolRegistry tools = new ToolRegistry();
+        tools.register(new Answers("compile_workspace", "{\"errorCount\":0}"));
+        tools.register(new OutlineOnDisk());
+        tools.register(new Answers("find_references", "{\"references\":[]}"));
+        git = new GitTool(ledger, () -> tools);
+        ToolResponse committed = commit(plan, "Step 1");
+
+        assertTrue(committed.isSuccess(), "a staged deletion of another file blocked the commit: " + committed.getError());
+        assertEquals("src/A.java", run(repo, "show", "--name-only", "--format=", "HEAD"), "the commit did not hold only the hire's file");
+    }
+
+    /** A tool that reads the symbol outline only of a file on disk, as the real engine does: a file that is not on disk is a failure. */
+    private record OutlineOnDisk() implements Tool {
+        @Override public String getName() {
+            return "inspect";
+        }
+        @Override public String getDescription() {
+            return "a stand-in for inspect that reads only files on disk";
+        }
+        @Override public java.util.Map<String, Object> getInputSchema() {
+            return java.util.Map.of();
+        }
+        @Override public ToolResponse execute(com.fasterxml.jackson.databind.JsonNode arguments) {
+            String file = arguments.path("filePath").asText();
+            if (!Files.exists(Path.of(file))) {
+                return ToolResponse.internalError("cannot read " + file + ": not on disk");
+            }
+            return ToolResponse.success(java.util.Map.of("symbols", java.util.List.of()));
+        }
+    }
+
+    @Test
     @DisplayName("28h D57 (j): a commit message naming an AI agent as co-author is refused, and nothing is committed")
     void anAgentCoAuthorIsRefused() throws Exception {
         Files.writeString(repo.resolve("a.txt"), "two\n");
