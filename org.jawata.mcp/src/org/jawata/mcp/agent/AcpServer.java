@@ -975,8 +975,8 @@ public final class AcpServer {
         });
         // The card with the verdict goes into the same turn, so a session loaded later shows the answer on the hire's card.
         recorder.record(AgentRecorder.Level.HIRED, asked.session(), "verdict_" + asked.planId(),
+            "",
             "The person's answer to the proposal of " + asked.seat() + " (" + asked.planId() + "): " + verdict + (tookBack.isEmpty() ? "" : ". " + tookBack),
-            "Recorded the person's verdict on the proposal of " + asked.seat() + ": " + verdict + (tookBack.isEmpty() ? "" : ". " + tookBack),
             answered.map(entry -> List.of(entry.cardLine())).orElse(List.of()));
         if (HireEntry.REJECTED.equals(verdict)) {
             aTurnOfItsOwn(asked.session(), "[you said no to the work of " + asked.seat() + "]", () -> "The person said no to the proposal of "
@@ -1386,8 +1386,8 @@ public final class AcpServer {
     private void showFixed(PrincipalSession session, HireEntry fixed) {
         showCardUpdate(session.id(), fixed);
         recorder.record(AgentRecorder.Level.HIRED, session, "fixed_" + fixed.planId(),
-            "A fix was sent for the result of " + fixed.seat() + " (" + fixed.planId() + "): " + HireEntry.ACCEPTED_WITH_FIX,
-            "Recorded that the result of " + fixed.seat() + " was accepted with a fix to follow.", List.of(fixed.cardLine()));
+            "",
+            "A fix was sent for the result of " + fixed.seat() + " (" + fixed.planId() + "): " + HireEntry.ACCEPTED_WITH_FIX, List.of(fixed.cardLine()));
     }
 
     /**

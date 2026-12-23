@@ -1,12 +1,10 @@
 package org.jawata.mcp.catalogue;
 
+import org.jawata.mcp.tests.support.PackageFence;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -81,6 +79,9 @@ class TheCatalogueCannotReachAnEngineTest {
             "java/",
             "org/jawata/catalogue/");
 
+    /** The shared package fence over the whole constant pool: nothing outside {@link #ALLOWED}. */
+    private static final PackageFence FENCE = new PackageFence("", ALLOWED);
+
     /**
      * The known-impure class the two controls below are run against.
      *
@@ -110,9 +111,9 @@ class TheCatalogueCannotReachAnEngineTest {
 
         Map<String, List<String>> violations = new LinkedHashMap<>();
         for (String fqn : classes) {
-            byte[] bytes = classBytes(fqn);
+            byte[] bytes = PackageFence.classBytes(fqn);
             assertNotNull(bytes, "class must be on the test classpath: " + fqn);
-            List<String> bad = disallowedReferences(bytes);
+            List<String> bad = FENCE.foreignReferences(bytes);
             if (!bad.isEmpty()) {
                 violations.put(fqn, bad);
             }
@@ -141,7 +142,7 @@ class TheCatalogueCannotReachAnEngineTest {
         // half the import-scan version never had: gut its five-prefix list and all three of its
         // assertions still passed. This control is carried, not performed once by hand and
         // written into a commit message.
-        byte[] bytes = classBytes(CONTROL);
+        byte[] bytes = PackageFence.classBytes(CONTROL);
         // Deliberately NOT a silent skip. A control that opts out when it cannot find its
         // subject turns the assertion above into one that can only pass.
         assertNotNull(
@@ -173,7 +174,7 @@ class TheCatalogueCannotReachAnEngineTest {
         // narrower than the needle: what the fence forbids is any reference outside the JDK and
         // the catalogue itself, which is wider than "an engine" and is the property that makes
         // the table shareable.
-        List<String> found = foreignReferencesOf(bytes);
+        List<String> found = FENCE.foreignReferencesOf(bytes, CONTROL.replace('.', '/'));
         assertFalse(
                 found.isEmpty(),
                 "the scanner must report the engine references of a class that genuinely has"
@@ -199,13 +200,13 @@ class TheCatalogueCannotReachAnEngineTest {
         // the pool NAMES org/jawata/catalogue/Catalogue, and the source's import block does NOT
         // — it imports CatalogueRow and Refactorings only. So an import scan misses a type the
         // pool sees, on the real idiom, with nothing inferred.
-        byte[] bytes = classBytes(CONTROL);
+        byte[] bytes = PackageFence.classBytes(CONTROL);
         assertNotNull(bytes, "the subject must be on the classpath");
         Path source = RepoFiles.sourceOf(
                 "org.jawata.mcp/src/" + CONTROL.replace('.', '/') + ".java");
         assertNotNull(source, "the subject's source must be readable to check its import block");
         String text = Files.readString(source);
-        List<String> pool = allReferences(bytes);
+        List<String> pool = FENCE.allReferences(bytes);
 
         assertAll(
                 // EXACT equality, not containment: `.../Catalogue` is a prefix of
@@ -290,132 +291,6 @@ class TheCatalogueCannotReachAnEngineTest {
             throw new AssertionError("could not enumerate the module's classes under " + pkg, e);
         }
         return List.copyOf(out);
-    }
-
-    /**
-     * Every internal class name in the constant pool that no allowed prefix covers.
-     *
-     * <p>Scanning the raw bytes for slash-bearing tokens is enough: class and signature entries
-     * are stored as plain UTF-8, which is the precedent's own reasoning.</p>
-     */
-    private static List<String> disallowedReferences(byte[] bytes) {
-        return allReferences(bytes).stream()
-                .filter(token -> ALLOWED.stream().noneMatch(token::startsWith))
-                .toList();
-    }
-
-    /**
-     * EVERY internal class name in the constant pool, allowed or not.
-     *
-     * <p>Split out of {@link #disallowedReferences} so the mechanism test above can assert that
-     * one EXACT name is present. A substring test could not: {@code org/jawata/catalogue/Catalogue}
-     * is a prefix of {@code org/jawata/catalogue/CatalogueRow}, so
-     * {@code pool.contains(".../Catalogue")} is satisfied by the row type and would prove nothing
-     * about the name it was written for — which is the vacuity class a C8 audit refused this file
-     * over twice.</p>
-     */
-    private static List<String> allReferences(byte[] bytes) {
-        String blob = new String(bytes, StandardCharsets.ISO_8859_1);
-        List<String> found = new ArrayList<>();
-        int at = 0;
-        while (at < blob.length()) {
-            if (!isTypeStart(blob.charAt(at))) {
-                at++;
-                continue;
-            }
-            int end = at;
-            while (end < blob.length() && isTypeChar(blob.charAt(end))) {
-                end++;
-            }
-            String token = descriptorStripped(blob.substring(at, end));
-            // Only tokens shaped like an internal name — at least one package separator. A bare
-            // word is a method name, a field name or a string, and judging those would make this
-            // report the row names of the very table it is checking.
-            if (token.indexOf('/') > 0 && !found.contains(token)) {
-                found.add(token);
-            }
-            at = end + 1;
-        }
-        return found;
-    }
-
-    /**
-     * The subject's references to OTHER types — its own internal name and its nested types gone.
-     *
-     * <p><b>A C8 audit found BOTH controls above satisfied by the subject's own
-     * {@code this_class} entry</b>, which every copy of its class file carries unconditionally
-     * and which no allowed prefix covers. With every engine reference deleted from it they would
-     * still have passed, so they proved the scanner emits a token rather than that it detects an
-     * engine — and the mutation offered as their proof could not tell the two apart, because
-     * whitelisting {@code org/jawata/mcp/} whitelists the subject's own name and its engine
-     * references in one move. Dropping the subject's own name is what makes them about the thing
-     * they are named for.</p>
-     *
-     * <p>Noted in fairness rather than as an excuse: the precedent this file was told to copy has
-     * the same hole, controlling on a class its deny rule also catches by that class's own name.
-     * Copying the mechanism faithfully included copying the hole; closing it here is one
-     * filter.</p>
-     */
-    private static List<String> foreignReferencesOf(byte[] bytes) {
-        String own = CONTROL.replace('.', '/');
-        return disallowedReferences(bytes).stream()
-                .filter(r -> !r.equals(own) && !r.startsWith(own + "$"))
-                .toList();
-    }
-
-    /**
-     * An internal name with its DESCRIPTOR SIGILS removed — {@code [[Ljava/util/List} becomes
-     * {@code java/util/List}.
-     *
-     * <p>The constant pool holds the same name two ways: bare in a {@code CONSTANT_Class}
-     * entry, and descriptor-wrapped in a signature. The first version of this scan tokenised
-     * from the first letter, so every descriptor arrived with its {@code L} attached and the
-     * whitelist rejected the entire JDK — the check failed on its first run with
-     * {@code Ljava/util/List} as a violation. The precedent avoids this by searching for one
-     * substring rather than tokenising; a whitelist has to tokenise, so it has to normalise.</p>
-     *
-     * <p>The {@code L} is dropped only when what follows is itself a package-shaped name, so a
-     * genuine type whose own name begins with L is not truncated.</p>
-     */
-    private static String descriptorStripped(String token) {
-        int slash = token.indexOf('/');
-        if (slash < 0) {
-            return token;              // not a package-shaped name; the caller ignores it
-        }
-        // A METHOD DESCRIPTOR CONCATENATES ITS PARAMETERS, so the sigils before the name are a
-        // run rather than a single character: `(Ljava/util/List;ILjava/lang/String;)V` tokenises
-        // to `ILjava/lang/String`, where the `I` is the preceding int parameter. The second
-        // version of this scan stripped one leading `L` and still reported those two as
-        // violations. The name begins after the LAST sigil that precedes the first separator,
-        // which is exact for every descriptor shape and leaves a bare internal name untouched.
-        int lastL = token.lastIndexOf('L', slash);
-        return lastL >= 0 ? token.substring(lastL + 1) : token;
-    }
-
-    private static boolean isTypeStart(char c) {
-        return Character.isLetter(c);
-    }
-
-    private static boolean isTypeChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '/' || c == '_' || c == '$';
-    }
-
-    private static byte[] classBytes(String fqn) {
-        String path = "/" + fqn.replace('.', '/') + ".class";
-        try (InputStream in = TheCatalogueCannotReachAnEngineTest.class.getResourceAsStream(path)) {
-            if (in == null) {
-                return null;
-            }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     /** The module's own directory, found by walking up from wherever the runner started. */

@@ -3,14 +3,11 @@ package org.jawata.mcp.embed;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jawata.mcp.tests.support.PackageFence;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -50,9 +47,9 @@ class EmbedPackagePurityTest {
     void no_embed_class_references_any_other_jawata_package() throws Exception {
         Map<String, List<String>> violations = new LinkedHashMap<>();
         for (String fqn : EMBED_CLASSES) {
-            byte[] bytes = classBytes(fqn);
+            byte[] bytes = PackageFence.classBytes(fqn);
             assertNotNull(bytes, "class must be on the test classpath: " + fqn);
-            List<String> bad = foreignJawataReferences(bytes);
+            List<String> bad = new PackageFence("org/jawata/", List.of("org/jawata/mcp/embed/")).foreignReferences(bytes);
             if (!bad.isEmpty()) {
                 violations.put(fqn, bad);
             }
@@ -67,7 +64,7 @@ class EmbedPackagePurityTest {
         // the embed PACKAGE but is a test and does reference other jawata code
         // via the classes under test - so scanning a known-impure class must
         // report something. Here we use a store class as the positive control.
-        byte[] bytes = classBytes("org.jawata.mcp.knowledge.ExperienceRetrieval");
+        byte[] bytes = PackageFence.classBytes("org.jawata.mcp.knowledge.ExperienceRetrieval");
         // Deliberately NOT a silent skip. A control that quietly opts out when
         // it cannot find its subject turns the gate above into a test that can
         // only pass - the exact shape of hollow gate this project has been
@@ -98,7 +95,7 @@ class EmbedPackagePurityTest {
         // artifact, under the word MEASURED, in a commit set that twice lectures on running new
         // test code against stale jars. The repair was sound; its proof was not taken.
         String ownName = "org/jawata/mcp/knowledge/ExperienceRetrieval";
-        List<String> found = foreignJawataReferences(bytes).stream()
+        List<String> found = new PackageFence("org/jawata/", List.of("org/jawata/mcp/embed/")).foreignReferences(bytes).stream()
             .filter(r -> !r.startsWith(ownName))
             .toList();
         assertTrue(!found.isEmpty(),
@@ -108,49 +105,4 @@ class EmbedPackagePurityTest {
             + " foreign refs, e.g. " + found.get(0));
     }
 
-    private static byte[] classBytes(String fqn) {
-        String path = "/" + fqn.replace('.', '/') + ".class";
-        try (InputStream in = EmbedPackagePurityTest.class.getResourceAsStream(path)) {
-            if (in == null) {
-                return null;
-            }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /**
-     * Every {@code org/jawata/...} name in the constant pool that is not itself
-     * in {@code org/jawata/mcp/embed}. Scanning the raw bytes for the prefix is
-     * enough: class and signature entries are stored as plain UTF-8.
-     */
-    private static List<String> foreignJawataReferences(byte[] bytes) {
-        String blob = new String(bytes, StandardCharsets.ISO_8859_1);
-        List<String> found = new ArrayList<>();
-        String needle = "org/jawata/";
-        int at = blob.indexOf(needle);
-        while (at >= 0) {
-            int end = at;
-            while (end < blob.length() && isTypeChar(blob.charAt(end))) {
-                end++;
-            }
-            String ref = blob.substring(at, end);
-            if (!ref.startsWith("org/jawata/mcp/embed/") && !found.contains(ref)) {
-                found.add(ref);
-            }
-            at = blob.indexOf(needle, at + 1);
-        }
-        return found;
-    }
-
-    private static boolean isTypeChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '/' || c == '_' || c == '$';
-    }
 }
