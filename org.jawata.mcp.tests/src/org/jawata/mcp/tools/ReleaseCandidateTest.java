@@ -305,7 +305,7 @@ class ReleaseCandidateTest {
         anOrderForAStageNaming(List.of());
         Files.createDirectories(repo.resolve("build"));
         Files.writeString(repo.resolve("build/engine.pin"), "4.6.38\n");
-        Files.writeString(canned, "{\"tag_name\":\"v4.6.38\",\"assets\":[{\"name\":\"linux-x64.tar.gz\"}]}");
+        Files.writeString(canned, "{\"tag_name\":\"v4.6.38\",\"assets\":[{\"name\":\"jawata-v4.6.38-linux-x64.tar.gz\"}]}");
 
         ToolResponse answer = releaseWith(publish, repo, "v1.0.13", false);
 
@@ -330,7 +330,7 @@ class ReleaseCandidateTest {
         anOrderForAStageNaming(List.of());
         Files.createDirectories(repo.resolve("build"));
         Files.writeString(repo.resolve("build/engine.pin"), "  4.6.38 \n\n");
-        Files.writeString(canned, "{\"tag_name\":\"v4.6.38\",\"assets\":[{\"name\":\"linux-x64.tar.gz\"}]}");
+        Files.writeString(canned, "{\"tag_name\":\"v4.6.38\",\"assets\":[{\"name\":\"jawata-v4.6.38-linux-x64.tar.gz\"}]}");
 
         ToolResponse answer = releaseWith(publish, repo, "v1.0.15", false);
 
@@ -339,8 +339,8 @@ class ReleaseCandidateTest {
     }
 
     @Test
-    @DisplayName("28i E6: a pinned engine release that gh cannot find is refused ENGINE_DOWNLOAD and moves nothing")
-    void aPinnedEngineReleaseGhCannotFindIsRefusedAsNoDownload() throws Exception {
+    @DisplayName("28i E6: a pinned engine release that gh cannot find is refused ENGINE_LOOKUP_FAILED and moves nothing")
+    void aPinnedEngineReleaseGhCannotFindIsRefused() throws Exception {
         anOrderForAStageNaming(List.of());
         Files.createDirectories(repo.resolve("build"));
         Files.writeString(repo.resolve("build/engine.pin"), "4.6.38\n");
@@ -349,7 +349,7 @@ class ReleaseCandidateTest {
         ToolResponse answer = releaseWith(toolWith(failing.toString()), repo, "v1.0.16", false);
 
         assertFalse(answer.isSuccess(), "a release whose pinned engine release gh cannot find was accepted");
-        assertEquals("ENGINE_DOWNLOAD", answer.getError().getCode());
+        assertEquals("ENGINE_LOOKUP_FAILED", answer.getError().getCode());
         assertEquals("", git(upstream, "tag", "-l"), "a tag reached the upstream");
     }
 
@@ -514,5 +514,53 @@ class ReleaseCandidateTest {
         assertFalse(answer.isSuccess(), "a release with credit lines in the file and the notes was accepted");
         assertEquals("AGENT_ATTRIBUTION", answer.getError().getCode());
         assertTrue(answer.getError().getMessage().contains("credit lines naming an AI agent in files this release adds: "), answer.getError().getMessage());
+    }
+
+    @Test
+    @DisplayName("28hb-319 RT.1: a pinned engine release whose asset is named as the release workflow names it, jawata-vX-linux-x64.tar.gz, is not refused ENGINE_DOWNLOAD, and gh is asked for the pinned tag")
+    void aPinnedEngineWithItsRealAssetNameIsNotRefusedForIt() throws Exception {
+        anOrderForAStageNaming(List.of());
+        Files.createDirectories(repo.resolve("build"));
+        Files.writeString(repo.resolve("build/engine.pin"), "4.6.45\n");
+        Files.writeString(canned, "{\"tag_name\":\"v4.6.45\",\"assets\":[{\"name\":\"jawata-v4.6.45-linux-x64.tar.gz\"}]}");
+
+        ToolResponse answer = releaseWith(publish, repo, "v1.0.26", false);
+
+        assertFalse(!answer.isSuccess() && "ENGINE_DOWNLOAD".equals(answer.getError().getCode()),
+            "the real linux-x64 asset name was refused ENGINE_DOWNLOAD: " + (answer.getError() == null ? "" : answer.getError().getMessage()));
+        assertTrue(ghCalls().contains("api repos/haraldwegner/jawata-mcp/releases/tags/v4.6.45"), "the pinned engine release was not asked: " + ghCalls());
+    }
+
+    @Test
+    @DisplayName("28hb-319 RT.1: a pinned engine release that gh cannot look up is refused ENGINE_LOOKUP_FAILED, not as a missing download, and moves nothing")
+    void aPinnedEngineGhCannotLookUpIsRefusedAsALookupFailure() throws Exception {
+        anOrderForAStageNaming(List.of());
+        Files.createDirectories(repo.resolve("build"));
+        Files.writeString(repo.resolve("build/engine.pin"), "4.6.45\n");
+        Path failing = GhStandIn.write(work, "gh-lookup-fails", "exit 1\n");
+        String before = git(upstream, "rev-parse", "main");
+
+        ToolResponse answer = releaseWith(toolWith(failing.toString()), repo, "v1.0.27", false);
+
+        assertFalse(answer.isSuccess(), "a release whose pinned engine release gh cannot look up was accepted");
+        assertEquals("ENGINE_LOOKUP_FAILED", answer.getError().getCode());
+        assertFalse(answer.getError().getMessage().contains("carries no linux-x64 download"),
+            "a failed lookup was reported as a missing download: " + answer.getError().getMessage());
+        assertEquals(before, git(upstream, "rev-parse", "main"), "the branch reached the upstream although the lookup failed");
+        assertEquals("", git(upstream, "tag", "-l"), "a tag reached the upstream");
+    }
+
+    @Test
+    @DisplayName("28hb-319 RT.1: a pinned engine release whose only download is the arm64 asset is refused ENGINE_DOWNLOAD, the x64 download being the one the engine needs")
+    void aPinnedEngineWithOnlyTheArm64DownloadIsRefusedForIt() throws Exception {
+        anOrderForAStageNaming(List.of());
+        Files.createDirectories(repo.resolve("build"));
+        Files.writeString(repo.resolve("build/engine.pin"), "4.6.45\n");
+        Files.writeString(canned, "{\"tag_name\":\"v4.6.45\",\"assets\":[{\"name\":\"jawata-v4.6.45-linux-arm64.tar.gz\"}]}");
+
+        ToolResponse answer = releaseWith(publish, repo, "v1.0.28", false);
+
+        assertFalse(answer.isSuccess(), "a release whose engine release carries only the arm64 download was accepted");
+        assertEquals("ENGINE_DOWNLOAD", answer.getError().getCode());
     }
 }
