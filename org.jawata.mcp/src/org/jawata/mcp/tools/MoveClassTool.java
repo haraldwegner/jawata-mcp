@@ -90,6 +90,7 @@ public class MoveClassTool extends AbstractRefactoringTool
               targetPackage already exists in a loaded sibling project, that
               project is used; otherwise the move stays in the source project
               (bugs.md #10).
+            - targetSourceRoot — class: source root of the destination project that receives the type, relative to the project root (optional; needed when the package is in two roots).
             - updateReferences (default true) — when false, the file moves but
               external imports keep their old qualified name.
 
@@ -120,6 +121,8 @@ public class MoveClassTool extends AbstractRefactoringTool
             "description", "Fully-qualified destination package (e.g., 'com.example.api')."));
         properties.put("targetProjectKey", Map.of("type", "string",
             "description", "Optional. Destination project for cross-project moves. Omit to auto-detect (matches an existing sibling project that already has targetPackage) or stay in the source project."));
+        properties.put("targetSourceRoot", Map.of("type", "string",
+            "description", "class: source root of the destination project that receives the type, relative to the project root (optional; needed when the package is in two roots)."));
         properties.put("updateReferences", Map.of("type", "boolean",
             "description", "Update import lines and qualified references in callers (default true)."));
         schema.put("properties", properties);
@@ -134,6 +137,10 @@ public class MoveClassTool extends AbstractRefactoringTool
         int column = getIntParam(arguments, "column", -1);
         String targetPackage = getStringParam(arguments, "targetPackage");
         String targetProjectKey = getStringParam(arguments, "targetProjectKey");
+        String projectKey = getStringParam(arguments, "projectKey");
+        String targetSourceRoot = getStringParam(arguments, "targetSourceRoot");
+        boolean targetKeyGiven = targetProjectKey != null && !targetProjectKey.isBlank();
+        String destinationKey = targetKeyGiven ? targetProjectKey : projectKey;
         boolean updateReferences = arguments != null && arguments.has("updateReferences")
             ? arguments.get("updateReferences").asBoolean(true)
             : true;
@@ -171,9 +178,12 @@ public class MoveClassTool extends AbstractRefactoringTool
             // misses cross-project moves in multi-project workspaces).
             IJavaProject sourceProject = cu.getJavaProject();
             IPackageFragment sourcePkg = (IPackageFragment) cu.getParent();
-            if (sourcePkg.getElementName().equals(targetPackage)
-                    && (targetProjectKey == null || targetProjectKey.isBlank()
-                        || targetProjectKey.equals(sourceProject.getElementName()))) {
+            boolean toSourceProject = targetKeyGiven
+                ? targetProjectKey.equals(sourceProject.getElementName())
+                : (projectKey == null || projectKey.isBlank()
+                    || service.getProject(projectKey).map(LoadedProject::javaProject)
+                        .map(sourceProject::equals).orElse(false));
+            if (sourcePkg.getElementName().equals(targetPackage) && toSourceProject) {
                 // D7e: for a MEMBER type this is NOT a no-op. It is Fowler's Move Inner
                 // To Top Level — the member becoming its own compilation unit in that
                 // same package is the whole change, and refusing it told a caller their
@@ -186,26 +196,72 @@ public class MoveClassTool extends AbstractRefactoringTool
                     "Target package equals source package in the source project; nothing to move");
             }
 
+            if (destinationKey == null || destinationKey.isBlank()) {
+                java.util.List<String> holders = new java.util.ArrayList<>();
+                for (LoadedProject loaded : service.allProjects()) {
+                    if (projectContainsPackage(loaded.javaProject(), targetPackage)) {
+                        holders.add(loaded.projectKey());
+                    }
+                }
+                if (holders.size() >= 2) {
+                    return ToolResponse.invalidParameter("targetProjectKey",
+                        "Package '" + targetPackage + "' is in " + holders.size() + " loaded projects: "
+                            + String.join(", ", holders)
+                            + ". targetProjectKey (or projectKey) names the project that receives the type.");
+                }
+            }
+
             // Determine target project for cross-project moves:
             //   1. explicit targetProjectKey → look it up
             //   2. auto-detect: scan loaded projects for one that already has
             //      targetPackage (excluding the source project)
             //   3. fallback: stay in source project (intra-project move)
             IJavaProject targetProject = resolveTargetProject(
-                service, sourceProject, targetProjectKey, targetPackage);
+                service, sourceProject, destinationKey, targetPackage);
             if (targetProject == null) {
                 // bugs.md #11 (Sprint 14): distinguish dropped from typo
-                // for the explicit-targetProjectKey path.
-                Optional<Long> dropped = service.wasRecentlyDropped(targetProjectKey);
+                // for the explicit-key path.
+                Optional<Long> dropped = service.wasRecentlyDropped(destinationKey);
                 if (dropped.isPresent()) {
-                    return ToolResponse.projectKeyDropped(targetProjectKey, dropped.get());
+                    return ToolResponse.projectKeyDropped(destinationKey, dropped.get());
                 }
-                return ToolResponse.invalidParameter("targetProjectKey",
-                    "Unknown targetProjectKey '" + targetProjectKey + "'. Use project(action=list).");
+                String keyParam = targetKeyGiven ? "targetProjectKey" : "projectKey";
+                return ToolResponse.invalidParameter(keyParam,
+                    "Unknown " + keyParam + " '" + destinationKey + "'. Use project(action=list).");
             }
 
-            IPackageFragment destination = ensurePackageInProject(targetProject, targetPackage,
-                (IPackageFragmentRoot) sourcePkg.getParent());
+            java.nio.file.Path projectRoot = null;
+            for (LoadedProject loaded : service.allProjects()) {
+                if (loaded.javaProject().equals(targetProject)) {
+                    projectRoot = loaded.projectRoot();
+                }
+            }
+            if (projectRoot == null) {
+                return ToolResponse.invalidParameter("projectKey",
+                    "The destination project '" + targetProject.getElementName() + "' is not loaded.");
+            }
+            IPackageFragmentRoot preferredRoot = (IPackageFragmentRoot) sourcePkg.getParent();
+            IPackageFragment destination;
+            if (targetSourceRoot != null && !targetSourceRoot.isBlank()) {
+                IPackageFragmentRoot named = findSourceRoot(projectRoot, targetProject, targetSourceRoot);
+                if (named == null) {
+                    return ToolResponse.invalidParameter("targetSourceRoot",
+                        "'" + targetSourceRoot + "' is not a source root of project '"
+                            + targetProject.getElementName() + "'. Its source roots: "
+                            + String.join(", ", sourceRootPaths(projectRoot, targetProject)) + ".");
+                }
+                destination = packageIn(named, targetPackage);
+            } else {
+                java.util.List<String> holders = rootsHolding(projectRoot, targetProject, targetPackage);
+                if (holders.size() >= 2) {
+                    return ToolResponse.invalidParameter("targetSourceRoot",
+                        "Package '" + targetPackage + "' is in " + holders.size()
+                            + " source roots of project '" + targetProject.getElementName() + "': "
+                            + String.join(", ", holders)
+                            + ". targetSourceRoot names the one that receives the type.");
+                }
+                destination = ensurePackageInProject(targetProject, targetPackage, preferredRoot);
+            }
             if (destination == null) {
                 return ToolResponse.invalidParameter("targetPackage",
                     "Could not resolve or create target package '" + targetPackage
@@ -320,6 +376,55 @@ public class MoveClassTool extends AbstractRefactoringTool
         return response;
     }
 
+    /** The source roots of a project, in the order JDT lists them. */
+    private static List<IPackageFragmentRoot> sourceRootsOf(IJavaProject project) throws Exception {
+        List<IPackageFragmentRoot> out = new java.util.ArrayList<>();
+        for (IPackageFragmentRoot root : project.getPackageFragmentRoots()) {
+            if (root.getKind() == IPackageFragmentRoot.K_SOURCE) out.add(root);
+        }
+        return out;
+    }
+
+    /** A source root's path relative to the project's root folder, for example {@code src/main/java}. */
+    private static String rootPath(java.nio.file.Path projectRoot, IPackageFragmentRoot root) {
+        java.nio.file.Path physical = java.nio.file.Path.of(root.getResource().getLocation().toOSString());
+        return projectRoot.relativize(physical).toString().replace('\\', '/');
+    }
+
+    private static List<String> sourceRootPaths(java.nio.file.Path projectRoot, IJavaProject project) throws Exception {
+        List<String> out = new java.util.ArrayList<>();
+        for (IPackageFragmentRoot root : sourceRootsOf(project)) out.add(rootPath(projectRoot, root));
+        return out;
+    }
+
+    /** The source root of {@code project} named by {@code raw}, or null when none is. */
+    private static IPackageFragmentRoot findSourceRoot(java.nio.file.Path projectRoot, IJavaProject project, String raw) throws Exception {
+        String wanted = raw.trim().replace('\\', '/');
+        while (wanted.startsWith("./")) wanted = wanted.substring(2);
+        while (wanted.endsWith("/")) wanted = wanted.substring(0, wanted.length() - 1);
+        for (IPackageFragmentRoot root : sourceRootsOf(project)) {
+            if (rootPath(projectRoot, root).equals(wanted)) return root;
+        }
+        return null;
+    }
+
+    /** The paths of every source root of {@code project} that holds {@code targetPackage}. */
+    private static List<String> rootsHolding(java.nio.file.Path projectRoot, IJavaProject project, String targetPackage) throws Exception {
+        List<String> out = new java.util.ArrayList<>();
+        for (IPackageFragmentRoot root : sourceRootsOf(project)) {
+            IPackageFragment frag = root.getPackageFragment(targetPackage);
+            if (frag != null && frag.exists()) out.add(rootPath(projectRoot, root));
+        }
+        return out;
+    }
+
+    /** The package in {@code root}: the existing fragment, or one created there. */
+    private static IPackageFragment packageIn(IPackageFragmentRoot root, String targetPackage) throws Exception {
+        IPackageFragment existing = root.getPackageFragment(targetPackage);
+        if (existing != null && existing.exists()) return existing;
+        return root.createPackageFragment(targetPackage, true, new NullProgressMonitor());
+    }
+
     /**
      * bugs.md #10 (Sprint 14): resolve the destination IJavaProject. Order:
      * <ol>
@@ -328,9 +433,8 @@ public class MoveClassTool extends AbstractRefactoringTool
      *       {@code INVALID_PARAMETER}.</li>
      *   <li>Auto-detect: scan loaded projects for one whose source roots
      *       already contain {@code targetPackage} AND that isn't the source
-     *       project. First match wins (deterministic in practice — same
-     *       package across multiple projects is rare; when it happens, the
-     *       caller should pass {@code targetProjectKey} explicitly).</li>
+     *       project. Two or more holders are refused by executeWithService
+     *       before this scan runs, so only a single holder reaches it.</li>
      *   <li>Fallback: source project (preserves the v1.7.0 intra-project
      *       behaviour when no cross-project hint is given).</li>
      * </ol>
