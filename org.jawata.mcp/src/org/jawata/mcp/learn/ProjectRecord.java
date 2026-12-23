@@ -451,6 +451,12 @@ public final class ProjectRecord {
         announce();
     }
 
+    /** Saves the record, tells the listeners, and publishes the saved file with the message: a meaningful change D1 names reaches a commit. */
+    private void changed(String message) {
+        changed();
+        publish(message);
+    }
+
     /** Saves the record to its file without telling the listeners: the first save of a command, whose history entry is saved and told next. */
     private void save() {
         noteTotals();
@@ -3718,7 +3724,8 @@ public final class ProjectRecord {
     /**
      * Whether a stage is closed (28i R1.1 P104): the plans under it have all passed ({@link StageProgress#allPassed}) and, when the stage has a
      * checkpoint, the checkpoint's audit lock is open ({@link Sprint#lockOn} with {@link AuditStep#checkpoint}). A stage with no checkpoint owes no
-     * audit. Until a stage is closed it still has work, its release row waits, and it is not listed as closed. The one place that says what
+     * audit. And every finding homed under the stage is SEEN_LIVE ({@link SprintFinding.State}); a stage with no findings owes none. Until a stage
+     * is closed it still has work, its release row waits, and it is not listed as closed. The one place that says what
      * "closed" means; the run's walk, the snapshot's {@code closed} and its release rows all ask it.
      *
      * @param sprint the name of the sprint
@@ -3731,7 +3738,10 @@ public final class ProjectRecord {
         if (found.isEmpty()) {
             return false;
         }
-        return StageProgress.ofStage(this, StageProgress.held(this), held, found.get()).allPassed();
+        boolean findingsAllSeenLive = held.findings().stream()
+            .filter(finding -> stage.equals(finding.home()))
+            .allMatch(finding -> finding.state() == SprintFinding.State.SEEN_LIVE);
+        return findingsAllSeenLive && StageProgress.ofStage(this, StageProgress.held(this), held, found.get()).allPassed();
     }
 
     /**
@@ -3990,9 +4000,10 @@ public final class ProjectRecord {
         }
         Instant now = clock.instant();
         SprintFinding.Row entered = new SprintFinding.Row(now, from.name(), "entered", text);
-        held.findings.add(new SprintFinding("f" + (held.findings.size() + 1), sourceSeat, sourceKind, text, stage, SprintFinding.State.OPEN, now,
+        String findingId = "f" + (held.findings.size() + 1);
+        held.findings.add(new SprintFinding(findingId, sourceSeat, sourceKind, text, stage, SprintFinding.State.OPEN, now,
             List.of(entered)));
-        changed();
+        changed("finding " + findingId + " entered");
         return new Answer(true, "");
     }
 
@@ -4028,7 +4039,7 @@ public final class ProjectRecord {
         history.add(new SprintFinding.Row(clock.instant(), "engine", "built", check.tool() + " " + check.arguments()));
         held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
             SprintFinding.State.BUILT, found.enteredAt(), history));
-        changed();
+        changed("finding " + findingId + " built");
         return new Answer(true, "");
     }
 
@@ -4068,7 +4079,7 @@ public final class ProjectRecord {
         history.add(new SprintFinding.Row(clock.instant(), from.name(), "seenLive", words));
         held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
             SprintFinding.State.SEEN_LIVE, found.enteredAt(), history));
-        changed();
+        changed("finding " + findingId + " seen live");
         return new Answer(true, "");
     }
 
@@ -4109,7 +4120,7 @@ public final class ProjectRecord {
         history.add(new SprintFinding.Row(clock.instant(), from.name(), "closedOnHisWord", words));
         held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
             SprintFinding.State.SEEN_LIVE, found.enteredAt(), history));
-        changed();
+        changed("finding " + findingId + " closed on his word");
         return new Answer(true, "");
     }
 
@@ -4158,7 +4169,7 @@ public final class ProjectRecord {
                 row.finding(), imported.stage(), imported.state(), now, List.of(new SprintFinding.Row(now, from.name(), "imported", words.toString()))));
         }
         if (!read.imports().isEmpty()) {
-            changed();
+            changed("findings read in to sprint " + sprint);
         }
         return new Answer(true, "");
     }
