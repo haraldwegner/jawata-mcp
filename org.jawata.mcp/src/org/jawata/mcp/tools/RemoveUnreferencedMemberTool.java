@@ -299,8 +299,8 @@ public class RemoveUnreferencedMemberTool extends AbstractRefactoringTool
                     + "apply_cleanup kind=remove_dead_code removes it, and will also keep the "
                     + "side effect of an unused local's initializer, which a node deletion "
                     + "drops.",
-                "MEMBER_IS_PRIVATE")
-                .withNextStep(new NextStep("apply_cleanup kind=remove_dead_code",
+                "MEMBER_IS_PRIVATE",
+                new NextStep("apply_cleanup kind=remove_dead_code",
                     new CodeAddress(declaringFile, -1, -1, null),
                     "the compiler's own unused-member set, not a search"));
         }

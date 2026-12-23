@@ -11,16 +11,10 @@ import org.jawata.spi.lang.EditingRule;
 import org.jawata.spi.lang.LanguageProvider;
 
 /**
- * The one owner of what a role may do per language: the program's own editors and readers, and the language half of the rendered
- * rule the studio hook reads. The role's own tool list never shrinks with the language.
+ * The one owner of the language half of the rendered rule the studio hook reads, and of the program's own editor and consult-tool
+ * lists a role is checked against.
  */
 public final class RoleTools {
-
-    /** What the program's own editors may do with a language's files for a role. */
-    public enum OwnEditor { REFUSED, SHAPE_CHECKED, FREE }
-
-    /** What the program's own readers may do with a language's files for a role. */
-    public enum OwnReaders { FREE, THROUGH_JAWATA }
 
     /** The consult tools a role may hold, the same names {@link ConsultAccess} holds today. */
     private static final Set<String> CONSULT_TOOLS = Set.of("analyze", "compile_workspace", "get_diagnostics", "find_duplicate_code",
@@ -32,34 +26,6 @@ public final class RoleTools {
 
     public RoleTools(List<LanguageProvider> providers) {
         this.providers = List.copyOf(providers);
-    }
-
-    /** The role's tools, unchanged for every language. */
-    public static List<String> tools(List<String> roleTools, String language) {
-        return roleTools;
-    }
-
-    /** What the program's own editors may do with the language's files for this role. */
-    public OwnEditor ownEditor(List<String> roleTools, String language) {
-        if (!ProgramOwnTools.holdsEditor(roleTools)) {
-            return OwnEditor.REFUSED;
-        }
-        return ruleOf(language).ownEditor() == EditingRule.OwnEditor.AUTHORING_ONLY ? OwnEditor.SHAPE_CHECKED : OwnEditor.FREE;
-    }
-
-    /** What the program's own readers may do with the language's files for this role. */
-    public OwnReaders ownReaders(List<String> roleTools, String language) {
-        return ruleOf(language).ownReaders() == EditingRule.OwnReaders.THROUGH_JAWATA ? OwnReaders.THROUGH_JAWATA : OwnReaders.FREE;
-    }
-
-    /** The rule of the provider that claims the language; the free rule for a language no provider claims. */
-    private EditingRule ruleOf(String language) {
-        for (LanguageProvider provider : providers) {
-            if (provider.language().equals(language)) {
-                return provider.editing();
-            }
-        }
-        return EditingRule.FREE;
     }
 
     /** The rendered rule the studio hook reads. */

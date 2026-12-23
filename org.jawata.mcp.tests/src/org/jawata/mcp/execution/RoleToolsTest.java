@@ -157,43 +157,6 @@ class RoleToolsTest {
     }
 
     @Test
-    @DisplayName("The program's own editor is refused a role that holds none, checked in shape for Java, free elsewhere")
-    void ownEditorAnswersByRoleAndLanguage() {
-        RoleTools roles = new RoleTools(List.of(javaProvider(), standIn("cpp", Set.of(".cpp"), EditingRule.FREE)));
-        List<String> noEditor = List.of("inspect");
-        List<String> withEditor = List.of("inspect", "Edit");
-        assertAll(
-            () -> assertEquals(RoleTools.OwnEditor.REFUSED, roles.ownEditor(noEditor, "java")),
-            () -> assertEquals(RoleTools.OwnEditor.REFUSED, roles.ownEditor(noEditor, "cpp")),
-            () -> assertEquals(RoleTools.OwnEditor.REFUSED, roles.ownEditor(noEditor, "zzz")),
-            () -> assertEquals(RoleTools.OwnEditor.SHAPE_CHECKED, roles.ownEditor(withEditor, "java")),
-            () -> assertEquals(RoleTools.OwnEditor.FREE, roles.ownEditor(withEditor, "cpp")),
-            () -> assertEquals(RoleTools.OwnEditor.FREE, roles.ownEditor(withEditor, "zzz")));
-    }
-
-    @Test
-    @DisplayName("The program's own readers go through jawata where the language's rule says so, and are free elsewhere")
-    void ownReadersFollowTheRule() {
-        RoleTools roles = new RoleTools(List.of(javaProvider(), standIn("cpp", Set.of(".cpp"), EditingRule.FREE)));
-        List<String> reader = List.of("inspect", "Read");
-        assertAll(
-            () -> assertEquals(RoleTools.OwnReaders.THROUGH_JAWATA, roles.ownReaders(reader, "java")),
-            () -> assertEquals(RoleTools.OwnReaders.FREE, roles.ownReaders(reader, "cpp")),
-            () -> assertEquals(RoleTools.OwnReaders.FREE, roles.ownReaders(reader, "zzz")));
-    }
-
-    @Test
-    @DisplayName("The role's own tool list is the same for every language")
-    void toolsNeverShrinkWithTheLanguage() {
-        List<String> list = List.of("inspect", "hire", "shell", "Edit");
-        assertAll(
-            () -> assertEquals(list, RoleTools.tools(list, "java")),
-            () -> assertEquals(list, RoleTools.tools(list, "cpp")),
-            () -> assertEquals(list, RoleTools.tools(list, "zzz")),
-            () -> assertEquals(list, RoleTools.tools(list, null)));
-    }
-
-    @Test
     @DisplayName("The main seat's own editors in Single mode are Edit, Write and MultiEdit")
     void mainEditorsAreTheThreeMainHoldsInSingle() {
         assertEquals(List.of("Edit", "Write", "MultiEdit"), RoleTools.mainEditors());
