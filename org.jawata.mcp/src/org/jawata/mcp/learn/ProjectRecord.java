@@ -2764,10 +2764,11 @@ public final class ProjectRecord {
                 String findingId = arguments.path("finding").asText("");
                 String words = arguments.path("words").asText("");
                 synchronized (this) {
-                    Answer answered = name.equals("finding_close") ? findingClosedOnHisWord(from, sprint, findingId, words)
-                        : findingSeenLive(from, sprint, findingId, words);
+                    Answer answered = name.equals("finding_close") ? findingClosedOnHisWordWithin(from, sprint, findingId, words, false)
+                        : findingSeenLiveWithin(from, sprint, findingId, words, false);
                     if (answered.applied()) {
                         recorded(name, PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("finding", findingId).put("words", words), from);
+                        publish(name.equals("finding_close") ? closedOnHisWordMessage(findingId) : seenLiveMessage(findingId));
                     }
                     yield reasonOf(answered);
                 }
@@ -2804,7 +2805,7 @@ public final class ProjectRecord {
                 }
                 synchronized (this) {
                     LedgerReadIn.Result read = LedgerReadIn.read(ledgerText, LedgerReadIn.stagesFrom(stagesText), id -> target.get().stage(id).isPresent());
-                    Answer answered = readInFindings(from, sprint, read);
+                    Answer answered = readInFindingsWithin(from, sprint, read, false);
                     if (answered.applied()) {
                         more.put("report", read.report()).put("rows", read.rows()).put("imported", read.imports().size());
                         com.fasterxml.jackson.databind.node.ArrayNode irregular = more.putArray("irregular");
@@ -2814,6 +2815,7 @@ public final class ProjectRecord {
                         ObjectNode perHome = more.putObject("perHome");
                         read.perHome().forEach((home, count) -> perHome.put(home, count));
                         recorded(name, PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("ledger", ledgerPath).put("stages", stagesPath), from);
+                        publish(readInMessage(sprint));
                     }
                     yield reasonOf(answered);
                 }
@@ -4053,6 +4055,29 @@ public final class ProjectRecord {
      * @return applied, or the reason it was refused
      */
     public synchronized Answer findingSeenLive(Channel from, String sprint, String findingId, String words) {
+        return findingSeenLiveWithin(from, sprint, findingId, words, true);
+    }
+
+    /** The message a finding seen live is published with: the one place of its text, for the method and for the route. */
+    private static String seenLiveMessage(String findingId) {
+        return "finding " + findingId + " seen live";
+    }
+
+    /** The message a finding closed on his word is published with: the one place of its text, for the method and for the route. */
+    private static String closedOnHisWordMessage(String findingId) {
+        return "finding " + findingId + " closed on his word";
+    }
+
+    /** The message a ledger read-in is published with: the one place of its text, for the method and for the route. */
+    private static String readInMessage(String sprint) {
+        return "findings read in to sprint " + sprint;
+    }
+
+    /**
+     * {@link #findingSeenLive} with the publish left to the caller when {@code publishHere} is false: the change is then saved and announced
+     * only, and the caller publishes after it has recorded the history entry of his command. The caller holds the record's lock.
+     */
+    private Answer findingSeenLiveWithin(Channel from, String sprint, String findingId, String words, boolean publishHere) {
         if (from != Channel.HOST) {
             return new Answer(false, "only he sees a finding live: a call on the channel " + from + " cannot set finding " + findingId + " seen live");
         }
@@ -4079,7 +4104,11 @@ public final class ProjectRecord {
         history.add(new SprintFinding.Row(clock.instant(), from.name(), "seenLive", words));
         held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
             SprintFinding.State.SEEN_LIVE, found.enteredAt(), history));
-        changed("finding " + findingId + " seen live");
+        if (publishHere) {
+            changed(seenLiveMessage(findingId));
+        } else {
+            save();
+        }
         return new Answer(true, "");
     }
 
@@ -4093,6 +4122,11 @@ public final class ProjectRecord {
      * @return applied, or the reason it was refused
      */
     public synchronized Answer findingClosedOnHisWord(Channel from, String sprint, String findingId, String words) {
+        return findingClosedOnHisWordWithin(from, sprint, findingId, words, true);
+    }
+
+    /** {@link #findingClosedOnHisWord} with the publish left to the caller when {@code publishHere} is false, as {@link #findingSeenLiveWithin}. */
+    private Answer findingClosedOnHisWordWithin(Channel from, String sprint, String findingId, String words, boolean publishHere) {
         String refusal = hisCommandOnly("finding_close", from);
         if (refusal != null) {
             return new Answer(false, refusal);
@@ -4120,7 +4154,11 @@ public final class ProjectRecord {
         history.add(new SprintFinding.Row(clock.instant(), from.name(), "closedOnHisWord", words));
         held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
             SprintFinding.State.SEEN_LIVE, found.enteredAt(), history));
-        changed("finding " + findingId + " closed on his word");
+        if (publishHere) {
+            changed(closedOnHisWordMessage(findingId));
+        } else {
+            save();
+        }
         return new Answer(true, "");
     }
 
@@ -4133,6 +4171,11 @@ public final class ProjectRecord {
      * @return applied, or the reason it was refused
      */
     public synchronized Answer readInFindings(Channel from, String sprint, LedgerReadIn.Result read) {
+        return readInFindingsWithin(from, sprint, read, true);
+    }
+
+    /** {@link #readInFindings} with the publish left to the caller when {@code publishHere} is false, as {@link #findingSeenLiveWithin}. */
+    private Answer readInFindingsWithin(Channel from, String sprint, LedgerReadIn.Result read, boolean publishHere) {
         String refusal = hisCommandOnly("finding_read_in", from);
         if (refusal != null) {
             return new Answer(false, refusal);
@@ -4169,7 +4212,11 @@ public final class ProjectRecord {
                 row.finding(), imported.stage(), imported.state(), now, List.of(new SprintFinding.Row(now, from.name(), "imported", words.toString()))));
         }
         if (!read.imports().isEmpty()) {
-            changed("findings read in to sprint " + sprint);
+            if (publishHere) {
+                changed(readInMessage(sprint));
+            } else {
+                save();
+            }
         }
         return new Answer(true, "");
     }
