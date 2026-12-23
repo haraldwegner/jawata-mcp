@@ -277,6 +277,21 @@ public final class GitTool implements Tool {
         return lines(git(top, "status", "--porcelain")).stream().map(line -> line.replaceFirst("^\\S+\\s+", "")).sorted().toList();
     }
 
+    /** Stages the named files: one gone from the working tree is staged as its removal, the others with one git add. */
+    private void stage(Path top, List<String> files) throws IOException, InterruptedException {
+        for (String file : files) {
+            if (!Files.exists(top.resolve(file))) {
+                git(top, "rm", "--cached", "--ignore-unmatch", "-q", "--", file);
+            }
+        }
+        List<String> present = files.stream().filter(file -> Files.exists(top.resolve(file))).toList();
+        if (!present.isEmpty()) {
+            List<String> add = new ArrayList<>(List.of("add", "--"));
+            add.addAll(present);
+            git(top, add.toArray(String[]::new));
+        }
+    }
+
     private ToolResponse commit(Path folder, JsonNode arguments) throws IOException, InterruptedException {
         String planId = arguments.path("planId").asText("");
         String message = arguments.path("message").asText("");
@@ -393,9 +408,7 @@ public final class GitTool implements Tool {
         if (notCompiling.isPresent()) {
             return refused(notCompiling.get().code(), notCompiling.get().why());
         }
-        List<String> add = new ArrayList<>(List.of("add", "--"));
-        add.addAll(own);
-        git(top, add.toArray(String[]::new));
+        stage(top, own);
         List<String> commit = new ArrayList<>(List.of("commit", "-q", "-m", message, "--"));
         commit.addAll(own);
         git(top, commit.toArray(String[]::new));
@@ -453,9 +466,7 @@ public final class GitTool implements Tool {
         if (notCompiling.isPresent()) {
             return refused(notCompiling.get().code(), notCompiling.get().why());
         }
-        List<String> add = new ArrayList<>(List.of("add", "--"));
-        add.addAll(own);
-        git(top, add.toArray(String[]::new));
+        stage(top, own);
         List<String> commit = new ArrayList<>(List.of("commit", "-q", "-m", message, "--"));
         commit.addAll(own);
         git(top, commit.toArray(String[]::new));

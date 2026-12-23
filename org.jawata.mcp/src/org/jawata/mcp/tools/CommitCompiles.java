@@ -1,6 +1,7 @@
 package org.jawata.mcp.tools;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -77,6 +78,10 @@ final class CommitCompiles {
         }
         for (String outside : changedOutside) {
             if (!outside.endsWith(".java") || committed.contains(outside)) {
+                continue;
+            }
+            if (!Files.exists(top.resolve(outside))) {
+                // the engine cannot read a file that is not on disk; the compile check above already refuses a committed Java file that uses a member the deletion removed
                 continue;
             }
             List<Member> members = changedMembers(tools, top.resolve(outside), lines.of(outside));

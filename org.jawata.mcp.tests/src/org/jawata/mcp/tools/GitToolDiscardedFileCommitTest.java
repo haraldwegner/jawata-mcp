@@ -135,6 +135,18 @@ class GitToolDiscardedFileCommitTest {
     }
 
     @Test
+    @DisplayName("28hb-324 (d): a by-plan commit whose hire deleted a tracked file that is already staged as deleted succeeds, and the tree is empty afterwards")
+    void aDeletionTheHireAlreadyStagedIsCommittedAsADeletion() throws Exception {
+        run(repo, "rm", "-q", "a.txt");
+        String plan = passedHire(change("a.txt", "one\n", null, true));
+
+        ToolResponse answer = commit(plan);
+
+        assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
+        assertEquals("", run(repo, "ls-tree", "--name-only", "HEAD"), "the staged deletion of the tracked file was not committed");
+    }
+
+    @Test
     @DisplayName("28hb-65 (M1) (c): a plan whose only reported file was discarded is refused with NOTHING_PRODUCED, and no commit is made")
     void aPlanWhoseOnlyFileWasDiscardedIsRefusedWithNothingProduced() throws Exception {
         Files.writeString(repo.resolve("new.txt"), "new\n");
