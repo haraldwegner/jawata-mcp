@@ -103,7 +103,7 @@ public final class Applicability {
             noAnswer.put("perLanguage", perLanguage);
             return Optional.of(ToolResponse.error("NOT_APPLICABLE",
                     "No language that answers " + toolName + " is bound in this workspace, so the call has nothing to run on.",
-                    "Bind a project of a language this tool serves (project action=add_project), or read health_check for what is bound.",
+                    "Bind a project of a language this tool serves (project action=add), or read health_check for what is bound.",
                     noAnswer));
         }
         String names = toolNames();

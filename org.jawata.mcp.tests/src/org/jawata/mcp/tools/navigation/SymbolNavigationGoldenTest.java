@@ -172,9 +172,7 @@ class SymbolNavigationGoldenTest {
                         .append("\n actual: ").append(actual.substring(Math.max(0, at - 150), Math.min(actual.length(), at + 250)));
             }
         }
-        if (!written.isEmpty()) {
-            fail("captured; run again: " + written);
-        }
+        assertEquals(List.of(), written, "captured; run again: " + written);
         assertEquals(List.of(), differs, "answers differ from the golden files: " + differs + diagnosis);
     }
 }
