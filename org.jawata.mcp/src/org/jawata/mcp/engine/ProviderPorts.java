@@ -14,8 +14,10 @@ import org.jawata.spi.lang.TestRuntime;
 
 /**
  * What the tools that name no language hold of the languages (Sprint 28k, E19; contract §4.5): memory's symbol anchors and the
- * forked-run port. Each is read at the moment of the ask from the one bound provider that has it; while several providers have one,
- * and no place says which, it answers null. A tool holding these never names a provider, and starts working when a language arrives.
+ * forked-run port. Each is read at the moment of the ask from one bound provider: the owner of a place the call names decides;
+ * with no owner the providers holding a loaded project answer, every provider only while none holds one; while several answer
+ * one port it answers null. {@code over(board, context, places)} is the builder. A tool holding these never names a provider,
+ * and starts working when a language arrives.
  *
  * @param anchors the anchors of the one bound provider that has them, or null while none or several have them
  * @param tests   the test runtime of the one bound provider that can run tests, or null while none or several can
@@ -26,30 +28,30 @@ public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntim
                           Supplier<java.util.List<String>> diagnosticLanguages, Supplier<java.util.List<String>> buildLanguages) {
 
     /** The ports over the languages bound on {@code board} now and later, each provider asked under {@code context}. */
-    public static ProviderPorts over(EngineWhiteboard board, ProviderContext context) {
+    public static ProviderPorts over(EngineWhiteboard board, ProviderContext context, List<Path> places) {
         return new ProviderPorts(
-            () -> only(choice(board, context, List.of()).stream()
+            () -> only(choice(board, context, places).stream()
                 .map(provider -> provider.anchors(context))
                 .filter(Objects::nonNull)
                 .toList(), null),
-            () -> only(choice(board, context, List.of()).stream()
+            () -> only(choice(board, context, places).stream()
                 .map((LanguageProvider provider) -> provider.tests(context))
                 .flatMap(Optional::stream)
                 .toList(), null),
             () -> board.providers().stream().map(LanguageProvider::language).toList(),
-            () -> only(choice(board, context, List.of()).stream()
+            () -> only(choice(board, context, places).stream()
                 .map((LanguageProvider provider) -> provider.workspace(context))
                 .flatMap(Optional::stream)
                 .toList(), LoadedWorkspace.NONE),
-            () -> only(choice(board, context, List.of()).stream()
+            () -> only(choice(board, context, places).stream()
                 .map((LanguageProvider provider) -> provider.verdict(context))
                 .filter(Objects::nonNull)
                 .toList(), null),
-            () -> only(choice(board, context, List.of()).stream()
+            () -> only(choice(board, context, places).stream()
                 .map((LanguageProvider provider) -> provider.diagnostics(context))
                 .flatMap(Optional::stream)
                 .toList(), null),
-            () -> only(choice(board, context, List.of()).stream()
+            () -> only(choice(board, context, places).stream()
                 .map((LanguageProvider provider) -> provider.sourceUnits(context))
                 .flatMap(Optional::stream)
                 .toList(), null),
@@ -78,9 +80,17 @@ public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntim
                 .toList());
     }
 
+    /**
+     * The ports of the languages bound now and later, choosing by no place: every port is answered by the one provider that
+     * holds a loaded project, or by every provider while none holds one.
+     */
+    public static ProviderPorts over(EngineWhiteboard board, ProviderContext context) {
+        return over(board, context, List.of());
+    }
+
     /** The change context of the one provider that owns the files, or null while none or several own them. */
     private static org.jawata.mcp.change.ChangeContext changeFor(EngineWhiteboard board, ProviderContext context, List<String> files) {
-        List<Path> places = files.stream().map(ProviderPorts::parsed).flatMap(Optional::stream).filter(Path::isAbsolute).toList();
+        List<Path> places = files.stream().map(ProviderPorts::parsed).flatMap(Optional::stream).toList();
         List<LanguageProvider> providers = choice(board, context, places);
         if (providers.size() != 1) {
             return null;
@@ -90,19 +100,47 @@ public record ProviderPorts(Supplier<SymbolAnchors> anchors, Supplier<TestRuntim
             provider.paths(context));
     }
 
-    /** The providers a call is for: the owner of the first place that has one, otherwise every bound provider. */
+    /**
+     * The providers a call is for: the owner of the first place that has one (a relative place is tried against the project
+     * roots of every bound workspace and counts where the file exists there); with no owner, the providers whose workspace holds
+     * a loaded project, in bind order; every provider only while none holds a project.
+     */
     private static List<LanguageProvider> choice(EngineWhiteboard board, ProviderContext context, List<Path> places) {
-        if (places.isEmpty()) {
-            return board.providers();
-        }
         BoundLanguages bound = BoundLanguages.over(board, context);
         for (Path place : places) {
-            Optional<LanguageProvider> owner = bound.ownerOf(place);
+            Optional<LanguageProvider> owner = ownerOfPlace(bound, place);
             if (owner.isPresent()) {
                 return List.of(owner.get());
             }
         }
-        return board.providers();
+        List<LanguageProvider> providers = board.providers();
+        List<BoundLanguages.Bound> bounds = bound.bounds();
+        List<LanguageProvider> holding = new java.util.ArrayList<>();
+        for (int i = 0; i < bounds.size() && i < providers.size(); i++) {
+            if (!bounds.get(i).workspace().projects().isEmpty()) {
+                holding.add(providers.get(i));
+            }
+        }
+        return holding.isEmpty() ? providers : holding;
+    }
+
+    /** The owner of one place: an absolute place asks the bound languages; a relative one is resolved against each project root. */
+    private static Optional<LanguageProvider> ownerOfPlace(BoundLanguages bound, Path place) {
+        if (place.isAbsolute()) {
+            return bound.ownerOf(place);
+        }
+        for (BoundLanguages.Bound language : bound.bounds()) {
+            for (LoadedWorkspace.ProjectInfo project : language.workspace().projects()) {
+                Path candidate = project.root().resolve(place);
+                if (java.nio.file.Files.exists(candidate)) {
+                    Optional<LanguageProvider> owner = bound.ownerOf(candidate);
+                    if (owner.isPresent()) {
+                        return owner;
+                    }
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /** The path of a file string, or nothing when the string is not a valid path of the platform. */
