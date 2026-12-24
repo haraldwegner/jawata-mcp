@@ -33,8 +33,11 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
     /** The repository that publishes the engine: a repository whose build/engine.pin names an engine version is released only when that release is there. */
     static final String ENGINE_HOME = "haraldwegner/jawata-mcp";
 
-    /** The asset the engine's release must carry for a repository that pins it: the linux-x64 download. */
-    static final String ENGINE_DOWNLOAD = "linux-x64.tar.gz";
+    /**
+     * The suffix of the asset the engine's release must carry for a repository that pins it: the linux-x64 download, which the release
+     * workflow names jawata-$TAG-linux-x64.tar.gz (release.yml:198-199); the arm64 copy does not end that way.
+     */
+    static final String ENGINE_DOWNLOAD_SUFFIX = "-linux-x64.tar.gz";
 
     /**
      * Reads the repository's HEAD. A folder with no commit keeps its error: the order's refusals still come first, and only a release that would
@@ -59,7 +62,7 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
     /**
      * The refusal of this release, or nothing when it may go on: the order's refusal first (with the prefix rule), then the held HEAD error when
      * the refusal is none or NO_GATE_RUN, then TAG_EXISTS when the tag already exists in this clone, then ENGINE_DOWNLOAD when build/engine.pin
-     * names an engine release that carries no linux-x64 download, then the agent attribution of the unpushed commits, then the credit lines of the
+     * names an engine release that gh cannot look up (ENGINE_LOOKUP_FAILED) or that carries no asset whose name ends in -linux-x64.tar.gz (ENGINE_DOWNLOAD), then the agent attribution of the unpushed commits, then the credit lines of the
      * prose files the release adds, then the credit line of the release notes.
      * @param remote the remote whose gh reads the engine release that build/engine.pin names
      */
@@ -86,7 +89,14 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
             if (pin.get().isEmpty()) {
                 return Optional.of(GitTool.refused("ENGINE_DOWNLOAD", "build/engine.pin holds no engine version"));
             }
-            if (!engineReleaseHasDownload(remote, pin.get())) {
+            boolean downloadFound;
+            try {
+                downloadFound = engineReleaseHasDownload(remote, pin.get());
+            } catch (IOException lookupFailed) {
+                return Optional.of(GitTool.refused("ENGINE_LOOKUP_FAILED", "the engine release v" + pin.get() + " could not be looked up: "
+                    + lookupFailed.getMessage() + "; the engine's Release run may not have cut it yet"));
+            }
+            if (!downloadFound) {
                 return Optional.of(GitTool.refused("ENGINE_DOWNLOAD", "the engine release v" + pin.get() + " carries no linux-x64 download: wait until the engine's Release run attached it (`git ci_runs` on the engine's release commit), then release again"));
             }
         }
@@ -169,16 +179,15 @@ record ReleaseCandidate(Path folder, String tag, String notes, String head, IOEx
         return Optional.of(java.nio.file.Files.readString(pin).strip());
     }
 
-    /** Whether the engine release of that version carries the ENGINE_DOWNLOAD asset; a release gh cannot find carries none. */
-    boolean engineReleaseHasDownload(GitRemote remote, String version) throws InterruptedException {
-        com.fasterxml.jackson.databind.JsonNode release;
-        try {
-            release = remote.release(folder, ENGINE_HOME, "v" + version);
-        } catch (IOException notFound) {
-            return false;
-        }
+    /**
+     * Whether the engine release of that version carries an asset whose name ends in {@link #ENGINE_DOWNLOAD_SUFFIX}. A lookup that fails
+     * (gh cannot find or read the release) is not an answer about the assets: the IOException propagates, and the refusal names it as
+     * ENGINE_LOOKUP_FAILED.
+     */
+    boolean engineReleaseHasDownload(GitRemote remote, String version) throws IOException, InterruptedException {
+        com.fasterxml.jackson.databind.JsonNode release = remote.release(folder, ENGINE_HOME, "v" + version);
         for (com.fasterxml.jackson.databind.JsonNode asset : release.path("assets")) {
-            if (ENGINE_DOWNLOAD.equals(asset.path("name").asText())) {
+            if (asset.path("name").asText().endsWith(ENGINE_DOWNLOAD_SUFFIX)) {
                 return true;
             }
         }

@@ -188,6 +188,19 @@ class GitToolNamedFilesCommitTest {
     }
 
     @Test
+    @DisplayName("28hb-324 (b): a named path that is staged as a deletion and gone from disk is committed by files=[a.txt] as a deletion")
+    void aDeletionAlreadyStagedAndNamedIsCommittedAsADeletion() throws Exception {
+        gitIn("rm", "-q", "a.txt");
+
+        ObjectNode arguments = JSON.createObjectNode().put("action", "commit").put("folder", repo.toString()).put("message", "remove a");
+        arguments.putArray("files").add("a.txt");
+        ToolResponse answer = tool.execute(arguments);
+
+        assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
+        assertEquals("D\ta.txt", gitIn("show", "--name-status", "--format=", "HEAD"), "the commit did not delete the file");
+    }
+
+    @Test
     @DisplayName("28hb-219: a named-files commit with a blank message is refused as an invalid parameter naming message, and nothing is committed")
     void aBlankMessageIsRefusedForNamedFiles() throws Exception {
         Files.writeString(repo.resolve("b.txt"), "main's note\n");

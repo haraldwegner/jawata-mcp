@@ -1834,6 +1834,10 @@
      "description": "class: destination project (optional).",
      "type": "string"
     },
+    "targetSourceRoot": {
+     "description": "class: source root of the destination project that receives the type, relative to the project root (optional; needed when the package is in two roots).",
+     "type": "string"
+    },
     "targetType": {
      "description": "Existing destination class FQN (static method, or field).",
      "type": "string"

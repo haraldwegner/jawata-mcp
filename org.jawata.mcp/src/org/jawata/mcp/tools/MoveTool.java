@@ -136,6 +136,7 @@ public class MoveTool extends AbstractTool implements KindedTool {
         properties.put("column", Map.of("type", "integer", "description", "Zero-based column."));
         properties.put("targetPackage", Map.of("type", "string", "description", "class: destination package."));
         properties.put("targetProjectKey", Map.of("type", "string", "description", "class: destination project (optional)."));
+        properties.put("targetSourceRoot", Map.of("type", "string", "description", "class: source root of the destination project that receives the type, relative to the project root (optional; needed when the package is in two roots)."));
         properties.put("packageName", Map.of("type", "string", "description", "package: current name."));
         properties.put("newPackageName", Map.of("type", "string", "description", "package: new name."));
         // NAMED PER KIND, because it is not common and calling it common was a lie a C6

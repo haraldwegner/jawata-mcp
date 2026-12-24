@@ -197,7 +197,9 @@ public final class GatedApply {
                 + " new error(s), e.g. " + introduced.get(0) + "). "
                 + (undone
                     ? "The change was UNDONE — no files remain modified."
-                    : "UNDO FAILED — the broken change IS on disk; restore from VCS.")
+                    : "UNDO FAILED — the broken change IS on disk; restore from VCS."
+                        + "\nFILES LEFT ON DISK:" + outcome.modifiedFilePaths().stream()
+                            .map(file -> "\n" + file).collect(java.util.stream.Collectors.joining()))
                 + created,
             undone);
     }

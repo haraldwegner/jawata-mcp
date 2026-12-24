@@ -10,7 +10,7 @@
 
     <groupId>org.jawata</groupId>
     <artifactId>org.jawata.build</artifactId>
-    <version>4.6.45</version>
+    <version>4.6.46</version>
     <packaging>pom</packaging>
 
     <modules>
