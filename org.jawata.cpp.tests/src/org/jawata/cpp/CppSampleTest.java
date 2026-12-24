@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -14,6 +15,7 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Sprint 35a M7: the C++ sample is copied out of the bundle to /tmp, configured with Ninja and tested there; its base
@@ -88,13 +90,26 @@ class CppSampleTest {
     }
 
     @Test
-    void aPathWithoutNinjaFailsWithASentenceNamingNinjaAndTheNinjaFolderIsFoundWhenGiven() {
+    void aPathWithoutNinjaFailsWithASentenceNamingNinjaAndTheNinjaFolderIsFoundWhenGiven(@TempDir Path scratch)
+            throws IOException {
         IllegalStateException none = assertThrows(IllegalStateException.class, () -> SampleCopy.ninjaOnPath(""));
         assertTrue(none.getMessage().contains("ninja"), "the refusal names ninja: " + none.getMessage());
         IllegalStateException missing = assertThrows(IllegalStateException.class,
             () -> SampleCopy.ninjaOnPath("/nonexistent-folder"));
         assertTrue(missing.getMessage().contains("ninja"), "the refusal names ninja: " + missing.getMessage());
-        assertEquals("/tmp/35a-tools/ninja/bin", SampleCopy.ninjaOnPath("/tmp/35a-tools/ninja/bin"),
+
+        Path withNinja = Files.createDirectories(scratch.resolve("with-ninja"));
+        Path executable = Files.createFile(withNinja.resolve("ninja"));
+        assertTrue(executable.toFile().setExecutable(true), "the test makes its ninja executable");
+        assertEquals(withNinja.toString(), SampleCopy.ninjaOnPath(withNinja.toString()),
             "the ninja folder is found when it is given");
+
+        Path withoutExecutable = Files.createDirectories(scratch.resolve("not-executable"));
+        Path plain = Files.createFile(withoutExecutable.resolve("ninja"));
+        assertTrue(plain.toFile().setExecutable(false), "the test makes its ninja not executable");
+        IllegalStateException notExecutable = assertThrows(IllegalStateException.class,
+            () -> SampleCopy.ninjaOnPath(withoutExecutable.toString()));
+        assertTrue(notExecutable.getMessage().contains("ninja"),
+            "a ninja that is not executable is refused naming ninja: " + notExecutable.getMessage());
     }
 }
