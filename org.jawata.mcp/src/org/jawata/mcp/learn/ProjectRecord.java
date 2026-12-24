@@ -3465,6 +3465,9 @@ public final class ProjectRecord {
                 about = plansFolder().map(Path::toString).orElse("");
             }
         }
+        if (kind.get() == Order.Kind.SETUP && about.isBlank()) {
+            about = plansFolder().map(Path::toString).orElse("");
+        }
         Order given = Order.waiting(orders.nextOrderId(), kind.get(), about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
         orders.add(given);
         save();

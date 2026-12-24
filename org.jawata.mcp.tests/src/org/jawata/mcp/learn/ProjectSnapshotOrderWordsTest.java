@@ -26,7 +26,7 @@ class ProjectSnapshotOrderWordsTest {
     void emptyRecordHasTheWordsOfEachKind() {
         JsonNode words = ProjectSnapshot.of(ProjectRecord.inMemory()).path("orderWords");
 
-        assertEquals(5, words.size(), "exactly five keys");
+        assertEquals(6, words.size(), "exactly six keys");
         assertEquals(Order.Kind.REFRESH.words(""), words.path("REFRESH").asText(), "REFRESH");
         assertEquals(Order.Kind.IMPORT.words(""), words.path("IMPORT").asText(), "IMPORT");
         assertEquals(Order.Kind.STARTUP_DOCUMENT.words(""), words.path("STARTUP_DOCUMENT").asText(), "STARTUP_DOCUMENT");

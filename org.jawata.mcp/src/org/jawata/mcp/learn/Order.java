@@ -35,7 +35,7 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
      * document, or cutting a sprint into phases.
      */
     public enum Kind {
-        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH;
+        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH, SETUP;
 
         /**
          * The sentence the agent that works an order of this kind is given. The page shows the same sentence as the mouseover of the entry
@@ -69,6 +69,9 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
                     + " other way. A step whose call moves nothing, because you cannot prove its plan is your own chat's, is not moved, and the ledger says nothing of it: ask plan_steps action list again after your call; a step that is still pending after that: name it to me with its plan id"
                     + " and report it as not done. Enter what the plans hold and the record lacks with the project tool (action stage_add, action stage_place and action"
                     + " sprint_deliverables).";
+                case SETUP -> "Set up this project: establish what this project is, its stack, its build, its source folders and the command that says"
+                    + " it is green, and write jawata-project.md at the project's root"
+                    + (about.isEmpty() ? "" : " (the plans folder " + about + ")") + ".";
             };
         }
 
