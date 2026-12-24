@@ -26,9 +26,10 @@ public final class PortsForTests {
                                                          Function<List<String>, ChangeContext> changes,
                                                          Supplier<List<SymbolNavigation>> navigations,
                                                          Supplier<List<String>> testLanguages) {
-        return new org.jawata.mcp.engine.ProviderPorts(anchors, tests, languages, workspace, verdict, diagnostics, sourceUnits,
-            changes, navigations, testLanguages,
+        return new org.jawata.mcp.engine.ProviderPorts(anchors, tests, languages, workspace, workspace, verdict, diagnostics, sourceUnits,
+            changes, (file, projectKey) -> navigations.get(), testLanguages,
             () -> new org.jawata.mcp.execution.RoleTools(java.util.List.of()).render(),
-            () -> java.util.List.of("java"), () -> java.util.List.of("java"));
+            () -> java.util.List.of("java"), () -> java.util.List.of("java"),
+            file -> java.util.Optional.empty(), () -> java.util.List.of());
     }
 }

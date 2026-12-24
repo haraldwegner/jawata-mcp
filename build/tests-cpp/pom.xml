@@ -16,6 +16,13 @@
     <dependencies>
         <dependency><groupId>org.jawata</groupId><artifactId>org.jawata.cpp</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version></dependency>
+        <dependency>
+            <groupId>org.jawata</groupId><artifactId>org.jawata.mcp</artifactId><version>${project.version}</version>
+            <exclusions>
+                <exclusion><groupId>org.jawata</groupId><artifactId>org.jawata.core</artifactId></exclusion>
+                <exclusion><groupId>org.eclipse.jdt</groupId><artifactId>*</artifactId></exclusion>
+            </exclusions>
+        </dependency>
     </dependencies>
 
     <build>
@@ -25,6 +32,11 @@
             <resource>
                 <directory>${project.basedir}/../../org.jawata.cpp.tests/sample</directory>
                 <targetPath>sample</targetPath>
+            </resource>
+            <!-- 35a M9 A1: the recorded real clangd exchange rides in this jar under /recorded; the check reads it without clangd. -->
+            <resource>
+                <directory>${project.basedir}/../../org.jawata.cpp.tests/recorded</directory>
+                <targetPath>recorded</targetPath>
             </resource>
         </resources>
         <plugins>

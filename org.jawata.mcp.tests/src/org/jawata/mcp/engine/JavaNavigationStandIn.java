@@ -1,7 +1,6 @@
 package org.jawata.mcp.engine;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -9,12 +8,11 @@ import org.jawata.spi.lang.BuildVerdict;
 import org.jawata.spi.lang.ChangePaths;
 import org.jawata.spi.lang.LanguageProvider;
 import org.jawata.spi.lang.ProviderContext;
+import org.jawata.spi.lang.ReferenceScope;
+import org.jawata.spi.lang.SymbolAddress;
 import org.jawata.spi.lang.SymbolAnchors;
 import org.jawata.spi.lang.SymbolNavigation;
-import org.jawata.spi.lang.SymbolNavigation.NavigationAnswer;
-import org.jawata.spi.lang.SymbolNavigation.ReferenceKind;
-import org.jawata.spi.lang.SymbolNavigation.SymbolHit;
-import org.jawata.spi.lang.SymbolNavigation.SymbolQuery;
+import org.jawata.spi.lang.SymbolRefs;
 import org.jawata.spi.lang.TestRuntime;
 import org.jawata.standin.FakeLanguageProvider;
 
@@ -87,8 +85,8 @@ final class JavaNavigationStandIn implements LanguageProvider {
             }
 
             @Override
-            public NavigationAnswer references(ReferenceKind kind, Map<String, Object> arguments) {
-                throw new UnsupportedOperationException("not used by the set-up of these tests");
+            public SymbolRefs references(ReferenceKind kind, SymbolAddress at, ReferenceScope scope) {
+                return new SymbolRefs(List.of(), 0, false, new SymbolRefs.Subject(null, null, null, null, null, null, null, null));
             }
         };
     }

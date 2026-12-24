@@ -1,18 +1,16 @@
 package org.jawata.mcp.tools;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
+
+import java.util.List;
+
+import org.jawata.mcp.models.CodeAddress;
+import org.jawata.mcp.models.NextStep;
+import org.jawata.mcp.models.ToolResponse;
+import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import org.jawata.mcp.models.CodeAddress;
-import org.jawata.mcp.models.NextStep;
-import org.jawata.mcp.models.ResponseMeta;
-import org.jawata.mcp.models.ToolResponse;
-import org.junit.jupiter.api.Test;
 
 class NavigationAnswersTest {
 
@@ -22,63 +20,44 @@ class NavigationAnswersTest {
         return MAPPER.writeValueAsString(value);
     }
 
-    private static ToolResponse roundTrip(ToolResponse original) {
-        return NavigationAnswers.toResponse(NavigationAnswers.of(original));
-    }
-
     @Test
-    void successWithDataAndFullMetaRoundTrips() throws Exception {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("first", 1);
-        data.put("second", "two");
-        ResponseMeta meta = ResponseMeta.builder()
-            .totalCount(3)
-            .returnedCount(2)
-            .truncated(true)
-            .suggestedNextTools(List.of("find_references"))
-            .verbosity("full")
-            .steering("go on with the refactor tool")
-            .build();
-        ToolResponse original = ToolResponse.success(data, meta)
-            .withSearched(Map.of("java", Map.of("projects", List.of("p"))));
-
-        assertEquals(json(original), json(roundTrip(original)));
-    }
-
-    @Test
-    void symbolNotFoundRoundTrips() throws Exception {
-        ToolResponse original = ToolResponse.symbolNotFound("No symbol found", "com.example.Missing");
-
-        assertEquals(json(original), json(roundTrip(original)));
-    }
-
-    @Test
-    void invalidParameterWithReasonCodeRoundTrips() throws Exception {
-        ToolResponse original = ToolResponse.invalidParameter("line", "must be zero or more", "NEGATIVE_LINE");
-
-        assertEquals(json(original), json(roundTrip(original)));
-    }
-
-    @Test
-    void ofSuccessKeepsTheSameDataInstance() {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("key", "value");
-        ToolResponse response = ToolResponse.success(data);
-
-        assertSame(response.getData(), NavigationAnswers.of(response).data());
-    }
-
-    @Test
-    void preconditionNotMetWithNextStepRoundTrips() throws Exception {
+    void refusalOfKeepsTheCodeMessageHintReasonAndNextStepMap() throws Exception {
         JsonNode arguments = MAPPER.readTree(
             "{\"filePath\":\"/p/A.java\",\"line\":3,\"column\":4,\"symbol\":\"com.example.A.run\"}");
         NextStep step = new NextStep("find_references", CodeAddress.of(arguments),
             "same name, other kind", List.of("newName"));
-        ToolResponse original = ToolResponse.preconditionNotMet("does not apply here", "NOT_A_FIELD", step);
+        ToolResponse response = ToolResponse.preconditionNotMet("does not apply here", "NOT_A_FIELD", step);
 
-        ToolResponse rebuilt = roundTrip(original);
+        org.jawata.spi.lang.NavigationRefused refused = NavigationAnswers.refusalOf(response);
 
-        assertEquals(json(original), json(rebuilt));
-        assertEquals(json(original.getError().getNextStep()), json(rebuilt.getError().getNextStep()));
+        assertEquals(response.getError().getCode(), refused.code());
+        assertEquals(response.getError().getMessage(), refused.getMessage());
+        assertEquals(response.getError().getHint(), refused.hint());
+        assertEquals(response.getError().getReason(), refused.reason());
+        assertEquals(json(response.getError().getNextStep().rendered()), json(refused.nextStep()));
+    }
+
+    @Test
+    void refusalOfAnErrorWithoutANextStepHasNoStepMap() {
+        ToolResponse response = ToolResponse.symbolNotFound("No symbol found", "com.example.Missing");
+
+        org.jawata.spi.lang.NavigationRefused refused = NavigationAnswers.refusalOf(response);
+
+        assertEquals(response.getError().getCode(), refused.code());
+        org.junit.jupiter.api.Assertions.assertNull(refused.nextStep());
+    }
+
+    @Test
+    void aRefusalBecomesAnErrorResponseWithTheSameFields() {
+        org.jawata.spi.lang.NavigationRefused refused = new org.jawata.spi.lang.NavigationRefused(
+            "NOT_A_FIELD", "does not apply here", "a hint", "a reason", null);
+
+        ToolResponse response = NavigationAnswers.toResponse(refused);
+
+        assertEquals(false, response.isSuccess());
+        assertEquals("NOT_A_FIELD", response.getError().getCode());
+        assertEquals("does not apply here", response.getError().getMessage());
+        assertEquals("a hint", response.getError().getHint());
+        assertEquals("a reason", response.getError().getReason());
     }
 }

@@ -65,7 +65,7 @@ class PortsForTestsTest {
         assertSame(diagnostics, ports.diagnostics().get());
         assertSame(sourceUnits, ports.sourceUnits().get());
         assertSame(change, ports.changes().apply(List.of("A.java")));
-        assertSame(navigations, ports.navigations().get());
+        assertSame(navigations, ports.navigationsAt().apply(null, null));
         assertSame(testLanguages, ports.testLanguages().get());
     }
 

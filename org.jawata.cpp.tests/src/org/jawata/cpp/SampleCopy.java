@@ -91,6 +91,28 @@ final class SampleCopy {
         return root;
     }
 
+    /** Writes the copy's compile database by hand into its build folder, for the five units of the sample. */
+    void writeCompileDatabase() {
+        Path build = root.resolve("build");
+        List<String> sources = List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp", "src/standalone.cpp",
+            "tests/sample_tests.cpp");
+        StringBuilder json = new StringBuilder("[\n");
+        for (int i = 0; i < sources.size(); i++) {
+            String file = root.resolve(sources.get(i)).toString();
+            json.append("  {\"directory\": \"").append(build).append("\", \"file\": \"").append(file)
+                .append("\", \"command\": \"c++ -std=c++20 -I").append(root.resolve("include")).append(" -c ")
+                .append(file).append("\"}");
+            json.append(i < sources.size() - 1 ? ",\n" : "\n");
+        }
+        json.append("]\n");
+        try {
+            Files.createDirectories(build);
+            Files.writeString(build.resolve("compile_commands.json"), json.toString());
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot write the compile database: " + e.getMessage(), e);
+        }
+    }
+
     /** Configures the copy with the Ninja generator, in the copy's own build folder. */
     void configure() {
         configure(true);

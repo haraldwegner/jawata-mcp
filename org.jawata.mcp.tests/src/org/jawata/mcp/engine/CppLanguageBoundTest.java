@@ -29,11 +29,11 @@ class CppLanguageBoundTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final String EXPECTED_CPP = "{\"version\":1,\"editors\":[\"Edit\",\"MultiEdit\",\"NotebookEdit\",\"Write\"],"
-        + "\"languages\":[{\"language\":\"cpp\",\"extensions\":[\".cc\",\".cpp\",\".cxx\",\".h\",\".hh\",\".hpp\",\".hxx\"],"
+        + "\"languages\":[{\"language\":\"cpp\",\"extensions\":[\".cc\",\".cpp\",\".cxx\",\".h\",\".hh\",\".hpp\",\".hxx\",\"CMakeLists.txt\",\"compile_commands.json\"],"
         + "\"ownEditor\":\"FREE\",\"ownReaders\":\"FREE\",\"shellWritesWatched\":false}]}";
 
     private static final String EXPECTED_BOTH = "{\"version\":1,\"editors\":[\"Edit\",\"MultiEdit\",\"NotebookEdit\",\"Write\"],"
-        + "\"languages\":[{\"language\":\"cpp\",\"extensions\":[\".cc\",\".cpp\",\".cxx\",\".h\",\".hh\",\".hpp\",\".hxx\"],"
+        + "\"languages\":[{\"language\":\"cpp\",\"extensions\":[\".cc\",\".cpp\",\".cxx\",\".h\",\".hh\",\".hpp\",\".hxx\",\"CMakeLists.txt\",\"compile_commands.json\"],"
         + "\"ownEditor\":\"FREE\",\"ownReaders\":\"FREE\",\"shellWritesWatched\":false},"
         + "{\"language\":\"java\",\"extensions\":[\".classpath\",\".java\",\"MANIFEST.MF\",\"build.gradle\",\"pom.xml\"],"
         + "\"ownEditor\":\"AUTHORING_ONLY\",\"ownReaders\":\"THROUGH_JAWATA\",\"shellWritesWatched\":true}]}";

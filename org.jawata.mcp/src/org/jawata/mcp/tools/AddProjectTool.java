@@ -142,6 +142,8 @@ public class AddProjectTool implements Tool {
             result.put("loadedAt", loaded.loadedAt().toString());
             return ToolResponse.success(result);
 
+        } catch (IllegalArgumentException e) {
+            return ToolResponse.invalidParameter("projectPath", e.getMessage());
         } catch (Exception e) {
             log.error("Failed to add project", e);
             return ToolResponse.internalError(e);

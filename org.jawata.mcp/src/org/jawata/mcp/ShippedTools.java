@@ -28,6 +28,8 @@ import org.jawata.mcp.tools.FilesTool;
 import org.jawata.mcp.tools.FindQualityIssueTool;
 import org.jawata.mcp.tools.GetDiagnosticsTool;
 import org.jawata.mcp.tools.GitTool;
+import org.jawata.mcp.tools.RenameRouting;
+import org.jawata.mcp.tools.RenameSymbolRouter;
 import org.jawata.mcp.tools.HealthCheckTool;
 import org.jawata.mcp.tools.HireTool;
 import org.jawata.mcp.tools.HireWaitTool;
@@ -148,7 +150,8 @@ public final class ShippedTools {
             FindQualityIssueTool quality,
             ExperienceAdvisor advisor,
             ExperienceTool experience,
-            ToolNeeds needs) {
+            ToolNeeds needs,
+            RenameRouting renames) {
     }
 
     /**
@@ -156,7 +159,7 @@ public final class ShippedTools {
      * the advisor and the experience tool, which it wires further, so these objects must not be built again when a language arrives.
      */
     public static Built neutral(Wiring w, ProviderPorts ports) {
-        RunTestsTool runTests = new RunTestsTool(ports.workspace(), ports.tests(), w.coverage(), ports.testLanguages());
+        RunTestsTool runTests = new RunTestsTool(ports.projects(),ports.tests(), w.coverage(), ports.testLanguages());
 
         // The plan lifecycle consults and records against the knowledge store through the SAME advisor the pre-advice surface uses,
         // so it is given the embedding index, not left keyword-only.
@@ -170,13 +173,24 @@ public final class ShippedTools {
         ToolNeeds needs = new ToolNeeds(
             w.changeCache(), w.storeSupplier(), w.experienceStore(), w.runtimeSessions(), runTests::impactedTests,
             w.runtimeArtifacts(), w.debugTurn(), plans, advisor, w.hostRuns());
-        return new Built(List.copyOf(neutralTools(w, runTests, experience, ports, plans)), null, advisor, experience, needs);
+        // The rename routing: the owner's route, the change context and the renaming languages, over the same ports (no Java type).
+        RenameRouting renames = new RenameRouting(ports.renameRoute(), ports.changes(), ports.renamingLanguages());
+        return new Built(List.copyOf(neutralTools(w, runTests, experience, ports, plans)), null, advisor, experience, needs, renames);
     }
 
     public static Built published(Built neutral, List<Tool> tools) {
         FindQualityIssueTool quality = tools.stream()
             .filter(FindQualityIssueTool.class::isInstance).map(FindQualityIssueTool.class::cast).findFirst().orElse(null);
-        return new Built(List.copyOf(PublishedOrder.arrange(tools)), quality, neutral.advisor(), neutral.experience(), neutral.needs());
+        // rename_symbol: a language's own tool stays as it is unless a language also offers a renaming; then the router wraps it, and
+        // with no language's tool the router stands alone. Nothing is published for a renaming when no language offers one.
+        List<Tool> routed = new ArrayList<>(tools);
+        Tool languageRename = tools.stream().filter(t -> "rename_symbol".equals(t.getName())).findFirst().orElse(null);
+        if (!neutral.renames().renamingLanguages().get().isEmpty()) {
+            routed.remove(languageRename);
+            routed.add(new RenameSymbolRouter(languageRename, neutral.renames()));
+        }
+        return new Built(List.copyOf(PublishedOrder.arrange(routed)), quality, neutral.advisor(), neutral.experience(), neutral.needs(),
+            neutral.renames());
     }
 
     /**
@@ -190,22 +204,22 @@ public final class ShippedTools {
 
         // health_check answers with the registry's own count and the application's load state.
         tools.add(new HealthCheckTool(w.projectLoaded(), w.toolCount(), w.loadingState(),
-            w.loadingError(), ports.workspace(), ports.languages(), ports.editingRules()));
+            w.loadingError(), ports.projects(), ports.languages(), ports.editingRules()));
 
         // project(action) collapses list/add/remove_project; load_project stays separate because it
         // installs the workspace service, and it is Java's: the Java provider builds it with its tools.
-        tools.add(new ProjectTool(ports.workspace(), w.workspace(), w.record()));
+        tools.add(new ProjectTool(ports.projects(), w.workspace(), w.record()));
 
         // The field lane's one front door. Needs no loaded project: it answers about jawata's own
         // use. The registry's in-flight record lets `pile` report calls that never came back.
         tools.add(new FieldTool(w.fieldDir(), w.inFlight()));
 
-        tools.add(new GetDiagnosticsTool(ports.workspace(), ports.diagnostics(), ports.diagnosticLanguages()));
+        tools.add(new GetDiagnosticsTool(ports.projects(),ports.diagnostics(), ports.diagnosticLanguages()));
         // search_symbols is neutral: it answers through the navigations the languages offer.
-        tools.add(new org.jawata.mcp.tools.SearchSymbolsTool(ports.workspace(), ports.navigations()));
+        tools.add(new org.jawata.mcp.tools.SearchSymbolsTool(ports.workspace(), ports.navigationsAt()));
         // find_references is neutral too: it answers through the navigations that answer a reference kind.
-        tools.add(new org.jawata.mcp.tools.FindRefsTool(ports.workspace(), ports.navigations()));
-        tools.add(new CompileWorkspaceTool(ports.workspace(), ports.verdict(), w.reconciler(), ports.buildLanguages()));
+        tools.add(new org.jawata.mcp.tools.FindRefsTool(ports.workspace(), ports.navigationsAt()));
+        tools.add(new CompileWorkspaceTool(ports.projects(),ports.verdict(), w.reconciler(), ports.buildLanguages()));
         tools.add(runTests);
 
         // The hire path. The REGISTRY supplier breaks a real cycle (the tool sits in the registry its

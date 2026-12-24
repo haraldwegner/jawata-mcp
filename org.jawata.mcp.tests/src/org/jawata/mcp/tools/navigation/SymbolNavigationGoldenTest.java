@@ -112,12 +112,61 @@ class SymbolNavigationGoldenTest {
             results.forEach(rows::add);
             rows.sort(java.util.Comparator.<com.fasterxml.jackson.databind.JsonNode, String>comparing(r -> r.path("filePath").asText())
                     .thenComparingInt(r -> r.path("line").asInt())
-                    .thenComparingInt(r -> r.path("column").asInt()));
+                    .thenComparingInt(r -> r.path("column").asInt())
+                    .thenComparing(r -> r.path("containingTypeQualified").asText())
+                    .thenComparing(r -> r.path("signature").asText()));
             com.fasterxml.jackson.databind.node.ArrayNode sorted = mapper.createArrayNode();
             sorted.addAll(rows);
             data.set("results", sorted);
         }
         return mapper.writeValueAsString(root);
+    }
+
+    /** A search-method answer whose results are the given rows, in the given order. */
+    private String searchMethodAnswer(List<ObjectNode> rows) throws IOException {
+        ObjectNode root = mapper.createObjectNode();
+        root.put("success", true);
+        com.fasterxml.jackson.databind.node.ArrayNode results = root.putObject("data").putArray("results");
+        rows.forEach(results::add);
+        return mapper.writeValueAsString(root);
+    }
+
+    @Test
+    void binaryHitsTyingOnFileLineColumnComeOutInOneOrderWhateverTheInputOrder() throws Exception {
+        List<ObjectNode> project = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            ObjectNode hit = mapper.createObjectNode();
+            hit.put("filePath", "/work/simple-maven/src/main/java/Calc" + i + ".java");
+            hit.put("line", 10 + i);
+            hit.put("column", 5);
+            hit.put("name", "add");
+            hit.put("kind", "Method");
+            project.add(hit);
+        }
+        List<ObjectNode> binary = new ArrayList<>();
+        for (int i = 0; i < 39; i++) {
+            ObjectNode hit = mapper.createObjectNode();
+            hit.put("filePath", "/usr/lib/jvm/java-21-openjdk-amd64/lib/jrt-fs.jar");
+            hit.put("binary", true);
+            hit.put("name", "add");
+            hit.put("kind", "Method");
+            hit.put("signature", "run" + (i % 3) + "(int)");
+            hit.put("containingType", "Type" + (i % 13));
+            hit.put("containingTypeQualified", "java.io.Type" + (i % 13));
+            binary.add(hit);
+        }
+        List<ObjectNode> forward = new ArrayList<>(project);
+        forward.addAll(binary);
+        List<ObjectNode> reversedBinary = new ArrayList<>(binary);
+        java.util.Collections.reverse(reversedBinary);
+        List<ObjectNode> backward = new ArrayList<>(project);
+        backward.addAll(reversedBinary);
+
+        String first = searchMethodAnswer(forward);
+        String second = searchMethodAnswer(backward);
+        assertEquals(true, !first.equals(second), "the two inputs must really differ in the order of the binary hits");
+        assertEquals(inHitOrder("search-method", first), inHitOrder("search-method", second),
+            "binary hits tying on file, line and column come out in one order whatever the input order");
     }
 
     @Test

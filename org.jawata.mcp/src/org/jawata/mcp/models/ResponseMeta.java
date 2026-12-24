@@ -1,8 +1,10 @@
 package org.jawata.mcp.models;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * Metadata for tool responses.
@@ -14,6 +16,7 @@ public class ResponseMeta {
     private Integer totalCount;
     private Integer returnedCount;
     private Boolean truncated;
+    @JsonProperty("suggestedNextTools")
     private List<String> suggestedNextTools;
     private String verbosity;
     /**
@@ -45,10 +48,6 @@ public class ResponseMeta {
 
     public Boolean getTruncated() {
         return truncated;
-    }
-
-    public List<String> getSuggestedNextTools() {
-        return suggestedNextTools;
     }
 
     public String getVerbosity() {

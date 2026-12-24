@@ -28,14 +28,14 @@ public class SearchSymbolsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedW
     private static final Logger log = LoggerFactory.getLogger(SearchSymbolsTool.class);
 
     /** The navigations the languages offer now, read at each call. */
-    private final Supplier<List<org.jawata.spi.lang.SymbolNavigation>> navigations;
+    private final java.util.function.BiFunction<String, String, List<org.jawata.spi.lang.SymbolNavigation>> navigations;
 
     /**
      * @param workspace   the neutral workspace, read at call time
-     * @param navigations the answering navigations of the languages, in board order, read at each call
+     * @param navigations the answering navigations of the languages, in board order, asked with (file, projectKey) at each call
      */
     public SearchSymbolsTool(Supplier<? extends org.jawata.spi.lang.LoadedWorkspace> workspace,
-            Supplier<List<org.jawata.spi.lang.SymbolNavigation>> navigations) {
+            java.util.function.BiFunction<String, String, List<org.jawata.spi.lang.SymbolNavigation>> navigations) {
         super(workspace);
         this.navigations = navigations;
     }
@@ -43,7 +43,7 @@ public class SearchSymbolsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedW
     @Override
     public java.util.Set<String> languages() {
         java.util.Set<String> languages = new java.util.LinkedHashSet<>();
-        for (org.jawata.spi.lang.SymbolNavigation navigation : navigations.get()) {
+        for (org.jawata.spi.lang.SymbolNavigation navigation : navigations.apply(null, null)) {
             languages.add(navigation.language());
         }
         return languages;
@@ -135,15 +135,25 @@ public class SearchSymbolsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedW
             String rawProjectKey = getStringParam(arguments, "projectKey");
             final String projectKey = rawProjectKey != null && !rawProjectKey.isBlank() ? rawProjectKey : null;
             int window = offset + maxResults + 10;
-            List<org.jawata.spi.lang.SymbolNavigation> answering = navigations.get();
+            List<org.jawata.spi.lang.SymbolNavigation> answering = navigations.apply(null, projectKey);
             boolean several = answering.size() > 1;
             List<Map<String, Object>> results = new ArrayList<>();
+            org.jawata.spi.lang.NavigationRefused firstRefused = null;
+            int answeredCount = 0;
             for (org.jawata.spi.lang.SymbolNavigation navigation : answering) {
                 List<Map<String, Object>> rows = new ArrayList<>();
-                for (org.jawata.spi.lang.SymbolNavigation.SymbolHit hit
-                        : navigation.search(new org.jawata.spi.lang.SymbolNavigation.SymbolQuery(query, kind, window, projectKey))) {
-                    rows.add(new LinkedHashMap<>(hit.row()));
+                try {
+                    for (org.jawata.spi.lang.SymbolNavigation.SymbolHit hit
+                            : navigation.search(new org.jawata.spi.lang.SymbolNavigation.SymbolQuery(query, kind, window, projectKey))) {
+                        rows.add(rowOf(hit));
+                    }
+                } catch (org.jawata.spi.lang.NavigationRefused refused) {
+                    if (firstRefused == null) {
+                        firstRefused = refused;
+                    }
+                    continue;
                 }
+                answeredCount++;
                 for (Map<String, Object> row : dedupeBySymbolIdentity(rows)) {
                     if (several) {
                         Map<String, Object> stamped = new LinkedHashMap<>();
@@ -154,6 +164,10 @@ public class SearchSymbolsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedW
                         results.add(row);
                     }
                 }
+            }
+
+            if (firstRefused != null && answeredCount == 0) {
+                return NavigationAnswers.toResponse(firstRefused);
             }
 
             // v2.8.1 (dogfood 2026-07-11): project-source results rank before
@@ -319,7 +333,7 @@ public class SearchSymbolsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedW
      * definition answers it; a navigation that throws counts as not resolving.
      */
     private boolean resolvesAnywhere(String address, String projectKey) {
-        for (org.jawata.spi.lang.SymbolNavigation navigation : navigations.get()) {
+        for (org.jawata.spi.lang.SymbolNavigation navigation : navigations.apply(null, projectKey)) {
             try {
                 if (navigation.definition(address, projectKey).isPresent()) {
                     return true;
@@ -329,6 +343,30 @@ public class SearchSymbolsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedW
             }
         }
         return false;
+    }
+
+    /** The row of one typed hit. */
+    private static Map<String, Object> rowOf(org.jawata.spi.lang.SymbolNavigation.SymbolHit hit) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        putIfPresent(row, "name", hit.name());
+        putIfPresent(row, "kind", hit.kind());
+        putIfPresent(row, "filePath", hit.filePath());
+        putIfPresent(row, "binary", hit.binary());
+        putIfPresent(row, "line", hit.line());
+        putIfPresent(row, "column", hit.column());
+        putIfPresent(row, "qualifiedName", hit.qualifiedName());
+        putIfPresent(row, "package", hit.packageName());
+        putIfPresent(row, "signature", hit.signature());
+        putIfPresent(row, "type", hit.type());
+        putIfPresent(row, "containingType", hit.containingType());
+        putIfPresent(row, "containingTypeQualified", hit.containingTypeQualified());
+        return row;
+    }
+
+    private static void putIfPresent(Map<String, Object> row, String key, Object value) {
+        if (value != null) {
+            row.put(key, value);
+        }
     }
 
     /**

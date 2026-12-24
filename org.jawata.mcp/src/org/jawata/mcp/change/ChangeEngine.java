@@ -218,25 +218,27 @@ public final class ChangeEngine {
         for (IFile file : targetFiles(change, context.paths())) {
             affected.add(formatPath(file, context.paths()));
         }
-        for (java.nio.file.Path external : externalFiles(change)) {
+        for (java.nio.file.Path external : externalFiles(change, context.paths())) {
             affected.add(context.paths().display(external));
         }
         return new ArrayList<>(affected);
     }
 
-    private static List<java.nio.file.Path> externalFiles(Change change) {
+    private static List<java.nio.file.Path> externalFiles(Change change, org.jawata.spi.lang.ChangePaths paths) {
         List<java.nio.file.Path> sink = new ArrayList<>();
-        collectExternal(change, sink);
+        collectExternal(change, paths, sink);
         return sink;
     }
 
-    private static void collectExternal(Change change, List<java.nio.file.Path> sink) {
+    private static void collectExternal(Change change, org.jawata.spi.lang.ChangePaths paths, List<java.nio.file.Path> sink) {
         if (change instanceof ExternalTextChange external) {
             sink.add(external.file());
         } else if (change instanceof CompositeChange composite) {
             for (Change child : composite.getChildren()) {
-                collectExternal(child, sink);
+                collectExternal(child, paths, sink);
             }
+        } else if (change.getModifiedElement() instanceof java.nio.file.Path path && paths.fileOf(path).isEmpty()) {
+            sink.add(path);
         }
     }
 
@@ -290,7 +292,7 @@ public final class ChangeEngine {
             log.info("The host refused to write '{}': {}", change.getName(), refused.get());
             return new ApplyOutcome(null, List.of(), refused.get());
         }
-        List<java.nio.file.Path> externalTargets = externalFiles(change);
+        List<java.nio.file.Path> externalTargets = externalFiles(change, context.paths());
         // 28h-bugfixes H27 (d): a hire that claimed files changes only those, whichever jawata tool writes for it; nothing is written otherwise.
         // A trial is checked too, since a tool may keep what it tried; only the engine's own undo of a kept change is not
         if (mode != WorkspaceWrites.WriteMode.UNDO) {

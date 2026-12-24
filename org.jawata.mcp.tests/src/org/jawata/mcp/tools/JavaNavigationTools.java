@@ -13,11 +13,11 @@ public final class JavaNavigationTools {
 
     /** Symbol search with Java's navigation behind the neutral tool. */
     public static SearchSymbolsTool search(Supplier<IJdtService> model) {
-        return new SearchSymbolsTool(model, () -> java.util.List.of(new JavaSymbolNavigation(model)));
+        return new SearchSymbolsTool(model, (file, key) -> java.util.List.of(new JavaSymbolNavigation(model)));
     }
 
     /** Find-references with Java's navigation behind the neutral tool. */
     public static FindRefsTool refs(Supplier<IJdtService> model) {
-        return new FindRefsTool(model, () -> java.util.List.of(new JavaSymbolNavigation(model)));
+        return new FindRefsTool(model, (file, key) -> java.util.List.of(new JavaSymbolNavigation(model)));
     }
 }

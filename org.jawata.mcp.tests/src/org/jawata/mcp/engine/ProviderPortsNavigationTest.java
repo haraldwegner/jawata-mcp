@@ -103,7 +103,7 @@ class ProviderPortsNavigationTest {
         board.bindProvider(new Provider("java", null));
         board.bindProvider(new Provider("x", null));
 
-        List<SymbolNavigation> navigations = ProviderPorts.over(board, CONTEXT).navigations().get();
+        List<SymbolNavigation> navigations = ProviderPorts.over(board, CONTEXT).navigationsAt().apply(null, null);
 
         assertTrue(navigations.isEmpty(), "a board whose languages answer no navigation has no navigations");
     }
@@ -116,7 +116,7 @@ class ProviderPortsNavigationTest {
         board.bindProvider(new Provider("java", first));
         board.bindProvider(new Provider("x", second));
 
-        List<SymbolNavigation> navigations = ProviderPorts.over(board, CONTEXT).navigations().get();
+        List<SymbolNavigation> navigations = ProviderPorts.over(board, CONTEXT).navigationsAt().apply(null, null);
 
         assertEquals(List.of(first, second), navigations, "both navigations, in the order the languages were bound");
     }

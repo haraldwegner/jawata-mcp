@@ -8,7 +8,7 @@ namespace geometry {
 class Shape {
 public:
     virtual ~Shape() = default;
-    virtual double area() const = 0;
+    virtual double area() const = 0; virtual double extent() const { return 0.0; }
 };
 
 class Square : public Shape {

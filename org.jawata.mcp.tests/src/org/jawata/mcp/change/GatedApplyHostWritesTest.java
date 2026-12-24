@@ -21,7 +21,7 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.ltk.core.refactoring.Change;
 import org.jawata.mcp.contract.FakeHost;
-import org.jawata.mcp.contract.PlainTextChange;
+import org.jawata.spi.host.PlainTextChange;
 import org.jawata.spi.host.WorkspaceWrites;
 import org.jawata.spi.lang.ProviderContext;
 import org.jawata.standin.FakeBuildVerdict;

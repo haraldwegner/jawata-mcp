@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.jawata.spi.host.PlainTextChange;
 import org.jawata.spi.host.WorkspaceWrites;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

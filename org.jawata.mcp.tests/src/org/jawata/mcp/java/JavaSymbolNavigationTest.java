@@ -54,13 +54,15 @@ class JavaSymbolNavigationTest {
     }
 
     @Test
-    void aReferencesCallWithNoModelIsAnAnswerNotAThrow() {
+    void aReferencesCallWithNoModelIsARefusal() {
         SymbolNavigation navigation = new JavaSymbolNavigation(() -> null);
 
-        SymbolNavigation.NavigationAnswer answer = navigation.references(SymbolNavigation.ReferenceKind.REFERENCES,
-            java.util.Map.of("symbol", "a.B#c"));
+        org.jawata.spi.lang.NavigationRefused refused = org.junit.jupiter.api.Assertions.assertThrows(
+            org.jawata.spi.lang.NavigationRefused.class,
+            () -> navigation.references(SymbolNavigation.ReferenceKind.REFERENCES,
+                new org.jawata.spi.lang.SymbolAddress.Named("a.B#c"),
+                new org.jawata.spi.lang.ReferenceScope(null, null, null)));
 
-        assertEquals(false, answer.success());
-        assertEquals("PROJECT_NOT_LOADED", answer.error().code());
+        assertEquals("PROJECT_NOT_LOADED", refused.code());
     }
 }

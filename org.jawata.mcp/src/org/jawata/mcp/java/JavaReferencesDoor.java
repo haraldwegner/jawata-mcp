@@ -1,8 +1,12 @@
-package org.jawata.mcp.tools;
+package org.jawata.mcp.java;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import org.jawata.core.IJdtService;
 import org.jawata.mcp.models.ToolResponse;
+import org.jawata.mcp.tools.AbstractTool;
+import org.jawata.mcp.tools.FindImplementationsTool;
+import org.jawata.mcp.tools.FindMethodReferencesTool;
+import org.jawata.mcp.tools.FindReferencesTool;
 
 import java.util.List;
 import java.util.Map;
@@ -53,9 +57,9 @@ public final class JavaReferencesDoor extends AbstractTool {
             return unresolved;
         }
         return switch (kind) {
-            case "references"        -> references.executeWithService(service, arguments);
-            case "implementations"   -> implementations.executeWithService(service, arguments);
-            case "method_references" -> methodReferences.executeWithService(service, arguments);
+            case "references"        -> references.execute(arguments);
+            case "implementations"   -> implementations.execute(arguments);
+            case "method_references" -> methodReferences.execute(arguments);
             default -> ToolResponse.invalidParameter("kind",
                 "Unknown kind '" + kind + "'. Allowed: " + KINDS);
         };

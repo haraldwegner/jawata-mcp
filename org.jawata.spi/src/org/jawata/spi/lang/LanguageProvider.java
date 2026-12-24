@@ -76,6 +76,11 @@ public interface LanguageProvider {
         return Optional.empty();
     }
 
+    /** The rename this language prepares for a symbol, as the engine applies it through its gate; empty when it gives none. */
+    default Optional<Renaming> renaming(ProviderContext context) {
+        return Optional.empty();
+    }
+
     /**
      * Checks what this language declares about its own tools against what the engine now publishes, at the moment every language the
      * host serves has published its tools. A disagreement is thrown, and the engine then fails the load and says so rather than serve

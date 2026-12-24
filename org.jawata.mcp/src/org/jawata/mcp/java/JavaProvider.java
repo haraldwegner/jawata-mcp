@@ -189,6 +189,12 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
         return Optional.of(new JavaSymbolNavigation(model));
     }
 
+    /** Java's rename preparation, answered whenever Java is bound; the model is read at each ask. */
+    @Override
+    public Optional<org.jawata.spi.lang.Renaming> renaming(ProviderContext context) {
+        return Optional.of(new JavaRenaming(model));
+    }
+
     /** The compilation units of whatever model is loaded at the moment of the ask; empty while none is. */
     @Override
     public Optional<org.jawata.spi.lang.SourceUnits> sourceUnits(ProviderContext context) {
