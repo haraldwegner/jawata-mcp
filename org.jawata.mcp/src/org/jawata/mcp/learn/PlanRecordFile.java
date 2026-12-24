@@ -316,142 +316,7 @@ public class PlanRecordFile {
         ArrayNode sprints = shape.putArray("sprints");
         for (Sprint sprint : shaped.sprints()) {
             ObjectNode stored = sprints.addObject();
-            stored.put("name", sprint.name());
-            stored.put("standing", sprint.standing().name());
-            stored.putObject("documents").put("raw", sprint.documents().raw()).put("brainstorm", sprint.documents().brainstorm())
-                .put("spec", sprint.documents().spec()).put("plan", sprint.documents().plan()).put("design", sprint.documents().design());
-            stored.put("cutFrom", sprint.cutFrom());
-            if (!sprint.deliverables().isEmpty()) {
-                ArrayNode deliverables = stored.putArray("deliverables");
-                sprint.deliverables().forEach(deliverables::add);
-            }
-            if (!sprint.phases().isEmpty()) {
-                // "phases" is the person's word: the slices the sprint's stages are cut into. The six document steps lie under documentSteps.
-                ArrayNode hisPhases = stored.putArray("phases");
-                for (ProjectRecord.Phase cut : sprint.phases()) {
-                    ObjectNode storedCut = hisPhases.addObject().put("name", cut.name()).put("planDocument", cut.planDocument());
-                    if (cut.approved() != null) {
-                        storedCut.putObject("approved").put("sha256", cut.approved().sha256()).put("at", cut.approved().at().toString());
-                    }
-                }
-            }
-            ObjectNode phases = stored.putObject("documentSteps");
-            for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
-                DocumentStepEntry entry = sprint.documentStep(phase);
-                ObjectNode storedPhase = phases.putObject(phase.name());
-                storedPhase.put("document", entry.document()).put("state", entry.state().name());
-                if (entry.signed() != null) {
-                    storedPhase.putObject("signed").put("sha256", entry.signed().sha256()).put("at", entry.signed().at().toString());
-                }
-            }
-            ArrayNode stages = stored.putArray("stages");
-            for (ProjectRecord.Stage stage : sprint.stages()) {
-                ObjectNode storedStage = stages.addObject();
-                storedStage.put("id", stage.id());
-                storedStage.put("title", stage.title());
-                storedStage.put("origin", stage.origin());
-                storedStage.put("checkpoint", stage.checkpoint());
-                storedStage.put("order", stage.order());
-                if (!stage.phase().isEmpty()) {
-                    storedStage.put("phase", stage.phase());
-                }
-                if (!stage.serves().deliverable().isEmpty()) {
-                    storedStage.put("deliverable", stage.serves().deliverable());
-                }
-                if (stage.serves().fixed()) {
-                    storedStage.put("fix", true);
-                }
-                storedStage.put("releaseAdvice", stage.releaseAdvice());
-                if (!stage.releaseReason().isEmpty()) {
-                    storedStage.put("releaseReason", stage.releaseReason());
-                }
-                if (!stage.repositories().isEmpty()) {
-                    ArrayNode named = storedStage.putArray("repositories");
-                    stage.repositories().forEach(named::add);
-                }
-                stage.releaseChoice().ifPresent(choice -> storedStage.putObject("releaseChoice")
-                    .put("release", choice.release()).put("at", choice.at().toString()));
-                ObjectNode toDo = storedStage.putObject("toDo");
-                toDo.put("marked", stage.toDo().marked());
-                if (stage.toDo().at() != null) {
-                    toDo.put("at", stage.toDo().at().toString());
-                }
-                ArrayNode plans = storedStage.putArray("plans");
-                for (PlanId plan : shaped.plansUnder(sprint.name(), stage.id())) {
-                    plans.add(plan.value());
-                }
-            }
-            ArrayNode release = stored.putArray("releaseStages");
-            for (ReleaseStage row : sprint.releaseStages()) {
-                release.add(row.stageId());
-            }
-            ArrayNode removed = stored.putArray("removed");
-            for (Removal removal : sprint.removed()) {
-                removed.addObject().put("stageId", removal.stageId()).put("at", removal.at().toString());
-            }
-            ArrayNode audits = stored.putArray("audits");
-            for (Audit audit : sprint.audits()) {
-                ObjectNode storedAudit = audits.addObject();
-                storedAudit.put("id", audit.id()).put("gate", audit.gate().name()).put("checkpoint", audit.checkpoint()).put("round", audit.round());
-                storedAudit.put("verdict", audit.verdict().name()).put("baselineSha", audit.baselineSha()).put("auditedSha", audit.auditedSha());
-                storedAudit.put("at", audit.at().toString());
-                ObjectNode source = storedAudit.putObject("source");
-                switch (audit.source()) {
-                    case Audit.Hired hired -> source.put("kind", "hired").put("hireId", hired.hireId());
-                    case Audit.Imported imported -> {
-                        source.put("kind", "imported").put("file", imported.file()).put("fileSha", imported.fileSha());
-                        if (imported.signedAt() == null) {
-                            source.putNull("signedAt");
-                        } else {
-                            source.put("signedAt", imported.signedAt().toString());
-                        }
-                    }
-                }
-            }
-            ArrayNode unread = stored.putArray("unread");
-            sprint.unread().forEach(unread::add);
-            if (!sprint.unplaced().isEmpty()) {
-                ArrayNode unplaced = stored.putArray("unplaced");
-                sprint.unplaced().forEach(unplaced::add);
-            }
-            if (sprint.otherHeadings() != 0) {
-                stored.put("otherHeadings", sprint.otherHeadings());
-            }
-            ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
-            for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
-                importedSignOffs.addObject().put("documentStep", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
-            }
-            if (!sprint.overrides().isEmpty()) {
-                ArrayNode overrides = stored.putArray("overrides");
-                for (ProjectRecord.Override given : sprint.overrides()) {
-                    overrides.addObject().put("gate", given.step().gate().name()).put("checkpoint", given.step().checkpoint()).put("version", given.version())
-                        .put("at", given.at().toString()).put("how", given.how().name()).put("words", given.words());
-                }
-            }
-            if (!sprint.showstoppers().isEmpty()) {
-                ArrayNode showstoppers = stored.putArray("showstoppers");
-                for (ProjectRecord.Showstopper raised : sprint.showstoppers()) {
-                    ObjectNode row = showstoppers.addObject();
-                    row.put("id", raised.id()).put("gate", raised.step().gate().name()).put("checkpoint", raised.step().checkpoint())
-                        .put("requirement", raised.requirement()).put("watch", raised.watch()).put("noErrorFound", raised.noErrorFound());
-                    ArrayNode choices = row.putArray("choices");
-                    for (ProjectRecord.Choice choice : raised.choices()) {
-                        choices.addObject().put("label", choice.label()).put("means", choice.means()).put("kind", choice.kind().name());
-                    }
-                    row.put("raisedAt", raised.raisedAt().toString()).put("raisedBy", raised.raisedBy());
-                    if (raised.decided() == null) {
-                        row.putNull("decided");
-                    } else {
-                        row.putObject("decided").put("choice", raised.decided().choice()).put("at", raised.decided().at().toString())
-                            .put("orderId", raised.decided().orderId());
-                    }
-                }
-            }
-            Map<String, SprintProgress.Kept> keptTotals = sprint.totals();
-            if (!keptTotals.isEmpty()) {
-                ObjectNode totals = stored.putObject("totals");
-                keptTotals.forEach((row, kept) -> totals.putObject(row).put("total", kept.total()).put("changedAt", kept.changedAt().toString()).put("by", kept.by()));
-            }
+            storeSprint(shaped, sprint, stored);
         }
         List<ProjectRecord.CommandEntry> applied = shaped.history();
         if (!applied.isEmpty()) {
@@ -506,6 +371,146 @@ public class PlanRecordFile {
             }
         }
         return shape;
+    }
+
+    /** One sprint as the record file stores it, written into {@code stored}; the one writing the file and the history entry of a retired sprint share. */
+    static void storeSprint(ProjectRecord shaped, Sprint sprint, ObjectNode stored) {
+        stored.put("name", sprint.name());
+        stored.put("standing", sprint.standing().name());
+        stored.putObject("documents").put("raw", sprint.documents().raw()).put("brainstorm", sprint.documents().brainstorm())
+            .put("spec", sprint.documents().spec()).put("plan", sprint.documents().plan()).put("design", sprint.documents().design());
+        stored.put("cutFrom", sprint.cutFrom());
+        if (!sprint.deliverables().isEmpty()) {
+            ArrayNode deliverables = stored.putArray("deliverables");
+            sprint.deliverables().forEach(deliverables::add);
+        }
+        if (!sprint.phases().isEmpty()) {
+            // "phases" is the person's word: the slices the sprint's stages are cut into. The six document steps lie under documentSteps.
+            ArrayNode hisPhases = stored.putArray("phases");
+            for (ProjectRecord.Phase cut : sprint.phases()) {
+                ObjectNode storedCut = hisPhases.addObject().put("name", cut.name()).put("planDocument", cut.planDocument());
+                if (cut.approved() != null) {
+                    storedCut.putObject("approved").put("sha256", cut.approved().sha256()).put("at", cut.approved().at().toString());
+                }
+            }
+        }
+        ObjectNode phases = stored.putObject("documentSteps");
+        for (ProjectRecord.DocumentStep phase : ProjectRecord.DocumentStep.values()) {
+            DocumentStepEntry entry = sprint.documentStep(phase);
+            ObjectNode storedPhase = phases.putObject(phase.name());
+            storedPhase.put("document", entry.document()).put("state", entry.state().name());
+            if (entry.signed() != null) {
+                storedPhase.putObject("signed").put("sha256", entry.signed().sha256()).put("at", entry.signed().at().toString());
+            }
+        }
+        ArrayNode stages = stored.putArray("stages");
+        for (ProjectRecord.Stage stage : sprint.stages()) {
+            ObjectNode storedStage = stages.addObject();
+            storedStage.put("id", stage.id());
+            storedStage.put("title", stage.title());
+            storedStage.put("origin", stage.origin());
+            storedStage.put("checkpoint", stage.checkpoint());
+            storedStage.put("order", stage.order());
+            if (!stage.phase().isEmpty()) {
+                storedStage.put("phase", stage.phase());
+            }
+            if (!stage.serves().deliverable().isEmpty()) {
+                storedStage.put("deliverable", stage.serves().deliverable());
+            }
+            if (stage.serves().fixed()) {
+                storedStage.put("fix", true);
+            }
+            storedStage.put("releaseAdvice", stage.releaseAdvice());
+            if (!stage.releaseReason().isEmpty()) {
+                storedStage.put("releaseReason", stage.releaseReason());
+            }
+            if (!stage.repositories().isEmpty()) {
+                ArrayNode named = storedStage.putArray("repositories");
+                stage.repositories().forEach(named::add);
+            }
+            stage.releaseChoice().ifPresent(choice -> storedStage.putObject("releaseChoice")
+                .put("release", choice.release()).put("at", choice.at().toString()));
+            ObjectNode toDo = storedStage.putObject("toDo");
+            toDo.put("marked", stage.toDo().marked());
+            if (stage.toDo().at() != null) {
+                toDo.put("at", stage.toDo().at().toString());
+            }
+            ArrayNode plans = storedStage.putArray("plans");
+            for (PlanId plan : shaped.plansUnder(sprint.name(), stage.id())) {
+                plans.add(plan.value());
+            }
+        }
+        ArrayNode release = stored.putArray("releaseStages");
+        for (ReleaseStage row : sprint.releaseStages()) {
+            release.add(row.stageId());
+        }
+        ArrayNode removed = stored.putArray("removed");
+        for (Removal removal : sprint.removed()) {
+            removed.addObject().put("stageId", removal.stageId()).put("at", removal.at().toString());
+        }
+        ArrayNode audits = stored.putArray("audits");
+        for (Audit audit : sprint.audits()) {
+            ObjectNode storedAudit = audits.addObject();
+            storedAudit.put("id", audit.id()).put("gate", audit.gate().name()).put("checkpoint", audit.checkpoint()).put("round", audit.round());
+            storedAudit.put("verdict", audit.verdict().name()).put("baselineSha", audit.baselineSha()).put("auditedSha", audit.auditedSha());
+            storedAudit.put("at", audit.at().toString());
+            ObjectNode source = storedAudit.putObject("source");
+            switch (audit.source()) {
+                case Audit.Hired hired -> source.put("kind", "hired").put("hireId", hired.hireId());
+                case Audit.Imported imported -> {
+                    source.put("kind", "imported").put("file", imported.file()).put("fileSha", imported.fileSha());
+                    if (imported.signedAt() == null) {
+                        source.putNull("signedAt");
+                    } else {
+                        source.put("signedAt", imported.signedAt().toString());
+                    }
+                }
+            }
+        }
+        ArrayNode unread = stored.putArray("unread");
+        sprint.unread().forEach(unread::add);
+        if (!sprint.unplaced().isEmpty()) {
+            ArrayNode unplaced = stored.putArray("unplaced");
+            sprint.unplaced().forEach(unplaced::add);
+        }
+        if (sprint.otherHeadings() != 0) {
+            stored.put("otherHeadings", sprint.otherHeadings());
+        }
+        ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
+        for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
+            importedSignOffs.addObject().put("documentStep", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
+        }
+        if (!sprint.overrides().isEmpty()) {
+            ArrayNode overrides = stored.putArray("overrides");
+            for (ProjectRecord.Override given : sprint.overrides()) {
+                overrides.addObject().put("gate", given.step().gate().name()).put("checkpoint", given.step().checkpoint()).put("version", given.version())
+                    .put("at", given.at().toString()).put("how", given.how().name()).put("words", given.words());
+            }
+        }
+        if (!sprint.showstoppers().isEmpty()) {
+            ArrayNode showstoppers = stored.putArray("showstoppers");
+            for (ProjectRecord.Showstopper raised : sprint.showstoppers()) {
+                ObjectNode row = showstoppers.addObject();
+                row.put("id", raised.id()).put("gate", raised.step().gate().name()).put("checkpoint", raised.step().checkpoint())
+                    .put("requirement", raised.requirement()).put("watch", raised.watch()).put("noErrorFound", raised.noErrorFound());
+                ArrayNode choices = row.putArray("choices");
+                for (ProjectRecord.Choice choice : raised.choices()) {
+                    choices.addObject().put("label", choice.label()).put("means", choice.means()).put("kind", choice.kind().name());
+                }
+                row.put("raisedAt", raised.raisedAt().toString()).put("raisedBy", raised.raisedBy());
+                if (raised.decided() == null) {
+                    row.putNull("decided");
+                } else {
+                    row.putObject("decided").put("choice", raised.decided().choice()).put("at", raised.decided().at().toString())
+                        .put("orderId", raised.decided().orderId());
+                }
+            }
+        }
+        Map<String, SprintProgress.Kept> keptTotals = sprint.totals();
+        if (!keptTotals.isEmpty()) {
+            ObjectNode totals = stored.putObject("totals");
+            keptTotals.forEach((row, kept) -> totals.putObject(row).put("total", kept.total()).put("changedAt", kept.changedAt().toString()).put("by", kept.by()));
+        }
     }
 
     /** The texts of a stored object by their field names, in order; empty when the node is no object (an old file that never held the entry). */

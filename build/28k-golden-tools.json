@@ -937,6 +937,7 @@
       "unowned_decisions",
       "order_done",
       "showstopper",
+      "sprint_retire",
       "mark",
       "unmark",
       "release_yes",
@@ -1068,6 +1069,10 @@
       }
      },
      "type": "object"
+    },
+    "evidence": {
+     "description": "sprint_retire: the sprint plan's own finished status line, word for word.",
+     "type": "string"
     },
     "fix": {
      "description": "stage_add: true enters the stage as a fix (optional); a stage serves a deliverable or is a fix, not both. stage_place: true makes the stage a fix, false takes it out of the fixes (optional).",
@@ -1203,7 +1208,7 @@
      "type": "string"
     },
     "sprint": {
-     "description": "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on.",
+     "description": "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on. sprint_retire: the sprint taken out of the record.",
      "type": "string"
     },
     "stage": {

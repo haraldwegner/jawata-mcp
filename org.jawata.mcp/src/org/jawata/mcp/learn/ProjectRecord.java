@@ -1,5 +1,6 @@
 package org.jawata.mcp.learn;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -10,7 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.ProjectRecord.Sprint.Standing;
@@ -4100,5 +4103,107 @@ public final class ProjectRecord {
         recorded("decide", PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("showstopper", showstopper).put("choice", choice).put("order", orderId), from);
         publish(published);
         return new Answer(true, "");
+    }
+
+    /**
+     * An agent takes out of the record a sprint that was only entered by {@code found} and whose plan says it is finished (the {@code project}
+     * tool's action {@code sprint_retire}). Refused, with nothing changed and nothing saved, for a sprint the record does not hold, blank
+     * evidence, a sprint that was not only found, a marked stage, a plan hanging under a stage that is not closed, an order that waits or is in
+     * work about the sprint, an imported sign-off or a signed document step. Otherwise the sprint and the plans attached to its stages are taken
+     * out, the record is saved, and one history entry {@code sprint_retire} holds the sprint exactly as the record file stores it, so that one
+     * commit of the file reverts it. {@code verified} in that entry says whether the evidence, whitespace folded, stands in a document of the sprint.
+     *
+     * @param sprintName the sprint to take out
+     * @param evidence   the sprint plan's own finished status line, word for word
+     * @return applied; else refused with the reason
+     */
+    public synchronized Answer retireSprint(String sprintName, String evidence) {
+        Sprint held = sprints.get(sprintName);
+        if (held == null) {
+            return new Answer(false, "the record holds no sprint " + sprintName);
+        }
+        if (evidence == null || evidence.isBlank()) {
+            return new Answer(false, "sprint_retire needs the evidence: the sprint plan's own finished status line, word for word");
+        }
+        Optional<String> notRetirable = whyNotRetirable(held);
+        if (notRetirable.isPresent()) {
+            return new Answer(false, notRetirable.get());
+        }
+        ObjectNode removed = PlanLedger.JSON.createObjectNode();
+        PlanRecordFile.storeSprint(this, held, removed);
+        boolean verified = standsInADocumentOf(held, evidence);
+        sprints.remove(sprintName);
+        attachments.values().removeIf(attached -> attached.sprint().equals(sprintName));
+        save();
+        recorded("sprint_retire", retireArguments(sprintName, evidence, verified, removed), Channel.BRAIN);
+        publish("sprint " + sprintName + " retired");
+        return new Answer(true, "");
+    }
+
+    private static ObjectNode retireArguments(String sprintName, String evidence, boolean verified, ObjectNode removed) {
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprintName).put("evidence", evidence).put("verified", verified);
+        arguments.set("removed", removed);
+        return arguments;
+    }
+
+    /** Why a sprint may not be retired: it was not only found, a stage is marked, a plan under a stage is open, an order is about it, or a sign-off exists. */
+    private Optional<String> whyNotRetirable(Sprint held) {
+        String name = held.name();
+        if (held.standing() != Sprint.Standing.FOUND) {
+            return Optional.of("sprint " + name + " was not only entered by sprint_found (its standing is " + lower(held.standing()) + ")");
+        }
+        for (Stage stage : held.stages()) {
+            if (stage.toDo().marked()) {
+                return Optional.of("stage " + stage.id() + " of sprint " + name + " is marked");
+            }
+        }
+        Set<PlanId> closedPlans = ledger.view().stream().filter(PlanLedger.PlanView::closed).map(PlanLedger.PlanView::id).collect(Collectors.toSet());
+        for (Stage stage : held.stages()) {
+            for (PlanId plan : plansUnder(name, stage.id())) {
+                if (!closedPlans.contains(plan)) {
+                    return Optional.of("an open plan " + plan.value() + " hangs under stage " + stage.id() + " of sprint " + name);
+                }
+            }
+        }
+        for (Order order : orders.all()) {
+            boolean aboutIt = name.equals(order.subject()) || order.release() != null && name.equals(order.release().sprint());
+            if (aboutIt && (order.state() == Order.State.WAITING || order.state() == Order.State.OPEN)) {
+                return Optional.of("order " + order.id() + " about sprint " + name + " waits or is in work");
+            }
+        }
+        if (!held.importedSignOffs().isEmpty()) {
+            return Optional.of("sprint " + name + " holds an imported sign-off");
+        }
+        for (DocumentStep step : DocumentStep.values()) {
+            if (held.documentStep(step).signed() != null) {
+                return Optional.of("sprint " + name + " holds a signed document step (" + step + ") and its sign-off");
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Whether the evidence, with its whitespace folded, stands in a readable document of the sprint (its raw, brainstorm, spec, plan or design file). */
+    private static boolean standsInADocumentOf(Sprint held, String evidence) {
+        String wanted = foldedWhitespace(evidence);
+        Documents documents = held.documents();
+        for (String document : List.of(documents.raw(), documents.brainstorm(), documents.spec(), documents.plan(), documents.design())) {
+            if (!document.isEmpty() && textOf(document).map(text -> foldedWhitespace(text).contains(wanted)).orElse(false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The text of a document, or nothing when it cannot be read: a document that cannot be read cannot vouch for the evidence. */
+    private static Optional<String> textOf(String document) {
+        try {
+            return Optional.of(Files.readString(Path.of(document)));
+        } catch (IOException | RuntimeException unreadable) {
+            return Optional.empty();
+        }
+    }
+
+    private static String foldedWhitespace(String text) {
+        return text.replaceAll("\\s+", " ").trim();
     }
 }
