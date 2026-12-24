@@ -231,6 +231,21 @@ public final class TranscriptStore {
     private long failedWrites;
     private String lastFailure = "";
 
+    /** The most page ends the store remembers. */
+    static final int MAX_PAGE_STOPS = 64;
+
+    /**
+     * Where a page of what he typed ended: the first message of the page after it, as the turn that holds it (time and id) and its
+     * place among that turn's messages of his.
+     */
+    private record PageStop(Instant ts, long id, int segment) {
+    }
+
+    /** The page ends remembered, under the {@code skip} of the page that starts there; oldest first, guarded by itself. */
+    private final LinkedHashMap<Integer, PageStop> pageStops = new LinkedHashMap<>();
+
+    private volatile int lastPageTurnsDecoded;
+
     public TranscriptStore(H2ExperienceStore store) {
         this.store = store;
         if (!enabled()) {
@@ -287,6 +302,11 @@ public final class TranscriptStore {
                 LearnerEventStore.withRetry(LearnerEventStore.WRITE_ATTEMPTS,
                     () -> result[0] = write(store.sharedConnection(), turn),
                     store::invalidateSharedConnection);
+                if (result[0] == Appended.COMPLETED) {
+                    forgetAllPageStops();
+                } else if (result[0] == Appended.STORED) {
+                    forgetPageStopsFrom(turn.ts());
+                }
                 return result[0];
             } catch (Exception e) {
                 failedWrites++;
@@ -768,6 +788,140 @@ public final class TranscriptStore {
     }
 
     /**
+     * One page of what he typed.
+     *
+     * @param rows the messages of the page, oldest first by (time, id)
+     * @param more whether the lane holds a message after the last row of the page
+     */
+    public record TypedPage(List<TypedMessage> rows, boolean more) {
+    }
+
+    /**
+     * One page of the messages he typed, oldest first by (time, id), at full length.
+     *
+     * @param skip how many of his messages (HE segments, in that order) come before the page
+     * @param maxRows the most rows the page holds
+     * @param maxChars the page stops after the row that makes its text pass this many characters
+     * @return the page; empty when the lane is off or cannot be read (logged)
+     */
+    public TypedPage typedPage(int skip, int maxRows, int maxChars) {
+        if (!enabled()) {
+            purge();
+            return new TypedPage(List.of(), false);
+        }
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    PageStop from = skip > 0 ? pageStopFor(skip) : null;
+                    TypedPage page = from == null ? null : readPage(conn, from, skip, maxRows, maxChars);
+                    return page != null ? page : readPage(conn, null, skip, maxRows, maxChars);
+                } catch (Exception e) {
+                    log.error("transcript typedPage failed", e);
+                    return new TypedPage(List.of(), false);
+                }
+            }
+        });
+    }
+
+    /** How many turns the last {@link #typedPage} decoded to answer; for the tests of the page memory. */
+    int turnsDecodedByLastTypedPage() {
+        return lastPageTurnsDecoded;
+    }
+
+    /** How many page positions the store remembers now; for the tests of the page memory. */
+    int pageStopsHeld() {
+        synchronized (pageStops) {
+            return pageStops.size();
+        }
+    }
+
+    /**
+     * Reads one page, from the turn a remembered position names or from the start of the lane.
+     *
+     * @param from where the page starts, or {@code null} to scan from the first turn
+     * @return the page; {@code null} when {@code from} is given and its turn is no longer the first turn read
+     */
+    private TypedPage readPage(Connection conn, PageStop from, int skip, int maxRows, int maxChars) throws Exception {
+        List<TypedMessage> rows = new ArrayList<>();
+        int passed = from == null ? 0 : skip - from.segment();
+        long chars = 0;
+        boolean full = false;
+        int decoded = 0;
+        boolean first = true;
+        String sql = "SELECT session_id, turn_no, ts, body, id FROM transcript_turn"
+            + (from == null ? "" : " WHERE ts > ? OR (ts = ? AND id >= ?)")
+            + " ORDER BY ts ASC, id ASC";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (from != null) {
+                ps.setTimestamp(1, Timestamp.from(from.ts()));
+                ps.setTimestamp(2, Timestamp.from(from.ts()));
+                ps.setLong(3, from.id());
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Instant at = rs.getTimestamp(3).toInstant();
+                    long id = rs.getLong(5);
+                    if (first && from != null && !(at.equals(from.ts()) && id == from.id())) {
+                        return null;
+                    }
+                    first = false;
+                    decoded++;
+                    List<String> his = decode(decompress(rs.getBytes(4))).getOrDefault(Who.HE, List.of());
+                    for (int index = 0; index < his.size(); index++) {
+                        if (passed < skip) {
+                            passed++;
+                            continue;
+                        }
+                        if (full) {
+                            rememberPageStop(skip + rows.size(), new PageStop(at, id, index));
+                            lastPageTurnsDecoded = decoded;
+                            return new TypedPage(rows, true);
+                        }
+                        rows.add(new TypedMessage(rs.getString(1), rs.getInt(2), at, his.get(index)));
+                        chars += his.get(index).length();
+                        full = rows.size() >= maxRows || chars > maxChars;
+                    }
+                }
+            }
+        }
+        if (from != null && first) {
+            return null;
+        }
+        lastPageTurnsDecoded = decoded;
+        return new TypedPage(rows, false);
+    }
+
+    private PageStop pageStopFor(int skip) {
+        synchronized (pageStops) {
+            return pageStops.get(skip);
+        }
+    }
+
+    private void rememberPageStop(int skip, PageStop stop) {
+        synchronized (pageStops) {
+            pageStops.remove(skip);
+            pageStops.put(skip, stop);
+            while (pageStops.size() > MAX_PAGE_STOPS) {
+                pageStops.remove(pageStops.keySet().iterator().next());
+            }
+        }
+    }
+
+    /** Forgets the positions at or after a turn's time: a turn stored there moves every message behind it. */
+    private void forgetPageStopsFrom(Instant ts) {
+        synchronized (pageStops) {
+            pageStops.values().removeIf(stop -> !stop.ts().isBefore(ts));
+        }
+    }
+
+    private void forgetAllPageStops() {
+        synchronized (pageStops) {
+            pageStops.clear();
+        }
+    }
+
+    /**
      * One session the lane holds.
      *
      * @param sessionId the session
@@ -978,6 +1132,7 @@ public final class TranscriptStore {
 
     /** Removes every transcript row, and only those. Returns how many turns went. */
     public int purge() {
+        forgetAllPageStops();
         synchronized (store) {
             try {
                 Connection conn = store.sharedConnection();

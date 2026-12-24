@@ -437,7 +437,9 @@ public final class ExperienceTool implements Tool {
         props.put("id", Map.of("type", "string", "description",
             "Entry id."));
         props.put("limit", Map.of("type", "integer",
-            "description", "primer (default 20), list (50), describe next (10)."));
+            "description", "primer (default 20), list (50), describe next (10), recall typed=true (rows of the page, default 500)."));
+        props.put("skip", Map.of("type", "integer", "description",
+            "recall, lane=transcript alone with typed=true: how many of his messages come before the page (default 0); the answer's next is the skip of the page after."));
         props.put("format", Map.of("type", "string", "enum", List.of("json", "text"),
             "description", "recall/primer/list (default json)."));
         props.put("scope", Map.of("type", "string",
@@ -601,7 +603,7 @@ public final class ExperienceTool implements Tool {
         props.put("full", Map.of("type", "boolean", "description",
             "recall, lane=transcript alone with a session: every turn in full."));
         props.put("typed", Map.of("type", "boolean", "description",
-            "recall, lane=transcript alone: every message he typed, oldest first, full length, each with its session, turn and time."));
+            "recall, lane=transcript alone: one page of the messages he typed, oldest first, full length, each with its session, turn and time; the answer's next is the skip of the page after, null on the last page."));
         // 28h-bugfixes 2a_2 P3: the session was taken but never declared, so agents guessed its name (`id`) and read the wrong conversation
         props.put("session", Map.of("type", "string", "description",
             "transcript_append: the conversation the turn belongs to. recall, lane=transcript alone: the conversation read by full, turns and recent."));
@@ -3629,7 +3631,13 @@ public final class ExperienceTool implements Tool {
                 return ToolResponse.invalidParameter("typed",
                     "typed reads everything he typed: name lane=transcript, and no other lane.");
             }
-            return ToolResponse.success(org.jawata.mcp.knowledge.TranscriptAnswer.typed(transcript));
+            int skip = args.has("skip") && args.get("skip").canConvertToInt() ? args.get("skip").asInt() : 0;
+            if (skip < 0) {
+                return ToolResponse.invalidParameter("skip", "skip counts the messages before the page and cannot be negative.");
+            }
+            int rows = args.has("limit") && args.get("limit").canConvertToInt()
+                ? args.get("limit").asInt() : org.jawata.mcp.knowledge.TranscriptAnswer.TYPED_PAGE_ROWS;
+            return ToolResponse.success(org.jawata.mcp.knowledge.TranscriptAnswer.typedPage(transcript, skip, rows));
         }
         // Sprint 28g S21 — the thread to pick up after a compaction: what he typed most recently,
         // newest first. It carries no cue, so it is the transcript lane ALONE.
