@@ -86,7 +86,7 @@ public class ProjectTool implements Tool {
             Manage projects in the loaded workspace.
 
             USAGE: project(action="<action>", ...)
-            ACTIONS: list, add, remove, sprint_add, stage_add, stage_place, phase_add, sprint_deliverables, status, unowned_decisions, sprint_found, order_done, showstopper, sprint_retire.
+            ACTIONS: list, add, remove, sprint_add, stage_add, stage_place, phase_add, sprint_deliverables, status, sprint_retire, unowned_decisions, sprint_found, order_done, showstopper.
             HIS COMMANDS, given by the person on his channel in the view and refused for agents (a call of one changes nothing):
             %s.
 
@@ -97,7 +97,7 @@ public class ProjectTool implements Tool {
             - stage_add  — enter a stage UNMARKED into a sprint. Needs: sprint, id, title, origin (his quoted words, finding ids, or
                            'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason,
                            phase (the phase of the sprint the stage is in; cut it with phase_add first), deliverable, fix.
-            - stage_place — put a stage the sprint holds into a phase, into a deliverable, or among its fixes, or take it out.
+            - stage_place — put a stage the sprint holds into a phase, into a deliverable, or among its fixes, or take it out. It marks nothing and approves no plan.
                            Needs: sprint, stage, and at least one of: phase ("" takes the stage out of its phase), deliverable ("" takes the stage out of it), fix (true makes it a fix, false takes it out; a stage serves a deliverable or is a fix, not both).
             - phase_add  — cut a phase into a sprint: a named slice of several of its stages.
                            Needs: sprint, name. Optional: planDocument (path of the phase's own plan; without it the sprint's plan
