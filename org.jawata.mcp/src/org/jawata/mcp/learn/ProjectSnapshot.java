@@ -182,6 +182,7 @@ public final class ProjectSnapshot {
                     }
                 }
                 shown.put("stagesDone", record.stagesDone(sprint.name())).put("stagesTotal", sprint.stages().size());
+                shown.put("additions", record.rawAdditions(sprint));
                 ArrayNode stages = shown.putArray("stages");
                 for (Stage stage : sprint.stages()) {
                     ObjectNode counted = stageOf(record, held, sprint, stage);

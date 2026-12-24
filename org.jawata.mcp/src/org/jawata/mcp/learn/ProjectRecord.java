@@ -4260,4 +4260,46 @@ public final class ProjectRecord {
     private static String foldedWhitespace(String text) {
         return text.replaceAll("\\s+", " ").trim();
     }
+
+    /**
+     * The raw-document additions after the spec's sign-off: the dated headings {@code ### yyyy-mm-dd, title} under the first {@code ## Appendix B}
+     * heading of the raw document, outside fenced code, dated later than the calendar day the spec was signed (in the record's clock zone).
+     * 0 when the sprint has no raw path, the raw file cannot be read, the spec is not signed, or there is no Appendix B heading.
+     */
+    public int rawAdditions(Sprint sprint) {
+        String raw = sprint.documents().raw();
+        DocumentStepEntry.Signed signed = sprint.documentStep(DocumentStep.SPEC).signed();
+        if (raw == null || raw.isBlank() || signed == null) {
+            return 0;
+        }
+        byte[] bytes = bytesOf(raw);
+        if (bytes == null) {
+            return 0;
+        }
+        java.time.LocalDate signDay = signed.at().atZone(clock.getZone()).toLocalDate();
+        int count = 0;
+        boolean inAppendix = false;
+        boolean fenced = false;
+        for (String line : new String(bytes, java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+            if (!inAppendix) {
+                inAppendix = line.startsWith("## Appendix B");
+                continue;
+            }
+            if (line.strip().startsWith("```")) {
+                fenced = !fenced;
+                continue;
+            }
+            if (fenced || !line.matches("### \\d{4}-\\d{2}-\\d{2}, .*")) {
+                continue;
+            }
+            try {
+                if (java.time.LocalDate.parse(line.substring(4, 14)).isAfter(signDay)) {
+                    count++;
+                }
+            } catch (java.time.DateTimeException notADate) {
+                // not a date: not an addition
+            }
+        }
+        return count;
+    }
 }
