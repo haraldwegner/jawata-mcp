@@ -65,13 +65,13 @@ public final class CppLspFace implements RoutedFace {
     }
 
     /** The declarative service's reference: takes the bundle's own C++ provider and ignores every other language. */
-    void bindProvider(LanguageProvider languageProvider) {
+    public void bindProvider(LanguageProvider languageProvider) {
         if (languageProvider instanceof CppProvider cpp) {
             this.provider = cpp;
         }
     }
 
-    void unbindProvider(LanguageProvider languageProvider) {
+    public void unbindProvider(LanguageProvider languageProvider) {
         if (languageProvider == provider) {
             this.provider = null;
         }

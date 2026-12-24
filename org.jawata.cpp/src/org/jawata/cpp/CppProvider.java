@@ -35,7 +35,7 @@ public final class CppProvider implements LanguageProvider {
     }
 
     /** Ends every clangd this provider started, when the engine or the bundle stops. */
-    void deactivate() {
+    public void deactivate() {
         workspace.close();
         // The engine stopping or the bundle stopping ends every clangd this provider started.
     }

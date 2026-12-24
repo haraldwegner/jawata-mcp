@@ -54,9 +54,27 @@ class CppPublicSurfaceTest {
         assertNotPublic(ClangdSession.class, "addNotificationListener");
     }
 
+    private static void assertPublic(Class<?> c, String name) {
+        Method[] ms = named(c, name);
+        assertTrue(ms.length > 0, c.getSimpleName() + "#" + name + " must be declared");
+        for (Method m : ms) {
+            assertTrue(Modifier.isPublic(m.getModifiers()), c.getSimpleName() + "#" + name + " must be public");
+        }
+    }
+
     @Test
-    void deactivateOfCppProviderIsNotPublic() {
-        assertNotPublic(CppProvider.class, "deactivate");
+    void deactivateOfCppProviderIsPublic() {
+        assertPublic(CppProvider.class, "deactivate");
+    }
+
+    @Test
+    void bindProviderOfCppLspFaceIsPublic() {
+        assertPublic(CppLspFace.class, "bindProvider");
+    }
+
+    @Test
+    void unbindProviderOfCppLspFaceIsPublic() {
+        assertPublic(CppLspFace.class, "unbindProvider");
     }
 
     @Test
