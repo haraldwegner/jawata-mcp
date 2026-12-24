@@ -21,8 +21,8 @@ import org.jawata.spi.lang.SourceDiagnostics;
  * diagnostics as the GNU style on this machine. Each test makes its own copies of the sample and removes them.
  * The units that include a system header are not compared on a Linux or macOS host, because a cl.exe-named command makes clangd use its
  * Microsoft driver mode, which finds no standard headers there. src/standalone.cpp is compared only in the Windows cells, by
- * aUnitWithASystemHeaderGivesTheSameRowsInBothStyles, which is skipped on every other host with a stated reason; tests/sample_tests.cpp is
- * compared in neither style.
+ * aUnitWithASystemHeaderGivesTheSameRowsInBothStyles, which is skipped on every other host with a stated reason; it compares
+ * tests/sample_tests.cpp in both styles too.
  */
 class CppMicrosoftStyleDiagnosticsTest {
 
@@ -33,10 +33,14 @@ class CppMicrosoftStyleDiagnosticsTest {
      * SampleCopy#writeCompileDatabase, each command {@code cl.exe /nologo /std:c++20 /I<root>/include /DJAWATA_SAMPLE=1 /c <file>}.
      */
     private static void writeMicrosoftStyleDatabase(SampleCopy copy) {
+        writeMicrosoftStyleDatabase(copy, List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp", "src/standalone.cpp",
+            "tests/sample_tests.cpp"));
+    }
+
+    /** The cl.exe-style database of the given units: the sample's five, or those and an extra unit (the same command shape). */
+    private static void writeMicrosoftStyleDatabase(SampleCopy copy, List<String> sources) {
         Path root = copy.root();
         Path build = root.resolve("build");
-        List<String> sources = List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp", "src/standalone.cpp",
-            "tests/sample_tests.cpp");
         StringBuilder json = new StringBuilder("[\n");
         for (int i = 0; i < sources.size(); i++) {
             String file = root.resolve(sources.get(i)).toString();
@@ -158,6 +162,61 @@ class CppMicrosoftStyleDiagnosticsTest {
             List<SourceDiagnostics.Row> microsoftRows = rowsOf(microsoft, "src/standalone.cpp");
             assertEquals(comparable(gnuRows, gnu), comparable(microsoftRows, microsoft),
                 "the cl.exe-style rows differ from the GNU-style rows for standalone.cpp");
+            List<SourceDiagnostics.Row> gnuTestRows = rowsOf(gnu, "tests/sample_tests.cpp");
+            List<SourceDiagnostics.Row> microsoftTestRows = rowsOf(microsoft, "tests/sample_tests.cpp");
+            assertEquals(comparable(gnuTestRows, gnu), comparable(microsoftTestRows, microsoft),
+                "the cl.exe-style rows differ from the GNU-style rows for tests/sample_tests.cpp");
+        } finally {
+            gnu.delete();
+            microsoft.delete();
+        }
+    }
+
+    /** The GNU-style compile database of the given units, in the shape of SampleCopy#writeCompileDatabase. */
+    private static void writeGnuDatabase(SampleCopy copy, List<String> sources) {
+        Path root = copy.root();
+        Path build = root.resolve("build");
+        StringBuilder json = new StringBuilder("[\n");
+        for (int i = 0; i < sources.size(); i++) {
+            String file = root.resolve(sources.get(i)).toString();
+            json.append("  {\"directory\": \"").append(build).append("\", \"file\": \"").append(file)
+                .append("\", \"command\": \"c++ -std=c++20 -I").append(root.resolve("include")).append(" -c ")
+                .append(file).append("\"}");
+            json.append(i < sources.size() - 1 ? ",\n" : "\n");
+        }
+        json.append("]\n");
+        try {
+            Files.createDirectories(build);
+            Files.writeString(build.resolve("compile_commands.json"), json.toString());
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot write the GNU-style compile database: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * A unit that needs C++20 and includes no header is compared in both styles: each copy gets the extra unit, and the two
+     * databases carry the same five units and that one. Without /std:c++20 in the cl.exe command the unit gives an error row.
+     */
+    @Test
+    void aCpp20OnlyUnitGivesTheSameRowsInBothStyles() throws Exception {
+        String source = "consteval int doubled(int value) { return value + value; }\nint use = doubled(2);\n";
+        List<String> units = List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp", "src/standalone.cpp",
+            "tests/sample_tests.cpp", "src/cpp20_only.cpp");
+        SampleCopy gnu = SampleCopy.fresh();
+        SampleCopy microsoft = SampleCopy.fresh();
+        try {
+            Files.writeString(gnu.root().resolve("src/cpp20_only.cpp"), source);
+            Files.writeString(microsoft.root().resolve("src/cpp20_only.cpp"), source);
+            writeGnuDatabase(gnu, units);
+            writeMicrosoftStyleDatabase(microsoft, units);
+            List<SourceDiagnostics.Row> gnuRows = rowsOf(gnu, "src/cpp20_only.cpp");
+            List<SourceDiagnostics.Row> microsoftRows = rowsOf(microsoft, "src/cpp20_only.cpp");
+            assertEquals(comparable(gnuRows, gnu), comparable(microsoftRows, microsoft),
+                "the cl.exe-style rows differ from the GNU-style rows for cpp20_only.cpp");
+            assertTrue(gnuRows.stream().noneMatch(row -> "error".equals(row.severity())),
+                "an error row for the C++20-only unit in the GNU style: " + gnuRows);
+            assertTrue(microsoftRows.stream().noneMatch(row -> "error".equals(row.severity())),
+                "an error row for the C++20-only unit in the cl.exe style: " + microsoftRows);
         } finally {
             gnu.delete();
             microsoft.delete();

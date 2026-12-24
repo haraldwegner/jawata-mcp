@@ -30,6 +30,32 @@ class CppSourceDiagnosticsTest {
     }
 
     @Test
+    void aHeaderOpenedBesideAPlantedUnitHoldsNoRowOfItsOwnAndTheUnitHoldsItsError() throws Exception {
+        SampleCopy copy = SampleCopy.fresh();
+        copy.writeCompileDatabase();
+        Path circle = copy.root().resolve("src/circle.cpp").toAbsolutePath().normalize();
+        Path shape = copy.root().resolve("include/geometry/shape.hpp").toAbsolutePath().normalize();
+        Files.writeString(circle, Files.readString(circle) + "\nint planted = undeclared_name;\n");
+        CppProvider provider = new CppProvider();
+        var workspace = provider.workspace(null).orElseThrow();
+        workspace.addProjectAt(copy.root());
+        try {
+            SourceDiagnostics diagnostics = provider.diagnostics(null).orElseThrow();
+            List<SourceDiagnostics.Row> shapeRows = diagnostics.inFile(workspace, shape).orElse(List.of());
+            assertTrue(shapeRows.stream().noneMatch(r -> r.message().contains("undeclared") || r.message().contains("cstddef")),
+                "the header holds a row of another file: " + shapeRows);
+            List<SourceDiagnostics.Row> circleRows = diagnostics.inFile(workspace, circle).orElseThrow();
+            assertTrue(circleRows.stream().anyMatch(r -> "error".equals(r.severity()) && r.message().contains("undeclared")),
+                "no error row for circle.cpp: " + circleRows);
+        } finally {
+            if (workspace instanceof AutoCloseable closeable) {
+                closeable.close();
+            }
+            copy.delete();
+        }
+    }
+
+    @Test
     void aTypeErrorAppendedToSquareCppIsOneErrorRowOnItsOwnLine() throws Exception {
         SampleCopy copy = SampleCopy.fresh();
         copy.writeCompileDatabase();

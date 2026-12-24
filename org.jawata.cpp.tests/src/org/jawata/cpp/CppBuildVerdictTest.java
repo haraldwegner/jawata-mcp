@@ -163,6 +163,26 @@ class CppBuildVerdictTest {
     }
 
     @Test
+    void aHeaderAnswersNoRowAndTheUnitHoldingThePlantedErrorAnswersItsOwn() throws Exception {
+        SampleCopy copy = SampleCopy.fresh();
+        copy.writeCompileDatabase();
+        Path circle = fileOf(copy, "src/circle.cpp");
+        Path shape = fileOf(copy, "include/geometry/shape.hpp");
+        Files.writeString(circle, Files.readString(circle) + "\nint planted = undeclared_name;\n");
+        CppWorkspace workspace = workspaceOf(copy);
+        try {
+            CppBuildVerdict verdict = new CppBuildVerdict(workspace);
+            assertEquals(List.of(), verdict.diagnosticsIn(shape.toString()), "a header answers no row of its own");
+            List<Diagnostic> rows = verdict.diagnosticsIn(circle.toString());
+            assertTrue(rows.stream().anyMatch(d -> d.filePath().equals(circle.toString()) && d.message().contains("undeclared")),
+                "no error row for circle.cpp: " + rows);
+        } finally {
+            workspace.close();
+            copy.delete();
+        }
+    }
+
+    @Test
     void settleOfAFileNoProjectHoldsDoesNotThrow() {
         CppBuildVerdict verdict = new CppBuildVerdict(new CppWorkspace(() -> System.getenv("PATH")));
         assertDoesNotThrow(() -> verdict.settle(List.of("/no/such/file")));

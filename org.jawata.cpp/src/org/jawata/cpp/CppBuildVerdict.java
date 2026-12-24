@@ -151,7 +151,10 @@ final class CppBuildVerdict implements BuildVerdict {
         String key = owner.get();
         try {
             Holder held = holder(key);
-            List<Path> toCheck = held.units.contains(path) ? List.of(path) : includersOf(held, path);
+            if (!held.units.contains(path)) {
+                return List.of();
+            }
+            List<Path> toCheck = List.of(path);
             CppBuild.Result result = held.build.check(toCheck);
             List<Diagnostic> rows = new ArrayList<>();
             for (Path unit : toCheck) {
@@ -216,7 +219,7 @@ final class CppBuildVerdict implements BuildVerdict {
                     }
                 }
             } else {
-                List<Path> includers = includersOf(held, path);
+                List<Path> includers = affectedUnitsOf(held, path);
                 CppBuild.Result result = held.build.check(includers);
                 for (Path unit : includers) {
                     for (CppBuild.Problem problem : result.problems().get(unit)) {
@@ -234,7 +237,7 @@ final class CppBuildVerdict implements BuildVerdict {
     }
 
     /** The units a header change reaches through the recorded include graph, in database order. */
-    private static List<Path> includersOf(Holder held, Path header) {
+    private static List<Path> affectedUnitsOf(Holder held, Path header) {
         return new ArrayList<>(held.graph.affected(List.of(header), held.units));
     }
 

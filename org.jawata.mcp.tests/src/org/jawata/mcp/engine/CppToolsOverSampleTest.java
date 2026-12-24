@@ -209,6 +209,34 @@ class CppToolsOverSampleTest {
         }
     }
 
+    @Test
+    void getDiagnosticsOnAHeaderNamesNoRowOfAnotherFileWhileTheUnitKeepsItsError() throws Exception {
+        Path root = copySample();
+        Open open = openOn(root);
+        try {
+            Path circle = fileOf(root, "src/circle.cpp");
+            Path shape = fileOf(root, "include/geometry/shape.hpp");
+            Files.writeString(circle, Files.readString(circle) + "\nint planted = undeclared_name;\n");
+            engine.whiteboard().bindProvider(open.provider());
+            var headerAnswer = engine.api().tools().callTool("get_diagnostics", JSON.createObjectNode().put("filePath", shape.toString()));
+            assertTrue(headerAnswer.isSuccess(), "get_diagnostics must apply to shape.hpp; got: " + headerAnswer.getError());
+            List<?> headerRows = (List<?>) ((Map<?, ?>) headerAnswer.getData()).get("diagnostics");
+            boolean otherFile = headerRows.stream().anyMatch(o -> o instanceof Map<?, ?> d
+                && !String.valueOf(d.get("filePath")).endsWith("geometry/shape.hpp"));
+            boolean leaked = headerRows.stream().anyMatch(o -> o instanceof Map<?, ?> d
+                && (String.valueOf(d.get("message")).contains("undeclared") || String.valueOf(d.get("message")).contains("cstddef")));
+            assertTrue(!otherFile, "shape.hpp answers a row of another file: " + headerRows);
+            assertTrue(!leaked, "shape.hpp answers an undeclared or cstddef row: " + headerRows);
+            var unitAnswer = engine.api().tools().callTool("get_diagnostics", JSON.createObjectNode().put("filePath", circle.toString()));
+            assertTrue(unitAnswer.isSuccess(), "get_diagnostics must apply to circle.cpp; got: " + unitAnswer.getError());
+            List<?> unitRows = (List<?>) ((Map<?, ?>) unitAnswer.getData()).get("diagnostics");
+            assertTrue(unitRows.stream().anyMatch(o -> o instanceof Map<?, ?> d && "error".equals(d.get("severity"))),
+                "circle.cpp lost its error row: " + unitRows);
+        } finally {
+            close(open);
+        }
+    }
+
     /** Every row of the answer's diagnostics, one line each, for a failing assertion's message (measurement only). */
     private static String diagnosticRows(Map<?, ?> data) {
         if (!(data.get("diagnostics") instanceof List<?> rows)) {
