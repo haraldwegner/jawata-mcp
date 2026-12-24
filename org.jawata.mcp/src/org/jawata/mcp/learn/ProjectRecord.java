@@ -3258,6 +3258,29 @@ public final class ProjectRecord {
     }
 
     /**
+     * The stages a release order ships in the barrier's sprint ({@link #stagesShipped} for that sprint), in stage order; empty when there is no
+     * barrier stage.
+     */
+    List<Attachment> shippedStages() {
+        Optional<Attachment> barrier = barrierStage();
+        if (barrier.isEmpty()) {
+            return List.of();
+        }
+        String barrierSprint = barrier.get().sprint();
+        return stagesShipped().stream().filter(shipped -> shipped.sprint().equals(barrierSprint)).toList();
+    }
+
+    /**
+     * Whether the checkpoint audit lock of a shipped stage is open, read with the stage's checkpoint version: the lock that
+     * {@link StageProgress#ofStage} counts as the stage's extra check. The caller passes only a stage that has a checkpoint.
+     */
+    boolean checkpointPassed(Attachment shipped) {
+        Sprint sprint = sprints.get(shipped.sprint());
+        Stage stage = sprint.stages.stream().filter(candidate -> candidate.id.equals(shipped.stage())).findFirst().orElseThrow();
+        return sprint.lockOn(AuditStep.checkpoint(stage.checkpoint()), checkpointVersion(stage)).isEmpty();
+    }
+
+    /**
      * The refusal of a release order for the first shipped stage ({@link #stagesShipped}) whose checkpoint audit is locked, in the record's order,
      * or empty when none is: "the release order is refused: &lt;sprint&gt; &lt;stage&gt; checkpoint &lt;checkpoint&gt; is &lt;state&gt;; nothing was
      * ordered", where the state is the one {@code Sprint#auditState} words. A stage with no checkpoint never refuses.

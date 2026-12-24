@@ -205,7 +205,25 @@ public final class ProjectSnapshot {
             // Where his release word binds: the barrier stage the record names, or the json null when every release stage is released.
             Optional<ProjectRecord.Attachment> barrier = record.barrierStage();
             if (barrier.isPresent()) {
-                snapshot.putObject("releaseWordBindsTo").put("sprint", barrier.get().sprint()).put("stage", barrier.get().stage());
+                ObjectNode binding = snapshot.putObject("releaseWordBindsTo").put("sprint", barrier.get().sprint()).put("stage", barrier.get().stage());
+                // What the release order ships, with the checkpoint of each shipped stage and the checks the shipped stages hold: the counting is StageProgress's.
+                ArrayNode ships = binding.putArray("ships");
+                ArrayNode checkpoints = binding.putArray("checkpoints");
+                int checksPassed = 0;
+                int checksEntered = 0;
+                for (ProjectRecord.Attachment shipped : record.shippedStages()) {
+                    Sprint owner = record.sprints().stream().filter(candidate -> candidate.name().equals(shipped.sprint())).findFirst().orElseThrow();
+                    Stage stage = owner.stages().stream().filter(candidate -> candidate.id().equals(shipped.stage())).findFirst().orElseThrow();
+                    ships.add(stage.id());
+                    StageProgress progress = StageProgress.ofStage(record, held, owner, stage);
+                    checksPassed += progress.passed();
+                    checksEntered += progress.entered();
+                    if (stage.checkpoint() != null && !stage.checkpoint().isEmpty()) {
+                        checkpoints.addObject().put("stage", stage.id()).put("checkpoint", stage.checkpoint())
+                            .put("passed", record.checkpointPassed(shipped));
+                    }
+                }
+                binding.put("checksPassed", checksPassed).put("checksEntered", checksEntered);
             } else {
                 snapshot.putNull("releaseWordBindsTo");
             }
