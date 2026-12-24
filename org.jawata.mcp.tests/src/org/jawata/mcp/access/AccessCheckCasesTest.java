@@ -174,12 +174,20 @@ class AccessCheckCasesTest {
     @DisplayName("28hb-327: a move of a class into another project's source root is refused and names that root, and the same move into the workspace's own source root is not refused")
     void aMoveIntoAnotherProjectsSourceRootIsRefused() throws Exception {
         AccessCheck check = check();
-        JsonNode intoSibling = JSON.readTree(bound("{\"kind\":\"class\",\"targetSourceRoot\":\"${sibling}/src/main/java\"}"));
+        Path link = home.resolve("CursorProjects").resolve("linkB");
+        Path namedRoot;
+        try {
+            Files.createSymbolicLink(link, sibling);
+            namedRoot = link;
+        } catch (IOException | UnsupportedOperationException e) {
+            namedRoot = sibling;
+        }
+        JsonNode intoSibling = JSON.readTree("{\"kind\":\"class\",\"targetSourceRoot\":\"" + inJson(namedRoot) + "/src/main/java\"}");
         JsonNode intoOwn = JSON.readTree(bound("{\"kind\":\"class\",\"targetSourceRoot\":\"${workspace}/src/main/java\"}"));
 
         Optional<String> refusal = check.refuse("s", intoSibling);
         assertTrue(refusal.isPresent(), "a move into projB's source root was allowed");
-        assertTrue(refusal.get().contains(inJson(sibling)), "the refusal does not name projB's source root: " + refusal.get());
+        assertTrue(refusal.get().contains(Path.of(inJson(namedRoot) + "/src/main/java").toString()), "the refusal does not name projB's source root: " + refusal.get());
         assertFalse(check.refuse("s", intoOwn).isPresent(), "CONTROL: a move into the workspace's own source root was refused");
     }
 
