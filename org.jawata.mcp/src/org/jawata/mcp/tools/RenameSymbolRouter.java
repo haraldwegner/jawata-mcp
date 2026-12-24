@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import org.jawata.mcp.change.ChangeContext;
 import org.jawata.mcp.change.GatedApply;
+import org.jawata.mcp.change.RefactoringChangeCache;
 import org.jawata.mcp.engine.ProviderPorts;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.spi.lang.Renaming;
@@ -34,11 +35,13 @@ public final class RenameSymbolRouter implements Tool {
     private final Tool wrapped;
     private final String wrappedLanguage;
     private final RenameRouting renames;
+    private final RefactoringChangeCache cache;
 
-    public RenameSymbolRouter(Tool wrapped, RenameRouting renames) {
+    public RenameSymbolRouter(Tool wrapped, RenameRouting renames, RefactoringChangeCache cache) {
         this.wrapped = wrapped;
         this.wrappedLanguage = wrapped == null ? "" : wrapped.languages().stream().findFirst().orElse("");
         this.renames = renames;
+        this.cache = cache;
     }
 
     @Override
@@ -66,7 +69,7 @@ public final class RenameSymbolRouter implements Tool {
             "column", Map.of("type", "integer", "description", "Zero-based column."),
             "newName", Map.of("type", "string", "description", "New name."),
             "symbol", Map.of("type", "string", "description", "type, method or field (locals: position only)"),
-            "auto_apply", Map.of("type", "boolean", "description", "Apply the rename now; false is not offered for C++ yet."),
+            "auto_apply", Map.of("type", "boolean", "description", "Apply the rename now (default); false stages it and answers a changeId for refactoring(action=apply)."),
             "projectKey", Map.of("type", "string", "description", "Project key.")));
         schema.put("required", List.of("newName"));
         return schema;
@@ -156,10 +159,6 @@ public final class RenameSymbolRouter implements Tool {
             return ToolResponse.invalidParameter("newName", "a new name is required");
         }
         JsonNode autoApply = arguments.get("auto_apply");
-        if (autoApply != null && !autoApply.asBoolean(true)) {
-            return ToolResponse.error("STAGED_RENAME_NOT_OFFERED",
-                "a staged C++ rename is not offered yet: rename_symbol applies it through the gate", "call without auto_apply");
-        }
         int line = arguments.path("line").asInt(0);
         int column = arguments.path("column").asInt(0);
         Path place = Path.of(file).toAbsolutePath().normalize();
@@ -174,16 +173,45 @@ public final class RenameSymbolRouter implements Tool {
         if (context == null) {
             return ToolResponse.error("RENAME_NO_OWNER", "the files of this rename are not owned by one language", "");
         }
-        GatedApply.Result result = GatedApply.perform(prepared.change(), context, GatedApply.Mode.UNDO);
+        String summary = String.valueOf(prepared.summary());
+        String changeId = cache.put(RefactoringChangeCache.Kind.STAGED, prepared.change(), summary, "", files,
+            GatedApply.Mode.UNDO);
+        if (autoApply != null && !autoApply.asBoolean(true)) {
+            Map<String, Object> staged = new LinkedHashMap<>();
+            staged.put("operation", "rename_symbol");
+            staged.put("applied", false);
+            staged.put("changeId", changeId);
+            staged.put("summary", summary);
+            staged.put("files", files);
+            return ToolResponse.success(staged);
+        }
+        Optional<RefactoringChangeCache.Entry> entry = cache.take(changeId, RefactoringChangeCache.Kind.STAGED);
+        if (entry.isEmpty()) {
+            return ToolResponse.error("REFACTORING_FAILED", "the staged rename was not found", "");
+        }
+        GatedApply.Result result = GatedApply.perform(entry.get().change(), context, entry.get().gateMode());
         if (result.refused()) {
             return ToolResponse.error("REFACTORING_BROKE_COMPILE", "rename_symbol " + result.failure(),
                 "the files are unchanged", Map.of("introducedErrors", result.introduced(), "undone", result.undone()));
         }
+        var outcome = result.outcome();
+        if (outcome.validationError() != null) {
+            return ToolResponse.error("REFACTORING_FAILED", "rename_symbol failed: " + outcome.validationError(),
+                "No files were modified.");
+        }
+        String undoChangeId = null;
+        if (outcome.undoChange() != null) {
+            undoChangeId = cache.put(RefactoringChangeCache.Kind.UNDO, outcome.undoChange(), "undo: " + summary, "",
+                outcome.modifiedFilePaths());
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("operation", "rename_symbol");
         data.put("applied", true);
-        data.put("summary", String.valueOf(prepared.summary()));
+        data.put("summary", summary);
         data.put("files", files);
+        data.put("filesModified", outcome.modifiedFilePaths());
+        data.put("undoChangeId", undoChangeId);
+        data.put("compileVerified", result.introduced().isEmpty());
         return ToolResponse.success(data);
     }
 

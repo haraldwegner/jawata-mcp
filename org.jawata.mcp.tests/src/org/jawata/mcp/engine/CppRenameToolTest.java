@@ -250,7 +250,31 @@ class CppRenameToolTest {
     }
 
     @Test
-    void aStagedRenameIsRefusedWithTheStagedLimitAndTheFilesAreByteIdentical() throws Exception {
+    void aCompilingRenameAnswersTheJavaKeysAndItsUndoLeavesEveryFileByteIdentical() throws Exception {
+        Path root = copySample();
+        try {
+            bindOpened(root);
+            List<byte[]> before = bytesOf(root);
+            var answer = engine.api().tools().callTool("rename_symbol", renameArguments(root, "diameter"));
+            assertTrue(answer.isSuccess(), "a compiling rename is kept; got: " + answer.getError());
+            Map<?, ?> data = (Map<?, ?>) answer.getData();
+            Object undoChangeId = data.get("undoChangeId");
+            assertTrue(undoChangeId != null, "the applied rename answers an undoChangeId");
+            assertEquals(Boolean.TRUE, data.get("compileVerified"), "compileVerified");
+            assertTrue(data.get("filesModified") != null, "the applied rename answers filesModified");
+            assertEquals(4, ((List<?>) data.get("filesModified")).size(), "filesModified holds the four files");
+
+            ObjectNode undo = JSON.createObjectNode().put("action", "undo").put("undoChangeId", String.valueOf(undoChangeId));
+            var undone = engine.api().tools().callTool("refactoring", undo);
+            assertTrue(undone.isSuccess(), "the undo succeeds; got: " + undone.getError());
+            assertIdentical(before, bytesOf(root));
+        } finally {
+            release(root);
+        }
+    }
+
+    @Test
+    void aStagedRenameAnswersAChangeIdAndChangesNoFile() throws Exception {
         Path root = copySample();
         try {
             bindOpened(root);
@@ -259,9 +283,57 @@ class CppRenameToolTest {
 
             var answer = engine.api().tools().callTool("rename_symbol", arguments);
 
-            assertFalse(answer.isSuccess(), "a staged C++ rename is refused");
-            assertTrue(String.valueOf(answer.getError()).contains("not offered yet"),
-                "the refusal says a staged C++ rename is not offered yet: " + answer.getError());
+            assertTrue(answer.isSuccess(), "a staged rename is answered; got: " + answer.getError());
+            Map<?, ?> data = (Map<?, ?>) answer.getData();
+            assertTrue(data.get("changeId") != null, "a staged rename answers a changeId");
+            assertEquals(Boolean.FALSE, data.get("applied"), "applied");
+            assertIdentical(before, bytesOf(root));
+        } finally {
+            release(root);
+        }
+    }
+
+    @Test
+    void aStagedRenameIsAppliedThroughTheRefactoringDoorAndAnswersAnUndoHandle() throws Exception {
+        Path root = copySample();
+        try {
+            bindOpened(root);
+            ObjectNode arguments = renameArguments(root, "diameter").put("auto_apply", false);
+            var staged = engine.api().tools().callTool("rename_symbol", arguments);
+            assertTrue(staged.isSuccess(), "a staged rename is answered; got: " + staged.getError());
+            String changeId = String.valueOf(((Map<?, ?>) staged.getData()).get("changeId"));
+
+            ObjectNode apply = JSON.createObjectNode().put("action", "apply").put("changeId", changeId);
+            var applied = engine.api().tools().callTool("refactoring", apply);
+
+            assertTrue(applied.isSuccess(), "the staged rename applies through refactoring; got: " + applied.getError());
+            Map<?, ?> data = (Map<?, ?>) applied.getData();
+            assertTrue(data.get("undoChangeId") != null, "the applied staged rename answers an undoChangeId");
+            assertEquals(Boolean.TRUE, data.get("compileVerified"), "compileVerified");
+            assertTrue(Files.readString(fileOf(root, SHAPE)).contains("diameter"), "shape.hpp holds the new name");
+        } finally {
+            release(root);
+        }
+    }
+
+    @Test
+    void aBreakingStagedRenameIsRefusedAtApplyAndTheFilesAreByteIdentical() throws Exception {
+        Path root = copySample();
+        try {
+            bindOpened(root);
+            List<byte[]> before = bytesOf(root);
+            ObjectNode arguments = renameArguments(root, "extent").put("auto_apply", false);
+            var staged = engine.api().tools().callTool("rename_symbol", arguments);
+            assertTrue(staged.isSuccess(), "staging is not judged; got: " + staged.getError());
+            String changeId = String.valueOf(((Map<?, ?>) staged.getData()).get("changeId"));
+            assertTrue(changeId != null, "the breaking staged rename answers a changeId");
+
+            ObjectNode apply = JSON.createObjectNode().put("action", "apply").put("changeId", changeId);
+            var applied = engine.api().tools().callTool("refactoring", apply);
+
+            assertFalse(applied.isSuccess(), "a breaking staged rename is refused at apply");
+            assertTrue(String.valueOf(applied.getError()).contains("REFACTORING_BROKE_COMPILE"),
+                "the refusal names the compile break: " + applied.getError());
             assertIdentical(before, bytesOf(root));
         } finally {
             release(root);

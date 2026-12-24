@@ -187,7 +187,7 @@ public final class ShippedTools {
         Tool languageRename = tools.stream().filter(t -> "rename_symbol".equals(t.getName())).findFirst().orElse(null);
         if (!neutral.renames().renamingLanguages().get().isEmpty()) {
             routed.remove(languageRename);
-            routed.add(new RenameSymbolRouter(languageRename, neutral.renames()));
+            routed.add(new RenameSymbolRouter(languageRename, neutral.renames(), neutral.needs().changeCache()));
         }
         return new Built(List.copyOf(PublishedOrder.arrange(routed)), quality, neutral.advisor(), neutral.experience(), neutral.needs(),
             neutral.renames());
@@ -262,7 +262,7 @@ public final class ShippedTools {
         tools.add(new BrainsTool(() -> org.jawata.mcp.execution.SeatSettingsService.forEngine(w.settings().get(), w.registry().get())));
 
         tools.add(new RefreshWorkspaceTool(ports.workspace(), ports.verdict(), w.reconciler()));
-        tools.add(new RefactoringTool(ports.workspace(), w.changeCache(), ports.changes(), plans::current));
+        tools.add(new RefactoringTool(ports.workspace(), w.changeCache(), ports.changes(), plans::current, ports.renamingLanguages()));
         tools.add(experience);
 
         return tools;

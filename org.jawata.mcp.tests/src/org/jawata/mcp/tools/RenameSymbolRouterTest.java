@@ -63,20 +63,25 @@ class RenameSymbolRouterTest {
     void theRouterForwardsEveryZeroArgumentAttributeOfTheWrappedTool() throws Exception {
         Tool bare = proxy(false);
         Tool standIn = proxy(true);
-        RenameSymbolRouter router = new RenameSymbolRouter(standIn, null);
+        RenameSymbolRouter router = new RenameSymbolRouter(standIn, null, null);
+        List<String> examined = new ArrayList<>();
+        List<String> notDifferent = new ArrayList<>();
         List<String> unforwarded = new ArrayList<>();
         for (Method method : Tool.class.getMethods()) {
             if (Modifier.isStatic(method.getModifiers()) || method.getParameterCount() != 0 || method.getName().equals("execute")) {
                 continue;
             }
+            examined.add(method.getName());
             Object expected = method.invoke(standIn);
-            if (method.isDefault() && method.getReturnType() == boolean.class) {
-                assertNotEquals(method.invoke(bare), expected, "the stand-in must differ from the default of " + method.getName());
+            if (method.isDefault() && method.getReturnType() == boolean.class && expected.equals(method.invoke(bare))) {
+                notDifferent.add(method.getName());
             }
             if (!expected.equals(method.invoke(router))) {
                 unforwarded.add(method.getName());
             }
         }
+        assertFalse(examined.isEmpty(), "the loop visited no attribute of the wrapped tool");
+        assertTrue(notDifferent.isEmpty(), "the stand-in must differ from the default of " + notDifferent);
         assertTrue(unforwarded.isEmpty(), "the router does not forward: " + unforwarded);
     }
 
@@ -84,7 +89,7 @@ class RenameSymbolRouterTest {
     void theRouterForwardsStampsWhatItSearchedWithItsArgument() throws Exception {
         Tool bare = proxy(false);
         Tool standIn = proxy(true);
-        RenameSymbolRouter router = new RenameSymbolRouter(standIn, null);
+        RenameSymbolRouter router = new RenameSymbolRouter(standIn, null, null);
         Method stamps = Tool.class.getMethod("stampsWhatItSearched", JsonNode.class);
         JsonNode arguments = new ObjectMapper().createObjectNode();
         Object expected = stamps.invoke(standIn, arguments);
@@ -94,7 +99,7 @@ class RenameSymbolRouterTest {
 
     @Test
     void aRouterWrappingNothingAnswersAsACppRenameDoes() {
-        RenameSymbolRouter router = new RenameSymbolRouter(null, null);
+        RenameSymbolRouter router = new RenameSymbolRouter(null, null, null);
         assertFalse(router.isMechanical());
         assertFalse(router.isRevertible());
         assertTrue(router.requiresProject());
@@ -109,10 +114,10 @@ class RenameSymbolRouterTest {
         Tool javaTool = languagesOnly(Set.of("java"));
         RenameRouting bothLanguages = new RenameRouting(null, null, () -> List.of("java", "cpp"));
         RenameRouting javaOnly = new RenameRouting(null, null, () -> List.of("java"));
-        assertEquals(Set.of("java", "cpp"), new RenameSymbolRouter(javaTool, bothLanguages).languages(),
+        assertEquals(Set.of("java", "cpp"), new RenameSymbolRouter(javaTool, bothLanguages, null).languages(),
             "the router answers the wrapped tool's languages united with the renaming languages");
-        assertEquals(Set.of("java"), new RenameSymbolRouter(javaTool, javaOnly).languages());
-        assertEquals(Set.of(), new RenameSymbolRouter(null, bothLanguages).languages());
+        assertEquals(Set.of("java"), new RenameSymbolRouter(javaTool, javaOnly, null).languages());
+        assertEquals(Set.of(), new RenameSymbolRouter(null, bothLanguages, null).languages());
     }
 
     /** A Tool that answers only its languages; every other member throws. */

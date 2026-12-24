@@ -36,6 +36,6 @@ public final class JavaLifecycle {
     /** The lifecycle door over this service, with the plan lifecycle consulting and recording through {@code advisor}. */
     public static RefactoringTool door(IJdtService service, RefactoringChangeCache cache, Advisor advisor) {
         PlanLifecycle plans = new PlanRefactoringTool(() -> service, cache, new PlanStore(), advisor);
-        return new RefactoringTool(() -> service, cache, changes(service), () -> plans);
+        return new RefactoringTool(() -> service, cache, changes(service), () -> plans, () -> java.util.List.of());
     }
 }
