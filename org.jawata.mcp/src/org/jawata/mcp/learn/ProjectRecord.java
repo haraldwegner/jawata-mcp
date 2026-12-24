@@ -3181,6 +3181,34 @@ public final class ProjectRecord {
     }
 
     /**
+     * The stages of a sprint that count as done for the snapshot's {@code stagesDone}: a stage closed, and every stage at or before the last
+     * stage that gets a release and is released. The one place that holds that rule.
+     *
+     * @param sprint the name of the sprint
+     * @return the number of its stages that count; 0 when no sprint holds that name
+     */
+    synchronized int stagesDone(String sprint) {
+        Optional<Sprint> held = sprint(sprint);
+        if (held.isEmpty()) {
+            return 0;
+        }
+        List<Stage> stages = held.get().stages();
+        int barrier = -1;
+        for (int at = 0; at < stages.size(); at++) {
+            if (stages.get(at).getsRelease() && released(sprint, stages.get(at).id())) {
+                barrier = at;
+            }
+        }
+        int done = 0;
+        for (int at = 0; at < stages.size(); at++) {
+            if (at <= barrier || stageClosed(sprint, stages.get(at).id())) {
+                done++;
+            }
+        }
+        return done;
+    }
+
+    /**
      * The barrier stage of the record: the first stage that gets a release and is not released, over the sprints in the record's order (only the OPEN and
      * IMPORTED ones are walked) and each sprint's stages in stage order; empty when every release stage is released.
      */
