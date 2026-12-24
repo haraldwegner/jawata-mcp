@@ -157,11 +157,27 @@ class CppRunTestsOverSampleTest {
         return root.resolve(relative).toAbsolutePath().normalize();
     }
 
-    /** run_tests has no whole-project scope; a package scope with any name runs the whole ctest suite of the C++ project (CppTestRuntime ignores packages). */
+    /** A package scope over the sample: CppTestRuntime refuses it (ctest names tests, not packages), so no test runs by it. */
     private static ObjectNode wholeProjectScope() {
         ObjectNode args = JSON.createObjectNode();
         args.putObject("scope").put("kind", "package").put("packageName", "sample");
         return args;
+    }
+
+    /** The sample's three cases, one run_tests call per case (scope kind class), their rows put together as one answer's rows. */
+    private Map<String, Object> threeCasesThroughTheDoor(String projectKey) throws Exception {
+        List<Object> rows = new ArrayList<>();
+        for (String caseName : List.of("square_area", "circle_area", "standalone_value")) {
+            ObjectNode args = JSON.createObjectNode();
+            args.putObject("scope").put("kind", "class").put("typeName", caseName);
+            if (projectKey != null) {
+                args.put("projectKey", projectKey);
+            }
+            var answer = engine.api().tools().callTool("run_tests", args);
+            assertTrue(answer.isSuccess(), "run_tests must run the case " + caseName + "; got: " + answer.getError());
+            rows.addAll((List<?>) ((Map<?, ?>) answer.getData()).get("rows"));
+        }
+        return Map.of("rows", rows);
     }
 
     private static Map<?, ?> rowAt(List<?> rows, int index) {
@@ -256,14 +272,28 @@ class CppRunTestsOverSampleTest {
     }
 
     @Test
-    void runTestsAppliesToTheConfiguredSampleAndReportsTheThreeCasesPassed() throws Exception {
+    void aPackageScopeOverTheSampleAnswersTheRefusalAndRunsNoCase() throws Exception {
         Path root = configuredCopy();
         Open open = openOn(root);
         try {
             engine.whiteboard().bindProvider(open.provider());
             var answer = engine.api().tools().callTool("run_tests", wholeProjectScope());
-            assertTrue(answer.isSuccess(), "run_tests must apply to the sample, never NOT_APPLICABLE; got: " + answer.getError());
-            assertTheThreeCasesPassed((Map<?, ?>) answer.getData());
+            assertTrue(!answer.isSuccess(), "a package scope must be refused, not run; got: " + answer.getData());
+            assertEquals("PRECONDITION_NOT_MET", answer.getError().getCode(), "code: " + answer.getError());
+            assertEquals("ctest names tests, not packages: name the cases with scope kind class or method.",
+                answer.getError().getMessage(), "the refusal sentence");
+        } finally {
+            close(open);
+        }
+    }
+
+    @Test
+    void runTestsAppliesToTheConfiguredSampleAndReportsTheThreeCasesPassed() throws Exception {
+        Path root = configuredCopy();
+        Open open = openOn(root);
+        try {
+            engine.whiteboard().bindProvider(open.provider());
+            assertTheThreeCasesPassed(threeCasesThroughTheDoor(null));
         } finally {
             close(open);
         }
@@ -279,9 +309,7 @@ class CppRunTestsOverSampleTest {
             assertTrue(text.contains(PI_LITERAL), "the sample's tests hold the pi literal to plant over");
             Files.writeString(sampleTests, text.replace(PI_LITERAL, PI_PLANTED));
             engine.whiteboard().bindProvider(open.provider());
-            var answer = engine.api().tools().callTool("run_tests", wholeProjectScope());
-            assertTrue(answer.isSuccess(), "run_tests must apply to the planted sample; got: " + answer.getError());
-            Map<?, ?> data = (Map<?, ?>) answer.getData();
+            Map<?, ?> data = threeCasesThroughTheDoor(null);
             List<?> rows = (List<?>) data.get("rows");
             assertEquals(3, rows.size(), "three ctest cases: " + data);
             List<String> failed = new ArrayList<>();
@@ -303,11 +331,7 @@ class CppRunTestsOverSampleTest {
         Open open = openOn(root);
         try {
             engine.whiteboard().bindProvider(open.provider());
-            ObjectNode args = wholeProjectScope();
-            args.put("projectKey", open.project().key());
-            var answer = engine.api().tools().callTool("run_tests", args);
-            assertTrue(answer.isSuccess(), "run_tests with the C++ projectKey must apply beside the stand-in; got: " + answer.getError());
-            assertTheThreeCasesPassed((Map<?, ?>) answer.getData());
+            assertTheThreeCasesPassed(threeCasesThroughTheDoor(open.project().key()));
         } finally {
             close(open);
         }

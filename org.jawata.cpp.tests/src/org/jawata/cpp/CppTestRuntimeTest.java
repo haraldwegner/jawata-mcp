@@ -156,6 +156,17 @@ class CppTestRuntimeTest {
     }
 
     @Test
+    void aPackageScopeIsRefusedInOneSentenceAndRunsNoCase() throws Exception {
+        withCopy(true, (copy, workspace) -> {
+            CppTestRuntime runtime = new CppTestRuntime(workspace, PATH);
+            TestSelection scoped = new TestSelection(nameOf(workspace), "auto", List.of("sample"), List.of(), List.of(), 120);
+            TestReport report = runtime.run(scoped, MONITOR);
+            assertEquals(Optional.of("ctest names tests, not packages: name the cases with scope kind class or method."), report.refusal());
+            assertTrue(report.rows().isEmpty(), "rows: " + report.rows());
+        });
+    }
+
+    @Test
     void aCompileErrorInASourceFileIsAReasonFromTheBuild() throws Exception {
         withCopy(true, (copy, workspace) -> {
             Path square = copy.root().resolve("src/square.cpp");

@@ -88,6 +88,9 @@ final class CppTestRuntime implements TestRuntime {
     @Override
     public TestReport run(TestSelection selection, IProgressMonitor monitor) {
         String name = selection.projectName();
+        if (!selection.packages().isEmpty()) {
+            return TestReport.refused("ctest names tests, not packages: name the cases with scope kind class or method.");
+        }
         Optional<String> notReady = notReady(name);
         if (notReady.isPresent()) {
             return TestReport.refused(notReady.get());
