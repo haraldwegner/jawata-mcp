@@ -2123,7 +2123,7 @@ public final class AcpServer {
         // a turn runs while the chat's turn lock is held, the fact inATurnTakenByItself reads; get, not computeIfAbsent: the snapshot adds no state
         java.util.concurrent.locks.ReentrantLock turn = turnLocks.get(chat.id());
         return new org.jawata.mcp.learn.ProjectSnapshot.RunBlock(run == null ? null : chat.id(), run != null && run.paused(),
-            chat.mode() == org.jawata.mcp.execution.Mode.TEAM ? "team" : "single", turn != null && turn.isLocked());
+            chat.mode() == org.jawata.mcp.execution.Mode.TEAM ? "team" : "single", turn != null && turn.isLocked(), true);
     }
 
     private PrincipalSession chatOfTheConnection() {
@@ -2198,7 +2198,11 @@ public final class AcpServer {
         }
         if ("give_order".equals(name) && answer.path("ok").asBoolean()) {
             // 28i R1.1 E6: an idle chat is handed the order at once; a chat in a turn gets it at that turn's end, and with no chat open it waits
+            // 28i R1.2-4: a command that names no session is for the chat of the connection, as the page's click names none
             PrincipalSession session = sessionOf(params);
+            if (session == null) {
+                session = chatOfTheConnection();
+            }
             if (session != null) {
                 handOnAnOrderByItself(session);
             }

@@ -414,6 +414,9 @@ public class PlanRecordFile {
                 ArrayNode unplaced = stored.putArray("unplaced");
                 sprint.unplaced().forEach(unplaced::add);
             }
+            if (sprint.otherHeadings() != 0) {
+                stored.put("otherHeadings", sprint.otherHeadings());
+            }
             ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
             for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
                 importedSignOffs.addObject().put("documentStep", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
@@ -749,6 +752,7 @@ public class PlanRecordFile {
             sprint.restoreAudits(auditsOf(stored.path("audits")));
             sprint.holdUnread(stored.path("unread").isArray() ? textsOf(stored.path("unread")) : List.of());
             sprint.holdUnplaced(stored.path("unplaced").isArray() ? textsOf(stored.path("unplaced")) : List.of());
+            sprint.holdOtherHeadings(stored.path("otherHeadings").asInt(0));
             sprint.holdImportedSignOffs(importedSignOffsOf(stored.path("importedSignOffs")));
             sprint.restoreOverrides(overridesOf(stored.path("overrides")));
             sprint.restoreShowstoppers(showstoppersOf(stored.path("showstoppers")));

@@ -76,12 +76,18 @@ public final class ProjectSnapshot {
      * @param paused whether the run is paused
      * @param mode   the mode of the chat as the page shows it, such as {@code "team"} or {@code "single"}
      * @param turnRuns whether a turn of the chat runs now; an order that waits is not handed on while it does
+     * @param open     whether a chat session is open, with or without a run
      */
-    public record RunBlock(String chat, boolean paused, String mode, boolean turnRuns) {
+    public record RunBlock(String chat, boolean paused, String mode, boolean turnRuns, boolean open) {
 
         /** A run block that tells of no turn running. */
         public RunBlock(String chat, boolean paused, String mode) {
             this(chat, paused, mode, false);
+        }
+
+        /** A run block whose chat is open when it names one. */
+        public RunBlock(String chat, boolean paused, String mode, boolean turnRuns) {
+            this(chat, paused, mode, turnRuns, chat != null);
         }
     }
 
@@ -132,6 +138,7 @@ public final class ProjectSnapshot {
                 sprint.unread().forEach(unread::add);
                 ArrayNode unplaced = shown.putArray("unplaced");
                 sprint.unplaced().forEach(unplaced::add);
+                shown.put("otherHeadings", sprint.otherHeadings());
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
                     ArrayNode audits = shown.putArray("audits");
                     sprint.audits().forEach(audit -> auditRow(audits.addObject(), audit));
@@ -265,7 +272,7 @@ public final class ProjectSnapshot {
         if (orders.get(at).state() != Order.State.WAITING) {
             return "";
         }
-        if (run.chat() == null) {
+        if (!run.open()) {
             return NO_CHAT_IS_OPEN;
         }
         if (run.turnRuns()) {
@@ -373,9 +380,13 @@ public final class ProjectSnapshot {
         ProjectRecord.Documents documents = sprint.documents();
         row.putObject("documents").put("raw", documents.raw()).put("brainstorm", documents.brainstorm()).put("spec", documents.spec())
             .put("plan", documents.plan()).put("design", documents.design());
-        SprintProgress.Row whole = sprint.progress(held).whole();
+        SprintProgress progress = sprint.progress(held);
+        SprintProgress.Row whole = progress.whole();
         row.put("stageCount", sprint.stages().size());
         row.putObject("progress").put("entered", whole.total()).put("passed", whole.passed());
+        row.put("otherHeadings", sprint.otherHeadings());
+        rowsOf(row.putArray("rows"), progress);
+        counted(row.putObject("whole"), whole);
         ArrayNode unread = row.putArray("unread");
         sprint.unread().forEach(unread::add);
         ArrayNode unplaced = row.putArray("unplaced");
@@ -391,7 +402,12 @@ public final class ProjectSnapshot {
      * are JSON null until the record says when and by whom a row last moved.
      */
     private static void progressOf(ObjectNode into, SprintProgress progress) {
-        ArrayNode rows = into.putArray("progress");
+        rowsOf(into.putArray("progress"), progress);
+        counted(into.putObject("whole"), progress.whole());
+    }
+
+    /** The rows of a sprint's progress written into {@code rows}, one object each: its kind, its name, its counts and the stages it counts. */
+    private static void rowsOf(ArrayNode rows, SprintProgress progress) {
         for (SprintProgress.Row row : progress.rows()) {
             ObjectNode shown = rows.addObject();
             shown.put("row", row.kind()).put("name", row.name());
@@ -399,7 +415,6 @@ public final class ProjectSnapshot {
             ArrayNode stages = shown.putArray("stages");
             row.stages().forEach(stages::add);
         }
-        counted(into.putObject("whole"), progress.whole());
     }
 
     /** The counts of one row, with its percent, its words and the keys of who changed it last, which are null for now. */

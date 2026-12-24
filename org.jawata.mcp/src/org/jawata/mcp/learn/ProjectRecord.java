@@ -823,6 +823,8 @@ public final class ProjectRecord {
         private final List<String> deliverables = new ArrayList<>();
         /** The phases the sprint is cut into, in their order; empty for a sprint that is not cut into phases. */
         private final List<Phase> phases = new ArrayList<>();
+        /** The count of the headings of the imported plan that fit nowhere; 0 for a sprint not imported from a plan that had any. */
+        private int otherHeadings;
 
         Sprint(String name) {
             this.name = name;
@@ -1762,6 +1764,15 @@ public final class ProjectRecord {
          * The headings of the sprint's old plan that fit nowhere, listed by name for him to settle, in the order held; a container heading carries
          * its note. Held beside {@link #unread()}.
          */
+        /** The count of the headings of the imported plan that fit no stage, phase or deliverable; 0 for a sprint that holds none. */
+        public int otherHeadings() {
+            return otherHeadings;
+        }
+
+        void holdOtherHeadings(int count) {
+            otherHeadings = count;
+        }
+
         public List<String> unplaced() {
             synchronized (ProjectRecord.this) {
                 return List.copyOf(unplaced);
@@ -2442,6 +2453,40 @@ public final class ProjectRecord {
         sprint.holdUnplaced(unplaced == null ? List.of() : unplaced);
         changed();
         return new Answer(true, "");
+    }
+
+    /**
+     * Enters a sprint found as {@link #found(String, Documents, List, List, List, List, List, List, List)} does, and holds the count of the headings
+     * of the plan that fit nowhere ({@code otherHeadings}) and places each stage of {@code stageDeliverables} into its deliverable. A map that names
+     * a stage the sprint would not hold, or a deliverable it would not hold, is refused with nothing entered. A null map reads as empty.
+     */
+    public synchronized Answer found(String name, Documents documents, List<FoundStage> stages, List<FoundAudit> audits,
+        List<FoundSignOff> signOffs, List<String> unread, List<FoundPhase> phases, List<String> deliverables, List<String> unplaced,
+        int otherHeadings, java.util.Map<String, String> stageDeliverables) {
+        java.util.Map<String, String> placements = stageDeliverables == null ? java.util.Map.of() : stageDeliverables;
+        List<String> heldDeliverables = deliverables == null ? List.of() : deliverables;
+        List<FoundStage> foundStages = stages == null ? List.of() : stages;
+        for (java.util.Map.Entry<String, String> place : placements.entrySet()) {
+            if (foundStages.stream().noneMatch(stage -> stage.id().equals(place.getKey()))) {
+                return new Answer(false, "stage " + place.getKey() + " is not among the stages of the sprint");
+            }
+            if (!place.getValue().isEmpty() && !heldDeliverables.contains(place.getValue())) {
+                return new Answer(false, "sprint " + name + " has no deliverable " + place.getValue());
+            }
+        }
+        Answer entered = found(name, documents, stages, audits, signOffs, unread, phases, deliverables, unplaced);
+        if (!entered.applied()) {
+            return entered;
+        }
+        Sprint sprint = sprints.get(name);
+        sprint.holdOtherHeadings(otherHeadings);
+        for (java.util.Map.Entry<String, String> place : placements.entrySet()) {
+            Answer placed = sprint.placeStage(place.getKey(), null, place.getValue(), null);
+            if (!placed.applied()) {
+                return placed;
+            }
+        }
+        return entered;
     }
 
     private static String lower(Sprint.Standing standing) {

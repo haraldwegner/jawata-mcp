@@ -24,6 +24,201 @@ public final class OldPlanReader {
     public record Read(List<Phase> phases, List<String> unplaced) {
     }
 
+    /** A stage read from a plan: its id, its title, its kind (stage, checkpoint or release), and the deliverable it serves (\"\" when none). */
+    public record PlanStage(String id, String title, String kind, String deliverable) {
+    }
+
+    /** What the plan reader found: the stages in document order, the deliverables, and the count of headings it did not list. */
+    public record PlanRead(List<PlanStage> stages, List<String> deliverables, int otherHeadings) {
+    }
+
+    /** Reads a plan's stages, checkpoints, releases and deliverables; every other heading is counted in otherHeadings. */
+    public static PlanRead readPlan(String planText) {
+        String[] lines = planText.split("\n", -1);
+        boolean[] code = codeLines(lines);
+        List<PlanStage> stages = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        int other = 0;
+        for (Heading heading : headingsOf(lines, code, true)) {
+            PlanStage stage = heading.level() == 2 || heading.level() == 3 ? stageOf(heading.text()) : null;
+            if (stage == null || ids.contains(stage.id())) {
+                other++;
+            } else {
+                ids.add(stage.id());
+                stages.add(stage);
+            }
+        }
+        List<Table> tables = tablesOf(lines, code);
+        Table spec = null;
+        for (Heading heading : headingsOf(lines, code, true)) {
+            if (spec == null && SPEC_DELIVERABLES.matcher(heading.text()).matches()) {
+                final int at = heading.line();
+                spec = tables.stream().filter(t -> t.line() > at).findFirst().orElse(null);
+            }
+        }
+        List<String> deliverables = new ArrayList<>();
+        java.util.Map<String, String> served = new java.util.HashMap<>();
+        if (spec != null) {
+            for (List<String> row : spec.rows()) {
+                String name = row.get(0);
+                if (DELIVERABLE_ROW.matcher(name).matches()) {
+                    deliverables.add(name);
+                    String cell = row.size() > 1 ? row.get(1) : "";
+                    for (String id : namedBy(cell, ids)) {
+                        served.putIfAbsent(id, name);
+                    }
+                }
+            }
+        } else {
+            for (Table table : tables) {
+                int serves = table.header().indexOf("Serves");
+                if (serves < 0) {
+                    continue;
+                }
+                for (List<String> row : table.rows()) {
+                    if (row.size() <= serves) {
+                        continue;
+                    }
+                    Matcher d = DELIVERABLE_IN_CELL.matcher(row.get(serves));
+                    String first = null;
+                    while (d.find()) {
+                        String name = "D" + d.group(1);
+                        if (first == null) {
+                            first = name;
+                        }
+                        if (!deliverables.contains(name)) {
+                            deliverables.add(name);
+                        }
+                    }
+                    if (first != null && ids.contains(row.get(0))) {
+                        served.putIfAbsent(row.get(0), first);
+                    }
+                }
+            }
+        }
+        List<PlanStage> placed = new ArrayList<>();
+        for (PlanStage stage : stages) {
+            placed.add(new PlanStage(stage.id(), stage.title(), stage.kind(), served.getOrDefault(stage.id(), "")));
+        }
+        return new PlanRead(placed, deliverables, other);
+    }
+
+    private static final Pattern SPEC_DELIVERABLES = Pattern.compile("^(?:\\d+\\. +)?Spec deliverables.*");
+    private static final Pattern DELIVERABLE_ROW = Pattern.compile("^D\\d.*");
+    private static final Pattern SEPARATOR_ROW = Pattern.compile("[ :|-]*-[ :|-]*");
+    private static final Pattern NUMBER_OF_STAGE = Pattern.compile("(\\d+)([a-z]*)");
+    private static final Pattern NUMBER_RANGE = Pattern.compile("(?<![\\w-])(\\d+) *[\u2013-] *(\\d+)(?!\\w)");
+    private static final Pattern LETTER_RANGE = Pattern.compile("(?<![\\w-])(\\d+)([a-z]) +to +(\\d+)([a-z])(?!\\w)");
+    private static final Pattern TOKEN = Pattern.compile("(?<![\\w-])(-?\\d+[a-z]*)(?!\\w)");
+    private static final Pattern DELIVERABLE_IN_CELL = Pattern.compile("D(\\d+)");
+
+    /** A markdown table: the line it starts at, its header cells, and its data rows. */
+    private record Table(int line, List<String> header, List<List<String>> rows) {
+    }
+
+    private static List<Table> tablesOf(String[] lines, boolean[] code) {
+        List<Table> tables = new ArrayList<>();
+        int start = -1;
+        List<String> block = new ArrayList<>();
+        for (int i = 0; i <= lines.length; i++) {
+            boolean row = i < lines.length && !code[i] && lines[i].strip().startsWith("|");
+            if (row) {
+                if (start < 0) {
+                    start = i;
+                }
+                block.add(lines[i]);
+            } else if (start >= 0) {
+                tables.add(tableOf(start, block));
+                start = -1;
+                block = new ArrayList<>();
+            }
+        }
+        return tables;
+    }
+
+    private static Table tableOf(int line, List<String> block) {
+        List<String> header = cellsOf(block.get(0));
+        List<List<String>> rows = new ArrayList<>();
+        for (int k = 1; k < block.size(); k++) {
+            if (!SEPARATOR_ROW.matcher(block.get(k).strip()).matches()) {
+                rows.add(cellsOf(block.get(k)));
+            }
+        }
+        return new Table(line, header, rows);
+    }
+
+    private static List<String> cellsOf(String line) {
+        String s = line.strip();
+        if (s.startsWith("|")) {
+            s = s.substring(1);
+        }
+        if (s.endsWith("|")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        List<String> cells = new ArrayList<>();
+        for (String cell : s.split("\\|", -1)) {
+            cells.add(cell.strip());
+        }
+        return cells;
+    }
+
+    /** The stage ids a spec table's stage cell names: single ids, ranges such as 1–7, and letter ranges such as 25a to 25c. */
+    private static List<String> namedBy(String cell, List<String> ids) {
+        String text = cell.replaceAll("\\([^)]*\\)", " ");
+        List<String> named = new ArrayList<>();
+        Matcher range = NUMBER_RANGE.matcher(text);
+        while (range.find()) {
+            int from = Integer.parseInt(range.group(1));
+            int to = Integer.parseInt(range.group(2));
+            for (String id : ids) {
+                Matcher n = NUMBER_OF_STAGE.matcher(id);
+                if (n.matches() && Integer.parseInt(n.group(1)) >= from && Integer.parseInt(n.group(1)) <= to
+                        && !named.contains(id)) {
+                    named.add(id);
+                }
+            }
+        }
+        Matcher letters = LETTER_RANGE.matcher(text);
+        while (letters.find()) {
+            if (!letters.group(1).equals(letters.group(3))) {
+                continue;
+            }
+            for (String id : ids) {
+                Matcher n = NUMBER_OF_STAGE.matcher(id);
+                if (n.matches() && n.group(1).equals(letters.group(1)) && n.group(2).length() == 1
+                        && n.group(2).compareTo(letters.group(2)) >= 0 && n.group(2).compareTo(letters.group(4)) <= 0
+                        && !named.contains(id)) {
+                    named.add(id);
+                }
+            }
+        }
+        Matcher token = TOKEN.matcher(text);
+        while (token.find()) {
+            if (ids.contains(token.group(1)) && !named.contains(token.group(1))) {
+                named.add(token.group(1));
+            }
+        }
+        return named;
+    }
+
+    private static final Pattern STAGE_FORM_A = Pattern.compile("^(?:\\d+[a-z]?\\. +)?Stage +([\\-\u2212]?\\d+[a-z]*) +[\u2014\u2013\\-] +(.+)$");
+    private static final Pattern STAGE_FORM_B = Pattern.compile("^(?:\\d+[a-z]?\\. +)?([A-Z]+(?:-[A-Z]+[0-9]*)?[0-9]*[a-z]*) +[\u2014\u2013\\-] +(.+)$");
+
+    /** The stage a heading names in one of the two forms, or null when it names none. */
+    private static PlanStage stageOf(String text) {
+        Matcher formA = STAGE_FORM_A.matcher(text);
+        if (formA.matches()) {
+            return new PlanStage(formA.group(1).replace('\u2212', '-'), formA.group(2).trim(), "stage", "");
+        }
+        Matcher formB = STAGE_FORM_B.matcher(text);
+        if (formB.matches()) {
+            String id = formB.group(1);
+            String kind = id.matches("C\\d+") ? "checkpoint" : id.startsWith("REL") ? "release" : "stage";
+            return new PlanStage(id, formB.group(2).trim(), kind, "");
+        }
+        return null;
+    }
+
     /** The note after a container heading in the list of what was not placed. */
     public static final String CONTAINER_NOTE = " — container, children placed";
 

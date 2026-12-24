@@ -48,10 +48,11 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
             String about = subject == null ? "" : subject;
             return switch (this) {
                 case RELEASE -> about.isEmpty() ? "release" : "release " + about;
-                case IMPORT -> "Import the existing sprints of this project: list every sprint folder in the plans folder"
-                    + (about.isEmpty() ? "" : " " + about) + " that holds a working document, and call the project tool (action sprint_found) once for"
-                    + " each sprint. Pass a sprint's stages, audits and sign-offs when its plan lists them, else its documents only."
-                    + " Name every document you could not read.";
+                case IMPORT -> "Import the existing sprints of this project: list every sprint not marked finished in the plans folder"
+                    + (about.isEmpty() ? "" : " " + about) + " that holds a working document (a sprint whose plan or spec has a status line that"
+                    + " says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once"
+                    + " for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and"
+                    + " sign-offs when its plan lists them, else its documents only. Name every document you could not read.";
                 case STARTUP_DOCUMENT -> "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the"
                     + " document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one"
                     + " call for each sprint it names.";

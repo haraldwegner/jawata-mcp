@@ -156,8 +156,8 @@ class WorkOrderTest {
         assertAll(
             () -> assertEquals("release v4.6.42", Kind.RELEASE.words("v4.6.42")),
             () -> assertEquals("release", Kind.RELEASE.words("")),
-            () -> assertTrue(Kind.IMPORT.words("/plans").startsWith("Import the existing sprints of this project: list every sprint folder in the plans"
-                + " folder /plans that holds a working document, and call the project tool (action sprint_found) once for each sprint."), Kind.IMPORT.words("/plans")),
+            () -> assertTrue(Kind.IMPORT.words("/plans").startsWith("Import the existing sprints of this project: list every sprint not marked finished in the plans"
+                + " folder /plans that holds a working document"), Kind.IMPORT.words("/plans")),
             () -> assertTrue(Kind.IMPORT.words("").contains("in the plans folder that holds a working document"), Kind.IMPORT.words("")),
             () -> assertEquals(startUp, Kind.STARTUP_DOCUMENT.words("")),
             () -> assertTrue(Kind.PHASES.words("28h").contains("(action phase_add, sprint = 28h), and put each stage into its phase with the project tool"

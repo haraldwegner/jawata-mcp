@@ -93,8 +93,8 @@ class ProjectToolSprintFoundPhasesTest {
         Map<String, Object> data = dataOf(call(record, call));
 
         assertAll(
-            () -> assertEquals(List.of(phaseRow("2e", plan, List.of())), data.get("phases"), "name and plan only: no stage is entered from the old plan"),
-            () -> assertEquals(List.of("Traceability"), data.get("unplaced")),
+            () -> assertEquals(List.of(phaseRow("2e", plan, List.of())), data.get("phases"), "name and plan only: the phase holds no stage"),
+            () -> assertEquals(List.of(), data.get("unplaced"), "R1.2-1: the headings that are no stage are a count (otherHeadings), no longer a list"),
             () -> assertEquals(List.of("A. One", "B. Two"), data.get("deliverables")));
     }
 

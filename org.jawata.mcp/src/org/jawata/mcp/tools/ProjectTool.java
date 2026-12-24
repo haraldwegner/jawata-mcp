@@ -653,12 +653,15 @@ public class ProjectTool implements Tool {
         for (JsonNode node : arguments.path("unplaced")) {
             unplaced.add(node.asText());
         }
-        if (!arguments.has("phases") && !text(docs, "plan").isEmpty()) {
-            String planText = readableText(text(docs, "plan"));
-            if (planText != null) {
+        Map<String, String> stageDeliverables = new LinkedHashMap<>();
+        int otherHeadings = 0;
+        boolean deliverablesFromPlan = false;
+        String planText = text(docs, "plan").isEmpty() ? null : readableText(text(docs, "plan"));
+        if (planText != null) {
+            if (!arguments.has("phases")) {
                 org.jawata.mcp.learn.OldPlanReader.Read read = org.jawata.mcp.learn.OldPlanReader.read(planText, text(docs, "plan"));
                 java.util.Set<String> taken = new java.util.HashSet<>();
-                List<String> notPlaced = new ArrayList<>(read.unplaced());
+                List<String> notPlaced = new ArrayList<>();
                 for (org.jawata.mcp.learn.OldPlanReader.Phase phase : read.phases()) {
                     if (taken.add(phase.name())) {
                         phases.add(new ProjectRecord.FoundPhase(phase.name(), phase.plan()));
@@ -670,14 +673,34 @@ public class ProjectTool implements Tool {
                     unplaced = notPlaced;
                 }
             }
+            org.jawata.mcp.learn.OldPlanReader.PlanRead reading = org.jawata.mcp.learn.OldPlanReader.readPlan(planText);
+            otherHeadings = reading.otherHeadings();
+            if (!arguments.has("stages")) {
+                String previous = "";
+                for (org.jawata.mcp.learn.OldPlanReader.PlanStage planStage : reading.stages()) {
+                    stages.add(new ProjectRecord.FoundStage(planStage.id(), previous, planStage.title(), "from the plan",
+                        "checkpoint".equals(planStage.kind()) ? planStage.id() : "", "release".equals(planStage.kind()), "", List.of(), ""));
+                    if (!planStage.deliverable().isEmpty()) {
+                        stageDeliverables.put(planStage.id(), planStage.deliverable());
+                    }
+                    previous = planStage.id();
+                }
+            }
+            if (!arguments.has("deliverables") && !reading.deliverables().isEmpty()) {
+                deliverables = new ArrayList<>(reading.deliverables());
+                deliverablesFromPlan = true;
+            }
         }
-        if (!arguments.has("deliverables") && !text(docs, "spec").isEmpty()) {
+        if (!deliverablesFromPlan && !arguments.has("deliverables") && !text(docs, "spec").isEmpty()) {
             String specText = readableText(text(docs, "spec"));
             if (specText != null) {
                 deliverables = new ArrayList<>(org.jawata.mcp.learn.OldPlanReader.deliverablesOf(specText));
             }
         }
-        ProjectRecord.Answer answer = record.found(name, documents, stages, audits, signOffs, unread, phases, deliverables, unplaced);
+        List<String> heldDeliverables = deliverables;
+        stageDeliverables.values().removeIf(deliverable -> !heldDeliverables.contains(deliverable));
+        ProjectRecord.Answer answer = record.found(name, documents, stages, audits, signOffs, unread, phases, deliverables, unplaced,
+            otherHeadings, stageDeliverables);
         if (!answer.applied()) {
             return ToolResponse.preconditionNotMet(answer.reason(), "FOUND_REFUSED");
         }
@@ -700,6 +723,7 @@ public class ProjectTool implements Tool {
         data.put("phases", phaseRows);
         data.put("deliverables", held.deliverables());
         data.put("unplaced", held.unplaced());
+        data.put("otherHeadings", held.otherHeadings());
         return ToolResponse.success(data);
     }
 
