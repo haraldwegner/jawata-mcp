@@ -241,6 +241,6 @@ class GitToolBumpTest {
         ToolResponse answer = git.execute(JSON.createObjectNode().put("action", "nope").put("folder", repo.toString()));
 
         assertFalse(answer.isSuccess());
-        assertTrue(answer.getError().getMessage().contains("action must be one of commit, discard, bump, fetch, merge, ci_runs, ci_log, latest_release, issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close"), answer.getError().getMessage());
+        assertTrue(answer.getError().getMessage().contains("action must be one of commit, discard, bump, fetch, merge, merge_abort, ci_runs, ci_log, latest_release, issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close"), answer.getError().getMessage());
     }
 }

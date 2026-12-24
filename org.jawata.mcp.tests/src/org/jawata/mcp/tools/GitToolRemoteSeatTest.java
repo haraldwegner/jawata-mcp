@@ -37,14 +37,14 @@ class GitToolRemoteSeatTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    private static final List<String> ALL = List.of("commit", "release", "discard", "bump", "push", "fetch", "merge", "ci_runs", "ci_log", "ci_rerun",
+    private static final List<String> ALL = List.of("commit", "release", "discard", "bump", "push", "fetch", "merge", "merge_abort", "ci_runs", "ci_log", "ci_rerun",
         "latest_release", "issue_create", "issue_comment", "issue_close", "pr_create", "pr_comment", "pr_close", "delete_ref", "gate");
 
     /** The publish tool's five actions, in the order its schema names them: the four it took from the git tool, and the release gate (I5b). */
     private static final List<String> PUBLISH_ACTIONS = List.of("push", "release", "delete_ref", "ci_rerun", "gate");
 
-    /** The git tool's own fourteen actions, in the order its schema names them. */
-    private static final List<String> GIT_ACTIONS = List.of("commit", "discard", "bump", "fetch", "merge", "ci_runs", "ci_log",
+    /** The git tool's own fifteen actions, in the order its schema names them. */
+    private static final List<String> GIT_ACTIONS = List.of("commit", "discard", "bump", "fetch", "merge", "merge_abort", "ci_runs", "ci_log",
         "latest_release", "issue_create", "issue_comment", "issue_close", "pr_create", "pr_comment", "pr_close");
 
     private static final List<String> NOT_DISCARD = ALL.stream().filter(name -> !name.equals("discard")).toList();

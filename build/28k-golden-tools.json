@@ -4377,6 +4377,7 @@
       "bump",
       "fetch",
       "merge",
+      "merge_abort",
       "ci_runs",
       "ci_log",
       "latest_release",
@@ -4408,6 +4409,10 @@
      "description": "The repository, or a folder inside it, as an absolute path.",
      "type": "string"
     },
+    "from": {
+     "description": "merge: the ref to merge; by default the upstream of the current branch.",
+     "type": "string"
+    },
     "head": {
      "description": "pr_create: the branch that holds the changes.",
      "type": "string"
@@ -4419,6 +4424,10 @@
     "number": {
      "description": "issue_comment, issue_close, pr_comment, pr_close: the number of the issue or pull request.",
      "type": "integer"
+    },
+    "onConflict": {
+     "description": "merge: only keep. With keep a conflicting merge stays in progress and answers each conflicted file with its hunks; allowed only in a worktree under /tmp.",
+     "type": "string"
     },
     "planId": {
      "description": "commit, discard: the plan id of the hire whose step is committed, or whose files are put back.",
@@ -4439,6 +4448,10 @@
     "sha": {
      "description": "ci_runs: the commit whose runs are listed (default HEAD).",
      "type": "string"
+    },
+    "take": {
+     "description": "merge: a map from file to ours or theirs, resolving that file whole to one side of a kept conflict.",
+     "type": "object"
     },
     "title": {
      "description": "issue_create, pr_create: the title.",
