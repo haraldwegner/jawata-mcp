@@ -4269,14 +4269,20 @@ public final class ProjectRecord {
     public int rawAdditions(Sprint sprint) {
         String raw = sprint.documents().raw();
         DocumentStepEntry.Signed signed = sprint.documentStep(DocumentStep.SPEC).signed();
-        if (raw == null || raw.isBlank() || signed == null) {
+        if (raw == null || raw.isBlank()) {
+            return 0;
+        }
+        Optional<java.time.LocalDate> signDayFound = signed != null
+            ? Optional.of(signed.at().atZone(clock.getZone()).toLocalDate())
+            : specStatusSignOffDay(sprint);
+        if (signDayFound.isEmpty()) {
             return 0;
         }
         byte[] bytes = bytesOf(raw);
         if (bytes == null) {
             return 0;
         }
-        java.time.LocalDate signDay = signed.at().atZone(clock.getZone()).toLocalDate();
+        java.time.LocalDate signDay = signDayFound.get();
         int count = 0;
         boolean inAppendix = false;
         boolean fenced = false;
@@ -4301,5 +4307,31 @@ public final class ProjectRecord {
             }
         }
         return count;
+    }
+
+    /** The sign-off day the status line of the sprint's spec document names, when the record holds no signed time. */
+    private Optional<java.time.LocalDate> specStatusSignOffDay(Sprint sprint) {
+        String spec = sprint.documents().spec();
+        if (spec == null || spec.isBlank()) {
+            return Optional.empty();
+        }
+        byte[] bytes = bytesOf(spec);
+        if (bytes == null) {
+            return Optional.empty();
+        }
+        // the word "signed" not directly after "not ", and a date inside the 40 characters that follow it (the date takes 10 of them)
+        java.util.regex.Pattern status = java.util.regex.Pattern.compile("(?i)(?<!not )\\bsigned.{0,30}?(\\d{4}-\\d{2}-\\d{2})");
+        String[] lines = new String(bytes, java.nio.charset.StandardCharsets.UTF_8).split("\\R");
+        for (String line : java.util.Arrays.copyOf(lines, Math.min(lines.length, 5))) {
+            java.util.regex.Matcher found = status.matcher(line);
+            if (found.find()) {
+                try {
+                    return Optional.of(java.time.LocalDate.parse(found.group(1)));
+                } catch (java.time.DateTimeException notADate) {
+                    // not a date: not a sign-off day
+                }
+            }
+        }
+        return Optional.empty();
     }
 }
