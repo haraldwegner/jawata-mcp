@@ -3878,7 +3878,7 @@
      "type": "string"
     },
     "limit": {
-     "description": "primer (default 20), list (50), describe next (10).",
+     "description": "primer (default 20), list (50), describe next (10), recall typed=true (rows of the page, default 500).",
      "type": "integer"
     },
     "links": {
@@ -3987,6 +3987,10 @@
      "description": "record, REQUIRED for lesson and failure_mode: WHEN this applies. A situation is a GREP, a TASK, or a NUMBER. A grep \u2014 something you can look up in the code in front of you: \"when a test class declares @BeforeAll or @AfterAll\". A task \u2014 what you are doing right now: \"when amending an order that is already partially filled\". A number \u2014 a value you can read off an output: \"when a test run reports a class-level exception count above zero\". If it is none of the three it describes how the system works, which is true during every call and tells no one whether this entry is for them.",
      "type": "string"
     },
+    "skip": {
+     "description": "recall, lane=transcript alone with typed=true: how many of his messages come before the page (default 0); the answer's next is the skip of the page after.",
+     "type": "integer"
+    },
     "status": {
      "description": "record: default candidate. promote_rule: candidate (proposal) or accepted (default).",
      "type": "string"
@@ -4041,7 +4045,7 @@
      "type": "string"
     },
     "typed": {
-     "description": "recall, lane=transcript alone: every message he typed, oldest first, full length, each with its session, turn and time.",
+     "description": "recall, lane=transcript alone: one page of the messages he typed, oldest first, full length, each with its session, turn and time; the answer's next is the skip of the page after, null on the last page.",
      "type": "boolean"
     },
     "unit": {
