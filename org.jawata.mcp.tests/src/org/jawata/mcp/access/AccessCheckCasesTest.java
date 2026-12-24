@@ -169,4 +169,28 @@ class AccessCheckCasesTest {
         assertTrue(none.refuse("s", inA).isPresent(), "a session with no workspace was allowed a project file");
         assertEquals(Optional.empty(), check().refuse("s", inA), "CONTROL: the owner of projA was refused it");
     }
+
+    @Test
+    @DisplayName("28hb-327: a move of a class into another project's source root is refused and names that root, and the same move into the workspace's own source root is not refused")
+    void aMoveIntoAnotherProjectsSourceRootIsRefused() throws Exception {
+        AccessCheck check = check();
+        JsonNode intoSibling = JSON.readTree(bound("{\"kind\":\"class\",\"targetSourceRoot\":\"${sibling}/src/main/java\"}"));
+        JsonNode intoOwn = JSON.readTree(bound("{\"kind\":\"class\",\"targetSourceRoot\":\"${workspace}/src/main/java\"}"));
+
+        Optional<String> refusal = check.refuse("s", intoSibling);
+        assertTrue(refusal.isPresent(), "a move into projB's source root was allowed");
+        assertTrue(refusal.get().contains(inJson(sibling)), "the refusal does not name projB's source root: " + refusal.get());
+        assertFalse(check.refuse("s", intoOwn).isPresent(), "CONTROL: a move into the workspace's own source root was refused");
+    }
+
+    @Test
+    @DisplayName("28hb-327: a move whose target source root is relative to the workspace is judged where it lands: a root inside the workspace is not refused, a root in projB is refused")
+    void aRelativeTargetSourceRootIsJudgedWhereItLands() throws Exception {
+        AccessCheck check = check();
+        JsonNode ownRelative = JSON.readTree("{\"kind\":\"class\",\"targetSourceRoot\":\"src/test/java\"}");
+        JsonNode siblingRelative = JSON.readTree("{\"kind\":\"class\",\"targetSourceRoot\":\"../projB/src/main/java\"}");
+
+        assertFalse(check.refuse("s", ownRelative).isPresent(), "a relative source root inside the workspace was refused");
+        assertTrue(check.refuse("s", siblingRelative).isPresent(), "CONTROL: a relative source root into projB was allowed");
+    }
 }

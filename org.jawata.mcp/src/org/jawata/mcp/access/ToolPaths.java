@@ -27,7 +27,7 @@ final class ToolPaths {
 
     private static final Set<String> PATH_KEYS = Set.of("file_path", "filePath", "path", "notebook_path", "projectPath", "cwd",
         "workingDirectory", "directory", "dir", "file", "root", "folder", "boardFile", "logFile", "alarmFile", "hsErrFile", "corePath",
-        "execFile", "classFile", "launcherPath", "iniPath", "workspaceArea", "configArea");
+        "execFile", "classFile", "launcherPath", "iniPath", "workspaceArea", "configArea", "targetSourceRoot");
     private static final Set<String> PATH_LIST_KEYS = Set.of("paths", "files", "filePaths", "extraClasspath");
     /** A seat's file, or the folder of seat files a review sweep reads ({@code seats}): places the host's own seats folder may allow. */
     private static final Set<String> SEAT_FILE_KEYS = Set.of("seatFile", "observerSeatFile", "seats");
