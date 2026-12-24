@@ -1,0 +1,73 @@
+{
+  "_note": "Recorded from jawata-studio commit 13a2483, read with git show from the committed source, never the working copy: src-tauri/src/manager_service.rs fold_resolution (8943-9012), engine_versions_for and read_engine_version (8786-8800), engine_seat_choices and engine_replace_seat_choices (8575-8630), engine_brain_status and in_label_order (8684-8700); src-tauri/src/commands.rs resolution_status (99-111), engine_versions (642-648), brain_connect (661-675). The studio is not run. Each answer is what its code gives for the stated inputs, over the engine's canned answers in the sections healthCheck, brains, storedSeatChoices and applyRefused. Studio-only keys are listed in ScreenGroup2ComparisonTest.HOST_ONLY.",
+  "healthCheck": {
+    "version": "4.6.44",
+    "startedAt": "2026-12-24T08:00:00Z",
+    "workspace": {
+      "healthy": false,
+      "warning": "1 project cannot be read",
+      "projects": [
+        {"projectKey": "jawata-mcp", "projectPath": "/work/jawata-mcp", "sourceFileCount": 812, "isDefault": true, "unresolvedDependencyCount": 0, "healthy": true, "problem": null, "remedy": null},
+        {"projectKey": "jawata-studio", "projectPath": "/work/jawata-studio", "sourceFileCount": 240, "isDefault": false, "unresolvedDependencyCount": 3, "healthy": true, "problem": null, "remedy": null},
+        {"projectKey": "broken", "projectPath": "/work/broken", "sourceFileCount": 0, "isDefault": false, "unresolvedDependencyCount": 0, "healthy": false, "problem": "the project cannot be read", "remedy": "reopen the project"}
+      ]
+    }
+  },
+  "brains": {
+    "brains": [
+      {"id": "claude-code", "label": "Claude Code", "installed": true, "login": "loggedIn", "reason": null, "loginCommand": "claude login", "models": ["default", "opus"], "hirable": true, "takesModel": true, "writesHeldByInstruction": false},
+      {"id": "codex", "label": "Codex", "installed": true, "login": "notLoggedIn", "reason": "not logged in", "loginCommand": "codex login", "models": null, "hirable": true, "takesModel": false, "writesHeldByInstruction": false}
+    ]
+  },
+  "storedSeatChoices": [
+    {"seat": "architect", "brain": "claude-code", "model": "opus"},
+    {"seat": "developer", "brain": "claude-code", "model": ""}
+  ],
+  "applyChoices": [
+    {"seat": "architect", "brain": "claude-code", "model": "opus"},
+    {"seat": "tester", "brain": "codex", "model": ""}
+  ],
+  "applyRefused": [
+    {"seat": "tester", "reason": "codex is not logged in"}
+  ],
+  "calls": {
+    "resolutionStatus": {
+      "inputs": {},
+      "answer": {
+        "workspace": "jawata-mcp",
+        "url": "http://127.0.0.1:9",
+        "reachable": true,
+        "project_count": 3,
+        "healthy": false,
+        "warning": "1 project cannot be read",
+        "error": null,
+        "projects": [
+          {"project_key": "jawata-studio", "project_path": "/work/jawata-studio", "unresolved": 3, "healthy": true, "problem": null, "remedy": null},
+          {"project_key": "broken", "project_path": "/work/broken", "unresolved": 0, "healthy": false, "problem": "the project cannot be read", "remedy": "reopen the project"}
+        ]
+      }
+    },
+    "engineVersions": {
+      "inputs": {},
+      "answer": {"workspace": "jawata-mcp", "version": "4.6.44", "startedAt": "2026-12-24T08:00:00Z"}
+    },
+    "brainConnect": {
+      "inputs": {"brain": "codex"},
+      "answer": {"id": "codex", "loginCommand": "codex login"}
+    },
+    "seatConfigSave": {
+      "inputs": {},
+      "answer": [
+        {"seat": "architect", "brain": "claude-code", "model": "opus"},
+        {"seat": "developer", "brain": "claude-code"}
+      ]
+    },
+    "seatConfigApply": {
+      "inputs": {"choices": [
+        {"seat": "architect", "brain": "claude-code", "model": "opus"},
+        {"seat": "tester", "brain": "codex", "model": ""}
+      ]},
+      "answer": {"refused": [{"seat": "tester", "reason": "codex is not logged in"}]}
+    }
+  }
+}
