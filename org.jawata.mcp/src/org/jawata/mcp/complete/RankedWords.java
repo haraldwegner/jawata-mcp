@@ -13,9 +13,13 @@ import java.util.Locale;
 public final class RankedWords implements WordSource {
 
     private final List<String> ranked;
+    /** The ranked words in lowercase, parallel to {@code ranked}: computed once, so a call compares without lowering every word. */
+    private final List<String> lowered;
 
+    /** A word source over the given words, best first; the words keep that order and their original case in the answers. */
     public RankedWords(List<String> ranked) {
         this.ranked = List.copyOf(ranked);
+        this.lowered = this.ranked.stream().map(w -> w.toLowerCase(Locale.ROOT)).toList();
     }
 
     /** The ranked list of the bundled word list, read from the class path; offline, no other resource. */
@@ -38,6 +42,10 @@ public final class RankedWords implements WordSource {
         }
     }
 
+    /**
+     * The ranked words that start with the prefix and are not the prefix itself, in ranked order and in their original case, at most
+     * {@code limit}; a null prefix is the empty prefix, and a limit of zero or less answers nothing.
+     */
     @Override
     public List<String> candidates(String prefix, int limit) {
         if (limit <= 0) {
@@ -45,10 +53,10 @@ public final class RankedWords implements WordSource {
         }
         String p = prefix == null ? "" : prefix.toLowerCase(Locale.ROOT);
         List<String> out = new ArrayList<>();
-        for (String word : ranked) {
-            String w = word.toLowerCase(Locale.ROOT);
+        for (int i = 0; i < lowered.size(); i++) {
+            String w = lowered.get(i);
             if (w.startsWith(p) && !w.equals(p)) {
-                out.add(word);
+                out.add(ranked.get(i));
                 if (out.size() == limit) {
                     break;
                 }

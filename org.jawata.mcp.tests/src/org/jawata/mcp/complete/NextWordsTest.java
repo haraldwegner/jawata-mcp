@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -149,5 +150,78 @@ class NextWordsTest {
         NextWords words = new NextWords(List.of(source), namesOf(),
             new Dictionary(Set.of("accept")));
         assertEquals(List.of("accept"), words.complete("This is ac", null, 10));
+    }
+
+    private static final class RecordingSource implements WordSource {
+        final List<String> words;
+        final List<Integer> limits = new ArrayList<>();
+
+        RecordingSource(List<String> words) {
+            this.words = words;
+        }
+
+        @Override
+        public List<String> candidates(String prefix, int limit) {
+            limits.add(limit);
+            return words.subList(0, Math.min(limit, words.size()));
+        }
+    }
+
+    @Test
+    void theSourceIsAskedForAGrowingNumberWhileTheAnswerIsNotFull() {
+        List<String> all = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            all.add("junk" + i);
+        }
+        all.addAll(List.of("good1", "good2", "good3"));
+        RecordingSource source = new RecordingSource(all);
+        NextWords next = new NextWords(List.of(source), namesOf(), new Dictionary(Set.of("good1", "good2", "good3")));
+        assertEquals(List.of("good1", "good2"), next.complete("go", "", 2));
+        assertTrue(source.limits.size() > 1, "the source was asked again: " + source.limits);
+        assertTrue(source.limits.stream().allMatch(l -> l < Integer.MAX_VALUE), "no call asked for everything: " + source.limits);
+        assertTrue(source.limits.stream().anyMatch(l -> l > 8), "a call asked for more than 8: " + source.limits);
+    }
+
+    @Test
+    void aSourceWhoseFirstWordsPassIsAskedOnceWithEightWhenOneIsWanted() {
+        RecordingSource source = new RecordingSource(List.of("good1", "good2", "good3"));
+        NextWords next = new NextWords(List.of(source), namesOf(), new Dictionary(Set.of("good1", "good2", "good3")));
+        assertEquals(List.of("good1"), next.complete("go", "", 1));
+        assertEquals(List.of(8), source.limits);
+    }
+
+    @Test
+    void theAnswerIsTheWalkOfAllCandidatesAfterTheGuardForLimitsOneToSix() {
+        List<String> words = new ArrayList<>();
+        Set<String> known = new HashSet<>();
+        for (int i = 0; i < 25; i++) {
+            String word = "w" + i;
+            words.add(word);
+            if (i % 3 != 0) {
+                known.add(word);
+            }
+        }
+        NextWords next = new NextWords(List.of(new RecordingSource(words)), namesOf(), new Dictionary(known));
+        for (int limit = 1; limit <= 6; limit++) {
+            List<String> expected = new ArrayList<>();
+            for (String word : words) {
+                if (known.contains(word)) {
+                    expected.add(word);
+                    if (expected.size() >= limit) {
+                        break;
+                    }
+                }
+            }
+            assertEquals(expected, next.complete("go", "", limit), "limit " + limit);
+        }
+    }
+
+    @Test
+    void rankedWordsAnswerInTheirOriginalCaseInRankedOrder() {
+        RankedWords ranked = new RankedWords(List.of("Apple", "apricot", "Banana"));
+        assertEquals(List.of("Apple", "apricot"), ranked.candidates("a", 10));
+        assertEquals(List.of("Apple", "apricot"), ranked.candidates("A", 10));
+        assertEquals(List.of("Apple", "apricot"), ranked.candidates("ap", 10));
+        assertEquals(List.of("Banana"), ranked.candidates("b", 10));
     }
 }

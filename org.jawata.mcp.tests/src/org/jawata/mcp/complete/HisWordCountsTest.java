@@ -3,7 +3,9 @@ package org.jawata.mcp.complete;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class HisWordCountsTest {
@@ -101,5 +103,33 @@ class HisWordCountsTest {
         HisWordCounts counts = new HisWordCounts(his);
         assertEquals(List.of("don't"), counts.candidates("don", 10));
         assertEquals(List.of("quoted"), counts.candidates("quo", 10));
+    }
+
+    @Test
+    void theListIsTheReferenceSortByCountThenWordAndItsShorterLimitsArePrefixes() {
+        Map<String, Integer> counts = Map.of("apple", 3, "zebra", 2, "ammo", 1, "alpha", 1, "ant", 1,
+            "apricot", 1, "aunt", 1, "axe", 1, "mango", 1);
+        FakeHisMessages his = new FakeHisMessages(List.of(
+            "apple apple apple zebra zebra ammo alpha ant apricot aunt axe mango"));
+        HisWordCounts words = new HisWordCounts(his);
+        for (String prefix : List.of("", "a", "ap")) {
+            for (int limit : List.of(1, 2, 3, 100)) {
+                assertEquals(reference(counts, prefix, limit), words.candidates(prefix, limit),
+                    "prefix '" + prefix + "' limit " + limit);
+            }
+            List<String> full = words.candidates(prefix, 100);
+            assertEquals(full.subList(0, Math.min(3, full.size())), words.candidates(prefix, 3));
+        }
+    }
+
+    private static List<String> reference(Map<String, Integer> counts, String prefix, int limit) {
+        List<String> sorted = new ArrayList<>();
+        for (String word : counts.keySet()) {
+            if (word.startsWith(prefix) && !word.equals(prefix)) {
+                sorted.add(word);
+            }
+        }
+        sorted.sort(Comparator.comparing((String w) -> counts.get(w)).reversed().thenComparing(Comparator.naturalOrder()));
+        return new ArrayList<>(sorted.subList(0, Math.min(limit, sorted.size())));
     }
 }

@@ -17,9 +17,12 @@ public final class HisWordCounts implements WordSource {
 
     private final HisMessages messages;
     private Map<String, Integer> counts = new HashMap<>();
+    /** The words of {@code counts}, most typed first and equal counts alphabetically, sorted once per generation. */
+    private List<String> ranked = List.of();
     private long builtGeneration;
     private boolean built;
 
+    /** The word counts over the messages of the given source; nothing is read until the first candidates call. */
     public HisWordCounts(HisMessages messages) {
         this.messages = messages;
     }
@@ -34,11 +37,22 @@ public final class HisWordCounts implements WordSource {
                 }
             }
             counts = fresh;
+            ranked = fresh.entrySet().stream()
+                .sorted((a, b) -> {
+                    int byCount = Integer.compare(b.getValue(), a.getValue());
+                    return byCount != 0 ? byCount : a.getKey().compareTo(b.getKey());
+                })
+                .map(Map.Entry::getKey)
+                .toList();
             builtGeneration = messages.generation();
             built = true;
         }
     }
 
+    /**
+     * The words that start with the prefix and are not the prefix itself, most typed first, at most {@code limit}; a null prefix or a limit
+     * of zero or less answers nothing.
+     */
     @Override
     public List<String> candidates(String prefix, int limit) {
         if (prefix == null || limit <= 0) {
@@ -46,14 +60,9 @@ public final class HisWordCounts implements WordSource {
         }
         sync();
         String lowered = prefix.toLowerCase(Locale.ROOT);
-        return counts.entrySet().stream()
-            .filter(e -> e.getKey().startsWith(lowered) && !e.getKey().equals(lowered))
-            .sorted((a, b) -> {
-                int byCount = Integer.compare(b.getValue(), a.getValue());
-                return byCount != 0 ? byCount : a.getKey().compareTo(b.getKey());
-            })
+        return ranked.stream()
+            .filter(w -> w.startsWith(lowered) && !w.equals(lowered))
             .limit(limit)
-            .map(Map.Entry::getKey)
             .toList();
     }
 }

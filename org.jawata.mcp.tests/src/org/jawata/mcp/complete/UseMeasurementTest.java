@@ -1,14 +1,21 @@
 package org.jawata.mcp.complete;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -139,5 +146,184 @@ class UseMeasurementTest {
             assertTrue(figure.matcher(out.get(i)).matches(), out.get(i));
         }
         assertEquals(out, UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3));
+    }
+
+    private static final int TUNE_COUNT = 1100;
+    private static final int CHECK_COUNT = 600;
+
+    /** Writes 1100 tune messages and 600 check messages from the small vocabulary, so every pass has more than 1000 messages. */
+    private static void writeBigFiles(Path tune, Path check, Path names) throws Exception {
+        List<String> tuneLines = new ArrayList<>();
+        for (int i = 0; i < TUNE_COUNT; i++) {
+            tuneLines.add("compile it " + WORDS.get(i % WORDS.size()));
+        }
+        List<String> checkLines = new ArrayList<>();
+        for (int i = 0; i < CHECK_COUNT; i++) {
+            checkLines.add("the code " + WORDS.get(i % WORDS.size()) + " it");
+        }
+        Files.writeString(tune, String.join("\n", tuneLines) + "\n", StandardCharsets.UTF_8);
+        Files.writeString(check, String.join("\n", checkLines) + "\n", StandardCharsets.UTF_8);
+        Files.writeString(names, "alpha\nbeta\n", StandardCharsets.UTF_8);
+    }
+
+    /** The 21 pass names of a run, in the order of the run. */
+    private static List<String> passNames() {
+        List<String> names = new ArrayList<>();
+        for (int n = 1; n <= 4; n++) {
+            names.add("tune-word-n" + n);
+        }
+        for (int n = 1; n <= 4; n++) {
+            names.add("tune-nextword-n" + n);
+        }
+        for (int t = 0; t <= 9; t++) {
+            names.add(String.format(Locale.ROOT, "tune-phrase-t%.1f", t / 10.0));
+        }
+        names.add("check-word");
+        names.add("check-nextword");
+        names.add("check-phrase");
+        return names;
+    }
+
+    /** A print stream that counts its flushes. */
+    private static final class CountingStream extends PrintStream {
+        int flushes;
+
+        CountingStream(OutputStream out) {
+            super(out, false, StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public void flush() {
+            flushes++;
+            super.flush();
+        }
+    }
+
+    /** A suggester that counts its questions and answers as the fake suggester does. */
+    private static final class Counting implements Suggester {
+        private final Suggester inner;
+        int candidateQuestions;
+        int phraseQuestions;
+
+        Counting(Suggester inner) {
+            this.inner = inner;
+        }
+
+        @Override
+        public List<String> candidates(String before, String prefix, int limit) {
+            candidateQuestions++;
+            return inner.candidates(before, prefix, limit);
+        }
+
+        @Override
+        public Suggester.Phrase phrase(String before) {
+            phraseQuestions++;
+            return inner.phrase(before);
+        }
+    }
+
+    @Test
+    void theProgressStreamGetsALineAtFiveHundredAndAtTheEndOfEveryPass() throws Exception {
+        Path tune = dir.resolve("big-tune.jsonl");
+        Path check = dir.resolve("big-check.jsonl");
+        Path names = dir.resolve("big-names.txt");
+        writeBigFiles(tune, check, names);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        CountingStream progress = new CountingStream(bytes);
+
+        UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3, progress, 0, () -> 0L);
+
+        List<String> lines = bytes.toString(StandardCharsets.UTF_8).lines().toList();
+        assertEquals(List.of(
+            "PROGRESS pass=tune-word-n1 done=500 of=1100 elapsed=0s",
+            "PROGRESS pass=tune-word-n1 done=1000 of=1100 elapsed=0s",
+            "PROGRESS pass=tune-word-n1 done=1100 of=1100 elapsed=0s"),
+            lines.subList(0, 3));
+        for (String pass : passNames()) {
+            String of = pass.startsWith("check-") ? "600" : "1100";
+            String end = "PROGRESS pass=" + pass + " done=" + of + " of=" + of + " elapsed=0s";
+            assertTrue(lines.contains(end), end);
+        }
+        assertTrue(progress.flushes >= lines.size(), "flushes " + progress.flushes + " lines " + lines.size());
+    }
+
+    @Test
+    void aRunPastItsTimeLimitStopsAtOnceAndEveryLineOfItSaysPartial() throws Exception {
+        Path tune = dir.resolve("big-tune.jsonl");
+        Path check = dir.resolve("big-check.jsonl");
+        Path names = dir.resolve("big-names.txt");
+        writeBigFiles(tune, check, names);
+        AtomicLong clock = new AtomicLong();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        CountingStream progress = new CountingStream(bytes);
+
+        List<String> out = UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3, progress, 3,
+            () -> clock.addAndGet(1_000_000_000L));
+
+        assertFalse(out.isEmpty());
+        for (String line : out) {
+            assertTrue(line.endsWith(" PARTIAL"), line);
+        }
+        assertEquals("LIMIT 3 PARTIAL", out.get(0));
+        String last = out.get(out.size() - 1);
+        assertTrue(last.startsWith("FIGURES list tune-") || last.startsWith("FIGURES list check-"), last);
+        long passes = bytes.toString(StandardCharsets.UTF_8).lines()
+            .filter(line -> line.startsWith("PROGRESS "))
+            .map(line -> line.split(" ")[1])
+            .distinct()
+            .count();
+        assertTrue(passes < 21, "passes named in the progress stream: " + passes);
+    }
+
+    @Test
+    void withNoLimitTheListIsTheOldRunsAndNoLineSaysPartial() throws Exception {
+        Path tune = dir.resolve("big-tune.jsonl");
+        Path check = dir.resolve("big-check.jsonl");
+        Path names = dir.resolve("big-names.txt");
+        writeBigFiles(tune, check, names);
+
+        List<String> old = UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3);
+
+        assertEquals(old, UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3, null, 0, () -> 0L));
+        assertEquals(old, UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3, null, 1000000, () -> 0L));
+        for (String line : old) {
+            assertFalse(line.contains("PARTIAL"), line);
+        }
+    }
+
+    @Test
+    void aRememberedCandidatesOrPhraseQuestionIsAskedOfTheInnerOnce() {
+        Counting inner = new Counting(fake());
+        Suggester memo = UseMeasurement.cached(inner, 100);
+        List<String> first = memo.candidates("compile", "co", 3);
+        assertEquals(fake().candidates("compile", "co", 3), first);
+        assertEquals(first, memo.candidates("compile", "co", 3));
+        assertEquals(first, memo.candidates("compile", "co", 3));
+        assertEquals(1, inner.candidateQuestions);
+
+        Counting nulls = new Counting(fake());
+        Suggester memoNulls = UseMeasurement.cached(nulls, 100);
+        assertNull(memoNulls.phrase("it"));
+        assertNull(memoNulls.phrase("it"));
+        assertNull(memoNulls.phrase("it"));
+        assertEquals(1, nulls.phraseQuestions);
+    }
+
+    @Test
+    void aFullMemoIsClearedAndItsAnswersStillEqualTheInnersAnswers() {
+        Suggester memo = UseMeasurement.cached(fake(), 2);
+        Suggester inner = fake();
+        assertEquals(inner.candidates("it", "co", 3), memo.candidates("it", "co", 3));
+        assertEquals(inner.candidates("it", "c", 3), memo.candidates("it", "c", 3));
+        assertEquals(inner.candidates("it", "", 3), memo.candidates("it", "", 3));
+        assertEquals(inner.candidates("it", "co", 3), memo.candidates("it", "co", 3));
+        assertEquals(inner.phrase("compile").words(), memo.phrase("compile").words());
+    }
+
+    @Test
+    void aTimeLimitThatIsNotWholeSecondsIsRefusedBeforeAnyFileIsRead() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> UseMeasurement.main(new String[] {"no-tune.jsonl", "no-check.jsonl", "no-names.txt", "abc"}));
+        assertEquals("the time limit is not a whole number of seconds: abc", e.getMessage());
     }
 }

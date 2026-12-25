@@ -1,13 +1,18 @@
 package org.jawata.mcp.complete;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,7 +58,12 @@ public final class UseMeasurement {
         int savable = 0;
         int shown = 0;
         int taken = 0;
-        for (String message : messages) {
+        Pace pace = Pace.current();
+        for (int m = 0; m < messages.size(); m++) {
+            if (pace.beforeMessage(m, messages.size())) {
+                break;
+            }
+            String message = messages.get(m);
             allKeys += message.length();
             List<String> texts = new ArrayList<>();
             List<Integer> starts = new ArrayList<>();
@@ -82,6 +92,7 @@ public final class UseMeasurement {
                 i++;
             }
         }
+        pace.finish(messages.size(), messages.size());
         return new Figures(allKeys, saved, savable, shown, taken);
     }
 
@@ -110,46 +121,254 @@ public final class UseMeasurement {
         return best;
     }
 
+    /** The answers of the suggester to one question are remembered up to this many entries per kind of question. */
+    private static final int MEMO_ENTRIES = 500_000;
+    private static final String PARTIAL = " PARTIAL";
+
     /** Tunes N and the threshold on the tune messages, measures the check messages, and returns the report lines. */
     public static List<String> run(Path tune, Path check, Path names, Dictionary dictionary, int limit) {
+        return run(tune, check, names, dictionary, limit, null, 0, System::nanoTime);
+    }
+
+    /**
+     * The report of {@link #run(Path, Path, Path, Dictionary, int)}, with progress and a time limit. With a progress
+     * stream, a PROGRESS line is printed after every 500 messages of a pass and at its end; a null stream prints nothing.
+     * With limitSeconds above 0, the run stops before the next message once that many whole seconds have passed on the
+     * clock since the start; it then returns the lines already complete and the figures of the interrupted pass, each
+     * line ending in PARTIAL. A limit of 0 or less means no limit.
+     */
+    public static List<String> run(Path tune, Path check, Path names, Dictionary dictionary, int limit,
+            PrintStream progress, long limitSeconds, LongSupplier nanoClock) {
+        Pace pace = new Pace(progress, nanoClock, limitSeconds);
+        Pace.install(pace);
+        try {
         List<String> tuneMessages = ReplayHarness.readMessages(tune);
         List<String> checkMessages = ReplayHarness.readMessages(check);
-        Suggester suggester = Suggester.of(wiredWords(tuneMessages, readNames(names), dictionary));
+        Remembering memo = new Remembering(Suggester.of(wiredWords(tuneMessages, readNames(names), dictionary)), MEMO_ENTRIES);
+        Suggester suggester = memo;
 
-        int[] savedAtN = new int[4];
-        for (int n = 1; n <= 4; n++) {
-            savedAtN[n - 1] = word(suggester, tuneMessages, limit, n).savedKeys()
-                + nextWord(suggester, tuneMessages, limit, n).savedKeys();
+            List<String> complete = new ArrayList<>();
+            int[] savedAtN = new int[4];
+            for (int n = 1; n <= 4; n++) {
+                pace.begin("tune-word-n" + n);
+                Figures w = word(suggester, tuneMessages, limit, n);
+                if (pace.stopped()) {
+                    return interrupted(limit, complete, pace.pass(), w);
+                }
+                pace.begin("tune-nextword-n" + n);
+                Figures nw = nextWord(suggester, tuneMessages, limit, n);
+                if (pace.stopped()) {
+                    return interrupted(limit, complete, pace.pass(), nw);
+                }
+                savedAtN[n - 1] = w.savedKeys() + nw.savedKeys();
+            }
+            int bestN = chooseN(savedAtN);
+            complete.add("N " + bestN);
+
+            double[] grid = {0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9};
+            int[] saved = new int[grid.length];
+            int[] wrong = new int[grid.length];
+            for (int i = 0; i < grid.length; i++) {
+                pace.begin(String.format(Locale.ROOT, "tune-phrase-t%.1f", grid[i]));
+                Figures f = phrase(suggester, tuneMessages, grid[i]);
+                if (pace.stopped()) {
+                    return interrupted(limit, complete, pace.pass(), f);
+                }
+                saved[i] = f.savedKeys();
+                wrong[i] = f.shown() - f.taken();
+            }
+            double threshold = chooseThreshold(grid, saved, wrong);
+            complete.add(String.format(Locale.ROOT, "PHRASE-THRESHOLD %.1f", threshold));
+
+            memo.forget();
+            pace.begin("check-word");
+            Figures cw = word(suggester, checkMessages, limit, bestN);
+            if (pace.stopped()) {
+                return interrupted(limit, complete, pace.pass(), cw);
+            }
+            complete.add(figureLine("word", cw));
+            pace.begin("check-nextword");
+            Figures cn = nextWord(suggester, checkMessages, limit, bestN);
+            if (pace.stopped()) {
+                return interrupted(limit, complete, pace.pass(), cn);
+            }
+            complete.add(figureLine("nextword", cn));
+            pace.begin("check-phrase");
+            Figures cp = phrase(suggester, checkMessages, threshold);
+            if (pace.stopped()) {
+                return interrupted(limit, complete, pace.pass(), cp);
+            }
+            complete.add(figureLine("phrase", cp));
+            List<String> lines = new ArrayList<>(complete);
+            lines.add(1, "LIMIT " + limit);
+            return List.copyOf(lines);
+        } finally {
+            Pace.uninstall();
         }
-        int bestN = chooseN(savedAtN);
+    }
 
-        double[] grid = {0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9};
-        int[] saved = new int[grid.length];
-        int[] wrong = new int[grid.length];
-        for (int i = 0; i < grid.length; i++) {
-            Figures f = phrase(suggester, tuneMessages, grid[i]);
-            saved[i] = f.savedKeys();
-            wrong[i] = f.shown() - f.taken();
+    /**
+     * Runs the measurement on the three files and prints the report. The optional fourth argument is a time limit in whole
+     * seconds; with none the run has no limit. Progress lines go to standard output.
+     */
+    public static void main(String[] args) {
+        if (args.length < 3) {
+            throw new IllegalArgumentException("usage: UseMeasurement <tune.jsonl> <check.jsonl> <names.txt> [limit-seconds];"
+                + " got " + args.length + " argument(s)");
         }
-        double threshold = chooseThreshold(grid, saved, wrong);
+        long limitSeconds = 0;
+        if (args.length == 4) {
+            try {
+                limitSeconds = Long.parseLong(args[3]);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("the time limit is not a whole number of seconds: " + args[3], e);
+            }
+        }
+        for (String line : run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Dictionary.bundled(), 3,
+                System.out, limitSeconds, System::nanoTime)) {
+            System.out.println(line);
+        }
+    }
 
+    /** A suggester that answers as the inner one does and remembers each answer; see {@link Remembering}. */
+    static Suggester cached(Suggester inner, int maxEntries) {
+        return new Remembering(inner, maxEntries);
+    }
+
+    /** The partial report: LIMIT first, then the complete lines, then the figures of the interrupted pass; each ends in PARTIAL. */
+    private static List<String> interrupted(int limit, List<String> complete, String pass, Figures figures) {
         List<String> lines = new ArrayList<>();
-        lines.add("N " + bestN);
-        lines.add("LIMIT " + limit);
-        lines.add(String.format(Locale.ROOT, "PHRASE-THRESHOLD %.1f", threshold));
-        lines.add(figureLine("word", word(suggester, checkMessages, limit, bestN)));
-        lines.add(figureLine("nextword", nextWord(suggester, checkMessages, limit, bestN)));
-        lines.add(figureLine("phrase", phrase(suggester, checkMessages, threshold)));
+        lines.add("LIMIT " + limit + PARTIAL);
+        for (String line : complete) {
+            lines.add(line + PARTIAL);
+        }
+        lines.add(figureLine(pass, figures) + PARTIAL);
         return List.copyOf(lines);
     }
 
-    public static void main(String[] args) {
-        if (args.length < 3) {
-            throw new IllegalArgumentException(
-                "usage: UseMeasurement <tune.jsonl> <check.jsonl> <names.txt>; got " + args.length + " argument(s)");
+    /** The progress lines, the time limit and the stop of one run; the run installs its pace for the passes it calls. */
+    static final class Pace {
+        private static final ThreadLocal<Pace> CURRENT = ThreadLocal.withInitial(Pace::unlimited);
+        private final PrintStream out;
+        private final LongSupplier clock;
+        private final long start;
+        private final long limitNanos;
+        private String pass = "";
+        private int lastDone = -1;
+        private boolean stopped;
+
+        private Pace(PrintStream out, LongSupplier clock, long limitSeconds) {
+            this.out = out;
+            this.clock = clock;
+            this.start = clock.getAsLong();
+            this.limitNanos = limitSeconds > 0 ? limitSeconds * 1_000_000_000L : 0;
         }
-        for (String line : run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Dictionary.bundled(), 3)) {
-            System.out.println(line);
+
+        /** A pace with no progress stream and no limit. */
+        static Pace unlimited() {
+            return new Pace(null, System::nanoTime, 0);
+        }
+
+        static Pace current() {
+            return CURRENT.get();
+        }
+
+        static void install(Pace pace) {
+            CURRENT.set(pace);
+        }
+
+        static void uninstall() {
+            CURRENT.remove();
+        }
+
+        void begin(String name) {
+            pass = name;
+            lastDone = -1;
+        }
+
+        String pass() {
+            return pass;
+        }
+
+        boolean stopped() {
+            return stopped;
+        }
+
+        /** Reports the messages done so far, then tells whether the run must stop before the next message. */
+        boolean beforeMessage(int done, int of) {
+            if (done > 0) {
+                report(done, of, false);
+            }
+            if (limitNanos > 0 && clock.getAsLong() - start >= limitNanos) {
+                stopped = true;
+                report(done, of, true);
+                return true;
+            }
+            return false;
+        }
+
+        /** Reports the end of a pass that was not stopped. */
+        void finish(int done, int of) {
+            if (!stopped) {
+                report(done, of, false);
+            }
+        }
+
+        private void report(int done, int of, boolean force) {
+            if (out == null || done == lastDone || (!force && done % 500 != 0 && done != of)) {
+                return;
+            }
+            long seconds = (clock.getAsLong() - start) / 1_000_000_000L;
+            out.print(String.format(Locale.ROOT, "PROGRESS pass=%s done=%d of=%d elapsed=%ds%n", pass, done, of, seconds));
+            out.flush();
+            lastDone = done;
+        }
+    }
+
+    /** Remembers the answers of an inner suggester to each question; a kind of question is cleared whole when it would exceed its entries. */
+    private static final class Remembering implements Suggester {
+        private record Question(String before, String prefix, int limit) {
+        }
+
+        private final Suggester inner;
+        private final int maxEntries;
+        private final Map<Question, List<String>> words = new HashMap<>();
+        private final Map<String, Optional<Suggester.Phrase>> phrases = new HashMap<>();
+
+        Remembering(Suggester inner, int maxEntries) {
+            this.inner = inner;
+            this.maxEntries = maxEntries;
+        }
+
+        @Override
+        public List<String> candidates(String before, String prefix, int limit) {
+            Question key = new Question(before, prefix, limit);
+            if (!words.containsKey(key)) {
+                List<String> answer = inner.candidates(before, prefix, limit);
+                if (words.size() >= maxEntries) {
+                    words.clear();
+                }
+                words.put(key, answer);
+            }
+            return words.get(key);
+        }
+
+        @Override
+        public Suggester.Phrase phrase(String before) {
+            if (!phrases.containsKey(before)) {
+                Suggester.Phrase answer = inner.phrase(before);
+                if (phrases.size() >= maxEntries) {
+                    phrases.clear();
+                }
+                phrases.put(before, Optional.ofNullable(answer));
+            }
+            return phrases.get(before).orElse(null);
+        }
+
+        /** Forgets every remembered answer. */
+        void forget() {
+            words.clear();
+            phrases.clear();
         }
     }
 
@@ -159,7 +378,12 @@ public final class UseMeasurement {
         int savable = 0;
         int shown = 0;
         int taken = 0;
-        for (String message : messages) {
+        Pace pace = Pace.current();
+        for (int m = 0; m < messages.size(); m++) {
+            if (pace.beforeMessage(m, messages.size())) {
+                break;
+            }
+            String message = messages.get(m);
             allKeys += message.length();
             Matcher match = WORD.matcher(message);
             while (match.find()) {
@@ -195,6 +419,7 @@ public final class UseMeasurement {
                 }
             }
         }
+        pace.finish(messages.size(), messages.size());
         return new Figures(allKeys, saved, savable, shown, taken);
     }
 
