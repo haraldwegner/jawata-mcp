@@ -18,6 +18,8 @@ import org.jawata.spi.host.BuildScope;
 import org.jawata.spi.lang.BuildVerdict;
 import org.jawata.spi.lang.Diagnostic;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 /**
  * The C++ build verdict: the one compile check of the language, answered by clangd's diagnostics of the loaded projects. Each
  * project keeps one checker (its CppBuild over its session, its include graph and its units) for as long as its session lives.
@@ -141,6 +143,15 @@ final class CppBuildVerdict implements BuildVerdict {
         return rows;
     }
 
+    /**
+     * The diagnostics of one file. A unit of a loaded project's compile database answers the rows clangd gives for the
+     * unit itself, read from the disk. A header the editor holds open answers the rows clangd published for exactly the
+     * version the editor holds, every row of that header only, never the rows of the units that include it. A header the
+     * editor does not hold answers none, and so does a file no loaded project holds or that is not on the disk.
+     *
+     * @param file the file asked about
+     * @return the rows of the file, each with the file's own path; a failure of the project is one error row
+     */
     @Override
     public synchronized List<Diagnostic> diagnosticsIn(String file) {
         Path path = absolute(file);
@@ -152,7 +163,7 @@ final class CppBuildVerdict implements BuildVerdict {
         try {
             Holder held = holder(key);
             if (!held.units.contains(path)) {
-                return List.of();
+                return heldHeaderRows(held.session, path, key);
             }
             List<Path> toCheck = List.of(path);
             CppBuild.Result result = held.build.check(toCheck);
@@ -166,6 +177,33 @@ final class CppBuildVerdict implements BuildVerdict {
         } catch (RuntimeException e) {
             return List.of(projectError(key, e));
         }
+    }
+
+    /**
+     * The rows of a header the editor holds open: the diagnostics clangd published for the held version, one row per
+     * problem, each with the header's own path. When clangd gives no publish of that version within the bound, one
+     * error row says so. A header the editor does not hold has no rows.
+     *
+     * @param session the project's clangd session
+     * @param header the absolute path of the header
+     * @param key the key of the project that holds the header
+     * @return the rows of the header, empty when the editor does not hold it
+     */
+    private static List<Diagnostic> heldHeaderRows(ClangdSession session, Path header, String key) {
+        Optional<ClangdSession.Held> held = session.heldDocument(header);
+        if (held.isEmpty()) {
+            return List.of();
+        }
+        JsonNode publish = session.diagnosticsOf(held.get(), ANSWER);
+        List<CppBuild.Problem> problems = publish == null
+            ? List.of(new CppBuild.Problem(header, 1, 0, 0, "clangd gave no answer for " + header + " within "
+                + ANSWER.toSeconds() + " s."))
+            : CppBuild.problemsOf(header, publish);
+        List<Diagnostic> rows = new ArrayList<>();
+        for (CppBuild.Problem problem : problems) {
+            rows.add(rowOf(header, problem, key));
+        }
+        return rows;
     }
 
     /** The checker of one project, made from its session and its compile database the first time it is asked. */

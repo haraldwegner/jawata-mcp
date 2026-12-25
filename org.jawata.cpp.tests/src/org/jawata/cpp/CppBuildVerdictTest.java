@@ -183,6 +183,29 @@ class CppBuildVerdictTest {
     }
 
     @Test
+    void aHeaderTheEditorHoldsAnswersItsOwnPlantedErrorRow() throws Exception {
+        SampleCopy copy = SampleCopy.fresh();
+        copy.writeCompileDatabase();
+        Path shape = fileOf(copy, "include/geometry/shape.hpp");
+        String disk = Files.readString(shape);
+        String buffer = disk + (disk.endsWith("\n") ? "" : "\n") + "int planted = undeclared_name;\n";
+        int plantedLine = buffer.split("\n").length;
+        CppWorkspace workspace = workspaceOf(copy);
+        try {
+            String key = workspace.projects().get(0).key();
+            assertTrue(workspace.session(key).orElseThrow().editorOpen(shape, buffer, 1), "the editor opens shape.hpp");
+            List<Diagnostic> rows = new CppBuildVerdict(workspace).diagnosticsIn(shape.toString());
+            assertTrue(rows.stream().anyMatch(d -> d.severity() == Diagnostic.Severity.ERROR && d.filePath().equals(shape.toString())
+                    && d.line() == plantedLine && d.message().contains("undeclared")),
+                "no error row for the planted line " + plantedLine + " of shape.hpp: " + rows);
+            assertTrue(rows.stream().allMatch(d -> shape.toString().equals(d.filePath())), "a row of another file: " + rows);
+        } finally {
+            workspace.close();
+            copy.delete();
+        }
+    }
+
+    @Test
     void settleOfAFileNoProjectHoldsDoesNotThrow() {
         CppBuildVerdict verdict = new CppBuildVerdict(new CppWorkspace(() -> System.getenv("PATH")));
         assertDoesNotThrow(() -> verdict.settle(List.of("/no/such/file")));

@@ -400,6 +400,28 @@ class CppEditorBufferThroughTheFaceTest {
         }
     }
 
+    /** (d) shape.hpp held by the editor with a planted-error buffer answers that error row through get_diagnostics, and no row of another file. */
+    @Test
+    void aHeaderTheEditorHoldsAnswersItsOwnPlantedErrorRow() throws Exception {
+        Path root = copySample();
+        Wired wired = wire(root);
+        Path shape = fileOf(root, "include/geometry/shape.hpp");
+        try {
+            String disk = Files.readString(shape);
+            String buffer = disk + (disk.endsWith("\n") ? "" : "\n") + "int planted = undeclared_name;\n";
+            int plantedLine = buffer.split("\n").length - 1;
+            assertTrue(!disk.contains("undeclared_name"), "the disk copy of shape.hpp holds no planted line");
+            initialize(wired);
+            didOpen(wired, shape, buffer);
+            List<?> rows = rowsWithErrorAt(shape, plantedLine);
+            boolean otherFile = rows.stream().anyMatch(o -> o instanceof Map<?, ?> d
+                && !String.valueOf(d.get("filePath")).endsWith("geometry/shape.hpp"));
+            assertTrue(!otherFile, "shape.hpp answers a row of another file: " + rows);
+        } finally {
+            closeAndDelete(wired, shape);
+        }
+    }
+
     /** Control: an error planted on the disk copy alone, with no editor buffer, is answered within the 30-second bound. */
     @Test
     void anErrorOnDiskIsAnsweredWithoutAnyEditorBuffer() throws Exception {

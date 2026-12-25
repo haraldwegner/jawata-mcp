@@ -135,7 +135,15 @@ final class CppBuild {
         return lastCompiled;
     }
 
-    private static List<Problem> problemsOf(Path unit, JsonNode publish) {
+    /**
+     * Turns one publish of clangd's diagnostics for a file into the problems of that file, one per diagnostic, in the
+     * order clangd gave them; a publish with no diagnostics array gives none.
+     *
+     * @param unit the file the publish is for
+     * @param publish the params of clangd's publishDiagnostics for that file
+     * @return the problems of the file, each with its severity, 0-based line and column, and message
+     */
+    static List<Problem> problemsOf(Path unit, JsonNode publish) {
         List<Problem> problems = new ArrayList<>();
         JsonNode diagnostics = publish.get("diagnostics");
         if (diagnostics == null || !diagnostics.isArray()) {

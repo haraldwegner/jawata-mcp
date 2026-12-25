@@ -636,6 +636,24 @@ public final class ClangdSession {
     }
 
     /**
+     * The document the editor holds for a file, asked without sending anything to clangd and without opening the file.
+     * It reads the document table under the file's own lock, as editorOpen, editorChange and editorClose do.
+     *
+     * @param file the file asked about
+     * @return the held document with the version the editor holds, or empty when the editor does not hold the file
+     */
+    java.util.Optional<Held> heldDocument(Path file) {
+        String uri = file.toUri().toString();
+        DocumentState state = documents.get(uri);
+        if (state == null) {
+            return java.util.Optional.empty();
+        }
+        synchronized (state) {
+            return state.held ? java.util.Optional.of(new Held(uri, state.heldVersion)) : java.util.Optional.empty();
+        }
+    }
+
+    /**
      * The diagnostics clangd published for the held document's version: waits at most the bound for them, a monitor
      * wait with no polling.
      *
