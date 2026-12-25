@@ -7,16 +7,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import com.fasterxml.jackson.databind.JsonNode;
-
 import org.jawata.mcp.change.ChangeContext;
 import org.jawata.mcp.change.GatedApply;
 import org.jawata.mcp.change.RefactoringChangeCache;
 import org.jawata.mcp.engine.ProviderPorts;
 import org.jawata.mcp.models.ToolResponse;
-import org.jawata.spi.lang.Renaming;
 import org.jawata.spi.lang.RenameRefused;
+import org.jawata.spi.lang.Renaming;
 import org.jawata.spi.lang.SymbolAddress;
+
+import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The one rename_symbol the engine publishes. A place owned by the language that produced the wrapped tool goes to that tool, its
@@ -161,9 +161,8 @@ public final class RenameSymbolRouter implements Tool {
 
     /**
      * The gated path: the owner's renaming prepares the change and it is staged in the cache. With auto_apply false the answer
-     * is its change id. Otherwise the staged entry is taken and applied through {@link StagedApply#perform}, which runs the
-     * gate as a trial, takes the change back on a break and keeps the undo handle. This method maps the refusal, the
-     * validation error and the success to its own answers.
+     * is its change id. Otherwise the staged entry is applied through {@link RefactoringChangeCache#apply}, which takes it,
+     * runs the gate, keeps the undo handle and renders the one answer a staged change gets, with rename_symbol as its operation.
      */
     private ToolResponse gated(JsonNode arguments, String file, Renaming renaming) {
         String newName = text(arguments, "newName");
@@ -197,31 +196,7 @@ public final class RenameSymbolRouter implements Tool {
             staged.put("files", files);
             return ToolResponse.success(staged);
         }
-        Optional<RefactoringChangeCache.Entry> entry = cache.take(changeId, RefactoringChangeCache.Kind.STAGED);
-        if (entry.isEmpty()) {
-            return ToolResponse.error("REFACTORING_FAILED", "the staged rename was not found", "");
-        }
-        StagedApply.Applied applied = StagedApply.perform(cache, entry.get(), context);
-        GatedApply.Result result = applied.gated();
-        if (result.refused()) {
-            return ToolResponse.error("REFACTORING_BROKE_COMPILE", "rename_symbol " + result.failure(),
-                "the files are unchanged", Map.of("introducedErrors", result.introduced(), "undone", result.undone()));
-        }
-        var outcome = result.outcome();
-        if (outcome.validationError() != null) {
-            return ToolResponse.error("REFACTORING_FAILED", "rename_symbol failed: " + outcome.validationError(),
-                "No files were modified.");
-        }
-        String undoChangeId = applied.undoChangeId();
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("operation", "rename_symbol");
-        data.put("applied", true);
-        data.put("summary", summary);
-        data.put("files", files);
-        data.put("filesModified", outcome.modifiedFilePaths());
-        data.put("undoChangeId", undoChangeId);
-        data.put("compileVerified", result.introduced().isEmpty());
-        return ToolResponse.success(data);
+        return cache.apply(changeId, paths -> context, "rename_symbol", "rename_symbol");
     }
 
     private static String text(JsonNode arguments, String name) {

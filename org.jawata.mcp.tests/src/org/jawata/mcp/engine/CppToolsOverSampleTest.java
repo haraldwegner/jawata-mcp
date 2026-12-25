@@ -298,6 +298,58 @@ class CppToolsOverSampleTest {
         return text.toString();
     }
 
+    /** One staged C++ rename answers the same key set through rename_symbol and refactoring(action=apply), operation aside. */
+    @Test
+    void oneStagedCppRenameAnswersTheSameKeysThroughRenameSymbolAndApply() throws Exception {
+        Path rootA = copySample();
+        Path rootB = copySample();
+        Map<?, ?> dataA;
+        Map<?, ?> dataB;
+        boolean successA;
+        boolean successB;
+        Open openA = openOn(rootA);
+        try {
+            engine.whiteboard().bindProvider(openA.provider());
+            Path shapeA = fileOf(rootA, "include/geometry/shape.hpp");
+            JsonNode argsA = JSON.createObjectNode().put("filePath", shapeA.toString()).put("line", 10).put("column", 19)
+                .put("newName", "areaRenamed").put("auto_apply", true);
+            var answerA = engine.api().tools().callTool("rename_symbol", argsA);
+            successA = answerA.isSuccess();
+            dataA = answerA.getData() instanceof Map<?, ?> m ? m : Map.of();
+        } finally {
+            close(openA);
+        }
+        Open openB = openOn(rootB);
+        try {
+            engine.whiteboard().bindProvider(openB.provider());
+            Path shapeB = fileOf(rootB, "include/geometry/shape.hpp");
+            JsonNode argsB = JSON.createObjectNode().put("filePath", shapeB.toString()).put("line", 10).put("column", 19)
+                .put("newName", "areaRenamed").put("auto_apply", false);
+            var staged = engine.api().tools().callTool("rename_symbol", argsB);
+            Object changeId = staged.getData() instanceof Map<?, ?> s ? s.get("changeId") : null;
+            JsonNode applyArgs = JSON.createObjectNode().put("action", "apply").put("changeId", String.valueOf(changeId));
+            var answerB = engine.api().tools().callTool("refactoring", applyArgs);
+            successB = answerB.isSuccess();
+            dataB = answerB.getData() instanceof Map<?, ?> m ? m : Map.of();
+        } finally {
+            close(openB);
+        }
+        assertTrue(successA, "rename_symbol with auto_apply true must answer success");
+        assertTrue(successB, "refactoring(action=apply) must answer success for the staged rename");
+        assertTrue(dataA.keySet().equals(dataB.keySet()),
+            "the two answers must carry the same keys: " + dataA.keySet() + " vs " + dataB.keySet());
+        assertTrue("rename_symbol".equals(dataA.get("operation")), "operation of rename_symbol: " + dataA.get("operation"));
+        assertTrue("apply_refactoring".equals(dataB.get("operation")), "operation of apply: " + dataB.get("operation"));
+        assertTrue(String.valueOf(dataA.get("summary")).equals(String.valueOf(dataB.get("summary"))),
+            "summary must be equal: " + dataA.get("summary") + " vs " + dataB.get("summary"));
+        assertTrue(String.valueOf(dataA.get("compileVerified")).equals(String.valueOf(dataB.get("compileVerified"))),
+            "compileVerified must be equal");
+        assertTrue(dataA.containsKey("filesModified") && dataA.containsKey("undoChangeId"),
+            "rename_symbol answer must carry filesModified and undoChangeId: " + dataA.keySet());
+        assertTrue(dataB.containsKey("filesModified") && dataB.containsKey("undoChangeId"),
+            "apply answer must carry filesModified and undoChangeId: " + dataB.keySet());
+    }
+
     @Test
     void compileWorkspaceAppliesAndNamesSquareCppAsTheOnlyFileWithErrors() throws Exception {
         Path root = copySample();

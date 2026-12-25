@@ -1,15 +1,11 @@
 package org.jawata.mcp.tools;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 import org.jawata.mcp.change.ChangeContext;
-import org.jawata.mcp.change.ChangeEngine;
 import org.jawata.mcp.change.RefactoringChangeCache;
-import org.jawata.mcp.models.ResponseMeta;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.spi.lang.LoadedWorkspace;
 
@@ -66,7 +62,7 @@ public class ApplyRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
 
     /**
      * Applies the staged change named by changeId. The staged entry is taken from the cache (so it is consumed) and applied
-     * through {@link StagedApply#perform}, which runs the gate and keeps the undo handle. A validation error answers
+     * through {@link RefactoringChangeCache#apply}, which runs the gate and keeps the undo handle. A validation error answers
      * REFACTORING_FAILED, a change the gate refused answers REFACTORING_BROKE_COMPILE, and a change that stands answers its
      * modified files, its undoChangeId and whether it compiles.
      */
@@ -77,73 +73,6 @@ public class ApplyRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
             return missing;
         }
         String changeId = getStringParam(arguments, "changeId");
-
-        Optional<RefactoringChangeCache.Entry> entry =
-            changeCache.take(changeId, RefactoringChangeCache.Kind.STAGED);
-        if (entry.isEmpty()) {
-            return ToolResponse.invalidParameter("changeId",
-                "No staged change with id '" + changeId + "'. It may have expired (1 h TTL), "
-                    + "already been applied, or the id belongs to an undo handle. "
-                    + "Re-run the originating refactor tool with auto_apply: false to re-stage.");
-        }
-
-        // THROUGH THE GATE. This was a bare ChangeEngine.perform, which made the staged
-        // path the way around the compile verification the direct path performs — stage
-        // with auto_apply:false, commit here, and nothing checked the result. A C6 audit
-        // found it one round after the gate was added to both refactoring bases, and it
-        // was right that the gate's own "one way to apply a change" javadoc was false
-        // while this stood. The operations that hand-assemble composite changes are the
-        // ones it mattered most for: they wrap them in PreparedRefactoring, which answers
-        // OK to both LTK condition checks on purpose.
-        StagedApply.Applied applied = StagedApply.perform(changeCache, entry.get(), changes.apply(entry.get().filePaths()));
-        org.jawata.mcp.change.GatedApply.Result gated = applied.gated();
-        ChangeEngine.ApplyOutcome outcome = gated.outcome();
-        if (outcome.validationError() != null) {
-            return ToolResponse.error(
-                "REFACTORING_FAILED",
-                "refactoring(action=apply) failed: " + outcome.validationError(),
-                "No files were modified. The staged change has been consumed — re-run the "
-                    + "originating refactor tool to rebuild it.");
-        }
-        if (gated.refused()) {
-            Map<String, Object> detail = new LinkedHashMap<>();
-            detail.put("introducedErrors", gated.introduced());
-            detail.put("undone", gated.undone());
-            return ToolResponse.error(
-                "REFACTORING_BROKE_COMPILE",
-                "refactoring(action=apply) " + gated.failure(),
-                "The staged change is wrong for this code shape. It has been consumed; do "
-                    + "not re-stage the identical call. The workspace was "
-                    + (gated.undone() ? "left as it was." : "NOT restored — check git status."),
-                detail);
-        }
-
-        String undoChangeId = applied.undoChangeId();
-
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("operation", "apply_refactoring");
-        data.put("filesModified", outcome.modifiedFilePaths());
-        data.put("undoChangeId", undoChangeId);
-        data.put("summary", entry.get().summary());
-        List<String> introduced = gated.introduced();
-        data.put("compileVerified", introduced.isEmpty());
-        entry.get().applyEcho().forEach(data::putIfAbsent);
-        if (!introduced.isEmpty()) {
-            // REPORT mode: the change stands, and the follow-up work it created is named in
-            // the response, as the direct path does.
-            data.put("introducedErrors", introduced);
-        }
-        return ToolResponse.success(data, ResponseMeta.builder()
-            .totalCount(outcome.modifiedFilePaths().size())
-            .returnedCount(outcome.modifiedFilePaths().size())
-            .steering(introduced.isEmpty() ? null
-                : "APPLIED, but the change leaves " + introduced.size() + " compiler error(s) "
-                    + "to fix (see introducedErrors) — that is this refactoring's contract "
-                    + "(bodies/call sites adapt AFTER a signature change). Fix them NOW or "
-                    + "refactoring(action=undo); do not leave the workspace red.")
-            .suggestedNextTools(List.of(
-                "compile_workspace to verify the refactoring",
-                "refactoring(action=undo) with the undoChangeId if verification fails"))
-            .build());
+        return changeCache.apply(changeId, changes, "apply_refactoring", "refactoring(action=apply)");
     }
 }
