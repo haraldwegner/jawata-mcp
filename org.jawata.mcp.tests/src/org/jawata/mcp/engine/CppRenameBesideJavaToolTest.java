@@ -122,6 +122,19 @@ class CppRenameBesideJavaToolTest {
     }
 
     @Test
+    void theJavaAndTheCppRenameAnswerTheSameAppliedTrue() throws Exception {
+        var javaAnswer = engine.api().tools().callTool("rename_symbol", javaRename("Greeting"));
+        var cppAnswer = engine.api().tools().callTool("rename_symbol", cppRename("diameter"));
+        assertTrue(javaAnswer.isSuccess(), "the Java rename is kept; got: " + javaAnswer.getError());
+        assertTrue(cppAnswer.isSuccess(), "the C++ rename is kept; got: " + cppAnswer.getError());
+        Map<?, ?> javaData = (Map<?, ?>) javaAnswer.getData();
+        Map<?, ?> cppData = (Map<?, ?>) cppAnswer.getData();
+        assertEquals(Boolean.TRUE, javaData.get("applied"), "the Java answer's applied");
+        assertEquals(Boolean.TRUE, cppData.get("applied"), "the C++ answer's applied");
+        assertEquals(javaData.get("applied"), cppData.get("applied"), "the Java and the C++ applied agree");
+    }
+
+    @Test
     void bothRenamesChangeTheirOwnFilesAndNoOtherFileOfEitherProject() throws Exception {
         Path javaRoot = helper.getFixturePath("simple-maven");
         Map<String, byte[]> javaBefore = snapshot(javaRoot);

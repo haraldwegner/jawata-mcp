@@ -134,9 +134,9 @@ class RefactoringChangeCacheTest {
     }
 
     @Test
-    @DisplayName("apply of a standing staged entry answers operation, filesModified, undoChangeId, summary and compileVerified and keeps an UNDO entry")
+    @DisplayName("apply of a standing staged entry answers six keys, operation, applied true, filesModified, undoChangeId, summary and compileVerified, and keeps an UNDO entry")
     @SuppressWarnings("unchecked")
-    void apply_standingEntry_answersFiveKeysAndKeepsUndoEntry() {
+    void apply_standingEntry_answersSixKeysAndKeepsUndoEntry() {
         RefactoringChangeCache cache = cache(1000, 10);
         String stagedId = cache.put(RefactoringChangeCache.Kind.STAGED, new MarkerChange("the change"), "the summary", "", List.of("/tmp/A.java"));
         ChangeContext context = new ChangeContext(new MarkerWrites(), null, new CleanVerdict(), new FixedPaths());
@@ -145,8 +145,9 @@ class RefactoringChangeCacheTest {
 
         assertTrue(answer.isSuccess(), "a change that stands is a success: " + answer.getError());
         Map<String, Object> data = (Map<String, Object>) answer.getData();
-        assertEquals(List.of("operation", "filesModified", "undoChangeId", "summary", "compileVerified"), List.copyOf(data.keySet()));
+        assertEquals(List.of("operation", "applied", "filesModified", "undoChangeId", "summary", "compileVerified"), List.copyOf(data.keySet()));
         assertEquals("the operation", data.get("operation"));
+        assertEquals(Boolean.TRUE, data.get("applied"));
         assertEquals(List.of(FILE), data.get("filesModified"));
         assertEquals("the summary", data.get("summary"));
         assertEquals(Boolean.TRUE, data.get("compileVerified"));

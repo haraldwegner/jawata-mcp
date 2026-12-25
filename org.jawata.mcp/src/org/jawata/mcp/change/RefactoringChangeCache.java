@@ -133,7 +133,8 @@ public final class RefactoringChangeCache {
      * it. The staged entry is taken (so it is consumed), applied through {@link GatedApply#perform} in its gate mode, and an
      * UNDO entry is kept only when the change stood: not refused, no validation error and an undo change. A validation error
      * answers REFACTORING_FAILED, a refused change answers REFACTORING_BROKE_COMPILE, and a change that stands answers the
-     * operation, its modified files, its undoChangeId, its summary and whether it compiles.
+     * operation, applied, its modified files, its undoChangeId, its summary and whether it compiles. The applied key is always
+     * true here, because only a standing change reaches the answer; the staged answers of the tools carry applied false.
      *
      * @param changeId the staged change's id; no staged entry answers an invalid-parameter response on changeId
      * @param changes  builds the context the change is applied through from the entry's file paths
@@ -177,6 +178,7 @@ public final class RefactoringChangeCache {
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("operation", operation);
+        data.put("applied", Boolean.TRUE);
         data.put("filesModified", outcome.modifiedFilePaths());
         data.put("undoChangeId", undoChangeId);
         data.put("summary", entry.summary());

@@ -228,6 +228,7 @@ class CppRenameToolTest {
             assertTrue(answer.isSuccess(), "a rename that compiles is kept; got: " + answer.getError());
             Map<?, ?> data = (Map<?, ?>) answer.getData();
             assertEquals("rename_symbol", data.get("operation"), "operation");
+            assertEquals(Boolean.TRUE, data.get("applied"), "applied");
             assertTrue(data.get("filesModified") instanceof List<?> modified && !modified.isEmpty(),
                 "filesModified names the files the rename changed");
             assertTrue(data.get("undoChangeId") != null, "undoChangeId is present");
