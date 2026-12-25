@@ -37,7 +37,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json"};
 
     /** The phases, deliverables and not-placed headings of the found sprint 28k in import-found.json. */
     private static final List<ProjectRecord.FoundPhase> FOUND_PHASES = List.of(new ProjectRecord.FoundPhase("2e", "plans/2e-plan.md"),
@@ -115,6 +115,19 @@ class ProjectSnapshotCaptureTest {
         cut.addStage("1", "", "stage one", "from the plan", "", true, "the person releases it");
         closed.attach(entered(closed, "release one", 2, 2), "28n", "1");
         texts.put("closed-startup-missing.json", fileText(closed, folder));
+        // R1.2 round 3: sprint 28s with a findings ledger of six rows beside its spec: four homed in stage 1, two in stage 2, none in stage 3.
+        ProjectRecord ledgerRecord = placed(folder, "findings-ledger");
+        Path ledgerDir = folder.resolve("findings-ledger");
+        Path ledgerSpec = Files.writeString(ledgerDir.resolve("spec-28s.md"), "# Spec 28s\nStatus: signed 2026-12-10\n");
+        ProjectRecord.Sprint sprint28s = ledgerRecord.addSprint("28s");
+        sprint28s.setDocumentStep(ProjectRecord.DocumentStep.SPEC, ledgerSpec.toString(), ProjectRecord.DocumentStepState.NOT_STARTED);
+        sprint28s.addStage("1", "", "The first stage", "from the plan", "", false, "");
+        sprint28s.addStage("2", "", "The second stage", "from the plan", "", false, "");
+        sprint28s.addStage("3", "", "The third stage", "from the plan", "", false, "");
+        Files.writeString(ledgerDir.resolve("findings-28s.tsv"), "# findings of sprint 28s\nid\traised_at\tsource\tstate\treason\tclosed_by_test\thome\tfinding\n"
+            + "F1\t2026-12-11\tround\topen\t\t\t1\tone\n" + "F2\t2026-12-11\tround\topen\t\t\t1\ttwo\n" + "F3\t2026-12-11\tround\topen\t\t\t1\tthree\n"
+            + "F4\t2026-12-11\tround\topen\t\t\t28s stage 1\tfour\n" + "F5\t2026-12-11\tround\topen\t\t\t2\tfive\n" + "F6\t2026-12-11\tround\topen\t\t\t2\tsix\n");
+        texts.put("findings-ledger.json", fileText(ledgerRecord, folder));
         return texts;
     }
 
@@ -451,6 +464,27 @@ class ProjectSnapshotCaptureTest {
         assertTrue(releaseRow, "a release row exists");
     }
 
+    @Test
+    @DisplayName("the findings ledger state holds sprint 28s with a ledger of six rows: the sprint counts six, stage 1 four, stage 2 two, and stage 3 carries no findings key")
+    void theFindingsLedgerStateHoldsItsData() throws Exception {
+        JsonNode sprint = sprintNamed(parsed(built(scratch), "findings-ledger.json"), "28s");
+
+        assertEquals(6, sprint.path("findings").path("count").asInt(-1), "the ledger holds six data rows");
+        assertTrue(sprint.path("findings").path("file").asText().endsWith("findings-28s.tsv"), "the ledger file is findings-28s.tsv");
+        assertEquals(4, stageNamed(sprint, "1").path("findings").path("count").asInt(-1), "four rows are homed in stage 1");
+        assertEquals(2, stageNamed(sprint, "2").path("findings").path("count").asInt(-1), "two rows are homed in stage 2");
+        assertTrue(!stageNamed(sprint, "3").has("findings"), "no row is homed in stage 3, so no findings key");
+    }
+
+    private static JsonNode stageNamed(JsonNode sprint, String id) {
+        for (JsonNode stage : sprint.path("stages")) {
+            if (stage.path("id").asText().equals(id)) {
+                return stage;
+            }
+        }
+        throw new AssertionError("no stage " + id);
+    }
+
     private static JsonNode sprintNamed(JsonNode snapshot, String name) {
         for (JsonNode sprint : snapshot.path("sprints")) {
             if (sprint.path("name").asText().equals(name)) {
@@ -513,7 +547,7 @@ class ProjectSnapshotCaptureTest {
         Map<String, String> texts = built(scratch);
 
         assertNotNull(texts.get("import-found.json"), "no scenario was built for import-found.json");
-        assertEquals(9, FILES.length);
+        assertEquals(10, FILES.length);
         assertEquals("import-found.json", FILES[6]);
         JsonNode snapshot = parsed(texts, "import-found.json");
         JsonNode row = snapshot.path("notInTheRecordYet").path("sprints").get(0);

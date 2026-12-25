@@ -183,9 +183,20 @@ public final class ProjectSnapshot {
                 }
                 shown.put("stagesDone", record.stagesDone(sprint.name())).put("stagesTotal", sprint.stages().size());
                 shown.put("additions", record.rawAdditions(sprint));
+                // The sprint's findings ledger, when its file exists: the count of its data rows and the file's absolute path.
+                var ledger = FindingsLedger.fileOf(record, sprint);
+                List<String[]> ledgerRows = ledger.map(FindingsLedger::dataRows).orElse(List.of());
+                if (ledger.isPresent()) {
+                    shown.putObject("findings").put("count", ledgerRows.size()).put("file", ledger.get().toAbsolutePath().toString());
+                }
                 ArrayNode stages = shown.putArray("stages");
                 for (Stage stage : sprint.stages()) {
                     ObjectNode counted = stageOf(record, held, sprint, stage);
+                    // The findings homed in the stage: a stage with no homed row sends no findings key.
+                    int homed = FindingsLedger.homedIn(ledgerRows, stage.id());
+                    if (homed > 0) {
+                        counted.putObject("findings").put("count", homed).put("file", ledger.get().toAbsolutePath().toString());
+                    }
                     stages.add(counted);
                     boolean stageClosed = record.stageClosed(sprint.name(), stage.id());
                     if (stage.getsRelease()) {
