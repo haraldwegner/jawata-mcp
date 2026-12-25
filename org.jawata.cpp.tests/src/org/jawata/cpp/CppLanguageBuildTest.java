@@ -27,10 +27,16 @@ class CppLanguageBuildTest {
         return workspace.projects().get(0).buildName();
     }
 
+    /**
+     * Snapshots every regular file under the copy except clangd's own index folder, build/.cache/clangd:
+     * clangd's background index writes there by design (ARCHITECTURE-35a.md section 5.2), asynchronously,
+     * after the build check's snapshot.
+     */
     private static Map<String, byte[]> contentsOf(Path root) throws IOException {
+        Path clangdIndex = root.resolve("build").resolve(".cache").resolve("clangd");
         Map<String, byte[]> contents = new TreeMap<>();
         try (Stream<Path> paths = Files.walk(root)) {
-            for (Path path : paths.filter(Files::isRegularFile).toList()) {
+            for (Path path : paths.filter(Files::isRegularFile).filter(p -> !p.startsWith(clangdIndex)).toList()) {
                 contents.put(root.relativize(path).toString(), Files.readAllBytes(path));
             }
         }
