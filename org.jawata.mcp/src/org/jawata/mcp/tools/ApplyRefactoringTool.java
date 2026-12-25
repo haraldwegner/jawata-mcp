@@ -64,6 +64,12 @@ public class ApplyRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
         );
     }
 
+    /**
+     * Applies the staged change named by changeId. The staged entry is taken from the cache (so it is consumed) and applied
+     * through {@link StagedApply#perform}, which runs the gate and keeps the undo handle. A validation error answers
+     * REFACTORING_FAILED, a change the gate refused answers REFACTORING_BROKE_COMPILE, and a change that stands answers its
+     * modified files, its undoChangeId and whether it compiles.
+     */
     @Override
     protected ToolResponse executeWithWorkspace(LoadedWorkspace workspace, JsonNode arguments) {
         ToolResponse missing = requireParam(arguments, "changeId");
@@ -89,8 +95,8 @@ public class ApplyRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
         // while this stood. The operations that hand-assemble composite changes are the
         // ones it mattered most for: they wrap them in PreparedRefactoring, which answers
         // OK to both LTK condition checks on purpose.
-        org.jawata.mcp.change.GatedApply.Result gated =
-            org.jawata.mcp.change.GatedApply.perform(entry.get().change(), changes.apply(entry.get().filePaths()), entry.get().gateMode());
+        StagedApply.Applied applied = StagedApply.perform(changeCache, entry.get(), changes.apply(entry.get().filePaths()));
+        org.jawata.mcp.change.GatedApply.Result gated = applied.gated();
         ChangeEngine.ApplyOutcome outcome = gated.outcome();
         if (outcome.validationError() != null) {
             return ToolResponse.error(
@@ -112,12 +118,7 @@ public class ApplyRefactoringTool extends WorkspaceTool<LoadedWorkspace> {
                 detail);
         }
 
-        String undoChangeId = null;
-        if (outcome.undoChange() != null) {
-            undoChangeId = changeCache.put(
-                RefactoringChangeCache.Kind.UNDO, outcome.undoChange(),
-                "undo: " + entry.get().summary(), "", outcome.modifiedFilePaths());
-        }
+        String undoChangeId = applied.undoChangeId();
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("operation", "apply_refactoring");

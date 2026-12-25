@@ -152,7 +152,12 @@ public final class RenameSymbolRouter implements Tool {
         return gated(arguments, file, route.get().renaming());
     }
 
-    /** The gated path: the owner's renaming prepares the change, and the gate applies it as a trial and takes it back on a break. */
+    /**
+     * The gated path: the owner's renaming prepares the change and it is staged in the cache. With auto_apply false the answer
+     * is its change id. Otherwise the staged entry is taken and applied through {@link StagedApply#perform}, which runs the
+     * gate as a trial, takes the change back on a break and keeps the undo handle. This method maps the refusal, the
+     * validation error and the success to its own answers.
+     */
     private ToolResponse gated(JsonNode arguments, String file, Renaming renaming) {
         String newName = text(arguments, "newName");
         if (newName == null) {
@@ -189,7 +194,8 @@ public final class RenameSymbolRouter implements Tool {
         if (entry.isEmpty()) {
             return ToolResponse.error("REFACTORING_FAILED", "the staged rename was not found", "");
         }
-        GatedApply.Result result = GatedApply.perform(entry.get().change(), context, entry.get().gateMode());
+        StagedApply.Applied applied = StagedApply.perform(cache, entry.get(), context);
+        GatedApply.Result result = applied.gated();
         if (result.refused()) {
             return ToolResponse.error("REFACTORING_BROKE_COMPILE", "rename_symbol " + result.failure(),
                 "the files are unchanged", Map.of("introducedErrors", result.introduced(), "undone", result.undone()));
@@ -199,11 +205,7 @@ public final class RenameSymbolRouter implements Tool {
             return ToolResponse.error("REFACTORING_FAILED", "rename_symbol failed: " + outcome.validationError(),
                 "No files were modified.");
         }
-        String undoChangeId = null;
-        if (outcome.undoChange() != null) {
-            undoChangeId = cache.put(RefactoringChangeCache.Kind.UNDO, outcome.undoChange(), "undo: " + summary, "",
-                outcome.modifiedFilePaths());
-        }
+        String undoChangeId = applied.undoChangeId();
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("operation", "rename_symbol");
         data.put("applied", true);
