@@ -48,9 +48,7 @@ class CppSourceDiagnosticsTest {
             assertTrue(circleRows.stream().anyMatch(r -> "error".equals(r.severity()) && r.message().contains("undeclared")),
                 "no error row for circle.cpp: " + circleRows);
         } finally {
-            if (workspace instanceof AutoCloseable closeable) {
-                closeable.close();
-            }
+            provider.workspace().close();
             copy.delete();
         }
     }
@@ -80,9 +78,7 @@ class CppSourceDiagnosticsTest {
             assertTrue(errors.stream().anyMatch(r -> r.line() == expected),
                 "no error row on line " + expected + ": " + rows.get());
         } finally {
-            if (workspace instanceof AutoCloseable closeable) {
-                closeable.close();
-            }
+            provider.workspace().close();
             copy.delete();
         }
     }
@@ -102,9 +98,7 @@ class CppSourceDiagnosticsTest {
             assertTrue(rows.get().stream().noneMatch(r -> "error".equals(r.severity())),
                 "a clean unit holds an error row: " + rows.get());
         } finally {
-            if (workspace instanceof AutoCloseable closeable) {
-                closeable.close();
-            }
+            provider.workspace().close();
             copy.delete();
         }
     }
@@ -127,9 +121,7 @@ class CppSourceDiagnosticsTest {
             assertEquals(Optional.empty(), diagnostics.inFile(workspace, missing),
                 "a missing file must be absent");
         } finally {
-            if (workspace instanceof AutoCloseable closeable) {
-                closeable.close();
-            }
+            provider.workspace().close();
             copy.delete();
             other.delete();
         }
@@ -158,9 +150,7 @@ class CppSourceDiagnosticsTest {
                 assertFalse(entry.getValue().isEmpty(), "a file with no rows was visited: " + entry.getKey());
             }
         } finally {
-            if (workspace instanceof AutoCloseable closeable) {
-                closeable.close();
-            }
+            provider.workspace().close();
             copy.delete();
         }
     }
@@ -183,9 +173,7 @@ class CppSourceDiagnosticsTest {
             });
             assertEquals(1, visits[0], "the sweep did not stop at the first visit");
         } finally {
-            if (workspace instanceof AutoCloseable closeable) {
-                closeable.close();
-            }
+            provider.workspace().close();
             copy.delete();
         }
     }
