@@ -96,6 +96,7 @@ class CppIncludeScopeOverToolsTest {
         }
     }
 
+    /** Asks each includer, the standalone unit and the header SHAPE: the includers answer its error (D8), the header answers no row of another file (F2). */
     @Test
     void aErrorInAHeaderIsReportedInItsIncludersOnly() throws Exception {
         Path root = copySample();
@@ -104,17 +105,29 @@ class CppIncludeScopeOverToolsTest {
             baselineCheckpointIsClean(root);
             plant(root, SHAPE, SHAPE_LINE);
             plant(root, STANDALONE, STANDALONE_LINE);
-            List<String> messages = errorMessagesOfDiagnostics(root, SHAPE);
-            long shapeRows = messages.stream().filter(m -> m.contains("undeclared_shape_name")).count();
-            assertEquals(3L, shapeRows,
-                "the header's error is reported once in each of its three includers; got: " + messages);
-            assertFalse(messages.stream().anyMatch(m -> m.contains("undeclared_standalone_name")),
-                "the standalone unit is not an includer, so it is not checked; got: " + messages);
+            for (String includer : List.of(CIRCLE, REPORT, SQUARE)) {
+                List<String> messages = errorMessagesOfDiagnostics(root, includer);
+                assertFalse(messages.stream().filter(m -> m.contains("undeclared_shape_name")).toList().isEmpty(),
+                    "the header's error is reported in the includer " + includer + "; got: " + messages);
+                assertFalse(messages.stream().anyMatch(m -> m.contains("undeclared_standalone_name")),
+                    "the standalone unit is not an includer of the header, so " + includer + " does not report it; got: " + messages);
+            }
+            List<String> standalone = errorMessagesOfDiagnostics(root, STANDALONE);
+            assertFalse(standalone.stream().anyMatch(m -> m.contains("undeclared_shape_name")),
+                "the standalone unit never answers the header's error; got: " + standalone);
+            assertFalse(standalone.stream().filter(m -> m.contains("undeclared_standalone_name")).toList().isEmpty(),
+                "the standalone unit answers its own error; got: " + standalone);
+            List<String> header = errorMessagesOfDiagnostics(root, SHAPE);
+            assertFalse(header.stream().anyMatch(m -> m.contains("undeclared_standalone_name")),
+                "the header answers no row of another file; got: " + header);
+            assertFalse(header.stream().filter(m -> m.contains("undeclared_shape_name")).count() > 1,
+                "the header never answers one row per includer; got: " + header);
         } finally {
             release(root);
         }
     }
 
+    /** Asks each includer, the standalone unit and the transitive header UTIL: the includers answer its error (D8), the header answers no row of another file (F2). */
     @Test
     void aErrorInATransitiveHeaderIsReportedInAnIncluder() throws Exception {
         Path root = copySample();
@@ -123,12 +136,23 @@ class CppIncludeScopeOverToolsTest {
             baselineCheckpointIsClean(root);
             plant(root, UTIL, UTIL_LINE);
             plant(root, STANDALONE, STANDALONE_LINE);
-            List<String> messages = errorMessagesOfDiagnostics(root, UTIL);
-            long utilRows = messages.stream().filter(m -> m.contains("undeclared_util_name")).count();
-            assertEquals(3L, utilRows,
-                "the transitive header's error is reported once in each includer that reaches it; got: " + messages);
-            assertFalse(messages.stream().anyMatch(m -> m.contains("undeclared_standalone_name")),
-                "the standalone unit is not an includer, so it is not checked; got: " + messages);
+            for (String includer : List.of(CIRCLE, REPORT, SQUARE)) {
+                List<String> messages = errorMessagesOfDiagnostics(root, includer);
+                assertFalse(messages.stream().filter(m -> m.contains("undeclared_util_name")).toList().isEmpty(),
+                    "the transitive header's error is reported in the includer " + includer + "; got: " + messages);
+                assertFalse(messages.stream().anyMatch(m -> m.contains("undeclared_standalone_name")),
+                    "the standalone unit is not an includer of the header, so " + includer + " does not report it; got: " + messages);
+            }
+            List<String> standalone = errorMessagesOfDiagnostics(root, STANDALONE);
+            assertFalse(standalone.stream().anyMatch(m -> m.contains("undeclared_util_name")),
+                "the standalone unit never answers the transitive header's error; got: " + standalone);
+            assertFalse(standalone.stream().filter(m -> m.contains("undeclared_standalone_name")).toList().isEmpty(),
+                "the standalone unit answers its own error; got: " + standalone);
+            List<String> header = errorMessagesOfDiagnostics(root, UTIL);
+            assertFalse(header.stream().anyMatch(m -> m.contains("undeclared_standalone_name")),
+                "the transitive header answers no row of another file; got: " + header);
+            assertFalse(header.stream().filter(m -> m.contains("undeclared_util_name")).count() > 1,
+                "the transitive header never answers one row per includer; got: " + header);
         } finally {
             release(root);
         }
