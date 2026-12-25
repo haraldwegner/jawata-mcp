@@ -34,25 +34,12 @@ class ClangdDidOpenMeasureTest {
 
     /** One step of a case, run after the file on disk has text B and before the definition request. */
     private interface Step {
-        void run(ClangdSession session, String uri) throws Exception;
-    }
-
-    @Test
-    void caseNoClose() throws Exception {
-        runCase("CASE-NOCLOSE", (session, uri) -> didOpen(session, uri, 2, TEXT_B));
+        void run(ClangdSession session, Path file) throws Exception;
     }
 
     @Test
     void caseCloseFirst() throws Exception {
-        runCase("CASE-CLOSEFIRST", (session, uri) -> {
-            didClose(session, uri);
-            didOpen(session, uri, 2, TEXT_B);
-        });
-    }
-
-    @Test
-    void caseSameVersion() throws Exception {
-        runCase("CASE-SAMEVERSION", (session, uri) -> didOpen(session, uri, 1, TEXT_B));
+        runCase("CASE-CLOSEFIRST", (session, file) -> session.editorOpen(file, TEXT_B, 2));
     }
 
     private static void runCase(String name, Step step) throws Exception {
@@ -85,7 +72,7 @@ class ClangdDidOpenMeasureTest {
             });
 
             Files.writeString(a, TEXT_B);
-            step.run(session, uri);
+            step.run(session, a);
             Thread.sleep(3000);
 
             JsonNode answer = session.request("textDocument/definition", definitionParams(uri), Duration.ofSeconds(30));
@@ -97,15 +84,6 @@ class ClangdDidOpenMeasureTest {
             }
             deleteTree(root);
         }
-    }
-
-    private static void didOpen(ClangdSession session, String uri, int version, String text) {
-        ObjectNode document = JSON.createObjectNode().put("uri", uri).put("languageId", "cpp").put("version", version).put("text", text);
-        session.notify("textDocument/didOpen", JSON.createObjectNode().set("textDocument", document));
-    }
-
-    private static void didClose(ClangdSession session, String uri) {
-        session.notify("textDocument/didClose", JSON.createObjectNode().set("textDocument", JSON.createObjectNode().put("uri", uri)));
     }
 
     private static JsonNode definitionParams(String uri) {

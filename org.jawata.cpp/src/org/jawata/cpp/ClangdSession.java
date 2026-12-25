@@ -48,6 +48,14 @@ public final class ClangdSession {
     private final Map<Long, CompletableFuture<JsonNode>> pending = new ConcurrentHashMap<>();
     private final StringBuilder stderrTail = new StringBuilder();
     private final AtomicBoolean closed = new AtomicBoolean();
+    /**
+     * The document table: for each uri, the version counter and whether the editor holds the document. A request on an
+     * unheld file opens it at the next version and closes it after; a held file keeps the editor's version and is never
+     * closed by a request. Each uri's state is locked for the whole call, so calls on one uri do not interleave.
+     */
+    private final Map<String, DocumentState> documents = new ConcurrentHashMap<>();
+    /** The kept publish params per uri, guarded by this session's monitor; see observeDiagnostics. */
+    private final Map<String, JsonNode> published = new java.util.HashMap<>();
     private final Thread stderrReader;
     private final java.util.concurrent.CopyOnWriteArrayList<java.util.function.Consumer<JsonNode>> listeners =
         new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -76,8 +84,38 @@ public final class ClangdSession {
         }
     }
 
+    /**
+     * What a caller may be told about the index: READY, INDEXING with the count clangd last reported,
+     * or NOT_BEGUN for a session that has not yet reported progress and is younger than its bound.
+     */
+    record Readiness(Phase phase, int done, int total) {
+        /** The three phases a caller can be told about. */
+        enum Phase { READY, INDEXING, NOT_BEGUN }
+
+        /** The sentence a refusal shows for this phase; empty when ready. */
+        String sentence() {
+            return switch (phase) {
+                case INDEXING -> total >= 0
+                    ? "C++ project is indexing, " + done + " of " + total + " files; ask again when it is done."
+                    : "C++ project is indexing; ask again when it is done.";
+                case NOT_BEGUN -> "C++ project has not begun indexing yet; ask again in a moment.";
+                case READY -> "";
+            };
+        }
+    }
+
     private static final java.util.regex.Pattern PROGRESS_COUNT = java.util.regex.Pattern.compile("(\\d+)/(\\d+)");
     private IndexProgress progress = IndexProgress.NOT_SEEN;
+
+    /** The moment the session sent initialized, and how long a session that has reported no progress counts as not begun. */
+    private long initializedAt;
+    private Duration notBegunBound = Duration.ofSeconds(30);
+
+    /** The not-begun bound: thirty seconds, or the milliseconds in the system property jawata.cpp.notBegunBoundMillis. */
+    private static Duration notBegunBound() {
+        String millis = System.getProperty("jawata.cpp.notBegunBoundMillis");
+        return millis == null ? Duration.ofSeconds(30) : Duration.ofMillis(Long.parseLong(millis));
+    }
 
     /** The index progress as the reader thread last saw it. */
     synchronized IndexProgress indexProgress() {
@@ -100,6 +138,42 @@ public final class ClangdSession {
             }
         }
         return progress;
+    }
+
+    /** The readiness of the index now: READY, INDEXING with its count, or NOT_BEGUN inside the bound from initialized. */
+    synchronized Readiness readiness() {
+        IndexProgress now = progress;
+        return switch (now.phase()) {
+            case INDEXING -> new Readiness(Readiness.Phase.INDEXING, now.done(), now.total());
+            case READY -> new Readiness(Readiness.Phase.READY, -1, -1);
+            case NOT_SEEN -> System.nanoTime() - initializedAt < notBegunBound.toNanos()
+                ? new Readiness(Readiness.Phase.NOT_BEGUN, -1, -1)
+                : new Readiness(Readiness.Phase.READY, -1, -1);
+        };
+    }
+
+    /** Waits at most the bound until the index is READY, and answers the readiness it last saw. */
+    synchronized Readiness awaitReady(Duration bound) {
+        long deadline = System.nanoTime() + bound.toNanos();
+        Readiness now = readiness();
+        while (now.phase() != Readiness.Phase.READY) {
+            long left = deadline - System.nanoTime();
+            if (left <= 0) {
+                return now;
+            }
+            long wait = left;
+            if (now.phase() == Readiness.Phase.NOT_BEGUN) {
+                wait = Math.min(left, Math.max(1L, initializedAt + notBegunBound.toNanos() - System.nanoTime()));
+            }
+            try {
+                wait(Math.max(1L, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(wait)));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new Failure("the wait for the index readiness was interrupted");
+            }
+            now = readiness();
+        }
+        return now;
     }
 
     /** Takes the index progress from a $/progress message on the background-indexing token; other messages are ignored. */
@@ -153,6 +227,8 @@ public final class ClangdSession {
             throw new Failure("clangd ended before it answered initialize. Its last output: " + tail);
         }
         session.notify("initialized", MAPPER.createObjectNode());
+        session.initializedAt = System.nanoTime();
+        session.notBegunBound = notBegunBound();
         return session;
     }
 
@@ -193,7 +269,7 @@ public final class ClangdSession {
     }
 
     /** Sends a notification with no answer expected. */
-    public void notify(String method, JsonNode params) {
+    private void notify(String method, JsonNode params) {
         try {
             send(envelope(method, params));
         } catch (IOException e) {
@@ -304,6 +380,7 @@ public final class ClangdSession {
                     answerServerRequest(id);
                 } else if (method != null) {
                     observeProgress(message);
+                    observeDiagnostics(message);
                     for (java.util.function.Consumer<JsonNode> listener : listeners) {
                         try {
                             listener.accept(message);
@@ -385,5 +462,242 @@ public final class ClangdSession {
             Thread.currentThread().interrupt();
         }
         return tail();
+    }
+
+    /** The document a request was given: its uri and the version the session holds. */
+    record Held(String uri, int version) {
+    }
+
+    /**
+     * Runs one request against a file's document as clangd must see it. When the editor holds the file, the request
+     * gets the held version and no open or close is sent. Otherwise the file is opened with textIfNotHeld at its next
+     * version, the request runs, and the file is closed after it, even when the request fails.
+     *
+     * @return what the request returns
+     */
+    <T> T withDocument(Path file, String textIfNotHeld, java.util.function.Function<Held, T> request) {
+        String uri = file.toUri().toString();
+        DocumentState state = documents.computeIfAbsent(uri, key -> new DocumentState());
+        synchronized (state) {
+            if (state.held) {
+                return request.apply(new Held(uri, state.heldVersion));
+            }
+            if (state.primed) {
+                notify("textDocument/didClose", identify(uri));
+                state.primed = false;
+            }
+            state.nextVersion++;
+            int version = state.nextVersion;
+            forgetPublish(uri);
+            notify("textDocument/didOpen", openParams(uri, version, textIfNotHeld));
+            try {
+                return request.apply(new Held(uri, version));
+            } finally {
+                notify("textDocument/didClose", identify(uri));
+            }
+        }
+    }
+
+    /**
+     * Records that the editor holds the file's buffer at the given version and sends the open to clangd. A later
+     * request on the file uses the held document.
+     *
+     * @return true when the file was opened; false when the editor already holds it, in which case nothing is sent
+     */
+    boolean editorOpen(Path file, String text, int editorVersion) {
+        String uri = file.toUri().toString();
+        DocumentState state = documents.computeIfAbsent(uri, key -> new DocumentState());
+        synchronized (state) {
+            if (state.held) {
+                return false;
+            }
+            if (state.primed) {
+                notify("textDocument/didClose", identify(uri));
+                state.primed = false;
+            }
+            state.held = true;
+            state.heldVersion = editorVersion;
+            state.nextVersion = Math.max(state.nextVersion, editorVersion);
+            forgetPublish(uri);
+            notify("textDocument/didOpen", openParams(uri, editorVersion, text));
+            return true;
+        }
+    }
+
+    /**
+     * Sends the editor's contentChanges of a held file to clangd unchanged, at the editor's version: the edits keep their ranges,
+     * so a ranged edit reaches clangd as the editor sent it.
+     *
+     * @return true when the change was sent; false, with nothing sent, when the editor does not hold the file
+     */
+    boolean editorChange(Path file, JsonNode contentChanges, int editorVersion) {
+        DocumentState state = documents.get(file.toUri().toString());
+        if (state == null) {
+            return false;
+        }
+        synchronized (state) {
+            if (!state.held) {
+                return false;
+            }
+            state.heldVersion = editorVersion;
+            ObjectNode params = identify(file.toUri().toString(), editorVersion);
+            params.set("contentChanges", contentChanges);
+            notify("textDocument/didChange", params);
+            return true;
+        }
+    }
+
+    /**
+     * Ends the editor's hold on a file and closes it in clangd. A file the editor does not hold is left alone.
+     */
+    void editorClose(Path file) {
+        String uri = file.toUri().toString();
+        DocumentState state = documents.get(uri);
+        if (state == null) {
+            return;
+        }
+        synchronized (state) {
+            if (!state.held) {
+                return;
+            }
+            state.held = false;
+            notify("textDocument/didClose", identify(uri));
+        }
+    }
+
+    /** One document of the table: its version counter, whether the editor holds it, and the version held. */
+    private static final class DocumentState {
+        int nextVersion;
+        boolean held;
+        int heldVersion;
+        boolean primed;
+    }
+
+    private static ObjectNode identify(String uri) {
+        ObjectNode params = MAPPER.createObjectNode();
+        params.putObject("textDocument").put("uri", uri);
+        return params;
+    }
+
+    private static ObjectNode identify(String uri, int version) {
+        ObjectNode params = MAPPER.createObjectNode();
+        ObjectNode document = params.putObject("textDocument");
+        document.put("uri", uri);
+        document.put("version", version);
+        return params;
+    }
+
+    private static ObjectNode openParams(String uri, int version, String text) {
+        ObjectNode params = MAPPER.createObjectNode();
+        ObjectNode document = params.putObject("textDocument");
+        document.put("uri", uri);
+        document.put("languageId", "cpp");
+        document.put("version", version);
+        document.put("text", text);
+        return params;
+    }
+
+    /**
+     * Opens a file for one request, unless the editor holds it. A held file answers its held version and sends
+     * nothing; an unheld file is closed first, to clear a document someone else left open, then opened with
+     * textIfNotHeld at its next version. The caller closes it with release.
+     */
+    Held acquire(Path file, String textIfNotHeld) {
+        String uri = file.toUri().toString();
+        DocumentState state = documents.computeIfAbsent(uri, key -> new DocumentState());
+        synchronized (state) {
+            if (state.held) {
+                return new Held(uri, state.heldVersion);
+            }
+            if (state.primed) {
+                notify("textDocument/didClose", identify(uri));
+                state.primed = false;
+            }
+            state.nextVersion = Math.max(state.nextVersion + 1, 2);
+            int version = state.nextVersion;
+            forgetPublish(uri);
+            notify("textDocument/didOpen", openParams(uri, version, textIfNotHeld));
+            return new Held(uri, version);
+        }
+    }
+
+    /**
+     * Closes a file acquired with acquire. A file the editor holds is left open and nothing is sent.
+     */
+    void release(Path file) {
+        String uri = file.toUri().toString();
+        DocumentState state = documents.computeIfAbsent(uri, key -> new DocumentState());
+        synchronized (state) {
+            if (state.held) {
+                return;
+            }
+            notify("textDocument/didClose", identify(uri));
+        }
+    }
+
+    /**
+     * The diagnostics clangd published for the held document's version: waits at most the bound for them, a monitor
+     * wait with no polling.
+     *
+     * @return the publish's params, or null when none of that version came in time
+     */
+    JsonNode diagnosticsOf(Held document, Duration bound) {
+        long deadline = System.nanoTime() + bound.toNanos();
+        synchronized (this) {
+            while (true) {
+                JsonNode kept = published.get(document.uri());
+                if (kept != null && kept.path("version").asInt() == document.version()) {
+                    return kept;
+                }
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    return null;
+                }
+                try {
+                    wait(Math.max(1L, TimeUnit.NANOSECONDS.toMillis(left)));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+        }
+    }
+
+    /** Forgets the publish kept for a uri, so the first publish after a new didOpen of it is the one kept. */
+    private synchronized void forgetPublish(String uri) {
+        published.remove(uri);
+    }
+
+    /** Keeps, for each uri, the first publish of the highest version seen; a lower or repeated version is dropped. */
+    synchronized void observeDiagnostics(JsonNode message) {
+        if (!"textDocument/publishDiagnostics".equals(message.path("method").asText())) {
+            return;
+        }
+        JsonNode params = message.path("params");
+        JsonNode version = params.get("version");
+        String uri = params.path("uri").asText("");
+        if (version == null || !version.isInt() || uri.isEmpty()) {
+            return;
+        }
+        JsonNode kept = published.get(uri);
+        if (kept == null || version.asInt() > kept.path("version").asInt()) {
+            published.put(uri, params);
+            notifyAll();
+        }
+    }
+
+    /**
+     * Opens a file in clangd at the table's next version, for a unit the session itself keeps open (the first unit
+     * of the compile database). The file is not held by the editor; the next request on it closes it first.
+     */
+    void prime(Path file, String text) {
+        String uri = file.toUri().toString();
+        DocumentState state = documents.computeIfAbsent(uri, key -> new DocumentState());
+        synchronized (state) {
+            state.nextVersion++;
+            forgetPublish(uri);
+            notify("textDocument/didOpen", openParams(uri, state.nextVersion, text));
+            state.primed = true;
+        }
     }
 }

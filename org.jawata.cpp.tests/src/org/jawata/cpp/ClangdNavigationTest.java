@@ -374,6 +374,135 @@ class ClangdNavigationTest {
         assertTrue(refused.getMessage().contains("5 of 6"), refused.getMessage());
     }
 
+    /** Sprint 35a C2fix-5 piece 9: the sessions of this class answer the not-begun bound of 100 ms, so a silent clangd is ready. */
+    @org.junit.jupiter.api.BeforeAll
+    static void notBegunBoundIsAHundredMillis() {
+        System.setProperty("jawata.cpp.notBegunBoundMillis", "100");
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void notBegunBoundIsCleared() {
+        System.clearProperty("jawata.cpp.notBegunBoundMillis");
+    }
+
+    /**
+     * A stand-in clangd for the readiness tests of piece 9. Mode "indexing" answers initialized with a begin and a report of
+     * 3/10; mode "silent" sends no progress. Every request is answered with an empty result.
+     */
+    private static final String READINESS_STUB = """
+#!/usr/bin/env python3
+import json, os, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+if "--version" in sys.argv[1:]:
+    print("clangd version 23.1.8")
+    sys.exit(0)
+MODE = open(os.path.join(HERE, "mode")).read().strip()
+
+def read_message(stream):
+    length = None
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        text = line.decode("utf-8").strip()
+        if text == "":
+            break
+        key, value = text.split(":", 1)
+        if key.strip().lower() == "content-length":
+            length = int(value.strip())
+    return json.loads(stream.read(length).decode("utf-8"))
+
+def send(obj):
+    body = json.dumps(obj).encode("utf-8")
+    out = sys.stdout.buffer
+    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
+    out.write(body)
+    out.flush()
+
+stdin = sys.stdin.buffer
+while True:
+    msg = read_message(stdin)
+    if msg is None:
+        break
+    method = msg.get("method")
+    if method == "exit":
+        break
+    if method == "initialized" and MODE == "indexing":
+        send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "backgroundIndexProgress", "value": {"kind": "begin"}}})
+        send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "backgroundIndexProgress", "value": {"kind": "report", "message": "3/10"}}})
+        continue
+    if method is None or "id" not in msg:
+        continue
+    rid = msg["id"]
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": rid, "result": {"capabilities": {}}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": rid, "result": None})
+    else:
+        send({"jsonrpc": "2.0", "id": rid, "result": []})
+""";
+
+    /** A folder holding the readiness stand-in clangd in the given mode. */
+    private static Path readinessStub(String mode) throws IOException {
+        Path dir = Files.createTempDirectory(Path.of("/tmp"), "jawata-navstub-");
+        Path script = dir.resolve("clangd");
+        Files.writeString(script, READINESS_STUB);
+        Files.writeString(dir.resolve("mode"), mode);
+        assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
+        return dir;
+    }
+
+    /** Sprint 35a C2fix-5 piece 9: references over an indexing 3/10 clangd refuse with the count sentence. */
+    @Test
+    void referencesOverAnIndexingClangdRefuseWithTheCountSentence() throws Exception {
+        Path stub = readinessStub("indexing");
+        CppWorkspace workspace = new CppWorkspace(() -> stub + ":" + System.getenv("PATH"));
+        Path project = newProject();
+        try {
+            workspace.addProjectAt(project);
+            for (ClangdSession session : workspace.sessions(null)) {
+                session.awaitProgress(p -> p.indexing(), Duration.ofSeconds(10));
+            }
+            ClangdNavigation navigation = new ClangdNavigation(workspace);
+            NavigationRefused refused = assertThrows(NavigationRefused.class, () ->
+                navigation.references(ReferenceKind.REFERENCES, new SymbolAddress.Named("geometry::Shape::area"), null));
+            assertEquals("PROJECT_LOADING", refused.code());
+            assertEquals("C++ project is indexing, 3 of 10 files; ask again when it is done.", refused.getMessage());
+        } finally {
+            workspace.close();
+            deleteTree(project);
+        }
+    }
+
+    /**
+     * Sprint 35a C2fix-5 piece 9: over a silent clangd younger than the bound, navigation and rename answer the same
+     * not-begun sentence.
+     */
+    @Test
+    void referencesAndRenameOverASilentYoungClangdAnswerTheSameNotBegunSentence() throws Exception {
+        String notBegun = "C++ project has not begun indexing yet; ask again in a moment.";
+        System.setProperty("jawata.cpp.notBegunBoundMillis", "30000");
+        Path stub = readinessStub("silent");
+        CppWorkspace workspace = new CppWorkspace(() -> stub + ":" + System.getenv("PATH"));
+        Path project = newProject();
+        try {
+            workspace.addProjectAt(project);
+            workspace.sessions(null);
+            NavigationRefused refused = assertThrows(NavigationRefused.class, () ->
+                new ClangdNavigation(workspace).references(ReferenceKind.REFERENCES, new SymbolAddress.Named("geometry::Shape::area"), null));
+            assertEquals("PROJECT_LOADING", refused.code());
+            assertEquals(notBegun, refused.getMessage());
+            RuntimeException renameRefused = assertThrows(RuntimeException.class, () ->
+                new ClangdRenaming(workspace, Duration.ofMillis(400))
+                    .rename(new SymbolAddress.At(project.resolve("a.cpp").toString(), 0, 0), "diameter"));
+            assertEquals(notBegun, renameRefused.getMessage());
+        } finally {
+            workspace.close();
+            deleteTree(project);
+            System.setProperty("jawata.cpp.notBegunBoundMillis", "100");
+        }
+    }
+
     /** The recording without its end line, so the replay never reports the index finished. */
     private static String recordingWithoutEnd() {
         return recordingText().lines().filter(line -> !line.contains("\"kind\": \"end\""))
@@ -403,6 +532,198 @@ class ClangdNavigationTest {
             workspace.close();
             replay.close();
             deleteTree(project);
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** A stand-in clangd: it records each didOpen and didClose by uri, and answers references and implementation with one location in the file asked about; the mode file "refuse" answers them with an error. */
+    private static final String NAV_STUB = """
+#!/usr/bin/env python3
+import json, os, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+if "--version" in sys.argv[1:]:
+    print("clangd version 23.1.8")
+    sys.exit(0)
+MODE = open(os.path.join(HERE, "mode")).read().strip()
+
+def append(text):
+    with open(os.path.join(HERE, "received.log"), "a") as f:
+        f.write(text)
+
+def read_message(stream):
+    length = None
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        text = line.decode("utf-8").strip()
+        if text == "":
+            break
+        key, value = text.split(":", 1)
+        if key.strip().lower() == "content-length":
+            length = int(value.strip())
+    return json.loads(stream.read(length).decode("utf-8"))
+
+def send(obj):
+    body = json.dumps(obj).encode("utf-8")
+    out = sys.stdout.buffer
+    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
+    out.write(body)
+    out.flush()
+
+stdin = sys.stdin.buffer
+while True:
+    msg = read_message(stdin)
+    if msg is None:
+        break
+    method = msg.get("method")
+    if method == "exit":
+        break
+    if method in ("textDocument/didOpen", "textDocument/didClose"):
+        append(method + "\\t" + msg["params"]["textDocument"]["uri"] + "\\n")
+        continue
+    if method is None:
+        continue
+    if not method.startswith("test/"):
+        append(method + "\\n")
+    if "id" not in msg:
+        continue
+    rid = msg["id"]
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": rid, "result": {"capabilities": {}}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": rid, "result": None})
+    elif method in ("textDocument/references", "textDocument/implementation") and MODE == "refuse":
+        send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32600, "message": "stub refuses the request"}})
+    elif method in ("textDocument/references", "textDocument/implementation"):
+        uri = msg["params"]["textDocument"]["uri"]
+        send({"jsonrpc": "2.0", "id": rid, "result": [{"uri": uri, "range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 8}}}]})
+    else:
+        send({"jsonrpc": "2.0", "id": rid, "result": {"echo": method}})
+""";
+
+    /** A project with one source file, a stand-in clangd on the path, and the navigation over that workspace; closed by close(). */
+    private static final class StubFixture implements AutoCloseable {
+        final Path stub;
+        final Path project;
+        final Path file;
+        final CppWorkspace workspace;
+        final ClangdNavigation navigation;
+
+        StubFixture(String mode) throws IOException {
+            stub = Files.createTempDirectory(Path.of("/tmp"), "jawata-navstub-");
+            Path script = stub.resolve("clangd");
+            Files.writeString(script, NAV_STUB);
+            Files.writeString(stub.resolve("mode"), mode);
+            assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
+            project = newProject();
+            file = project.resolve("shape.cpp");
+            Files.writeString(file, "int area() { return 0; }\nint use() { return area(); }\n");
+            workspace = new CppWorkspace(() -> stub + ":" + System.getenv("PATH"));
+            workspace.addProjectAt(project);
+            navigation = new ClangdNavigation(workspace);
+        }
+
+        ClangdSession session() {
+            return workspace.sessions(null).get(0);
+        }
+
+        /** The lines the stand-in has recorded so far. */
+        List<String> recorded() throws IOException {
+            Path log = stub.resolve("received.log");
+            return Files.exists(log) ? Files.readAllLines(log) : List.of();
+        }
+
+        /** Waits until the stand-in has answered a request sent now, so every earlier notification is recorded. */
+        void sync() {
+            session().request("test/sync", JSON_MAPPER.createObjectNode(), Duration.ofSeconds(20));
+        }
+
+        @Override
+        public void close() {
+            workspace.close();
+            try {
+                deleteTree(project);
+                deleteTree(stub);
+            } catch (IOException e) {
+                throw new IllegalStateException("cannot remove a fixture folder: " + e.getMessage(), e);
+            }
+        }
+    }
+
+    @Test
+    void referencesOfAFileTheEditorHoldsSendNoOpenOrCloseOfTheirOwn() throws Exception {
+        try (StubFixture f = new StubFixture("normal")) {
+            String uri = f.file.toUri().toString();
+            assertTrue(f.session().editorOpen(f.file, Files.readString(f.file), 1), "the editor opened the file");
+            f.sync();
+            f.session().awaitReady(java.time.Duration.ofSeconds(5));
+            int before = f.recorded().size();
+            SymbolRefs refs = f.navigation.references(ReferenceKind.REFERENCES, new SymbolAddress.At(f.file.toString(), 1, 4), null);
+            f.sync();
+            List<String> during = f.recorded().subList(before, f.recorded().size());
+            assertFalse(during.stream().anyMatch(line -> line.contains(uri)), "references sent a document message of its own: " + during);
+            assertEquals(1, refs.rows().size(), "the rows still answer");
+        }
+    }
+
+    @Test
+    void referencesOfAFileNobodyHoldsOpensItOnceAndClosesItOnce() throws Exception {
+        try (StubFixture f = new StubFixture("normal")) {
+            String uri = f.file.toUri().toString();
+            f.sync();
+            f.session().awaitReady(java.time.Duration.ofSeconds(5));
+            int before = f.recorded().size();
+            f.navigation.references(ReferenceKind.REFERENCES, new SymbolAddress.At(f.file.toString(), 1, 4), null);
+            f.sync();
+            List<String> during = f.recorded().subList(before, f.recorded().size());
+            assertEquals(List.of("textDocument/didOpen\t" + uri, "textDocument/references", "textDocument/didClose\t" + uri), during,
+                "one open, the request, one close");
+        }
+    }
+
+    @Test
+    void aFailingReferencesRequestStillClosesTheFileNobodyHoldsAndThrowsWhatItThrew() throws Exception {
+        try (StubFixture f = new StubFixture("refuse")) {
+            String uri = f.file.toUri().toString();
+            f.sync();
+            f.session().awaitReady(java.time.Duration.ofSeconds(5));
+            int before = f.recorded().size();
+            assertThrows(ClangdSession.Failure.class,
+                () -> f.navigation.references(ReferenceKind.REFERENCES, new SymbolAddress.At(f.file.toString(), 1, 4), null));
+            f.sync();
+            List<String> during = f.recorded().subList(before, f.recorded().size());
+            assertEquals(List.of("textDocument/didOpen\t" + uri, "textDocument/references", "textDocument/didClose\t" + uri), during,
+                "the failure still closes the file nobody holds");
+        }
+    }
+
+    @Test
+    void referencesLeavesTheEditorsHoldOnTheFileInPlace() throws Exception {
+        try (StubFixture f = new StubFixture("normal")) {
+            assertTrue(f.session().editorOpen(f.file, Files.readString(f.file), 1), "the editor opened the file");
+            f.session().awaitReady(java.time.Duration.ofSeconds(5));
+            f.navigation.references(ReferenceKind.REFERENCES, new SymbolAddress.At(f.file.toString(), 1, 4), null);
+            com.fasterxml.jackson.databind.node.ArrayNode changes = JSON_MAPPER.createArrayNode();
+            changes.addObject().put("text", Files.readString(f.file));
+            assertTrue(f.session().editorChange(f.file, changes, 2), "the editor's document is still held after the references");
+        }
+    }
+
+    @Test
+    void referencesOfAFileThatCannotBeReadSendNoOpenOrCloseAndStillSendTheRequest() throws Exception {
+        try (StubFixture f = new StubFixture("normal")) {
+            Path unreadable = f.project.resolve("unreadable.cpp");
+            Files.createDirectories(unreadable);
+            String uri = unreadable.toUri().toString();
+            f.sync();
+            f.session().awaitReady(java.time.Duration.ofSeconds(5));
+            int before = f.recorded().size();
+            f.navigation.references(ReferenceKind.REFERENCES, new SymbolAddress.At(unreadable.toString(), 0, 0), null);
+            f.sync();
+            List<String> during = f.recorded().subList(before, f.recorded().size());
+            assertEquals(List.of("textDocument/references"), during, "no open and no close of the file that cannot be read: " + uri);
         }
     }
 }

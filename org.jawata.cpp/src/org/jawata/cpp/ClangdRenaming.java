@@ -31,15 +31,25 @@ class ClangdRenaming implements Renaming {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Duration BOUND = Duration.ofSeconds(60);
-    private static final Duration INDEX_BOUND = Duration.ofSeconds(180);
 
     private final CppWorkspace workspace;
+    private final Duration indexBound;
 
     ClangdRenaming(CppWorkspace workspace) {
-        this.workspace = workspace;
+        this(workspace, Duration.ofSeconds(180));
     }
 
-    /** Prepares the rename of the symbol at a position; a name or a position clangd refuses is thrown with clangd's own sentence. */
+    /** A renaming that waits at most the given bound for the index to be READY: the tests use a short one. */
+    ClangdRenaming(CppWorkspace workspace, Duration indexBound) {
+        this.workspace = workspace;
+        this.indexBound = indexBound;
+    }
+
+    /**
+     * Prepares the rename of the symbol at a position; a name or a position clangd refuses is thrown with clangd's own sentence.
+     * The file is opened through the session's document table: a file the editor holds is used as held and stays open after
+     * the rename, and any other file is opened for the rename and closed after it.
+     */
     @Override
     public Renaming.Prepared rename(SymbolAddress at, String newName) {
         if (!(at instanceof SymbolAddress.At position) || position.filePath() == null || position.line() < 0 || position.column() < 0) {
@@ -54,25 +64,17 @@ class ClangdRenaming implements Renaming {
         if (oldName == null) {
             throw new RenameRefused("clangd cannot rename the symbol at " + where + ".");
         }
-        String uri = file.toUri().toString();
-        ObjectNode open = MAPPER.createObjectNode();
-        ObjectNode document = open.putObject("textDocument");
-        document.put("uri", uri);
-        document.put("languageId", "cpp");
-        document.put("version", 1);
-        document.put("text", readFile(file));
-        session.notify("textDocument/didOpen", open);
-        try {
+        return session.withDocument(file, readFile(file), held -> {
             JsonNode prepared;
             try {
-                prepared = session.request("textDocument/prepareRename", positionParams(uri, position.line(), position.column()), BOUND);
+                prepared = session.request("textDocument/prepareRename", positionParams(held.uri(), position.line(), position.column()), BOUND);
             } catch (ClangdSession.Failure failure) {
                 throw new RenameRefused(clangdSentence(failure));
             }
             if (prepared.isNull()) {
                 throw new RenameRefused("clangd cannot rename the symbol at " + where + ".");
             }
-            ObjectNode renameParams = positionParams(uri, position.line(), position.column());
+            ObjectNode renameParams = positionParams(held.uri(), position.line(), position.column());
             renameParams.put("newName", newName);
             JsonNode edit;
             try {
@@ -81,24 +83,17 @@ class ClangdRenaming implements Renaming {
                 throw new RenameRefused(clangdSentence(failure));
             }
             return answer(edit, oldName, newName);
-        } finally {
-            ObjectNode close = MAPPER.createObjectNode();
-            close.putObject("textDocument").put("uri", uri);
-            session.notify("textDocument/didClose", close);
-        }
+        });
     }
 
     /**
-     * Waits for the index to be READY. A clangd that never sends index progress (NOT_SEEN after the bound) goes on; one still
-     * INDEXING refuses. Waiting only for "not indexing" let a rename run before clangd's background index had begun.
+     * Waits at most the index bound for the index to be READY. A session still not READY when the bound is spent refuses with
+     * the sentence of its readiness, the same sentence navigation gives.
      */
-    private static void awaitIndexed(ClangdSession session) {
-        try {
-            session.awaitProgress(p -> p.phase() == ClangdSession.IndexProgress.Phase.READY, INDEX_BOUND);
-        } catch (ClangdSession.Failure timeout) {
-            if (session.indexProgress().indexing()) {
-                throw new RenameRefused("C++ project is indexing; ask again when it is done.");
-            }
+    private void awaitIndexed(ClangdSession session) {
+        ClangdSession.Readiness readiness = session.awaitReady(indexBound);
+        if (readiness.phase() != ClangdSession.Readiness.Phase.READY) {
+            throw new RenameRefused(readiness.sentence());
         }
     }
 

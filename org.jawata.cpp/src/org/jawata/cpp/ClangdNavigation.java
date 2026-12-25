@@ -83,6 +83,9 @@ final class ClangdNavigation implements SymbolNavigation {
         return EnumSet.of(ReferenceKind.REFERENCES, ReferenceKind.IMPLEMENTATIONS);
     }
 
+    /**
+     * Answers the references or implementations of a symbol, opening its document through the session's document table so that a file the editor holds sends no open or close of its own.
+     */
     @Override
     public SymbolRefs references(ReferenceKind kind, SymbolAddress at, ReferenceScope scope) {
         if (kind == ReferenceKind.METHOD_REFERENCES) {
@@ -99,33 +102,24 @@ final class ClangdNavigation implements SymbolNavigation {
         Place place = at instanceof SymbolAddress.Named named ? placeOfName(named.name(), sessions) : placeOfPosition(at, sessions);
         String uri = place.file().toUri().toString();
         String text = readText(place.file());
-        if (text != null) {
-            ObjectNode open = MAPPER.createObjectNode();
-            ObjectNode document = open.putObject("textDocument");
-            document.put("uri", uri);
-            document.put("languageId", "cpp");
-            document.put("version", 1);
-            document.put("text", text);
-            place.session().notify("textDocument/didOpen", open);
-        }
         String method = kind == ReferenceKind.REFERENCES ? "textDocument/references" : "textDocument/implementation";
-        ObjectNode params = MAPPER.createObjectNode();
-        params.putObject("textDocument").put("uri", uri);
-        ObjectNode position = params.putObject("position");
-        position.put("line", place.line());
-        position.put("character", place.column());
-        if (kind == ReferenceKind.REFERENCES) {
-            params.putObject("context").put("includeDeclaration", true);
-        }
-        JsonNode answer;
-        try {
-            answer = place.session().request(method, params, BOUND);
-        } finally {
-            if (text != null) {
-                ObjectNode close = MAPPER.createObjectNode();
-                close.putObject("textDocument").put("uri", uri);
-                place.session().notify("textDocument/didClose", close);
+        java.util.function.Function<String, ObjectNode> paramsOf = documentUri -> {
+            ObjectNode params = MAPPER.createObjectNode();
+            params.putObject("textDocument").put("uri", documentUri);
+            ObjectNode position = params.putObject("position");
+            position.put("line", place.line());
+            position.put("character", place.column());
+            if (kind == ReferenceKind.REFERENCES) {
+                params.putObject("context").put("includeDeclaration", true);
             }
+            return params;
+        };
+        JsonNode answer;
+        if (text == null) {
+            answer = place.session().request(method, paramsOf.apply(uri), BOUND);
+        } else {
+            answer = place.session().withDocument(place.file(), text,
+                held -> place.session().request(method, paramsOf.apply(held.uri()), BOUND));
         }
         Map<Path, String[]> lines = new HashMap<>();
         List<SymbolRef> rows = new ArrayList<>();
@@ -234,15 +228,15 @@ final class ClangdNavigation implements SymbolNavigation {
     private record Place(ClangdSession session, Path file, int line, int column, SymbolHit hit, String token) {
     }
 
-    /** Refuses with PROJECT_LOADING while any of the sessions is still indexing, before any request is sent to it. */
+    /**
+     * Refuses with PROJECT_LOADING while any of the sessions is not READY, before any request is sent to it. The refusal
+     * carries the sentence of the session's readiness, the same one a rename gives.
+     */
     private static void refuseWhileIndexing(List<ClangdSession> sessions) {
         for (ClangdSession session : sessions) {
-            ClangdSession.IndexProgress progress = session.indexProgress();
-            if (progress.indexing()) {
-                String message = progress.total() >= 0
-                    ? "C++ project is indexing, " + progress.done() + " of " + progress.total() + " files; ask again when it is done."
-                    : "C++ project is indexing; ask again when it is done.";
-                throw new NavigationRefused("PROJECT_LOADING", message, "Call health_check to monitor loading status.", null, null);
+            ClangdSession.Readiness readiness = session.readiness();
+            if (readiness.phase() != ClangdSession.Readiness.Phase.READY) {
+                throw new NavigationRefused("PROJECT_LOADING", readiness.sentence(), "Call health_check to monitor loading status.", null, null);
             }
         }
     }

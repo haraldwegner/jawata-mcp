@@ -12,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,8 +21,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 final class CppBuild {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final String PUBLISH = "textDocument/publishDiagnostics";
-
     /** One diagnostic of a unit; severity is clangd's own number, line and column zero-based. */
     record Problem(Path file, int severity, int line, int column, String message) {
     }
@@ -37,8 +34,6 @@ final class CppBuild {
     private final Duration answerBound;
     private final Path root;
     private final int batchSize = Math.min(Runtime.getRuntime().availableProcessors(), 8);
-    private final Map<String, JsonNode> answers = new HashMap<>();
-    private int nextVersion = 2;
     private List<Path> lastCompiled = List.of();
 
     CppBuild(ClangdSession session, IncludeGraph graph, Duration answerBound) {
@@ -50,7 +45,6 @@ final class CppBuild {
         this.graph = graph;
         this.answerBound = answerBound;
         this.root = root;
-        session.addNotificationListener(this::onNotification);
     }
 
     Result check(List<Path> units) {
@@ -58,8 +52,7 @@ final class CppBuild {
         Map<Path, List<Problem>> found = new HashMap<>();
         for (int start = 0; start < units.size(); start += batchSize) {
             List<Path> batch = units.subList(start, Math.min(units.size(), start + batchSize));
-            List<Path> opened = new ArrayList<>();
-            Map<Path, Integer> versions = new HashMap<>();
+            Map<Path, ClangdSession.Held> opened = new LinkedHashMap<>();
             for (Path unit : batch) {
                 String text;
                 try {
@@ -69,23 +62,11 @@ final class CppBuild {
                         "Cannot read " + absolute(unit) + ": " + e.getMessage() + ".")));
                     continue;
                 }
-                ObjectNode closeFirst = MAPPER.createObjectNode();
-                closeFirst.set("textDocument", textDocumentOf(uri(unit)));
-                session.notify("textDocument/didClose", closeFirst);
-                int version = nextVersion++;
-                ObjectNode textDocument = MAPPER.createObjectNode();
-                textDocument.put("uri", uri(unit));
-                textDocument.put("languageId", "cpp");
-                textDocument.put("version", version);
-                textDocument.put("text", text);
-                ObjectNode params = MAPPER.createObjectNode();
-                params.set("textDocument", textDocument);
-                session.notify("textDocument/didOpen", params);
-                opened.add(unit);
-                versions.put(unit, version);
+                opened.put(unit, session.acquire(unit, text));
             }
-            for (Path unit : opened) {
-                JsonNode diagnostics = awaitDiagnostics(key(uri(unit), versions.get(unit)));
+            for (Map.Entry<Path, ClangdSession.Held> entry : opened.entrySet()) {
+                Path unit = entry.getKey();
+                JsonNode diagnostics = session.diagnosticsOf(entry.getValue(), answerBound);
                 if (diagnostics == null) {
                     found.put(unit, List.of(new Problem(unit, 1, 0, 0, "clangd gave no answer for " + absolute(unit)
                         + " within " + answerBound.toSeconds() + " s.")));
@@ -104,9 +85,7 @@ final class CppBuild {
                     }
                     found.put(unit, own);
                 }
-                ObjectNode closeParams = MAPPER.createObjectNode();
-                closeParams.set("textDocument", textDocumentOf(uri(unit)));
-                session.notify("textDocument/didClose", closeParams);
+                session.release(unit);
             }
         }
         Map<Path, List<Problem>> problems = new LinkedHashMap<>();
@@ -135,14 +114,7 @@ final class CppBuild {
             } catch (IOException e) {
                 continue;
             }
-            ObjectNode textDocument = MAPPER.createObjectNode();
-            textDocument.put("uri", uri(header));
-            textDocument.put("languageId", "cpp");
-            textDocument.put("version", nextVersion++);
-            textDocument.put("text", text);
-            ObjectNode openParams = MAPPER.createObjectNode();
-            openParams.set("textDocument", textDocument);
-            session.notify("textDocument/didOpen", openParams);
+            session.acquire(header, text);
             List<Path> includes = null;
             try {
                 ObjectNode linkParams = MAPPER.createObjectNode();
@@ -152,9 +124,7 @@ final class CppBuild {
             } catch (ClangdSession.Failure e) {
                 includes = null;
             }
-            ObjectNode closeParams = MAPPER.createObjectNode();
-            closeParams.set("textDocument", textDocumentOf(uri(header)));
-            session.notify("textDocument/didClose", closeParams);
+            session.release(header);
             if (includes != null) {
                 open.addAll(includes);
             }
@@ -163,37 +133,6 @@ final class CppBuild {
 
     List<Path> lastCompiled() {
         return lastCompiled;
-    }
-
-    /** Keeps the first publish carrying a version, so the wait for that version gets its own answer. */
-    private synchronized void onNotification(JsonNode message) {
-        if (!PUBLISH.equals(message.path("method").asText())) {
-            return;
-        }
-        JsonNode params = message.get("params");
-        if (params == null || !params.path("version").isInt()) {
-            return;
-        }
-        answers.putIfAbsent(key(params.path("uri").asText(), params.get("version").asInt()), params);
-        notifyAll();
-    }
-
-    /** Waits at most the answer bound for the publish of one version; null when none came in time. */
-    private synchronized JsonNode awaitDiagnostics(String key) {
-        long deadline = System.nanoTime() + answerBound.toNanos();
-        while (!answers.containsKey(key)) {
-            long left = deadline - System.nanoTime();
-            if (left <= 0) {
-                return null;
-            }
-            try {
-                wait(Math.max(1, TimeUnit.NANOSECONDS.toMillis(left)));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return null;
-            }
-        }
-        return answers.remove(key);
     }
 
     private static List<Problem> problemsOf(Path unit, JsonNode publish) {
@@ -214,10 +153,6 @@ final class CppBuild {
         ObjectNode textDocument = MAPPER.createObjectNode();
         textDocument.put("uri", uri);
         return textDocument;
-    }
-
-    private static String key(String uri, int version) {
-        return uri + "#" + version;
     }
 
     private static String uri(Path unit) {

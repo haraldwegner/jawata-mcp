@@ -12,13 +12,10 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 
 class CppBuildSilenceTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Duration BOUND = Duration.ofSeconds(2);
 
     private static Path unitOf(SampleCopy copy, String relative) {
@@ -54,14 +51,7 @@ class CppBuildSilenceTest {
                         published.countDown();
                     }
                 });
-                ObjectNode textDocument = MAPPER.createObjectNode();
-                textDocument.put("uri", uri);
-                textDocument.put("languageId", "cpp");
-                textDocument.put("version", 1);
-                textDocument.put("text", Files.readString(circle));
-                ObjectNode params = MAPPER.createObjectNode();
-                params.set("textDocument", textDocument);
-                session.notify("textDocument/didOpen", params);
+                session.prime(circle, Files.readString(circle));
                 assertTrue(published.await(5, TimeUnit.SECONDS), "the other opener's version 1 was not published");
                 CppBuild build = new CppBuild(session, new IncludeGraph(), BOUND);
                 List<CppBuild.Problem> problems = build.check(List.of(circle)).problems().get(circle);
@@ -101,11 +91,11 @@ class CppBuildSilenceTest {
             Path circle = unitOf(copy, "src/circle.cpp");
             Path square = unitOf(copy, "src/square.cpp");
             new CppBuild(session, new IncludeGraph(), BOUND).check(List.of(circle, square));
-            awaitCount(stub, "textDocument/didClose", 4);
+            awaitCount(stub, "textDocument/didClose", 2);
             assertEquals(1, Collections.frequency(stub.receivedUris(), circle.toUri().toString()));
             assertEquals(1, Collections.frequency(stub.receivedUris(), square.toUri().toString()));
             assertEquals(2, Collections.frequency(stub.received(), "textDocument/didOpen"));
-            assertEquals(4, Collections.frequency(stub.received(), "textDocument/didClose"));
+            assertEquals(2, Collections.frequency(stub.received(), "textDocument/didClose"));
         } finally {
             session.close();
             copy.delete();

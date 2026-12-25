@@ -1,5 +1,7 @@
 package org.jawata.cpp;
 
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -13,6 +15,7 @@ import org.jawata.mcp.protocol.JsonRpcMessage;
 import org.jawata.mcp.protocol.MessageRoute;
 import org.jawata.spi.lang.LanguageProvider;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpHandler;
 
 /**
@@ -37,8 +40,28 @@ public final class CppLspFace implements RoutedFace {
         return t;
     });
 
-    /** The real sender: a notification goes to the clangd session that holds the file. */
-    private static final CppLanguageAnswers.Sender CLANGD = (session, method, params) -> session.notify(method, params);
+    /**
+     * The real sender: the editor's three document messages go to the document table of the clangd session that holds the
+     * file, and nothing else is forwarded. Package-private so that {@code CppLspFaceEditorTableTest} can drive the real sender.
+     */
+    static final CppLanguageAnswers.Sender CLANGD = CppLspFace::sendToClangd;
+
+    private static void sendToClangd(ClangdSession session, String method, JsonNode params) {
+        JsonNode document = params.path("textDocument");
+        Path file = Path.of(URI.create(document.path("uri").asText()));
+        switch (method) {
+            case "textDocument/didOpen" -> session.editorOpen(file, document.path("text").asText(), document.path("version").asInt());
+            case "textDocument/didChange" -> {
+                JsonNode changes = params.path("contentChanges");
+                if (!changes.isEmpty()) {
+                    session.editorChange(file, changes, document.path("version").asInt());
+                }
+            }
+            case "textDocument/didClose" -> session.editorClose(file);
+            default -> {
+            }
+        }
+    }
 
     private final long debounceMillis;
     private final CppWorkspace fixedWorkspace;

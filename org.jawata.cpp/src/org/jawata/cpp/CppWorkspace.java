@@ -12,10 +12,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
+import org.jawata.spi.lang.LoadedWorkspace;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import org.jawata.spi.lang.LoadedWorkspace;
 
 /**
  * The C++ projects held by one workspace: each project is its compile database and one clangd session.
@@ -220,13 +220,7 @@ public final class CppWorkspace implements LoadedWorkspace {
                 continue;
             }
             try {
-                var params = MAPPER.createObjectNode();
-                var document = params.putObject("textDocument");
-                document.put("uri", file.toUri().toString());
-                document.put("languageId", "cpp");
-                document.put("version", 1);
-                document.put("text", Files.readString(file));
-                session.notify("textDocument/didOpen", params);
+                session.prime(file, Files.readString(file));
             } catch (IOException e) {
                 return;
             }

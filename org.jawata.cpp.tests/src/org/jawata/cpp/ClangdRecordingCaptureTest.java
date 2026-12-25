@@ -78,16 +78,6 @@ class ClangdRecordingCaptureTest {
         return params;
     }
 
-    private static ObjectNode openParams(String uri, String text) {
-        ObjectNode params = JSON.createObjectNode();
-        ObjectNode doc = params.putObject("textDocument");
-        doc.put("uri", uri);
-        doc.put("languageId", "cpp");
-        doc.put("version", 1);
-        doc.put("text", text);
-        return params;
-    }
-
     @Test
     void theCaptureRecordsTheExchangeOfTheFourRequests() throws Exception {
         ClangdInstall real = ClangdInstall.find(System.getenv("PATH")).install();
@@ -122,8 +112,8 @@ class ClangdRecordingCaptureTest {
 
             String reportUri = copy.root().resolve("src/report.cpp").toUri().toString();
             String shapeUri = copy.root().resolve("include/geometry/shape.hpp").toUri().toString();
-            session.notify("textDocument/didOpen", openParams(reportUri, reportText));
-            session.notify("textDocument/didOpen", openParams(shapeUri, shapeText));
+            session.editorOpen(copy.root().resolve("src/report.cpp"), reportText, 1);
+            session.editorOpen(copy.root().resolve("include/geometry/shape.hpp"), shapeText, 1);
 
             if (!indexed.await(60, TimeUnit.SECONDS)) {
                 // no end of background indexing came: repeat the symbol query, bounded, until clangd holds the symbol
