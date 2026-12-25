@@ -37,7 +37,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json"};
 
     /** The phases, deliverables and not-placed headings of the found sprint 28k in import-found.json. */
     private static final List<ProjectRecord.FoundPhase> FOUND_PHASES = List.of(new ProjectRecord.FoundPhase("2e", "plans/2e-plan.md"),
@@ -78,6 +78,43 @@ class ProjectSnapshotCaptureTest {
                 new ProjectRecord.FoundStage("W2", "", "title W2", "found", "", false, "", List.of(), "2f")),
             List.of(), List.of(), List.of("odd.txt"), FOUND_PHASES, FOUND_DELIVERABLES, FOUND_UNPLACED);
         texts.put("import-found.json", fileText(found, folder));
+        // R1.2 round 2: two deliverables with bars that differ, a fix, and three raw additions after the spec's sign-off day (2026-12-10).
+        ProjectRecord additions = placed(folder, "deliverables-fixes-additions");
+        Path additionsDir = folder.resolve("deliverables-fixes-additions");
+        Path raw = Files.writeString(additionsDir.resolve("raw-28m.md"), "# Raw 28m\n## Appendix B\n### 2026-12-09, before the sign-off day\n### 2026-12-11, a\n### 2026-12-12, b\n### 2026-12-13, c\n### 2026-12-10, on the sign-off day\n");
+        Path spec = Files.writeString(additionsDir.resolve("spec-28m.md"), "# Spec 28m\nStatus: signed 2026-12-10\n");
+        ProjectRecord.Sprint sprint28m = additions.addSprint("28m");
+        sprint28m.restoreStanding(sprint28m.standing(), new ProjectRecord.Documents(raw.toString(), "", spec.toString(), "", ""), "");
+        sprint28m.holdDeliverables(List.of("alpha", "beta"));
+        sprint28m.addStage("1", "", "stage one", "from the plan", "", false, "");
+        sprint28m.addStage("2", "", "stage two", "from the plan", "", false, "");
+        sprint28m.addStage("3", "", "stage three", "from the plan", "", false, "");
+        sprint28m.addStage("4", "", "stage four", "from the plan", "", false, "");
+        sprint28m.placeStage("1", null, "alpha", null);
+        sprint28m.placeStage("2", null, "alpha", null);
+        sprint28m.placeStage("3", null, "beta", null);
+        sprint28m.placeStage("4", null, "", true);
+        additions.attach(entered(additions, "alpha one", 4, 4), "28m", "1");
+        additions.attach(entered(additions, "alpha two", 4, 1), "28m", "2");
+        additions.attach(entered(additions, "beta one", 6, 2), "28m", "3");
+        additions.attach(entered(additions, "fix one", 4, 3), "28m", "4");
+        texts.put("deliverables-fixes-additions.json", fileText(additions, folder));
+        // R1.2 round 2: a closed sprint 28c, a sprint 28n cut from a start-up document whose spec is missing and whose plan is on disk, with a release row.
+        ProjectRecord closed = placed(folder, "closed-startup-missing");
+        Path closedDir = folder.resolve("closed-startup-missing");
+        Path plans = closedDir.resolve("plans");
+        Path planDoc = Files.writeString(closedDir.resolve("plan-28n.md"), "# Plan 28n\n");
+        ProjectRecord.Sprint closed28c = closed.addSprint("28c");
+        closed28c.addStage("1", "", "stage one", "from the plan", "", false, "");
+        closed.attach(entered(closed, "closed one", 2, 2), "28c", "1");
+        hisCommand(closed, "close_sprint", "28c", "1");
+        ProjectRecord.Sprint cut = closed.addSprint("28n", plans, "/plans/startup-28n.md");
+        cut.restoreStanding(cut.standing(), new ProjectRecord.Documents("", "", closedDir.resolve("missing-spec.md").toString(), planDoc.toString(), ""), "/plans/startup-28n.md");
+        cut.setDocumentStep(ProjectRecord.DocumentStep.SPEC, closedDir.resolve("missing-spec.md").toString(), ProjectRecord.DocumentStepState.NOT_STARTED);
+        cut.setDocumentStep(ProjectRecord.DocumentStep.PLAN, planDoc.toString(), ProjectRecord.DocumentStepState.NOT_STARTED);
+        cut.addStage("1", "", "stage one", "from the plan", "", true, "the person releases it");
+        closed.attach(entered(closed, "release one", 2, 2), "28n", "1");
+        texts.put("closed-startup-missing.json", fileText(closed, folder));
         return texts;
     }
 
@@ -368,6 +405,71 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
+    @DisplayName("the deliverables, fixes and additions state holds two deliverables with bars that differ, a fixes row with a bar, and three additions")
+    void theDeliverablesFixesAndAdditionsStateHoldsItsData() throws Exception {
+        JsonNode sprint = sprintNamed(parsed(built(scratch), "deliverables-fixes-additions.json"), "28m");
+
+        assertEquals(2, sprint.path("deliverables").size(), "the sprint holds two deliverables");
+        List<Integer> percents = new ArrayList<>();
+        boolean fixesRow = false;
+        for (JsonNode row : sprint.path("progress")) {
+            String kind = row.path("row").asText();
+            if (kind.equals("deliverable")) {
+                assertTrue(row.path("total").asInt() > 0, kind + " has a total above 0");
+                assertTrue(row.path("percent").isNumber(), kind + " has a percent");
+                percents.add(row.path("percent").asInt());
+            }
+            if (kind.equals("fixes")) {
+                assertTrue(row.path("total").asInt() > 0, "the fixes row has a total above 0");
+                assertTrue(row.path("percent").isNumber(), "the fixes row has a percent");
+                fixesRow = true;
+            }
+        }
+        assertEquals(2, percents.size(), "two deliverable rows");
+        assertTrue(!percents.get(0).equals(percents.get(1)), "the two deliverable rows have different percents");
+        assertTrue(fixesRow, "a fixes row exists");
+        assertEquals(3, sprint.path("additions").asInt(), "three additions");
+    }
+
+    @Test
+    @DisplayName("the closed, start-up and missing-document state holds a closed sprint, a sprint cut from a start-up document with a missing spec, and a release row with a plan path")
+    void theClosedStartupMissingStateHoldsItsData() throws Exception {
+        JsonNode snapshot = parsed(built(scratch), "closed-startup-missing.json");
+
+        assertEquals("closed", sprintNamed(snapshot, "28c").path("standing").asText(), "28c is closed");
+        JsonNode cut = sprintNamed(snapshot, "28n");
+        assertTrue(!cut.path("cutFrom").asText().isEmpty(), "28n is cut from a start-up document");
+        JsonNode spec = documentStepNamed(cut, "SPEC");
+        assertTrue(spec.path("documentMissing").asBoolean(), "the spec's document is missing");
+        JsonNode plan = documentStepNamed(cut, "PLAN");
+        assertTrue(!plan.path("document").asText().isEmpty(), "the plan names a document");
+        assertTrue(!plan.path("documentMissing").asBoolean(), "the plan's document is on disk");
+        boolean releaseRow = false;
+        for (JsonNode row : cut.path("progress")) {
+            releaseRow |= row.path("row").asText().equals("release");
+        }
+        assertTrue(releaseRow, "a release row exists");
+    }
+
+    private static JsonNode sprintNamed(JsonNode snapshot, String name) {
+        for (JsonNode sprint : snapshot.path("sprints")) {
+            if (sprint.path("name").asText().equals(name)) {
+                return sprint;
+            }
+        }
+        throw new AssertionError("no sprint named " + name);
+    }
+
+    private static JsonNode documentStepNamed(JsonNode sprint, String step) {
+        for (JsonNode entry : sprint.path("documentSteps")) {
+            if (entry.path("documentStep").asText().equals(step)) {
+                return entry;
+            }
+        }
+        throw new AssertionError("no document step " + step);
+    }
+
+    @Test
     @DisplayName("28i 1.4c-3: the scenarios are compared with the tracked fixtures of the chat repository, and written there only when jawata.capture.regenerate is true")
     void recordsTheProjectSnapshotFixtures() throws Exception {
         Map<String, String> texts = built(scratch);
@@ -411,7 +513,7 @@ class ProjectSnapshotCaptureTest {
         Map<String, String> texts = built(scratch);
 
         assertNotNull(texts.get("import-found.json"), "no scenario was built for import-found.json");
-        assertEquals(7, FILES.length);
+        assertEquals(9, FILES.length);
         assertEquals("import-found.json", FILES[6]);
         JsonNode snapshot = parsed(texts, "import-found.json");
         JsonNode row = snapshot.path("notInTheRecordYet").path("sprints").get(0);
