@@ -56,6 +56,7 @@ public final class ProjectSnapshot {
             row.putNull("stage");
             row.put("documentStep", step.gate() == Audit.Gate.RAW_SPEC ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
         }
+        WaitingWords.putForShowstopper(row, checkpoint ? null : row.path("documentStep").asText(), step.checkpoint());
         ObjectNode shown = row.putObject("step");
         shown.put("gate", step.gate().name()).put("checkpoint", checkpoint ? step.checkpoint() : "");
         shown.put("phase", step.phase().orElse(null));
@@ -162,13 +163,17 @@ public final class ProjectSnapshot {
                 ArrayNode deliverables = shown.putArray("deliverables");
                 sprint.deliverables().forEach(deliverables::add);
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
+                    if ("back at its brainstorm".equals(SprintStatePhrase.of(sprint))) {
+                        WaitingWords.put(waiting.addObject().put("kind", "decisions").put("sprint", sprint.name())
+                            .put("documentStep", DocumentStep.BRAINSTORM.name()), "decisions");
+                    }
                     for (ProjectRecord.Wait wait : sprint.waits()) {
                         if (wait.kind() == ProjectRecord.Wait.Kind.SHOWSTOPPER) {
                             continue;
                         }
                         boolean spec = wait.kind() == ProjectRecord.Wait.Kind.SIGN_OFF;
-                        waiting.addObject().put("kind", spec ? "signOff" : "approvePlan").put("sprint", sprint.name())
-                            .put("documentStep", spec ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
+                        WaitingWords.put(waiting.addObject().put("kind", spec ? "signOff" : "approvePlan").put("sprint", sprint.name())
+                            .put("documentStep", spec ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name()), spec ? "signOff" : "approvePlan");
                     }
                     sprint.openShowstoppers().forEach(open -> showstopperRow(waiting.addObject(), sprint, open));
                 }
@@ -176,13 +181,14 @@ public final class ProjectSnapshot {
                     for (ProjectRecord.Phase phase : sprint.phases()) {
                         Optional<String> why = sprint.whyPhasePlanWaits(phase);
                         if (why.isPresent()) {
-                            waiting.addObject().put("kind", "approvePlan").put("sprint", sprint.name()).put("documentStep", DocumentStep.PLAN.name())
-                                .put("phase", phase.name()).put("reason", why.get());
+                            WaitingWords.put(waiting.addObject().put("kind", "approvePlan").put("sprint", sprint.name()).put("documentStep", DocumentStep.PLAN.name())
+                                .put("phase", phase.name()).put("reason", why.get()), "approvePlan");
                         }
                     }
                 }
                 shown.put("stagesDone", record.stagesDone(sprint.name())).put("stagesTotal", sprint.stages().size());
                 shown.put("additions", record.rawAdditions(sprint));
+                shown.put("statePhrase", SprintStatePhrase.of(sprint));
                 // The sprint's findings ledger, when its file exists: the count of its data rows and the file's absolute path.
                 var ledger = FindingsLedger.fileOf(record, sprint);
                 List<String[]> ledgerRows = ledger.map(FindingsLedger::dataRows).orElse(List.of());
@@ -340,6 +346,7 @@ public final class ProjectSnapshot {
         ObjectNode shown = PlanLedger.JSON.createObjectNode();
         shown.put("id", stage.id()).put("order", stage.order()).put("title", stage.title()).put("origin", stage.origin());
         shown.put("checkpoint", stage.checkpoint()).put("mark", stage.toDo().marked()).put("phase", stage.phase());
+        shown.put("checkpointSummary", CheckpointSummary.pathOf(record, sprint, stage).map(path -> path.toAbsolutePath().toString()).orElse(null));
         String served = stage.serves().deliverable();
         shown.putObject("serves").put("deliverable", served.isEmpty() ? null : served).put("fix", stage.serves().fixed());
         ObjectNode release = shown.putObject("release");

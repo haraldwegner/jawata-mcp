@@ -476,6 +476,12 @@ public class PlanRecordFile {
         if (sprint.otherHeadings() != 0) {
             stored.put("otherHeadings", sprint.otherHeadings());
         }
+        if (sprint.specSignedOn().isPresent()) {
+            stored.put("specSignedOn", sprint.specSignedOn().get().toString());
+        }
+        if (sprint.additions() != 0) {
+            stored.put("additions", sprint.additions());
+        }
         ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
         for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
             importedSignOffs.addObject().put("documentStep", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
@@ -758,6 +764,8 @@ public class PlanRecordFile {
             sprint.holdUnread(stored.path("unread").isArray() ? textsOf(stored.path("unread")) : List.of());
             sprint.holdUnplaced(stored.path("unplaced").isArray() ? textsOf(stored.path("unplaced")) : List.of());
             sprint.holdOtherHeadings(stored.path("otherHeadings").asInt(0));
+            sprint.holdSpecSignedOn(stored.hasNonNull("specSignedOn") ? java.time.LocalDate.parse(stored.path("specSignedOn").asText()) : null);
+            sprint.holdAdditions(stored.path("additions").asInt(0));
             sprint.holdImportedSignOffs(importedSignOffsOf(stored.path("importedSignOffs")));
             sprint.restoreOverrides(overridesOf(stored.path("overrides")));
             sprint.restoreShowstoppers(showstoppersOf(stored.path("showstoppers")));

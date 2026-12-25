@@ -95,6 +95,7 @@ class ProjectSnapshotFormat2Test {
         Sprint sprint = record.addSprint("28j");
         Path spec = scratch.resolve("spec.md");
         Files.writeString(spec, "the text of the spec");
+        sprint.setDocumentStep(DocumentStep.BRAINSTORM, scratch.resolve("brainstorm.md").toString(), DocumentStepState.DONE);
         sprint.setDocumentStep(DocumentStep.SPEC, spec.toString(), DocumentStepState.NOT_STARTED);
         AuditFixtures.signOffRawSpec(sprint);
 

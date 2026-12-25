@@ -1,13 +1,16 @@
 package org.jawata.mcp.learn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
@@ -45,6 +48,7 @@ class ProjectSnapshotRawAdditionsTest {
         if (signed) {
             sprint.signOff(DocumentStep.SPEC, SPEC, "abc");
         }
+        record.refreshRawAdditions();
         return sprint;
     }
 
@@ -118,14 +122,25 @@ class ProjectSnapshotRawAdditionsTest {
 
     // ===== Task 2b: the record holds no sign-off time, so the day comes from the status line of the spec document =====
 
-    /** A sprint whose documents name a raw and a spec file; the record's SPEC step is signed only when {@code signed} is true. */
+    /**
+     * A sprint found in the plans folder (nine-argument {@code found}) whose documents name a raw and a spec file; the record's SPEC step is signed
+     * only when {@code signed} is true. The record counts the additions once, here, with {@code refreshRawAdditions()}.
+     */
     private Sprint sprintWithSpec(String name, String rawPath, String specPath, boolean signed) {
-        Sprint sprint = record.addSprint(name);
-        sprint.restoreStanding(sprint.standing(), new ProjectRecord.Documents(rawPath, "", specPath, "", ""), "");
+        Sprint sprint = foundSprintWithSpec(name, rawPath, specPath);
         if (signed) {
             sprint.signOff(DocumentStep.SPEC, SPEC, "abc");
         }
+        record.refreshRawAdditions();
         return sprint;
+    }
+
+    /** A sprint entered through the nine-argument {@code found}, so that the record reads the spec's status line once, when it enters it. */
+    private Sprint foundSprintWithSpec(String name, String rawPath, String specPath) {
+        ProjectRecord.Answer entered = record.found(name, new ProjectRecord.Documents(rawPath, "", specPath, "", ""), List.of(), List.of(), List.of(),
+            List.of(), List.of(), List.of(), List.of());
+        assertTrue(entered.applied(), "found: " + entered);
+        return record.sprint(name).orElseThrow();
     }
 
     private String specFile(String text) throws IOException {
@@ -147,7 +162,6 @@ class ProjectSnapshotRawAdditionsTest {
         String spec = "> **STATUS: SIGNED OFF at GATE 1 (2026-11-29, his word \"Sign-off\").**\nline two\n";
         Sprint sprint = sprintWithSpec("status-a", rawFile(appendixDated("2026-11-29", "2026-11-30", "2026-12-01")), specFile(spec), false);
         assertEquals(2, record.rawAdditions(sprint), "rawAdditions");
-        assertEquals(2, sprintRow("status-a").path("additions").asInt(-1), "additions in the row");
     }
 
     @Test
@@ -155,7 +169,6 @@ class ProjectSnapshotRawAdditionsTest {
         String spec = "# Title\n\n**State:** signed off by him on 2026-12-10 (GATE 1), after one audit round. Next: the design\n";
         Sprint sprint = sprintWithSpec("status-b", rawFile(appendixDated("2026-12-10", "2026-12-11")), specFile(spec), false);
         assertEquals(1, record.rawAdditions(sprint), "rawAdditions");
-        assertEquals(1, sprintRow("status-b").path("additions").asInt(-1), "additions in the row");
     }
 
     @Test
@@ -163,7 +176,6 @@ class ProjectSnapshotRawAdditionsTest {
         String spec = "# Title\n\nSpec (clean), derived on 2026-12-24 from x. Not signed. Mechanics (file names) of 2026-12-24.\n";
         Sprint sprint = sprintWithSpec("status-c", rawFile(appendixDated("2030-01-01", "2030-01-02")), specFile(spec), false);
         assertEquals(0, record.rawAdditions(sprint), "rawAdditions");
-        assertEquals(0, sprintRow("status-c").path("additions").asInt(-1), "additions in the row");
     }
 
     @Test
@@ -187,6 +199,36 @@ class ProjectSnapshotRawAdditionsTest {
         Sprint missing = sprintWithSpec("status-f2", raw, folder.resolve("no-such-spec.md").toString(), false);
         assertEquals(0, record.rawAdditions(empty), "empty spec path");
         assertEquals(0, record.rawAdditions(missing), "spec path without a file");
+    }
+
+    // ===== arch-2 (architect F2): the snapshot reads the record's data and opens no document =====
+
+    @Test
+    void aFoundSprintAnswersItsAdditionsFromTheRecordAfterOneRefreshAndTheSpecChangedLaterDoesNotChangeThem() throws IOException {
+        Path spec = Path.of(specFile("> **STATUS: signed 2026-12-10 at GATE 1.**\nline two\n"));
+        Sprint sprint = foundSprintWithSpec("held", rawFile(appendixDated("2026-12-09", "2026-12-11", "2026-12-12")), spec.toString());
+        assertEquals(LocalDate.parse("2026-12-10"), sprint.specSignedOn().orElseThrow(), "the day the record entered from the status line");
+        record.refreshRawAdditions();
+        assertEquals(2, record.rawAdditions(sprint), "rawAdditions after one refresh");
+        assertEquals(2, sprint.additions(), "the count the record holds");
+        // a found sprint has no row among the sprints of the snapshot: once imported it has one, and the row carries the count the record holds
+        ProjectRecord.Answer imported = record.importSprint(org.jawata.mcp.agent.Channel.HOST, "held");
+        assertTrue(imported.applied(), "import: " + imported.reason());
+        assertEquals(2, sprintRow("held").path("additions").asInt(-1), "additions in the row");
+
+        Files.writeString(spec, "> **STATUS: Not signed.**\n");
+        assertEquals(2, record.rawAdditions(sprint), "rawAdditions after the spec changed, without a refresh");
+        assertEquals(2, sprintRow("held").path("additions").asInt(-1), "additions in the row after the spec changed, without a refresh");
+    }
+
+    @Test
+    void theRawDocumentChangedAfterTheRefreshDoesNotChangeTheCountUntilTheNextRefresh() throws IOException {
+        Sprint sprint = sprintWith("raw-held", rawFile("## Appendix B\n### 2026-12-11, a\n"), true);
+        assertEquals(1, record.rawAdditions(sprint), "after the first refresh");
+        rawFile("## Appendix B\n### 2026-12-11, a\n### 2026-12-12, b\n");
+        assertEquals(1, record.rawAdditions(sprint), "the raw document grew, no refresh yet");
+        record.refreshRawAdditions();
+        assertEquals(2, record.rawAdditions(sprint), "after the next refresh");
     }
 
     @Test

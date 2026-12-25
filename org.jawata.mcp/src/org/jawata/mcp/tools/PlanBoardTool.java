@@ -148,6 +148,7 @@ public final class PlanBoardTool implements Tool {
         if (record == null) {
             return plansBoard;
         }
+        record.refreshRawAdditions();
         JsonNode snapshot = ProjectSnapshot.of(record);
         Map<String, String> releaseStates = new LinkedHashMap<>();
         for (JsonNode row : snapshot.path("releases")) {

@@ -828,6 +828,10 @@ public final class ProjectRecord {
         private final List<Phase> phases = new ArrayList<>();
         /** The count of the headings of the imported plan that fit nowhere; 0 for a sprint not imported from a plan that had any. */
         private int otherHeadings;
+        /** The calendar day the spec was signed, as the spec's status line named it when the sprint was found; null until one was entered. */
+        private java.time.LocalDate specSignedOn;
+        /** The count of the raw document's additions after the spec's sign-off, as the record last counted them; 0 until one was written. */
+        private int additions;
 
         Sprint(String name) {
             this.name = name;
@@ -1776,6 +1780,26 @@ public final class ProjectRecord {
             otherHeadings = count;
         }
 
+        /** The calendar day the sprint's spec was signed, as the status line of the spec named it when the sprint was found; empty until one was entered. */
+        public Optional<java.time.LocalDate> specSignedOn() {
+            return Optional.ofNullable(specSignedOn);
+        }
+
+        /** Holds the day the spec was signed; null holds none. */
+        void holdSpecSignedOn(java.time.LocalDate day) {
+            specSignedOn = day;
+        }
+
+        /** The count of the raw document's additions after the spec's sign-off, as the record last counted them; 0 until one was written. */
+        public int additions() {
+            return additions;
+        }
+
+        /** Holds the count of the raw document's additions after the spec's sign-off. */
+        void holdAdditions(int count) {
+            additions = count;
+        }
+
         public List<String> unplaced() {
             synchronized (ProjectRecord.this) {
                 return List.copyOf(unplaced);
@@ -2454,6 +2478,8 @@ public final class ProjectRecord {
         sprint.holdImportedSignOffs(held);
         sprint.holdUnread(unread == null ? List.of() : unread);
         sprint.holdUnplaced(unplaced == null ? List.of() : unplaced);
+        sprint.holdSpecSignedOn(specStatusSignOffDay(sprint.documents().spec()).orElse(null));
+        refreshRawAdditions();
         changed();
         return new Answer(true, "");
     }
@@ -4272,11 +4298,20 @@ public final class ProjectRecord {
     }
 
     /**
-     * The raw-document additions after the spec's sign-off: the dated headings {@code ### yyyy-mm-dd, title} under the first {@code ## Appendix B}
-     * heading of the raw document, outside fenced code, dated later than the calendar day the spec was signed (in the record's clock zone).
-     * 0 when the sprint has no raw path, the raw file cannot be read, the spec is not signed, or there is no Appendix B heading.
+     * The raw-document additions after the spec's sign-off, as the record holds them (see {@link #refreshRawAdditions()}): the dated headings
+     * {@code ### yyyy-mm-dd, title} under the first {@code ## Appendix B} heading of the raw document, outside fenced code, dated later than the
+     * calendar day the spec was signed (in the record's clock zone). 0 when the sprint has no raw path, the raw file could not be read, the spec is
+     * not signed, there is no Appendix B heading, or the count was never refreshed. Opens no file.
      */
     public int rawAdditions(Sprint sprint) {
+        return sprint.additions();
+    }
+
+    /**
+     * Counts the additions of one sprint from its raw document: the day is the record's Signed time of the spec step when there is one, else the
+     * day the sprint holds in {@code specSignedOn}. The only code that opens a raw document for additions.
+     */
+    private int countRawAdditions(Sprint sprint) {
         String raw = sprint.documents().raw();
         DocumentStepEntry.Signed signed = sprint.documentStep(DocumentStep.SPEC).signed();
         if (raw == null || raw.isBlank()) {
@@ -4284,7 +4319,7 @@ public final class ProjectRecord {
         }
         Optional<java.time.LocalDate> signDayFound = signed != null
             ? Optional.of(signed.at().atZone(clock.getZone()).toLocalDate())
-            : specStatusSignOffDay(sprint);
+            : sprint.specSignedOn();
         if (signDayFound.isEmpty()) {
             return 0;
         }
@@ -4319,9 +4354,21 @@ public final class ProjectRecord {
         return count;
     }
 
-    /** The sign-off day the status line of the sprint's spec document names, when the record holds no signed time. */
-    private Optional<java.time.LocalDate> specStatusSignOffDay(Sprint sprint) {
-        String spec = sprint.documents().spec();
+    /**
+     * Counts the raw-document additions of every sprint of the record and holds each count in the sprint, so that a snapshot reads the count
+     * from the record and opens no document.
+     */
+    public synchronized void refreshRawAdditions() {
+        for (Sprint sprint : sprints.values()) {
+            sprint.holdAdditions(countRawAdditions(sprint));
+        }
+    }
+
+    /**
+     * The sign-off day the status line of the spec document at {@code spec} names, read once when a sprint is found (the one place the prose of a
+     * spec is read) and held by the sprint as its {@code specSignedOn}; empty when the path is blank, the file cannot be read, or no status line names a day.
+     */
+    private static Optional<java.time.LocalDate> specStatusSignOffDay(String spec) {
         if (spec == null || spec.isBlank()) {
             return Optional.empty();
         }

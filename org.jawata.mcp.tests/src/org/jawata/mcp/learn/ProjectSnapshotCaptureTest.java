@@ -1,6 +1,7 @@
 package org.jawata.mcp.learn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,7 +38,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json", "release-states.json", "dogfood-row.json", "cut-again.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json", "release-states.json", "dogfood-row.json", "cut-again.json", "waiting-sign-off.json", "waiting-approval.json", "waiting-showstopper.json", "checkpoint-summary.json"};
 
     /** The phases, deliverables and not-placed headings of the found sprint 28k in import-found.json. */
     private static final List<ProjectRecord.FoundPhase> FOUND_PHASES = List.of(new ProjectRecord.FoundPhase("2e", "plans/2e-plan.md"),
@@ -85,6 +86,8 @@ class ProjectSnapshotCaptureTest {
         Path spec = Files.writeString(additionsDir.resolve("spec-28m.md"), "# Spec 28m\nStatus: signed 2026-12-10\n");
         ProjectRecord.Sprint sprint28m = additions.addSprint("28m");
         sprint28m.restoreStanding(sprint28m.standing(), new ProjectRecord.Documents(raw.toString(), "", spec.toString(), "", ""), "");
+        // the sign-off day is record data now: found enters it from the spec's status line, and this sprint was not found, so the day is held here
+        sprint28m.holdSpecSignedOn(java.time.LocalDate.parse("2026-12-10"));
         sprint28m.holdDeliverables(List.of("alpha", "beta"));
         sprint28m.addStage("1", "", "stage one", "from the plan", "", false, "");
         sprint28m.addStage("2", "", "stage two", "from the plan", "", false, "");
@@ -159,7 +162,89 @@ class ProjectSnapshotCaptureTest {
         cutAgain.addSprint("28p", cutDir.resolve("plans"), "/plans/startup-28p.md");
         cutAgain.addSprint("28q", cutDir.resolve("plans"), "/plans/startup-28p.md");
         texts.put("cut-again.json", fileText(cutAgain, folder));
+        // 28i R1.2 round 7, F5 and F6: the states of mock-up v2 frame 5 (his decisions, his sign-off, his approval, a showstopper) and a checkpoint summary.
+        texts.put("waiting-sign-off.json", fileText(waitingSignOffRecord(folder), folder));
+        texts.put("waiting-approval.json", fileText(waitingApprovalRecord(folder), folder));
+        texts.put("waiting-showstopper.json", fileText(waitingShowstopperRecord(folder), folder));
+        texts.put("checkpoint-summary.json", fileText(checkpointSummaryRecord(folder), folder));
         return texts;
+    }
+
+    /** Gives the sprint the document step with a document of its own in {@code home}, written with a heading, in the given state. */
+    private static void documented(ProjectRecord.Sprint sprint, Path home, ProjectRecord.DocumentStep step, ProjectRecord.DocumentStepState state) throws Exception {
+        String name = step.name().toLowerCase() + "-" + sprint.name() + ".md";
+        sprint.setDocumentStep(step, Files.writeString(home.resolve(name), "# " + step + " " + sprint.name() + "\n").toString(), state);
+    }
+
+    /** 28i F5, mock-up v2 frame 5: sprint 28i back at its brainstorm (a decisions row) and sprint 28j whose spec waits for his sign-off (a signOff row). */
+    private static ProjectRecord waitingSignOffRecord(Path folder) throws Exception {
+        ProjectRecord record = placed(folder, "waiting-sign-off");
+        Path home = folder.resolve("waiting-sign-off");
+        record.addSprint("28i");
+        ProjectRecord.Sprint sprint28j = record.addSprint("28j");
+        documented(sprint28j, home, ProjectRecord.DocumentStep.BRAINSTORM, ProjectRecord.DocumentStepState.DONE);
+        // The sign-off waits for him only while the SPEC step is in progress (a written spec, not stored DONE), and then the first step that is not DONE is the
+        // spec itself, so the sprint's phrase reads "writing its spec"; "spec not signed off" needs the spec stored DONE, and then no signOff row is drawn.
+        documented(sprint28j, home, ProjectRecord.DocumentStep.SPEC, ProjectRecord.DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffRawSpec(sprint28j);
+        return record;
+    }
+
+    /** 28i F5: sprint 28k whose plan waits for his approval and, in it, phase 2f whose own plan waits for his approval (two approvePlan rows). */
+    private static ProjectRecord waitingApprovalRecord(Path folder) throws Exception {
+        ProjectRecord record = placed(folder, "waiting-approval");
+        Path home = folder.resolve("waiting-approval");
+        ProjectRecord.Sprint sprint = record.addSprint("28k");
+        documented(sprint, home, ProjectRecord.DocumentStep.BRAINSTORM, ProjectRecord.DocumentStepState.DONE);
+        documented(sprint, home, ProjectRecord.DocumentStep.SPEC, ProjectRecord.DocumentStepState.DONE);
+        documented(sprint, home, ProjectRecord.DocumentStep.PLAN, ProjectRecord.DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffSpecPlan(sprint);
+        Path phasePlan = Files.writeString(home.resolve("plan-2f.md"), "# Plan of phase 2f\n");
+        sprint.addPhase("2f", phasePlan.toString());
+        AuditFixtures.record(sprint, Audit.Gate.SPEC_PLAN, "phase:2f", Audit.Verdict.SIGN_OFF, AuditFixtures.shaOf(phasePlan.toString()), new Audit.Hired("fixture"));
+        return record;
+    }
+
+    /** Refuses the gate twice and raises a showstopper on it with an ORDER choice and an OVERRIDE choice; the raise must be applied. */
+    private static void raised(ProjectRecord record, ProjectRecord.Sprint sprint, String gate, String checkpoint, String requirement, Path watch) {
+        ShowstopperFixtures.refused(sprint, Audit.Gate.valueOf(gate), checkpoint, 2);
+        List<ProjectRecord.ChoiceAsked> choices = List.of(new ProjectRecord.ChoiceAsked("Fix it", "the pm orders the fix", "ORDER"),
+            new ProjectRecord.ChoiceAsked("Go on", "override the step", "OVERRIDE"));
+        assertTrue(record.raiseShowstopper(org.jawata.mcp.agent.Channel.BRAIN,
+            new ProjectRecord.ShowstopperRequest(sprint.name(), gate, checkpoint, "", requirement, watch.toString(), false, choices)).applied(), "the showstopper of " + gate + " was refused");
+    }
+
+    /** 28i F5: sprint 28p with two open showstoppers, one at its spec step and one at its checkpoint C1. */
+    private static ProjectRecord waitingShowstopperRecord(Path folder) throws Exception {
+        ProjectRecord record = placed(folder, "waiting-showstopper");
+        Path home = folder.resolve("waiting-showstopper");
+        ProjectRecord.Sprint sprint = record.addSprint("28p");
+        documented(sprint, home, ProjectRecord.DocumentStep.BRAINSTORM, ProjectRecord.DocumentStepState.DONE);
+        documented(sprint, home, ProjectRecord.DocumentStep.SPEC, ProjectRecord.DocumentStepState.NOT_STARTED);
+        documented(sprint, home, ProjectRecord.DocumentStep.PLAN, ProjectRecord.DocumentStepState.NOT_STARTED);
+        sprint.addStage("S1", "", "first", "from the plan", "C1", true, "advised");
+        sprint.addStage("S2", "S1", "second", "from the plan", "C2", false, "");
+        hisCommand(record, "mark", "28p", "S1");
+        Path watch = Files.writeString(home.resolve("watch.txt"), "the lines the rounds changed");
+        raised(record, sprint, "RAW_SPEC", "", "decide whether the spec goes on", watch);
+        raised(record, sprint, "CHECKPOINT", "C1", "decide the checkpoint", watch);
+        return record;
+    }
+
+    /** 28i F6: sprint 28f whose stage S1 is closed on checkpoint C1b2 with its summary file in 28f-evidence beside the spec, and whose stage S2 has no checkpoint. */
+    private static ProjectRecord checkpointSummaryRecord(Path folder) throws Exception {
+        ProjectRecord record = placed(folder, "checkpoint-summary");
+        Path plans = folder.resolve("checkpoint-summary").resolve("plans");
+        ProjectRecord.Sprint sprint = record.addSprint("28f");
+        documented(sprint, plans, ProjectRecord.DocumentStep.SPEC, ProjectRecord.DocumentStepState.NOT_STARTED);
+        Files.writeString(Files.createDirectories(plans.resolve("28f-evidence")).resolve("c1b2-checkpoint-summary.md"), "# Summary of C1b2\n");
+        sprint.addStage("S1", "", "the first stage", "from the plan", "C1b2", false, "");
+        record.attach(entered(record, "work of S1", 1, 1), "28f", "S1");
+        AuditFixtures.signOffCheckpoint(sprint, "C1b2");
+        assertTrue(record.stageClosed("28f", "S1"), "the stage S1 is closed");
+        sprint.addStage("S2", "", "the second stage", "from the plan", "", false, "");
+        record.attach(entered(record, "work of S2", 2, 1), "28f", "S2");
+        return record;
     }
 
     /** Sprint 28j of five stages, none marked: the one record the two marked snapshots are taken from, one after the other. */
@@ -257,6 +342,7 @@ class ProjectSnapshotCaptureTest {
 
     /** The same, with the given run block in the snapshot's {@code run}. */
     private static String fileText(ProjectRecord record, Path folder, ProjectSnapshot.RunBlock run) throws Exception {
+        record.refreshRawAdditions();
         com.fasterxml.jackson.databind.node.ObjectNode snapshot = ProjectSnapshot.of(record, run);
         fixVolatile(snapshot, folder.toString(), new java.util.HashMap<>(), new int[1]);
         com.fasterxml.jackson.core.util.DefaultIndenter indent = new com.fasterxml.jackson.core.util.DefaultIndenter("  ", "\n");
@@ -392,7 +478,13 @@ class ProjectSnapshotCaptureTest {
         JsonNode snapshot = parsed(built(scratch), "release-waiting.json");
 
         assertEquals(2, snapshot.path("format").asInt());
-        JsonNode waiting = snapshot.path("waitingForYou");
+        // 28i F5: the sprint has no brainstorm, so waitingForYou also holds its decisions row; the release rows are the ones this test counts
+        List<JsonNode> waiting = new ArrayList<>();
+        snapshot.path("waitingForYou").forEach(row -> {
+            if (row.path("kind").asText().equals("release")) {
+                waiting.add(row);
+            }
+        });
         assertEquals(1, waiting.size(), snapshot.toString());
         assertEquals("ready", waiting.get(0).path("state").asText());
         assertTrue(snapshot.path("releases").toString().contains(waiting.get(0).toString()), snapshot.path("releases").toString());
@@ -508,6 +600,93 @@ class ProjectSnapshotCaptureTest {
             stages.add(stage.asText());
         }
         assertEquals(List.of("1"), stages, dogfoodRow.toString());
+    }
+
+    /** The rows of {@code waitingForYou} of the given kind for the given sprint. */
+    private static List<JsonNode> waitingRowsOf(JsonNode snapshot, String kind, String sprint) {
+        List<JsonNode> rows = new ArrayList<>();
+        for (JsonNode row : snapshot.path("waitingForYou")) {
+            if (row.path("kind").asText().equals(kind) && row.path("sprint").asText().equals(sprint)) {
+                rows.add(row);
+            }
+        }
+        return rows;
+    }
+
+    private static void assertWordsOf(JsonNode row, String gateWord, String needWord) {
+        assertEquals(gateWord, row.path("gateWord").asText("<absent>"), row.toString());
+        assertEquals(needWord, row.path("needWord").asText("<absent>"), row.toString());
+    }
+
+    @Test
+    @DisplayName("the waiting sign-off state holds sprint 28i back at its brainstorm with a decisions row and sprint 28j with its spec not signed off and a signOff row, each row with its words")
+    void theWaitingSignOffStateHoldsItsData() throws Exception {
+        JsonNode snapshot = parsed(built(scratch), "waiting-sign-off.json");
+
+        assertEquals("back at its brainstorm", sprintNamed(snapshot, "28i").path("statePhrase").asText("<absent>"));
+        // the phrase follows the open sign-off wait of the sprint
+        assertEquals("spec not signed off", sprintNamed(snapshot, "28j").path("statePhrase").asText("<absent>"));
+        List<JsonNode> decisions = waitingRowsOf(snapshot, "decisions", "28i");
+        assertEquals(1, decisions.size(), snapshot.path("waitingForYou").toString());
+        assertEquals("BRAINSTORM", decisions.get(0).path("documentStep").asText(), decisions.get(0).toString());
+        assertWordsOf(decisions.get(0), "Brainstorm", "decisions");
+        List<JsonNode> signOff = waitingRowsOf(snapshot, "signOff", "28j");
+        assertEquals(1, signOff.size(), snapshot.path("waitingForYou").toString());
+        assertWordsOf(signOff.get(0), "Spec", "sign-off");
+    }
+
+    @Test
+    @DisplayName("the waiting approval state holds an approvePlan row of the sprint's plan and one of a phase's own plan with its phase and reason, each with Plan and plan approval")
+    void theWaitingApprovalStateHoldsItsData() throws Exception {
+        JsonNode snapshot = parsed(built(scratch), "waiting-approval.json");
+
+        List<JsonNode> rows = new ArrayList<>();
+        snapshot.path("waitingForYou").forEach(row -> {
+            if (row.path("kind").asText().equals("approvePlan")) {
+                rows.add(row);
+            }
+        });
+        JsonNode ofSprint = rows.stream().filter(row -> !row.has("phase")).findFirst().orElseThrow(() -> new AssertionError("no sprint plan row in " + rows));
+        JsonNode ofPhase = rows.stream().filter(row -> row.has("phase")).findFirst().orElseThrow(() -> new AssertionError("no phase plan row in " + rows));
+        assertWordsOf(ofSprint, "Plan", "plan approval");
+        assertWordsOf(ofPhase, "Plan", "plan approval");
+        assertFalse(ofPhase.path("phase").asText().isEmpty(), ofPhase.toString());
+        assertFalse(ofPhase.path("reason").asText().isEmpty(), ofPhase.toString());
+    }
+
+    @Test
+    @DisplayName("the waiting showstopper state holds a showstopper at a spec step (Spec, stopped) and one at a checkpoint (Checkpoint <name>, stopped), each with said and requirement not empty")
+    void theWaitingShowstopperStateHoldsItsData() throws Exception {
+        JsonNode snapshot = parsed(built(scratch), "waiting-showstopper.json");
+
+        List<JsonNode> rows = new ArrayList<>();
+        snapshot.path("waitingForYou").forEach(row -> {
+            if (row.path("kind").asText().equals("showstopper")) {
+                rows.add(row);
+            }
+        });
+        assertEquals(2, rows.size(), snapshot.path("waitingForYou").toString());
+        JsonNode atSpec = rows.stream().filter(row -> row.path("documentStep").asText().equals("SPEC")).findFirst().orElseThrow(() -> new AssertionError("no spec showstopper in " + rows));
+        JsonNode atCheckpoint = rows.stream().filter(row -> row.path("documentStep").isNull()).findFirst().orElseThrow(() -> new AssertionError("no checkpoint showstopper in " + rows));
+        assertWordsOf(atSpec, "Spec", "stopped");
+        assertTrue(atCheckpoint.path("gateWord").asText().startsWith("Checkpoint "), atCheckpoint.toString());
+        assertWordsOf(atCheckpoint, "Checkpoint " + atCheckpoint.path("step").path("checkpoint").asText(), "stopped");
+        for (JsonNode row : rows) {
+            assertFalse(row.path("said").asText().isEmpty(), row.toString());
+            assertFalse(row.path("requirement").asText().isEmpty(), row.toString());
+        }
+    }
+
+    @Test
+    @DisplayName("the checkpoint summary state holds a closed stage whose checkpoint has its summary file, shown as a path, and a stage with no checkpoint whose checkpointSummary is null")
+    void theCheckpointSummaryStateHoldsItsData() throws Exception {
+        JsonNode sprint = sprintNamed(parsed(built(scratch), "checkpoint-summary.json"), "28f");
+
+        JsonNode closed = stageNamed(sprint, "S1");
+        assertTrue(closed.path("checkpointSummary").isTextual(), closed.toString());
+        assertTrue(closed.path("checkpointSummary").asText().endsWith("-evidence/c1b2-checkpoint-summary.md"), closed.toString());
+        JsonNode other = stageNamed(sprint, "S2");
+        assertTrue(other.has("checkpointSummary") && other.get("checkpointSummary").isNull(), other.toString());
     }
 
     @Test
@@ -642,7 +821,7 @@ class ProjectSnapshotCaptureTest {
         Map<String, String> texts = built(scratch);
 
         assertNotNull(texts.get("import-found.json"), "no scenario was built for import-found.json");
-        assertEquals(13, FILES.length);
+        assertEquals(17, FILES.length);
         assertEquals("import-found.json", FILES[6]);
         JsonNode snapshot = parsed(texts, "import-found.json");
         JsonNode row = snapshot.path("notInTheRecordYet").path("sprints").get(0);
