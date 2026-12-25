@@ -30,9 +30,9 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  * Sprint 28i, step 1.4c-3: records the project snapshots of scenarios built with the real record and its own commands, so the page of the
  * project control in jawata-chat can be tested against real engine output (the fixtures are cut from real traffic, not written by hand).
  * The convention is that of EngineCardSequenceCaptureTest: the folder is located by the property jawata.capture.fixtures (that test's
- * property names a file), else ../jawata-chat/packages/project-view/test/fixtures relative to the checkout root; by default what the record
- * produces is compared with the tracked fixtures and the test is skipped when they are absent; the files are written only when the property
- * jawata.capture.regenerate is true. Each file is pretty, key-sorted JSON; the values that change from run to run (plan ids, the instants of
+ * property names a file), else the test's own temporary fixture folder: by default the record's files are written there and read back, so nothing outside the
+ * temporary directory is read. The chat repository's tracked fixtures (../jawata-chat/packages/project-view/test/fixtures) are compared only
+ * when jawata.capture.fixtures names their folder, and the files are written there only when the property jawata.capture.regenerate is true. Each file is pretty, key-sorted JSON; the values that change from run to run (plan ids, the instants of
  * the commands, the hashes of the saved file, the temporary plans folder) are replaced by fixed text, so two runs write the same bytes.
  */
 class ProjectSnapshotCaptureTest {
@@ -368,22 +368,13 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
-    @DisplayName("28i 1.4c-3: the scenarios are compared with the tracked fixtures of the chat repository, and written there only when jawata.capture.regenerate is true")
+    @DisplayName("28i 1.4c-3: by default the scenarios are written to and read back from the test's own temporary folder; the chat repository's tracked fixtures are compared only when jawata.capture.fixtures names their folder, and written there only when jawata.capture.regenerate is true")
     void recordsTheProjectSnapshotFixtures() throws Exception {
         Map<String, String> texts = built(scratch);
-        Path folder;
         String override = System.getProperty("jawata.capture.fixtures");
-        if (override != null && !override.isBlank()) {
-            folder = Path.of(override);
-        } else {
-            Path root = Path.of(System.getProperty("user.dir")).toAbsolutePath();
-            Path checkout = root;
-            while (checkout != null && !Files.isDirectory(checkout.resolve("org.jawata.mcp.tests"))) {
-                checkout = checkout.getParent();
-            }
-            folder = (checkout == null ? root : checkout).resolve("../jawata-chat/packages/project-view/test/fixtures").normalize();
-        }
-        if ("true".equals(System.getProperty("jawata.capture.regenerate"))) {
+        boolean given = override != null && !override.isBlank();
+        Path folder = given ? Path.of(override) : scratch.resolve("fixtures");
+        if (!given || "true".equals(System.getProperty("jawata.capture.regenerate"))) {
             Files.createDirectories(folder);
             for (String file : FILES) {
                 assertNotNull(texts.get(file), "no scenario was built for " + file);
