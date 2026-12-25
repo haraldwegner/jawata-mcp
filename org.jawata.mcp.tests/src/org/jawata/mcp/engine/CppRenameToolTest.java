@@ -227,7 +227,11 @@ class CppRenameToolTest {
             var answer = engine.api().tools().callTool("rename_symbol", renameArguments(root, "diameter"));
             assertTrue(answer.isSuccess(), "a rename that compiles is kept; got: " + answer.getError());
             Map<?, ?> data = (Map<?, ?>) answer.getData();
-            assertEquals(Boolean.TRUE, data.get("applied"), "applied");
+            assertEquals("rename_symbol", data.get("operation"), "operation");
+            assertTrue(data.get("filesModified") instanceof List<?> modified && !modified.isEmpty(),
+                "filesModified names the files the rename changed");
+            assertTrue(data.get("undoChangeId") != null, "undoChangeId is present");
+            assertEquals(Boolean.TRUE, data.get("compileVerified"), "compileVerified");
             assertTrue(Files.readString(fileOf(root, SHAPE)).contains("diameter"), "shape.hpp holds the new name");
             for (String cpp : List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp")) {
                 assertTrue(Files.readString(fileOf(root, cpp)).contains("diameter"), cpp + " holds the new name");
