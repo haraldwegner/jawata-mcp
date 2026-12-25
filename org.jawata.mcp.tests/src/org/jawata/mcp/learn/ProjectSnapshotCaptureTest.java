@@ -37,7 +37,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json", "release-states.json", "dogfood-row.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json", "release-states.json", "dogfood-row.json", "cut-again.json"};
 
     /** The phases, deliverables and not-placed headings of the found sprint 28k in import-found.json. */
     private static final List<ProjectRecord.FoundPhase> FOUND_PHASES = List.of(new ProjectRecord.FoundPhase("2e", "plans/2e-plan.md"),
@@ -153,6 +153,12 @@ class ProjectSnapshotCaptureTest {
         sprint28w.placeStage("1", null, "Dogfood", null);
         dogfood.attach(entered(dogfood, "dogfood run", 14, 5), "28w", "1");
         texts.put("dogfood-row.json", fileText(dogfood, folder));
+        // Round 5 (R1.2-3): sprints 28p and 28q both cut from one start-up document, no order given: the state shows the cut-again words.
+        ProjectRecord cutAgain = placed(folder, "cut-again");
+        Path cutDir = folder.resolve("cut-again");
+        cutAgain.addSprint("28p", cutDir.resolve("plans"), "/plans/startup-28p.md");
+        cutAgain.addSprint("28q", cutDir.resolve("plans"), "/plans/startup-28p.md");
+        texts.put("cut-again.json", fileText(cutAgain, folder));
         return texts;
     }
 
@@ -525,6 +531,16 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
+    @DisplayName("the cut-again state holds two sprints cut from the same start-up document, and the words of the CUT_AGAIN order")
+    void theCutAgainStateHoldsItsData() throws Exception {
+        JsonNode snapshot = parsed(built(scratch), "cut-again.json");
+
+        assertEquals("/plans/startup-28p.md", sprintNamed(snapshot, "28p").path("cutFrom").asText(), "28p is cut from the document");
+        assertEquals("/plans/startup-28p.md", sprintNamed(snapshot, "28q").path("cutFrom").asText(), "28q is cut from the same document");
+        assertTrue(!snapshot.path("orderWords").path("CUT_AGAIN").asText().isEmpty(), "orderWords names the CUT_AGAIN words");
+    }
+
+    @Test
     @DisplayName("the findings ledger state holds sprint 28s with a ledger of six rows: the sprint counts six, stage 1 four, stage 2 two, and stage 3 carries no findings key")
     void theFindingsLedgerStateHoldsItsData() throws Exception {
         JsonNode sprint = sprintNamed(parsed(built(scratch), "findings-ledger.json"), "28s");
@@ -626,7 +642,7 @@ class ProjectSnapshotCaptureTest {
         Map<String, String> texts = built(scratch);
 
         assertNotNull(texts.get("import-found.json"), "no scenario was built for import-found.json");
-        assertEquals(12, FILES.length);
+        assertEquals(13, FILES.length);
         assertEquals("import-found.json", FILES[6]);
         JsonNode snapshot = parsed(texts, "import-found.json");
         JsonNode row = snapshot.path("notInTheRecordYet").path("sprints").get(0);

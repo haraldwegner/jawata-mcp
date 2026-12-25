@@ -3455,6 +3455,16 @@ public final class ProjectRecord {
         if (kind.get() == Order.Kind.PHASES && !sprints.containsKey(about)) {
             return new Answer(false, "no sprint " + about);
         }
+        if (kind.get() == Order.Kind.CUT_AGAIN) {
+            // the order names the start-up document a sprint is cut from: it must be given, and some sprint of the record must be cut from it
+            if (about.isBlank()) {
+                return new Answer(false, "no document named: a CUT_AGAIN order is about a start-up document, give its path as the subject");
+            }
+            String document = about;
+            if (sprints.values().stream().noneMatch(sprint -> document.equals(sprint.cutFrom()))) {
+                return new Answer(false, "no sprint is cut from the document " + document);
+            }
+        }
         if (kind.get() == Order.Kind.REFRESH) {
             // one refresh at a time: while one waits or is in work a second give writes nothing and says which order is there
             Optional<Order> asked = orders.refreshAsked();

@@ -32,10 +32,12 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
 
     /**
      * What an order is for: a release, or work an agent does for him: the import of the sprints that exist in the plans folder, a start-up
-     * document, or cutting a sprint into phases.
+     * document, cutting a sprint into phases, or cutting a start-up document into sprints again.
      */
     public enum Kind {
-        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH, SETUP;
+        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH, SETUP,
+        /** Cut the start-up document the subject names into sprints again: enter the sprints the record lacks and touch no other sprint. */
+        CUT_AGAIN;
 
         /**
          * The sentence the agent that works an order of this kind is given. The page shows the same sentence as the mouseover of the entry
@@ -72,6 +74,10 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
                 case SETUP -> "Set up this project: establish what this project is, its stack, its build, its source folders and the command that says"
                     + " it is green, and write jawata-project.md at the project's root"
                     + (about.isEmpty() ? "" : " (the plans folder " + about + ")") + ".";
+                case CUT_AGAIN -> "Cut " + (about.isEmpty() ? "the start-up document" : "the start-up document " + about)
+                    + " into sprints again with me: read the document, list the sprints it names, and compare them with the sprints the record"
+                    + " already holds. Enter each sprint the record lacks with the project tool (action sprint_add, name = the sprint,"
+                    + " startupDocument = the path of the document), one call for each; no sprint the record already holds is touched.";
             };
         }
 

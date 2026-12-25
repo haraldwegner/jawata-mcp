@@ -263,6 +263,7 @@ public final class ProjectSnapshot {
             orderWords.put("RELEASE", Order.Kind.RELEASE.words(""));
             orderWords.put("REFRESH", Order.Kind.REFRESH.words(record.plansFolder().map(Object::toString).orElse("")));
             orderWords.put("SETUP", Order.Kind.SETUP.words(record.plansFolder().map(Object::toString).orElse("")));
+            orderWords.put("CUT_AGAIN", Order.Kind.CUT_AGAIN.words(""));
             // The refresh: the one order that brings the status up to date, as waiting or running (in work), JSON null when none is asked.
             Optional<Order> refreshAsked = record.refreshAsked();
             if (refreshAsked.isPresent()) {
