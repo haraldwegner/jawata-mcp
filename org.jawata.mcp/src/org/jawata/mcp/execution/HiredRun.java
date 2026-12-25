@@ -213,6 +213,7 @@ public final class HiredRun {
         // dialect starts alike (28hb B2, audit F7): what the dialect hands the brain is unchanged (it keeps its own configuration, as the javadoc of
         // the bare-dialect overload says), but the engine narrows its session by the plan's allowance, which lists the plan's gates and nothing else.
         plans.allowTools(plan, listForTheChoke(seat.tools()));
+        choked = listForTheChoke(seat.tools());
         // 28hb-121: a hired spec auditor, a seat that may not change code, wrote a file with its program's own Write tool, since every hire
         // that is no lead kept its program's editors; the seat's own word on editing now decides
         editsCode = seat.editsFiles();
@@ -232,6 +233,41 @@ public final class HiredRun {
                 seat.ceilings(), gates, planned, plan, seat.model(), acp, ground == null ? List.of() : ground.shown(), seat.effort());
         } finally {
             plans.close(plan);
+        }
+    }
+
+    /** The tool list the choke holds for this hire's plan, or null when none was given: put back with the plan when the ledger lost it (28hb-343). */
+    private List<String> choked;
+
+    /** The checks of this hire that could not run because the ledger held no plan for it (28hb-343), each as the sentence the record carries. */
+    private final List<String> couldNotRun = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * Puts this hire's own plan back in the ledger when the ledger dropped it while the hire ran (28hb-343): the same identity, the same
+     * declared steps, the same owner, tool list and role text. A plan the ledger still holds is left alone. Both the end-of-hire gate loop
+     * and the open-check of a turn end ask the plan here, so they cannot differ.
+     */
+    private void restoreOwnPlan(PlanId plan, List<GatedStep> planned) {
+        if (plans.restore(plan, planned)) {
+            owner.ifPresent(opener -> plans.ownedBy(plan, opener));
+            if (choked != null) {
+                plans.allowTools(plan, choked);
+            }
+            if (roleText != null) {
+                plans.readFrom(plan, roleText);
+            }
+        }
+    }
+
+    /**
+     * Remembers that a declared check could not run, because the ledger held no plan under the hire's identity (28hb-343): the record of the
+     * hire says so, naming the check and the reason.
+     */
+    private void noteCouldNotRun(GatedStep step, int ofSteps) {
+        String line = "check " + (step.index() + 1) + " of " + ofSteps + " (" + step.tool() + ") could not run: its plan was not in the ledger ("
+            + PlanLedger.UNKNOWN_PLAN + ")";
+        if (!couldNotRun.contains(line)) {
+            couldNotRun.add(line);
         }
     }
 
@@ -388,7 +424,12 @@ public final class HiredRun {
                 return;
             }
             try {
-                plans.advanceIfGatePassed(plan, gates.run(next.get()));
+                int ofSteps = plans.steps(plan).size();
+                PlanLedger.Advance advance = plans.advanceIfGatePassed(plan, gates.run(next.get()));
+                if (!advance.advanced() && PlanLedger.UNKNOWN_PLAN.equals(advance.refusedBecause())) {
+                    // 28hb-343: the plan was dropped while the check ran; the check could not run, and the record says so
+                    noteCouldNotRun(next.get(), ofSteps);
+                }
             } catch (RuntimeException e) {
                 // a gate that could not run is not a pass; the end-of-hire loop runs it again and says what happened
             }
@@ -637,6 +678,7 @@ public final class HiredRun {
      * end of a run, and the first that does not pass is what the lead is told to finish; nothing when all of them pass.
      */
     private Optional<AcpBrainSession.OpenCheck> openCheck(PlanId plan, GateRunner declaredGates, List<GatedStep> planned, String answer) {
+        restoreOwnPlan(plan, planned);
         int done = plans.currentStep(plan).orElse(-1);
         for (GatedStep step : planned) {
             if (step.index() <= done) {
@@ -648,6 +690,11 @@ public final class HiredRun {
             // C1b round 2: the lead's facts say how its last declared check came out while it still works
             HireRegistry.shared().noteCheck(plan.value(), step.index() + 1, planned.size(), step.tool(), advance.advanced(),
                 advance.advanced() ? "" : advance.refusedBecause());
+            if (!advance.advanced() && PlanLedger.UNKNOWN_PLAN.equals(advance.refusedBecause())) {
+                // 28hb-343: a check the ledger cannot take is no work the hire can mend, so it is not sent back for it: the record says so
+                noteCouldNotRun(step, planned.size());
+                return Optional.empty();
+            }
             if (!advance.advanced()) {
                 // 2e W11: the hire is told what an answer check refused, and the failing tests a test check named, so it can mend them
                 String named = !refused.isEmpty() ? ": " + String.join("; ", refused)
@@ -778,6 +825,7 @@ public final class HiredRun {
             HiredBrain.Ceilings ceilings, GateRunner declaredGates, List<GatedStep> planned, PlanId plan, String model, Optional<Program> acp,
             List<String> shownGround, String effort)
             throws IOException, InterruptedException {
+        couldNotRun.clear();
         TreeAttribution census = base.workingDirectory() == null
             ? null
             : TreeAttribution.before(host, base.workingDirectory());
@@ -835,6 +883,8 @@ public final class HiredRun {
         // never reached.
         // Steps already passed while the brain worked, by the live gates or by the brain's own gate calls, are in the ledger in order, and it
         // holds how far the plan got: the loop resumes after that step, so none runs twice.
+        // 28hb-343: the ledger may have dropped this hire's own plan while it ran; it is put back, with nothing passed, before it is read
+        restoreOwnPlan(plan, planned);
         List<GateOutcome> ran = new ArrayList<>(plans.passedOutcomes(plan));
         List<String> answerRefusals = new ArrayList<>();
         testRuns.addAll(testRunsOf.apply(plan.value()));
@@ -860,6 +910,9 @@ public final class HiredRun {
             ran.add(gate);
             last = plans.advanceIfGatePassed(plan, gate);
             if (!last.advanced()) {
+                if (PlanLedger.UNKNOWN_PLAN.equals(last.refusedBecause())) {
+                    noteCouldNotRun(step, planned.size());
+                }
                 break;
             }
         }
@@ -890,6 +943,11 @@ public final class HiredRun {
             rendered += "\n## The seat's own answer was refused by its gate\n\n"
                 + answerRefusals.stream().map(r -> "- " + r).collect(
                     java.util.stream.Collectors.joining("\n")) + "\n";
+        }
+        if (!couldNotRun.isEmpty()) {
+            // 28hb-343: a check the ledger could not take is not a failed check; the record says which could not run, and why
+            rendered += "\n## A check could not run\n\n"
+                + couldNotRun.stream().map(r -> "- " + r).collect(java.util.stream.Collectors.joining("\n")) + "\n";
         }
         Files.writeString(record, rendered, StandardCharsets.UTF_8);
         Map<String, Object> manifest = provenance(plan, dialect, outcome, planned, passed, changed);

@@ -111,6 +111,9 @@ public final class PlanLedger {
     /** Past this many plans the oldest goes whatever its state: the bound for plans nobody closed. */
     static final int HARD_LIMIT = MAX_PLANS * 8;
 
+    /** The reason {@link #advanceIfGatePassed} gives when the ledger holds no plan under the identity it was asked about. */
+    public static final String UNKNOWN_PLAN = "no plan is open under that identity";
+
     /**
      * What one attempt to advance did.
      *
@@ -298,6 +301,25 @@ public final class PlanLedger {
     }
 
     /**
+     * Puts a plan back under the identity it had, when the ledger no longer knows that identity (28hb-343): a hire's own plan can be
+     * dropped past {@link #HARD_LIMIT} while the hire still runs, and the hire's own checks need it. A plan the ledger knows is left as
+     * it is. A plan put back starts at step -1, nothing passed, with the declared steps it was given, and is open.
+     *
+     * @param id    the identity the plan had
+     * @param steps the steps the plan declared when it was opened
+     * @return true when the plan was put back, false when the ledger knew the identity and did nothing
+     */
+    public synchronized boolean restore(PlanId id, List<GatedStep> steps) {
+        Objects.requireNonNull(id, "a plan is restored under the identity it had");
+        Objects.requireNonNull(steps, "a plan with no steps is not a plan");
+        if (plans.containsKey(id)) {
+            return false;
+        }
+        plans.put(id, new Entry(List.copyOf(steps)));
+        return true;
+    }
+
+    /**
      * Move the plan on by one step, if and only if this call IS that step's gate
      * and the gate passed.
      *
@@ -313,7 +335,7 @@ public final class PlanLedger {
         Objects.requireNonNull(gate, "advancing needs the gate's outcome, not a promise about it");
         Entry entry = id == null ? null : plans.get(id);
         if (entry == null) {
-            return Advance.refused(-1, "no plan is open under that identity");
+            return Advance.refused(-1, UNKNOWN_PLAN);
         }
         if (entry.closed) {
             return Advance.refused(entry.currentStep, "the plan is closed: the work it gated has ended");
