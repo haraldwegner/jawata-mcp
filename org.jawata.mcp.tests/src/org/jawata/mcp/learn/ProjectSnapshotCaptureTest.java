@@ -4,14 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,7 @@ import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -30,9 +32,9 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 /**
  * Sprint 28i, step 1.4c-3: records the project snapshots of scenarios built with the real record and its own commands, so the page of the
  * project control in jawata-chat can be tested against real engine output (the fixtures are cut from real traffic, not written by hand).
- * The convention is that of EngineCardSequenceCaptureTest: the folder is located by the property jawata.capture.fixtures (that test's
- * property names a file), else ../jawata-chat/packages/project-view/test/fixtures relative to the checkout root; by default what the record
- * produces is compared with the tracked fixtures and the test is skipped when they are absent; the files are written only when the property
+ * The fixtures are held in this repository, in org.jawata.mcp.tests/test-resources/project-snapshot-fixtures; by default what the record
+ * produces is compared with them, and a fixture file missing there is a failure; the property jawata.capture.fixtures names another folder
+ * to write into, and the files are written only when the property
  * jawata.capture.regenerate is true. Each file is pretty, key-sorted JSON; the values that change from run to run (plan ids, the instants of
  * the commands, the hashes of the saved file, the temporary plans folder) are replaced by fixed text, so two runs write the same bytes.
  */
@@ -778,21 +780,10 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
-    @DisplayName("28i 1.4c-3: the scenarios are compared with the tracked fixtures of the chat repository, and written there only when jawata.capture.regenerate is true")
+    @DisplayName("28i 1.4c-3: the scenarios are compared with the fixtures held in this repository, and written to the fixtures folder only when jawata.capture.regenerate is true")
     void recordsTheProjectSnapshotFixtures() throws Exception {
         Map<String, String> texts = built(scratch);
-        Path folder;
-        String override = System.getProperty("jawata.capture.fixtures");
-        if (override != null && !override.isBlank()) {
-            folder = Path.of(override);
-        } else {
-            Path root = Path.of(System.getProperty("user.dir")).toAbsolutePath();
-            Path checkout = root;
-            while (checkout != null && !Files.isDirectory(checkout.resolve("org.jawata.mcp.tests"))) {
-                checkout = checkout.getParent();
-            }
-            folder = (checkout == null ? root : checkout).resolve("../jawata-chat/packages/project-view/test/fixtures").normalize();
-        }
+        Path folder = fixturesFolder();
         if ("true".equals(System.getProperty("jawata.capture.regenerate"))) {
             Files.createDirectories(folder);
             for (String file : FILES) {
@@ -800,19 +791,99 @@ class ProjectSnapshotCaptureTest {
                 Files.writeString(folder.resolve(file), texts.get(file), StandardCharsets.UTF_8);
             }
         }
-        // 28i 1.9 I8a: single-paused.json joins the five; until the chat repository holds it (the capture of I8b) it alone may be absent, and its
-        // comparison is skipped, while the five stay compared and are skipped as a whole only when one of them is missing.
-        for (String file : FILES) {
-            assumeTrue(Files.isRegularFile(folder.resolve(file)) || "single-paused.json".equals(file) || "import-found.json".equals(file), "fixture not found at " + folder.resolve(file));
+        compareFixtures(folder, texts);
+    }
+
+    private Path fixturesFolder() {
+        Path folder;
+        String override = System.getProperty("jawata.capture.fixtures");
+        if (override != null && !override.isBlank()) {
+            folder = Path.of(override);
+        } else {
+            folder = checkoutRoot().resolve("org.jawata.mcp.tests/test-resources/project-snapshot-fixtures");
         }
-        for (String file : FILES) {
-            if (!Files.isRegularFile(folder.resolve(file))) {
-                continue;
+        return folder;
+    }
+
+    /** The engine checkout's root: the folder, found by walking up from the working folder, that holds org.jawata.mcp.tests. */
+    private static Path checkoutRoot() {
+        Path root = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+        Path checkout = root;
+        while (checkout != null && !Files.isDirectory(checkout.resolve("org.jawata.mcp.tests"))) {
+            checkout = checkout.getParent();
+        }
+        return checkout == null ? root : checkout;
+    }
+
+    /** Runs {@code body} with the system property set to {@code value}, or cleared when {@code value} is null, and restores the old value. */
+    private static void withProperty(String key, String value, Executable body) throws Throwable {
+        String old = System.getProperty(key);
+        try {
+            if (value == null) {
+                System.clearProperty(key);
+            } else {
+                System.setProperty(key, value);
             }
-            String held =Files.readString(folder.resolve(file), StandardCharsets.UTF_8);
-            assertEquals(2, JSON.readTree(held).path("format").asInt(), file + " does not hold format 2");
-            assertEquals(texts.get(file), held, file + " differs from what the record produces now");
+            body.execute();
+        } finally {
+            if (old == null) {
+                System.clearProperty(key);
+            } else {
+                System.setProperty(key, old);
+            }
         }
+    }
+
+    /** With no property the fixtures folder is the checkout's own, inside the engine checkout, and ends with its tracked test-resources folder. */
+    @Test
+    @DisplayName("the fixtures folder with no property is the engine checkout's test-resources folder")
+    void fixturesFolderWithNoPropertyIsTheCheckoutsOwn() throws Throwable {
+        withProperty("jawata.capture.fixtures", null, () -> {
+            Path folder = fixturesFolder();
+            assertTrue(folder.endsWith("org.jawata.mcp.tests/test-resources/project-snapshot-fixtures"), folder.toString());
+            assertTrue(Files.isDirectory(folder.getParent().getParent().getParent().resolve("org.jawata.mcp.tests")), folder.toString());
+        });
+    }
+
+    /** With the property set, the fixtures folder is exactly the folder the property names. */
+    @Test
+    @DisplayName("the fixtures folder with the property set is the folder the property names")
+    void fixturesFolderWithThePropertyIsThePropertysFolder() throws Throwable {
+        withProperty("jawata.capture.fixtures", "/tmp/28i-fixtures-property-probe", () ->
+            assertEquals(Path.of("/tmp/28i-fixtures-property-probe"), fixturesFolder()));
+    }
+
+    /** The checkout's fixtures folder holds exactly the 17 names of FILES, no more and no fewer, and the message names what differs. */
+    @Test
+    @DisplayName("the checkout's fixtures folder holds exactly the 17 fixture files")
+    void theCheckoutHoldsTheSeventeenFixtureFiles() throws Throwable {
+        withProperty("jawata.capture.fixtures", null, () -> {
+            Path folder = checkoutRoot().resolve("org.jawata.mcp.tests/test-resources/project-snapshot-fixtures");
+            assertTrue(Files.isDirectory(folder), "no fixtures folder " + folder);
+            List<String> names;
+            try (var stream = Files.list(folder)) {
+                names = stream.map(p -> p.getFileName().toString()).sorted().toList();
+            }
+            List<String> want = Arrays.stream(FILES).sorted().toList();
+            List<String> missing = want.stream().filter(n -> !names.contains(n)).toList();
+            List<String> extra = names.stream().filter(n -> !want.contains(n)).toList();
+            assertEquals(List.of(), missing, "missing from " + folder + ": " + missing);
+            assertEquals(List.of(), extra, "extra in " + folder + ": " + extra);
+        });
+    }
+
+    /** When a held fixture file is missing, the comparison fails and names the file. */
+    @Test
+    @DisplayName("a missing held fixture fails the comparison and names the file")
+    void aMissingHeldFixtureFailsAndIsNamed(@TempDir Path held) throws Throwable {
+        Map<String, String> texts = built(scratch);
+        for (String file : FILES) {
+            if (!"waiting-sign-off.json".equals(file)) {
+                Files.writeString(held.resolve(file), texts.get(file), StandardCharsets.UTF_8);
+            }
+        }
+        AssertionError error = assertThrows(AssertionError.class, () -> compareFixtures(held, texts));
+        assertTrue(error.getMessage().contains("waiting-sign-off.json"), error.getMessage());
     }
 
     @Test
@@ -841,5 +912,15 @@ class ProjectSnapshotCaptureTest {
         row.path("documents").fieldNames().forEachRemaining(keys::add);
         assertEquals(List.of("brainstorm", "design", "plan", "raw", "spec"), keys.stream().sorted().toList());
         assertEquals(0, snapshot.path("sprints").size(), snapshot.path("sprints").toString());
+    }
+
+    /** Compares each of the 17 fixture files held in {@code folder} with the text the record produces for it: a missing file fails and is named; each held file must hold format 2 and equal its text. */
+    public void compareFixtures(Path folder, Map<String, String> texts) throws Exception {
+        for (String file : FILES) {
+            assertTrue(Files.isRegularFile(folder.resolve(file)), "fixture file missing: " + folder.resolve(file));
+            String held = Files.readString(folder.resolve(file), StandardCharsets.UTF_8);
+            assertEquals(2, JSON.readTree(held).path("format").asInt(), file + " does not hold format 2");
+            assertEquals(texts.get(file), held, file + " differs from what the record produces now");
+        }
     }
 }

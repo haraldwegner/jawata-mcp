@@ -1,0 +1,517 @@
+{
+  "closed" : [ ],
+  "fileNote" : "none",
+  "fileState" : "plans folder",
+  "format" : 2,
+  "history" : [
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "unplaced",
+        "sprint" : "28p",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:01:00Z",
+      "channel" : "engine",
+      "hash" : "bf4a961f7688bf0bbaf58765a52f917ed89c24f434fd4007a829cfb1a39a458d",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "release",
+        "sprint" : "28p",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:02:00Z",
+      "channel" : "engine",
+      "hash" : "7311741cf891a093f37a7a383b3f85afba47ff84f9b490e1db74c207d8946c89",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "whole",
+        "sprint" : "28p",
+        "to" : 2
+      },
+      "at" : "2026-12-11T09:03:00Z",
+      "channel" : "engine",
+      "hash" : "6cf114ea4238b98cc25fd943a858857705e6305f2a27b0ced0ced69f96101cca",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 1,
+        "row" : "unplaced",
+        "sprint" : "28p",
+        "to" : 2
+      },
+      "at" : "2026-12-11T09:04:00Z",
+      "channel" : "engine",
+      "hash" : "4eff1f65e517750ad153c0cb71cbea2c7e6cab1fedc4763d2d966d3206ad99ef",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 2,
+        "row" : "whole",
+        "sprint" : "28p",
+        "to" : 3
+      },
+      "at" : "2026-12-11T09:05:00Z",
+      "channel" : "engine",
+      "hash" : "503f5178674d9f3755aa158340086de7966dee751e2f1c8c929413a298f4a393",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "sprint" : "28p",
+        "stage" : "S1"
+      },
+      "at" : "2026-12-11T09:06:00Z",
+      "channel" : "HOST",
+      "hash" : "65d634834de0699fcd2aede412e764faf08714338acf363a5192822c5079badb",
+      "name" : "mark"
+    },
+    {
+      "arguments" : {
+        "checkpoint" : "",
+        "gate" : "RAW_SPEC",
+        "id" : "x1",
+        "rounds" : 2,
+        "sprint" : "28p"
+      },
+      "at" : "2026-12-11T09:07:00Z",
+      "channel" : "BRAIN",
+      "hash" : "50194a5f71e8d212089c6c5f9d6386ff6893c3eb7be37e6f2344ea385e0a0300",
+      "name" : "showstopper"
+    },
+    {
+      "arguments" : {
+        "checkpoint" : "C1",
+        "gate" : "CHECKPOINT",
+        "id" : "x2",
+        "rounds" : 2,
+        "sprint" : "28p"
+      },
+      "at" : "2026-12-11T09:08:00Z",
+      "channel" : "BRAIN",
+      "hash" : "bc4a9255ec55c06689d6b2fd4ca6433cedeb82e17acabb3a29a91a40eee69365",
+      "name" : "showstopper"
+    }
+  ],
+  "marks" : [
+    {
+      "mark" : "DONE",
+      "meaning" : "done: the brainstorm is signed off or approved",
+      "path" : "/home/me/fixture/waiting-showstopper/brainstorm-28p.md",
+      "propagate" : false
+    },
+    {
+      "mark" : "REFUSED",
+      "meaning" : "refused: the audit of the spec refused it",
+      "path" : "/home/me/fixture/waiting-showstopper/spec-28p.md",
+      "propagate" : true
+    },
+    {
+      "mark" : "REFUSED",
+      "meaning" : "refused: the audit of the spec refused it",
+      "path" : "/home/me/fixture/waiting-showstopper",
+      "propagate" : true
+    }
+  ],
+  "notInTheRecordYet" : {
+    "count" : 0,
+    "plans" : [ ],
+    "sprints" : [ ]
+  },
+  "orderWords" : {
+    "CUT_AGAIN" : "Cut the start-up document into sprints again with me: read the document, list the sprints it names, and compare them with the sprints the record already holds. Enter each sprint the record lacks with the project tool (action sprint_add, name = the sprint, startupDocument = the path of the document), one call for each; no sprint the record already holds is touched.",
+    "IMPORT" : "Import the existing sprints of this project: list every sprint not marked finished in the plans folder that holds a working document (a sprint whose plan or spec has a status line that says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and sign-offs when its plan lists them, else its documents only. Name every document you could not read.",
+    "PHASES" : [
+      {
+        "sprint" : "28p",
+        "words" : "Cut sprint 28p into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan, propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add, sprint = 28p), and put each stage into its phase with the project tool (action stage_place, sprint = 28p, stage, phase). Enter no stage, mark nothing and start no work."
+      }
+    ],
+    "REFRESH" : "Bring the project status up to date. Read the plans folder /home/me/fixture/waiting-showstopper/plans, the evidence files the open sprints' plans name, and the hires that run (plan_steps action list marks a step inFlight when a hire of its plan runs). For each step whose evidence says it is closed and that the record shows open, make that step's own gate call (plan_steps action list all=true names the tool and its arguments of each pending step). The ledger moves it; never report a step done any other way. A step whose call moves nothing, because you cannot prove its plan is your own chat's, is not moved, and the ledger says nothing of it: ask plan_steps action list again after your call; a step that is still pending after that: name it to me with its plan id and report it as not done. Enter what the plans hold and the record lacks with the project tool (action stage_add, action stage_place and action sprint_deliverables).",
+    "RELEASE" : "release",
+    "SETUP" : "Set up this project: establish what this project is, its stack, its build, its source folders and the command that says it is green, and write jawata-project.md at the project's root (the plans folder /home/me/fixture/waiting-showstopper/plans).",
+    "STARTUP_DOCUMENT" : "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one call for each sprint it names."
+  },
+  "orders" : [ ],
+  "plansFolder" : "/home/me/fixture/waiting-showstopper/plans",
+  "pushState" : {
+    "commit" : "",
+    "reason" : "no plans repository handed over",
+    "retry" : false,
+    "state" : "not published"
+  },
+  "refresh" : null,
+  "releaseWordBindsTo" : {
+    "checkpoints" : [
+      {
+        "checkpoint" : "C1",
+        "passed" : false,
+        "stage" : "S1"
+      }
+    ],
+    "checksEntered" : 1,
+    "checksPassed" : 0,
+    "ships" : [
+      "S1"
+    ],
+    "sprint" : "28p",
+    "stage" : "S1"
+  },
+  "releases" : [
+    {
+      "kind" : "release",
+      "sprint" : "28p",
+      "stage" : "S1",
+      "state" : "waiting"
+    }
+  ],
+  "run" : {
+    "chat" : null,
+    "mode" : "team",
+    "paused" : false
+  },
+  "sprints" : [
+    {
+      "additions" : 0,
+      "audits" : [
+        {
+          "audited" : "",
+          "awaitsSignature" : false,
+          "baseline" : "",
+          "checkpoint" : "",
+          "counts" : true,
+          "file" : null,
+          "gate" : "RAW_SPEC",
+          "hireId" : "fixture",
+          "id" : "RAW_SPEC:#1",
+          "kind" : "hire",
+          "round" : 1,
+          "signedAt" : null,
+          "verdict" : "REFUSE"
+        },
+        {
+          "audited" : "",
+          "awaitsSignature" : false,
+          "baseline" : "",
+          "checkpoint" : "",
+          "counts" : true,
+          "file" : null,
+          "gate" : "RAW_SPEC",
+          "hireId" : "fixture",
+          "id" : "RAW_SPEC:#2",
+          "kind" : "hire",
+          "round" : 2,
+          "signedAt" : null,
+          "verdict" : "REFUSE"
+        },
+        {
+          "audited" : "",
+          "awaitsSignature" : false,
+          "baseline" : "",
+          "checkpoint" : "C1",
+          "counts" : true,
+          "file" : null,
+          "gate" : "CHECKPOINT",
+          "hireId" : "fixture",
+          "id" : "CHECKPOINT:C1#1",
+          "kind" : "hire",
+          "round" : 1,
+          "signedAt" : null,
+          "verdict" : "REFUSE"
+        },
+        {
+          "audited" : "",
+          "awaitsSignature" : false,
+          "baseline" : "",
+          "checkpoint" : "C1",
+          "counts" : true,
+          "file" : null,
+          "gate" : "CHECKPOINT",
+          "hireId" : "fixture",
+          "id" : "CHECKPOINT:C1#2",
+          "kind" : "hire",
+          "round" : 2,
+          "signedAt" : null,
+          "verdict" : "REFUSE"
+        }
+      ],
+      "cutFrom" : "",
+      "deliverables" : [ ],
+      "documentSteps" : [
+        {
+          "document" : "/home/me/fixture/waiting-showstopper/brainstorm-28p.md",
+          "documentMissing" : false,
+          "documentStep" : "BRAINSTORM",
+          "state" : "DONE"
+        },
+        {
+          "audit" : {
+            "against" : "/home/me/fixture/waiting-showstopper/brainstorm-28p.md",
+            "file" : null,
+            "hireId" : "fixture",
+            "overridable" : true,
+            "round" : 2,
+            "state" : "refused",
+            "text" : "REFUSE, round 2"
+          },
+          "document" : "/home/me/fixture/waiting-showstopper/spec-28p.md",
+          "documentMissing" : false,
+          "documentStep" : "SPEC",
+          "lock" : "The spec of 28p waits for its audit: REFUSE in round 2. Type /override 28p spec to let it through.",
+          "lockHire" : {
+            "gate" : "RAW_SPEC",
+            "sprint" : "28p"
+          },
+          "state" : "IN_PROGRESS"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "AUDIT",
+          "state" : "IN_PROGRESS"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SIGN_OFF",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "DESIGN",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "/home/me/fixture/waiting-showstopper/plan-28p.md",
+          "documentMissing" : false,
+          "documentStep" : "PLAN",
+          "lock" : "The plan of 28p waits for its audit: not audited. Type /override 28p plan to let it through.",
+          "lockHire" : {
+            "gate" : "SPEC_PLAN",
+            "sprint" : "28p"
+          },
+          "state" : "IN_PROGRESS"
+        }
+      ],
+      "name" : "28p",
+      "otherHeadings" : 0,
+      "phases" : [ ],
+      "progress" : [
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Not placed",
+          "passed" : 0,
+          "percent" : 0,
+          "row" : "unplaced",
+          "said" : "0 of 2 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "S1",
+            "S2"
+          ],
+          "total" : 2
+        },
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Release",
+          "passed" : 0,
+          "percent" : 0,
+          "releaseState" : "after S1",
+          "row" : "release",
+          "said" : "0 of 1 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "S1"
+          ],
+          "total" : 1
+        }
+      ],
+      "stages" : [
+        {
+          "audit" : {
+            "against" : "/home/me/fixture/waiting-showstopper/spec-28p.md",
+            "file" : null,
+            "hireId" : "fixture",
+            "overridable" : true,
+            "round" : 2,
+            "state" : "refused",
+            "text" : "REFUSE, round 2"
+          },
+          "bar" : {
+            "entered" : 1,
+            "passed" : 0
+          },
+          "checkpoint" : "C1",
+          "checkpointSummary" : null,
+          "id" : "S1",
+          "lock" : "Checkpoint C1 of 28p waits for its audit: REFUSE in round 2. Type /override 28p checkpoint S1 to let it through.",
+          "lockHire" : {
+            "checkpoint" : "C1",
+            "gate" : "CHECKPOINT",
+            "sprint" : "28p"
+          },
+          "mark" : true,
+          "noPlan" : "28p S1 has no plan yet",
+          "order" : 0,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : true,
+            "choice" : null,
+            "reason" : "advised",
+            "row" : true
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "first"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "bar" : {
+            "entered" : 1,
+            "passed" : 0
+          },
+          "checkpoint" : "C2",
+          "checkpointSummary" : null,
+          "id" : "S2",
+          "lock" : "Checkpoint C2 of 28p waits for its audit: not audited. Type /override 28p checkpoint S2 to let it through.",
+          "lockHire" : {
+            "checkpoint" : "C2",
+            "gate" : "CHECKPOINT",
+            "sprint" : "28p"
+          },
+          "mark" : false,
+          "noPlan" : "28p S2 has no plan yet",
+          "order" : 1,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "second"
+        }
+      ],
+      "stagesDone" : 0,
+      "stagesTotal" : 2,
+      "standing" : "open",
+      "statePhrase" : "writing its spec",
+      "unplaced" : [ ],
+      "unread" : [ ],
+      "whole" : {
+        "changedAt" : "2026-12-11T09:30:00Z",
+        "changedBy" : 1,
+        "passed" : 0,
+        "percent" : 0,
+        "said" : "0 of 3 steps; 1 added on 2026-12-11",
+        "total" : 3
+      }
+    }
+  ],
+  "waitingForYou" : [
+    {
+      "choices" : [
+        {
+          "index" : 0,
+          "kind" : "ORDER",
+          "label" : "Fix it",
+          "means" : "the pm orders the fix"
+        },
+        {
+          "index" : 1,
+          "kind" : "OVERRIDE",
+          "label" : "Go on",
+          "means" : "override the step"
+        }
+      ],
+      "documentStep" : "SPEC",
+      "gateWord" : "Spec",
+      "id" : "x1",
+      "kind" : "showstopper",
+      "needWord" : "stopped",
+      "noErrorFound" : false,
+      "requirement" : "decide whether the spec goes on",
+      "rounds" : 2,
+      "said" : "decide whether the spec goes on",
+      "sprint" : "28p",
+      "stage" : null,
+      "step" : {
+        "checkpoint" : "",
+        "gate" : "RAW_SPEC",
+        "phase" : null
+      },
+      "watch" : "/home/me/fixture/waiting-showstopper/watch.txt"
+    },
+    {
+      "choices" : [
+        {
+          "index" : 0,
+          "kind" : "ORDER",
+          "label" : "Fix it",
+          "means" : "the pm orders the fix"
+        },
+        {
+          "index" : 1,
+          "kind" : "OVERRIDE",
+          "label" : "Go on",
+          "means" : "override the step"
+        }
+      ],
+      "documentStep" : null,
+      "gateWord" : "Checkpoint C1",
+      "id" : "x2",
+      "kind" : "showstopper",
+      "needWord" : "stopped",
+      "noErrorFound" : false,
+      "requirement" : "decide the checkpoint",
+      "rounds" : 2,
+      "said" : "decide the checkpoint",
+      "sprint" : "28p",
+      "stage" : "S1",
+      "step" : {
+        "checkpoint" : "C1",
+        "gate" : "CHECKPOINT",
+        "phase" : null
+      },
+      "watch" : "/home/me/fixture/waiting-showstopper/watch.txt"
+    }
+  ]
+}

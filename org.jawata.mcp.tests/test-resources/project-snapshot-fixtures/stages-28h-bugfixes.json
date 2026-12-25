@@ -1,0 +1,960 @@
+{
+  "closed" : [
+    {
+      "sprint" : "28h-bugfixes",
+      "stage" : "1"
+    },
+    {
+      "sprint" : "28h-bugfixes",
+      "stage" : "2a"
+    }
+  ],
+  "fileNote" : "none",
+  "fileState" : "plans folder",
+  "format" : 2,
+  "history" : [
+    {
+      "arguments" : {
+        "from" : 1,
+        "row" : "unplaced",
+        "sprint" : "28h-bugfixes",
+        "to" : 2
+      },
+      "at" : "2026-12-11T09:01:00Z",
+      "channel" : "engine",
+      "hash" : "bf4a961f7688bf0bbaf58765a52f917ed89c24f434fd4007a829cfb1a39a458d",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 3,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 4
+      },
+      "at" : "2026-12-11T09:02:00Z",
+      "channel" : "engine",
+      "hash" : "7311741cf891a093f37a7a383b3f85afba47ff84f9b490e1db74c207d8946c89",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 2,
+        "row" : "unplaced",
+        "sprint" : "28h-bugfixes",
+        "to" : 3
+      },
+      "at" : "2026-12-11T09:03:00Z",
+      "channel" : "engine",
+      "hash" : "6cf114ea4238b98cc25fd943a858857705e6305f2a27b0ced0ced69f96101cca",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 4,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 5
+      },
+      "at" : "2026-12-11T09:04:00Z",
+      "channel" : "engine",
+      "hash" : "4eff1f65e517750ad153c0cb71cbea2c7e6cab1fedc4763d2d966d3206ad99ef",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 2,
+        "row" : "release",
+        "sprint" : "28h-bugfixes",
+        "to" : 3
+      },
+      "at" : "2026-12-11T09:05:00Z",
+      "channel" : "engine",
+      "hash" : "503f5178674d9f3755aa158340086de7966dee751e2f1c8c929413a298f4a393",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 5,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 6
+      },
+      "at" : "2026-12-11T09:06:00Z",
+      "channel" : "engine",
+      "hash" : "65d634834de0699fcd2aede412e764faf08714338acf363a5192822c5079badb",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 3,
+        "row" : "unplaced",
+        "sprint" : "28h-bugfixes",
+        "to" : 4
+      },
+      "at" : "2026-12-11T09:07:00Z",
+      "channel" : "engine",
+      "hash" : "50194a5f71e8d212089c6c5f9d6386ff6893c3eb7be37e6f2344ea385e0a0300",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 3,
+        "row" : "release",
+        "sprint" : "28h-bugfixes",
+        "to" : 4
+      },
+      "at" : "2026-12-11T09:08:00Z",
+      "channel" : "engine",
+      "hash" : "bc4a9255ec55c06689d6b2fd4ca6433cedeb82e17acabb3a29a91a40eee69365",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 6,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 8
+      },
+      "at" : "2026-12-11T09:09:00Z",
+      "channel" : "engine",
+      "hash" : "c7c4237f54f4a0a89b73662ee5a9e257907de86248d619aa09aa7a1183455d9b",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 4,
+        "row" : "unplaced",
+        "sprint" : "28h-bugfixes",
+        "to" : 7
+      },
+      "at" : "2026-12-11T09:10:00Z",
+      "channel" : "engine",
+      "hash" : "72fe154df2d30530964f1670dacbe37ac23d5783a7b9d96e08640efd123d3458",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 8,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 11
+      },
+      "at" : "2026-12-11T09:11:00Z",
+      "channel" : "engine",
+      "hash" : "4958d4bd38f976f0c3902bce43d9e23005e08690637770563f948939cfeef205",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 7,
+        "row" : "unplaced",
+        "sprint" : "28h-bugfixes",
+        "to" : 11
+      },
+      "at" : "2026-12-11T09:12:00Z",
+      "channel" : "engine",
+      "hash" : "9e5db8f40b21f87c265166cfaccff8d12c4e9176e8c242d23f16176996a031e7",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 11,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 15
+      },
+      "at" : "2026-12-11T09:13:00Z",
+      "channel" : "engine",
+      "hash" : "8fdd5f14d0612ea55471c531a94381c7f967b9bb99ed38ba4586c25c68a917ec",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 11,
+        "row" : "unplaced",
+        "sprint" : "28h-bugfixes",
+        "to" : 16
+      },
+      "at" : "2026-12-11T09:14:00Z",
+      "channel" : "engine",
+      "hash" : "1d7ea4aec2ff7ca3d8de37794bf770051c097e1b58fee3eac4eaa8c16494dd38",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 15,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 20
+      },
+      "at" : "2026-12-11T09:15:00Z",
+      "channel" : "engine",
+      "hash" : "1676809dd1c7579343016a013236566fc29e8292cef77b2f0ab9ae5a585c2e91",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 16,
+        "row" : "unplaced",
+        "sprint" : "28h-bugfixes",
+        "to" : 21
+      },
+      "at" : "2026-12-11T09:16:00Z",
+      "channel" : "engine",
+      "hash" : "239aac84d3533810cadcfe44881c62aad262529c1c1a8ac65294bdf6627bfd3d",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 20,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 25
+      },
+      "at" : "2026-12-11T09:17:00Z",
+      "channel" : "engine",
+      "hash" : "5d435e3541ad6de61183317ce27426494b1b6ad9bc51efeab84cd6f49bf53d79",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 21,
+        "row" : "unplaced",
+        "sprint" : "28h-bugfixes",
+        "to" : 23
+      },
+      "at" : "2026-12-11T09:18:00Z",
+      "channel" : "engine",
+      "hash" : "0754d2a1b1facc3070481703f8673c9a554174d22e3c5fa2669a2c9c38a2fb2f",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 25,
+        "row" : "whole",
+        "sprint" : "28h-bugfixes",
+        "to" : 27
+      },
+      "at" : "2026-12-11T09:19:00Z",
+      "channel" : "engine",
+      "hash" : "f6740171941978f32f94be2762788f85309f737d58c589f61e0af358ec51faf3",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "sprint" : "28h-bugfixes",
+        "stage" : "2b"
+      },
+      "at" : "2026-12-11T09:20:00Z",
+      "channel" : "HOST",
+      "hash" : "876d0f0a91853760c79311e577b0223253b28fa5b3145b1798d266a22a05a4fe",
+      "name" : "mark"
+    }
+  ],
+  "marks" : [ ],
+  "notInTheRecordYet" : {
+    "count" : 0,
+    "plans" : [ ],
+    "sprints" : [ ]
+  },
+  "orderWords" : {
+    "CUT_AGAIN" : "Cut the start-up document into sprints again with me: read the document, list the sprints it names, and compare them with the sprints the record already holds. Enter each sprint the record lacks with the project tool (action sprint_add, name = the sprint, startupDocument = the path of the document), one call for each; no sprint the record already holds is touched.",
+    "IMPORT" : "Import the existing sprints of this project: list every sprint not marked finished in the plans folder that holds a working document (a sprint whose plan or spec has a status line that says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and sign-offs when its plan lists them, else its documents only. Name every document you could not read.",
+    "PHASES" : [
+      {
+        "sprint" : "28h-bugfixes",
+        "words" : "Cut sprint 28h-bugfixes into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan, propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add, sprint = 28h-bugfixes), and put each stage into its phase with the project tool (action stage_place, sprint = 28h-bugfixes, stage, phase). Enter no stage, mark nothing and start no work."
+      }
+    ],
+    "REFRESH" : "Bring the project status up to date. Read the plans folder /home/me/fixture/stages-28h-bugfixes/plans, the evidence files the open sprints' plans name, and the hires that run (plan_steps action list marks a step inFlight when a hire of its plan runs). For each step whose evidence says it is closed and that the record shows open, make that step's own gate call (plan_steps action list all=true names the tool and its arguments of each pending step). The ledger moves it; never report a step done any other way. A step whose call moves nothing, because you cannot prove its plan is your own chat's, is not moved, and the ledger says nothing of it: ask plan_steps action list again after your call; a step that is still pending after that: name it to me with its plan id and report it as not done. Enter what the plans hold and the record lacks with the project tool (action stage_add, action stage_place and action sprint_deliverables).",
+    "RELEASE" : "release",
+    "SETUP" : "Set up this project: establish what this project is, its stack, its build, its source folders and the command that says it is green, and write jawata-project.md at the project's root (the plans folder /home/me/fixture/stages-28h-bugfixes/plans).",
+    "STARTUP_DOCUMENT" : "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one call for each sprint it names."
+  },
+  "orders" : [ ],
+  "plansFolder" : "/home/me/fixture/stages-28h-bugfixes/plans",
+  "pushState" : {
+    "commit" : "",
+    "reason" : "no plans repository handed over",
+    "retry" : false,
+    "state" : "not published"
+  },
+  "refresh" : null,
+  "releaseWordBindsTo" : {
+    "checkpoints" : [
+      {
+        "checkpoint" : "checkpoint 1",
+        "passed" : false,
+        "stage" : "1b"
+      }
+    ],
+    "checksEntered" : 13,
+    "checksPassed" : 10,
+    "ships" : [
+      "1",
+      "1a",
+      "1b",
+      "2a"
+    ],
+    "sprint" : "28h-bugfixes",
+    "stage" : "2a"
+  },
+  "releases" : [
+    {
+      "kind" : "release",
+      "sprint" : "28h-bugfixes",
+      "stage" : "2a",
+      "state" : "ready"
+    },
+    {
+      "kind" : "release",
+      "sprint" : "28h-bugfixes",
+      "stage" : "2b",
+      "state" : "waiting"
+    },
+    {
+      "kind" : "release",
+      "sprint" : "28h-bugfixes",
+      "stage" : "3",
+      "state" : "waiting"
+    },
+    {
+      "kind" : "release",
+      "sprint" : "28h-bugfixes",
+      "stage" : "4",
+      "state" : "waiting"
+    }
+  ],
+  "run" : {
+    "chat" : null,
+    "mode" : "team",
+    "paused" : false
+  },
+  "sprints" : [
+    {
+      "additions" : 0,
+      "audits" : [ ],
+      "cutFrom" : "",
+      "deliverables" : [ ],
+      "documentSteps" : [
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "BRAINSTORM",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SPEC",
+          "lock" : "The spec of 28h-bugfixes waits for its audit: not audited. Type /override 28h-bugfixes spec to let it through.",
+          "lockHire" : {
+            "gate" : "RAW_SPEC",
+            "sprint" : "28h-bugfixes"
+          },
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "AUDIT",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SIGN_OFF",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "DESIGN",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "PLAN",
+          "lock" : "The plan of 28h-bugfixes waits for its audit: not audited. Type /override 28h-bugfixes plan to let it through.",
+          "lockHire" : {
+            "gate" : "SPEC_PLAN",
+            "sprint" : "28h-bugfixes"
+          },
+          "state" : "NOT_STARTED"
+        }
+      ],
+      "name" : "28h-bugfixes",
+      "otherHeadings" : 0,
+      "phases" : [ ],
+      "progress" : [
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 2,
+          "name" : "Not placed",
+          "passed" : 13,
+          "percent" : 56,
+          "row" : "unplaced",
+          "said" : "13 of 23 steps; 2 added on 2026-12-11",
+          "stages" : [
+            "1",
+            "1a",
+            "1b",
+            "2a",
+            "2a_2",
+            "2b",
+            "2b_0",
+            "2b_1",
+            "2b_2",
+            "2c",
+            "2d",
+            "2e",
+            "3",
+            "4"
+          ],
+          "total" : 23
+        },
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Release",
+          "passed" : 0,
+          "percent" : 0,
+          "releaseState" : "waits for you",
+          "row" : "release",
+          "said" : "0 of 4 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "2a",
+            "2b",
+            "3",
+            "4"
+          ],
+          "total" : 4
+        }
+      ],
+      "stages" : [
+        {
+          "bar" : {
+            "entered" : 3,
+            "passed" : 3
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "1",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 1 has no plan yet",
+          "order" : 0,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 3,
+              "id" : "plan-fixture-01",
+              "name" : "hires report back",
+              "passed" : 3
+            }
+          ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "Hires report back to their lead"
+        },
+        {
+          "bar" : {
+            "entered" : 4,
+            "passed" : 2
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "1a",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 1a has no plan yet",
+          "order" : 1,
+          "origin" : "his words: \"the card must say who is working\"",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 4,
+              "id" : "plan-fixture-02",
+              "name" : "the card names the hire",
+              "passed" : 2
+            }
+          ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : true,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The card names the hire that works"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "bar" : {
+            "entered" : 1,
+            "passed" : 0
+          },
+          "checkpoint" : "checkpoint 1",
+          "checkpointSummary" : null,
+          "id" : "1b",
+          "lock" : "Checkpoint checkpoint 1 of 28h-bugfixes waits for its audit: not audited. Type /override 28h-bugfixes checkpoint 1b to let it through.",
+          "lockHire" : {
+            "checkpoint" : "checkpoint 1",
+            "gate" : "CHECKPOINT",
+            "sprint" : "28h-bugfixes"
+          },
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 1b has no plan yet",
+          "order" : 2,
+          "origin" : "finding 28hb-041",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "A stopped hire leaves no card behind"
+        },
+        {
+          "bar" : {
+            "entered" : 5,
+            "passed" : 5
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2a",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 2a has no plan yet",
+          "order" : 3,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 5,
+              "id" : "plan-fixture-03",
+              "name" : "stop ends the tree",
+              "passed" : 5
+            }
+          ],
+          "release" : {
+            "advice" : true,
+            "choice" : null,
+            "reason" : "the person sees the stop at once",
+            "row" : true
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "Stop ends the hire and its tree"
+        },
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2a_2",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 2a_2 has no plan yet",
+          "order" : 4,
+          "origin" : "finding 28hb-058",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "Stop answers each stopped agent by name"
+        },
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2b",
+          "mark" : true,
+          "noPlan" : "28h-bugfixes 2b has no plan yet",
+          "order" : 5,
+          "origin" : "his words: \"I choose who answers me\"",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : true,
+            "choice" : null,
+            "reason" : "the person sees the choice",
+            "row" : true
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The principal chooses its brain"
+        },
+        {
+          "bar" : {
+            "entered" : 5,
+            "passed" : 3
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2b_0",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 2b_0 has no plan yet",
+          "order" : 6,
+          "origin" : "finding 28hb-072",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 5,
+              "id" : "plan-fixture-04",
+              "name" : "the choice survives",
+              "passed" : 3
+            }
+          ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : true,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The choice survives a restart"
+        },
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2b_1",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 2b_1 has no plan yet",
+          "order" : 7,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The choice shows in the list of brains"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "bar" : {
+            "entered" : 3,
+            "passed" : 0
+          },
+          "checkpoint" : "checkpoint 2",
+          "checkpointSummary" : null,
+          "id" : "2b_2",
+          "lock" : "Checkpoint checkpoint 2 of 28h-bugfixes waits for its audit: not audited. Type /override 28h-bugfixes checkpoint 2b_2 to let it through.",
+          "lockHire" : {
+            "checkpoint" : "checkpoint 2",
+            "gate" : "CHECKPOINT",
+            "sprint" : "28h-bugfixes"
+          },
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 2b_2 has no plan yet",
+          "order" : 8,
+          "origin" : "finding 28hb-079",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 2,
+              "id" : "plan-fixture-05",
+              "name" : "a brain that is gone",
+              "passed" : 0
+            }
+          ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : true,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "A brain that is gone is named"
+        },
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2c",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 2c has no plan yet",
+          "order" : 9,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The models of a brain are listed"
+        },
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2d",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 2d has no plan yet",
+          "order" : 10,
+          "origin" : "finding 28hb-091",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "A model pick is held to the seat's rule"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "bar" : {
+            "entered" : 1,
+            "passed" : 0
+          },
+          "checkpoint" : "checkpoint 3",
+          "checkpointSummary" : null,
+          "id" : "2e",
+          "lock" : "Checkpoint checkpoint 3 of 28h-bugfixes waits for its audit: not audited. Type /override 28h-bugfixes checkpoint 2e to let it through.",
+          "lockHire" : {
+            "checkpoint" : "checkpoint 3",
+            "gate" : "CHECKPOINT",
+            "sprint" : "28h-bugfixes"
+          },
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 2e has no plan yet",
+          "order" : 11,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The consult panel keeps its own rule"
+        },
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "3",
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 3 has no plan yet",
+          "order" : 12,
+          "origin" : "his words: \"one place where I see the whole sprint\"",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : true,
+            "choice" : null,
+            "reason" : "the person sees the page",
+            "row" : true
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The record of the project"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "bar" : {
+            "entered" : 1,
+            "passed" : 0
+          },
+          "checkpoint" : "checkpoint 4",
+          "checkpointSummary" : null,
+          "id" : "4",
+          "lock" : "Checkpoint checkpoint 4 of 28h-bugfixes waits for its audit: not audited. Type /override 28h-bugfixes checkpoint 4 to let it through.",
+          "lockHire" : {
+            "checkpoint" : "checkpoint 4",
+            "gate" : "CHECKPOINT",
+            "sprint" : "28h-bugfixes"
+          },
+          "mark" : false,
+          "noPlan" : "28h-bugfixes 4 has no plan yet",
+          "order" : 13,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : true,
+            "choice" : null,
+            "reason" : "the person releases it",
+            "row" : true
+          },
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The release of the sprint"
+        }
+      ],
+      "stagesDone" : 2,
+      "stagesTotal" : 14,
+      "standing" : "open",
+      "statePhrase" : "back at its brainstorm",
+      "unplaced" : [ ],
+      "unread" : [ ],
+      "whole" : {
+        "changedAt" : "2026-12-11T09:30:00Z",
+        "changedBy" : 2,
+        "passed" : 13,
+        "percent" : 48,
+        "said" : "13 of 27 steps; 2 added on 2026-12-11",
+        "total" : 27
+      }
+    }
+  ],
+  "waitingForYou" : [
+    {
+      "documentStep" : "BRAINSTORM",
+      "gateWord" : "Brainstorm",
+      "kind" : "decisions",
+      "needWord" : "decisions",
+      "sprint" : "28h-bugfixes"
+    },
+    {
+      "kind" : "release",
+      "sprint" : "28h-bugfixes",
+      "stage" : "2a",
+      "state" : "ready"
+    }
+  ]
+}
