@@ -213,6 +213,7 @@ public final class ProjectSnapshot {
                     }
                 }
                 progressOf(shown, sprint.progress(held));
+                writeReleaseState(shown, record, sprint);
             }
             // Where his release word binds: the barrier stage the record names, or the json null when every release stage is released.
             Optional<ProjectRecord.Attachment> barrier = record.barrierStage();
@@ -426,6 +427,32 @@ public final class ProjectSnapshot {
         phasesOf(row.putArray("phases"), record, sprint, false);
         ArrayNode deliverables = row.putArray("deliverables");
         sprint.deliverables().forEach(deliverables::add);
+    }
+
+    /**
+     * Writes {@code releaseState} on the sprint's release progress row: "released" when every release stage is published, else
+     * "waits for you" when the first unpublished release stage is closed, else "after &lt;stage&gt;" naming that stage. A stage is published
+     * only when a release order bound to it is USED; an OPEN order does not publish it. The word comes from the record, never from the percent. Only the release row carries the key; a sprint with no release stage gets none.
+     *
+     * @param shown  the sprint's snapshot row, whose {@code progress} array is already written
+     * @param record the record the sprint belongs to; only read
+     * @param sprint the sprint whose release row gets the key
+     */
+    private static void writeReleaseState(ObjectNode shown, ProjectRecord record, Sprint sprint) {
+        if (sprint.stages().stream().noneMatch(Stage::getsRelease)) {
+            return;
+        }
+        Optional<Stage> unpublished = sprint.stages().stream().filter(Stage::getsRelease)
+            .filter(stage -> record.releaseOrders().stream().noneMatch(order -> order.sprint().equals(sprint.name())
+                && order.stage().equals(stage.id()) && order.state() == ReleaseOrder.State.USED))
+            .findFirst();
+        String state = unpublished.isEmpty() ? "released"
+            : record.stageClosed(sprint.name(), unpublished.get().id()) ? "waits for you" : "after " + unpublished.get().id();
+        for (var row : shown.path("progress")) {
+            if (row.path("row").asText().equals("release")) {
+                ((ObjectNode) row).put("releaseState", state);
+            }
+        }
     }
 
     /**

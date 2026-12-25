@@ -37,7 +37,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json", "release-states.json"};
 
     /** The phases, deliverables and not-placed headings of the found sprint 28k in import-found.json. */
     private static final List<ProjectRecord.FoundPhase> FOUND_PHASES = List.of(new ProjectRecord.FoundPhase("2e", "plans/2e-plan.md"),
@@ -128,6 +128,23 @@ class ProjectSnapshotCaptureTest {
             + "F1\t2026-12-11\tround\topen\t\t\t1\tone\n" + "F2\t2026-12-11\tround\topen\t\t\t1\ttwo\n" + "F3\t2026-12-11\tround\topen\t\t\t1\tthree\n"
             + "F4\t2026-12-11\tround\topen\t\t\t28s stage 1\tfour\n" + "F5\t2026-12-11\tround\topen\t\t\t2\tfive\n" + "F6\t2026-12-11\tround\topen\t\t\t2\tsix\n");
         texts.put("findings-ledger.json", fileText(ledgerRecord, folder));
+        // R1.2-3 round 3, task B: 28t released (its release stage closed and published), 28v after 2a (its release stage not closed), 28u waits
+        // for you (its release stage closed, not published). A release order publishes the first unpublished release stage, so 28t comes first;
+        // 28t's release order is USED (published), so 28t reads released; 28v has no order and reads after 2a.
+        ProjectRecord states = placed(folder, "release-states");
+        ProjectRecord.Sprint sprint28t = states.addSprint("28t");
+        sprint28t.addStage("2a", "", "title of 2a", "from the plan", "", true, "");
+        states.attach(entered(states, "work of 28t", 1, 1), "28t", "2a");
+        states.restoreGivenOrders(java.util.List.of(new org.jawata.mcp.learn.ReleaseOrder("28t", "2a", "",
+            java.time.Instant.parse("2026-12-24T10:00:00Z"), org.jawata.mcp.learn.ReleaseOrder.How.TYPED_WORD,
+            org.jawata.mcp.learn.ReleaseOrder.State.USED)));
+        ProjectRecord.Sprint sprint28v = states.addSprint("28v");
+        sprint28v.addStage("2a", "", "title of 2a", "from the plan", "", true, "");
+        states.attach(entered(states, "work of 28v", 1, 0), "28v", "2a");
+        ProjectRecord.Sprint sprint28u = states.addSprint("28u");
+        sprint28u.addStage("2a", "", "title of 2a", "from the plan", "", true, "");
+        states.attach(entered(states, "work of 28u", 1, 1), "28u", "2a");
+        texts.put("release-states.json", fileText(states, folder));
         return texts;
     }
 
@@ -476,6 +493,25 @@ class ProjectSnapshotCaptureTest {
         assertTrue(!stageNamed(sprint, "3").has("findings"), "no row is homed in stage 3, so no findings key");
     }
 
+    @Test
+    @DisplayName("the release states state holds three sprints: 28t released, 28u waits for you, 28v after stage 2a")
+    void theReleaseStatesStateHoldsItsData() throws Exception {
+        JsonNode snapshot = parsed(built(scratch), "release-states.json");
+
+        assertEquals("released", releaseRowOf(sprintNamed(snapshot, "28t")).path("releaseState").asText(), "28t is released");
+        assertEquals("waits for you", releaseRowOf(sprintNamed(snapshot, "28u")).path("releaseState").asText(), "28u waits for you");
+        assertEquals("after 2a", releaseRowOf(sprintNamed(snapshot, "28v")).path("releaseState").asText(), "28v is after stage 2a");
+    }
+
+    private static JsonNode releaseRowOf(JsonNode sprint) {
+        for (JsonNode row : sprint.path("progress")) {
+            if (row.path("row").asText().equals("release")) {
+                return row;
+            }
+        }
+        throw new AssertionError("no release row in " + sprint.path("progress"));
+    }
+
     private static JsonNode stageNamed(JsonNode sprint, String id) {
         for (JsonNode stage : sprint.path("stages")) {
             if (stage.path("id").asText().equals(id)) {
@@ -547,7 +583,7 @@ class ProjectSnapshotCaptureTest {
         Map<String, String> texts = built(scratch);
 
         assertNotNull(texts.get("import-found.json"), "no scenario was built for import-found.json");
-        assertEquals(10, FILES.length);
+        assertEquals(11, FILES.length);
         assertEquals("import-found.json", FILES[6]);
         JsonNode snapshot = parsed(texts, "import-found.json");
         JsonNode row = snapshot.path("notInTheRecordYet").path("sprints").get(0);
