@@ -37,7 +37,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json", "release-states.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "deliverables-fixes-additions.json", "closed-startup-missing.json", "findings-ledger.json", "release-states.json", "dogfood-row.json"};
 
     /** The phases, deliverables and not-placed headings of the found sprint 28k in import-found.json. */
     private static final List<ProjectRecord.FoundPhase> FOUND_PHASES = List.of(new ProjectRecord.FoundPhase("2e", "plans/2e-plan.md"),
@@ -145,6 +145,14 @@ class ProjectSnapshotCaptureTest {
         sprint28u.addStage("2a", "", "title of 2a", "from the plan", "", true, "");
         states.attach(entered(states, "work of 28u", 1, 1), "28u", "2a");
         texts.put("release-states.json", fileText(states, folder));
+        // R1.2-3 round 4, mock-up v2 M17: sprint 28w with one deliverable, Dogfood, whose bar reads 5 of 14 passed on stage 1.
+        ProjectRecord dogfood = placed(folder, "dogfood-row");
+        ProjectRecord.Sprint sprint28w = dogfood.addSprint("28w");
+        sprint28w.holdDeliverables(List.of("Dogfood"));
+        sprint28w.addStage("1", "", "Phase 4: real use on each machine", "from the plan", "", false, "");
+        sprint28w.placeStage("1", null, "Dogfood", null);
+        dogfood.attach(entered(dogfood, "dogfood run", 14, 5), "28w", "1");
+        texts.put("dogfood-row.json", fileText(dogfood, folder));
         return texts;
     }
 
@@ -462,6 +470,41 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
+    @DisplayName("the dogfood row state holds sprint 28w with one deliverable named Dogfood, whose deliverable row has a bar of 5 of 14 passed on stage 1")
+    void theDogfoodRowStateHoldsItsData() throws Exception {
+        JsonNode sprint = sprintNamed(parsed(built(scratch), "dogfood-row.json"), "28w");
+
+        JsonNode deliverables = sprint.path("deliverables");
+        assertEquals(1, deliverables.size(), "the sprint holds one deliverable");
+        JsonNode only = deliverables.get(0);
+        String deliverableName = only.isTextual() ? only.asText() : only.path("name").asText();
+        assertEquals("Dogfood", deliverableName, deliverables.toString());
+
+        int deliverableRows = 0;
+        JsonNode dogfoodRow = null;
+        for (JsonNode row : sprint.path("progress")) {
+            if (row.path("row").asText().equals("deliverable")) {
+                deliverableRows++;
+                if (row.path("name").asText().equals("Dogfood")) {
+                    dogfoodRow = row;
+                }
+            }
+        }
+        assertEquals(1, deliverableRows, "the sprint has no other deliverable row");
+        assertNotNull(dogfoodRow, "a deliverable row named Dogfood exists");
+        assertEquals(5, dogfoodRow.path("passed").asInt(), dogfoodRow.toString());
+        assertEquals(14, dogfoodRow.path("total").asInt(), dogfoodRow.toString());
+        assertTrue(dogfoodRow.path("percent").isNumber(), "the row has a percent");
+        assertTrue(dogfoodRow.path("percent").asDouble() > 0 && dogfoodRow.path("percent").asDouble() < 100,
+            "the percent is above 0 and below 100: " + dogfoodRow);
+        List<String> stages = new ArrayList<>();
+        for (JsonNode stage : dogfoodRow.path("stages")) {
+            stages.add(stage.asText());
+        }
+        assertEquals(List.of("1"), stages, dogfoodRow.toString());
+    }
+
+    @Test
     @DisplayName("the closed, start-up and missing-document state holds a closed sprint, a sprint cut from a start-up document with a missing spec, and a release row with a plan path")
     void theClosedStartupMissingStateHoldsItsData() throws Exception {
         JsonNode snapshot = parsed(built(scratch), "closed-startup-missing.json");
@@ -583,7 +626,7 @@ class ProjectSnapshotCaptureTest {
         Map<String, String> texts = built(scratch);
 
         assertNotNull(texts.get("import-found.json"), "no scenario was built for import-found.json");
-        assertEquals(11, FILES.length);
+        assertEquals(12, FILES.length);
         assertEquals("import-found.json", FILES[6]);
         JsonNode snapshot = parsed(texts, "import-found.json");
         JsonNode row = snapshot.path("notInTheRecordYet").path("sprints").get(0);
