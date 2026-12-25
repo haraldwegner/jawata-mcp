@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 
 import org.jawata.mcp.engine.ToolCalls;
+import org.jawata.mcp.knowledge.PersonsSession;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.slf4j.Logger;
@@ -302,13 +303,11 @@ public final class AgentRecorder {
     /**
      * Whether a session of the lane is a conversation of the person's. The engine's own mark is the client name: a brain it started has the
      * studio's hook write its session under the client's name with {@code -machine} after it. Sessions written before the mark existed are
-     * told by their first words, which are the principal's or a seat's own prompt.
+     * told by their first words, which are the principal's or a seat's own prompt. The test itself is {@link PersonsSession#isPersons}, the one
+     * every reader of his words asks; this method delegates to it.
      */
     static boolean isPersons(String client, String title) {
-        if (client == null || client.isBlank() || client.endsWith("-machine")) {
-            return false;
-        }
-        return !(title.startsWith("You are jawata") || title.matches("(?s)^You are the [A-Za-z][A-Za-z -]{0,40} seat\\b.*"));
+        return PersonsSession.isPersons(client, title);
     }
 
     /** How many rows of other clients are read for each conversation listed, and the most rows one listing reads. */

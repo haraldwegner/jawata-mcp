@@ -235,7 +235,8 @@ public final class TranscriptAnswer {
      * @param skip how many of his messages come before the page
      * @param limit the most rows of the page
      * @return {@code typed} (the rows), {@code of} (their number), {@code skip} and {@code next}: the {@code skip} of the page after
-     *     this one, {@code null} on the last page
+     *     this one, {@code null} on the last page; on the page with {@code skip} 0 also {@code leftOut}
+     *     ({@code byClient}, {@code byTitle}): the typed messages the lane holds in sessions an engine started, which no page holds
      */
     public static Map<String, Object> typedPage(TranscriptStore transcript, int skip, int limit) {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -256,6 +257,13 @@ public final class TranscriptAnswer {
                 rows.add(row);
             }
             next = page.more() ? skip + rows.size() : null;
+            if (skip == 0) {
+                TranscriptStore.LeftOut left = transcript.leftOutOfHis();
+                Map<String, Object> leftOut = new LinkedHashMap<>();
+                leftOut.put("byClient", left.byClient());
+                leftOut.put("byTitle", left.byTitle());
+                out.put("leftOut", leftOut);
+            }
         }
         out.put("typed", rows);
         out.put("of", rows.size());

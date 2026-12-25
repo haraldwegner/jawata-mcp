@@ -422,7 +422,11 @@ public final class TranscriptStore {
                 }
                 ps.executeBatch();
             }
-            insertHisTerms(conn, id, turn.his());
+            if (PersonsSession.isPersons(turn.client(), "")) {
+                // Only a turn whose client passes the shared test is posted; the title rule is
+                // known only once a session's first turn is stored, so the readers apply it too.
+                insertHisTerms(conn, id, turn.his());
+            }
             conn.commit();
             return existingId == null ? Appended.STORED : Appended.COMPLETED;
         } catch (Exception e) {
@@ -473,10 +477,13 @@ public final class TranscriptStore {
                 // none and is read again each time, which costs one decompression apiece.
                 List<Long> missing = new ArrayList<>();
                 try (Statement s = conn.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT t.id FROM transcript_turn t WHERE NOT"
+                        ResultSet rs = s.executeQuery("SELECT t.id, t.client FROM transcript_turn t WHERE NOT"
                             + " EXISTS (SELECT 1 FROM transcript_his_term h WHERE h.turn_id = t.id)")) {
                     while (rs.next()) {
-                        missing.add(rs.getLong(1));
+                        // A turn whose client fails the shared test gets no posting, as at write time.
+                        if (PersonsSession.isPersons(rs.getString(2), "")) {
+                            missing.add(rs.getLong(1));
+                        }
                     }
                 }
                 int filled = 0;
@@ -563,7 +570,8 @@ public final class TranscriptStore {
      * answer.</p>
      *
      * @param quote the words attributed to him
-     * @return the turn that holds them among his words, or empty when none does
+     * @return the turn that holds them among his words in a person's sessions (the test of
+     *     {@link PersonsSession}), or empty when none does
      */
     public TranscriptStore.Said findHisWords(String quote) {
         if (!enabled() || quote == null || quote.isBlank()) {
@@ -578,10 +586,11 @@ public final class TranscriptStore {
                         // Nothing to look for, or nothing held to look in: the lane cannot vouch either way.
                         return Said.unchecked();
                     }
-                    List<Long> candidates = hisTurnsHoldingEvery(conn, terms);
+                    LeftOutSessions leftOut = leftOutSessions(conn);
+                    List<Long> candidates = hisTurnsHoldingEvery(conn, terms, leftOut);
                     String wanted = normalise(quote);
                     for (Long id : candidates) {
-                        Hit hit = hisSentenceContaining(conn, id, wanted);
+                        Hit hit = hisSentenceContaining(conn, id, wanted, leftOut);
                         if (hit != null) {
                             return Said.found(hit);
                         }
@@ -600,36 +609,46 @@ public final class TranscriptStore {
      * The turns, newest first, whose own typed words contain every word of a quote. The speaker is
      * part of the posting, so the cut to {@link #MAX_QUOTE_CANDIDATES} is taken among turns of his
      * and never among everything that mentions the words, where the agent's later echoes of a
-     * ruling would push the ruling out.
+     * ruling would push the ruling out. Turns of a session that is not a person's conversation are
+     * skipped before they count toward the cap, so they never push a person's turn out of it.
+     *
+     * @param leftOut the sessions of this read that are not his
      */
-    private List<Long> hisTurnsHoldingEvery(Connection conn, List<String> terms) throws Exception {
+    private List<Long> hisTurnsHoldingEvery(Connection conn, List<String> terms, LeftOutSessions leftOut)
+            throws Exception {
         String in = String.join(",", Collections.nCopies(terms.size(), "?"));
         List<Long> ids = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(
-                "SELECT turn_id FROM transcript_his_term WHERE term IN (" + in
-                    + ") GROUP BY turn_id HAVING COUNT(*) = ? ORDER BY turn_id DESC LIMIT ?")) {
+                "SELECT h.turn_id, t.session_id FROM transcript_his_term h JOIN transcript_turn t"
+                    + " ON t.id = h.turn_id WHERE h.term IN (" + in
+                    + ") GROUP BY h.turn_id, t.session_id HAVING COUNT(*) = ? ORDER BY h.turn_id DESC")) {
             int p = 1;
             for (String term : terms) {
                 ps.setString(p++, term);
             }
-            ps.setInt(p++, terms.size());
-            ps.setInt(p, MAX_QUOTE_CANDIDATES);
+            ps.setInt(p, terms.size());
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    ids.add(rs.getLong(1));
+                while (ids.size() < MAX_QUOTE_CANDIDATES && rs.next()) {
+                    if (!leftOut.has(rs.getString(2))) {
+                        ids.add(rs.getLong(1));
+                    }
                 }
             }
         }
         return ids;
     }
 
-    /** The turn {@code id} as a hit when one of his sentences in it contains {@code wanted}. */
-    private Hit hisSentenceContaining(Connection conn, long id, String wanted) throws Exception {
+    /**
+     * The turn {@code id} as a hit when one of his sentences in it contains {@code wanted}; none for a
+     * turn of a session that is not a person's conversation.
+     */
+    private Hit hisSentenceContaining(Connection conn, long id, String wanted, LeftOutSessions leftOut)
+            throws Exception {
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT session_id, turn_no, ts, body FROM transcript_turn WHERE id = ?")) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
+                if (!rs.next() || leftOut.has(rs.getString(1))) {
                     return null;
                 }
                 for (String sentence : decode(decompress(rs.getBytes(4))).getOrDefault(Who.HE, List.of())) {
@@ -644,7 +663,8 @@ public final class TranscriptStore {
     }
 
     /**
-     * What he typed most recently, newest first: the thread to pick up after a compaction.
+     * What he typed most recently, newest first: the thread to pick up after a compaction. Only sessions
+     * that are a person's conversation count (the test of {@link PersonsSession}).
      *
      * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
      * {@link StoreReadLimit.StoreNotAnsweringException}, never an empty or 'could not check'
@@ -666,15 +686,22 @@ public final class TranscriptStore {
                     List<Hit> hits = new ArrayList<>();
                     String sql = "SELECT session_id, turn_no, ts, body FROM transcript_turn"
                         + (sessionId == null || sessionId.isBlank() ? "" : " WHERE session_id = ?")
-                        + " ORDER BY ts DESC, id DESC LIMIT ?";
+                        + " ORDER BY ts DESC, id DESC";
+                    // No SQL LIMIT: a turn of a session left out must not use up the limit, so the
+                    // limit counts the turns of a person's sessions and the read stops there.
+                    LeftOutSessions leftOut = leftOutSessions(conn);
+                    int wanted = Math.max(1, limit);
+                    int seen = 0;
                     try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                        int p = 1;
                         if (sessionId != null && !sessionId.isBlank()) {
-                            ps.setString(p++, sessionId);
+                            ps.setString(1, sessionId);
                         }
-                        ps.setInt(p, Math.max(1, limit));
                         try (ResultSet rs = ps.executeQuery()) {
-                            while (rs.next()) {
+                            while (seen < wanted && rs.next()) {
+                                if (leftOut.has(rs.getString(1))) {
+                                    continue;
+                                }
+                                seen++;
                                 Map<Who, List<String>> segments = decode(decompress(rs.getBytes(4)));
                                 List<String> his = segments.getOrDefault(Who.HE, List.of());
                                 if (!his.isEmpty()) {
@@ -695,7 +722,8 @@ public final class TranscriptStore {
     }
 
     /**
-     * The texts he typed (the HE segments only), oldest first across all sessions.
+     * The texts he typed (the HE segments only), oldest first across all sessions that are a person's
+     * conversation (the test of {@link PersonsSession}; a session an engine started is left out).
      *
      * <p>A read that does not answer within {@link StoreReadLimit#SECONDS} throws
      * {@link StoreReadLimit.StoreNotAnsweringException}.</p>
@@ -713,7 +741,8 @@ public final class TranscriptStore {
                 try {
                     Connection conn = store.sharedConnection();
                     List<String> out = new ArrayList<>();
-                    String sql = "SELECT body FROM transcript_turn"
+                    LeftOutSessions leftOut = leftOutSessions(conn);
+                    String sql = "SELECT body, session_id FROM transcript_turn"
                         + (since == null ? "" : " WHERE ts >= ?")
                         + " ORDER BY ts ASC, id ASC";
                     try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -722,6 +751,9 @@ public final class TranscriptStore {
                         }
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
+                                if (leftOut.has(rs.getString(2))) {
+                                    continue;
+                                }
                                 out.addAll(decode(decompress(rs.getBytes(1))).getOrDefault(Who.HE, List.of()));
                             }
                         }
@@ -747,7 +779,8 @@ public final class TranscriptStore {
     }
 
     /**
-     * Every message he typed, one record per HE segment of every turn, oldest first by (time, id), at full length.
+     * Every message he typed, one record per HE segment of every turn, oldest first by (time, id), at full length;
+     * sessions an engine started (the test of {@link PersonsSession}) are left out.
      *
      * @param since the earliest turn time wanted (inclusive), or {@code null} for the whole lane
      * @return his messages with their session, turn and time; empty when the lane is off or cannot be read (logged)
@@ -762,6 +795,7 @@ public final class TranscriptStore {
                 try {
                     Connection conn = store.sharedConnection();
                     List<TypedMessage> out = new ArrayList<>();
+                    LeftOutSessions leftOut = leftOutSessions(conn);
                     String sql = "SELECT session_id, turn_no, ts, body FROM transcript_turn"
                         + (since == null ? "" : " WHERE ts >= ?")
                         + " ORDER BY ts ASC, id ASC";
@@ -771,6 +805,9 @@ public final class TranscriptStore {
                         }
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
+                                if (leftOut.has(rs.getString(1))) {
+                                    continue;
+                                }
                                 Instant at = rs.getTimestamp(3).toInstant();
                                 for (String text : decode(decompress(rs.getBytes(4))).getOrDefault(Who.HE, List.of())) {
                                     out.add(new TypedMessage(rs.getString(1), rs.getInt(2), at, text));
@@ -797,7 +834,8 @@ public final class TranscriptStore {
     }
 
     /**
-     * One page of the messages he typed, oldest first by (time, id), at full length.
+     * One page of the messages he typed, oldest first by (time, id), at full length. Messages of sessions an
+     * engine started (the test of {@link PersonsSession}) are not counted in {@code skip} nor held by a page.
      *
      * @param skip how many of his messages (HE segments, in that order) come before the page
      * @param maxRows the most rows the page holds
@@ -849,6 +887,7 @@ public final class TranscriptStore {
         boolean full = false;
         int decoded = 0;
         boolean first = true;
+        LeftOutSessions leftOut = leftOutSessions(conn);
         String sql = "SELECT session_id, turn_no, ts, body, id FROM transcript_turn"
             + (from == null ? "" : " WHERE ts > ? OR (ts = ? AND id >= ?)")
             + " ORDER BY ts ASC, id ASC";
@@ -866,6 +905,9 @@ public final class TranscriptStore {
                         return null;
                     }
                     first = false;
+                    if (leftOut.has(rs.getString(1))) {
+                        continue;
+                    }
                     decoded++;
                     List<String> his = decode(decompress(rs.getBytes(4))).getOrDefault(Who.HE, List.of());
                     for (int index = 0; index < his.size(); index++) {
@@ -965,11 +1007,7 @@ public final class TranscriptStore {
                     }
                     List<SessionRow> titled = new ArrayList<>();
                     for (SessionRow row : rows) {
-                        String title = ownNameOf(conn, row.sessionId());
-                        if (title.isEmpty()) {
-                            List<TurnText> first = turnsOf(conn, row.sessionId(), 1);
-                            title = first.isEmpty() ? "" : titleOf(first.get(0).his());
-                        }
+                        String title = titleOfSession(conn, row.sessionId());
                         titled.add(new SessionRow(row.sessionId(), row.client(), row.first(), row.last(), row.turns(), title));
                     }
                     return titled;
@@ -1005,6 +1043,110 @@ public final class TranscriptStore {
             }
         }
         return "";
+    }
+
+    /**
+     * The title the listing of sessions shows for a session: the latest name the program gave it, else
+     * the first words he typed in its first turn; empty when neither exists. The one place that builds
+     * it, so a session is judged alike in the listing and in every reader of his words.
+     */
+    private static String titleOfSession(Connection conn, String sessionId) throws Exception {
+        String title = ownNameOf(conn, sessionId);
+        if (title.isEmpty()) {
+            List<TurnText> first = turnsOf(conn, sessionId, 1);
+            title = first.isEmpty() ? "" : titleOf(first.get(0).his());
+        }
+        return title;
+    }
+
+    /**
+     * The sessions one read leaves out because they are not a person's conversation, by the reason.
+     *
+     * @param byClient the sessions whose client fails the shared test of {@link PersonsSession}
+     * @param byTitle the sessions whose client passes and whose title fails it
+     */
+    private record LeftOutSessions(Set<String> byClient, Set<String> byTitle) {
+
+        /** Whether the session is left out, by either reason. */
+        boolean has(String sessionId) {
+            return byClient.contains(sessionId) || byTitle.contains(sessionId);
+        }
+    }
+
+    /**
+     * Judges every session of the lane exactly as {@link #sessions(int)} feeds the listing: the client is
+     * the least client of the session, the client rule is applied first, then the title the listing
+     * would show; the first turn is decoded only for a session whose client passes.
+     */
+    private static LeftOutSessions leftOutSessions(Connection conn) throws Exception {
+        Set<String> byClient = new LinkedHashSet<>();
+        Set<String> byTitle = new LinkedHashSet<>();
+        Map<String, String> passing = new LinkedHashMap<>();
+        try (Statement s = conn.createStatement();
+                ResultSet rs = s.executeQuery(
+                    "SELECT session_id, MIN(client) FROM transcript_turn GROUP BY session_id")) {
+            while (rs.next()) {
+                if (PersonsSession.isPersons(rs.getString(2), "")) {
+                    passing.put(rs.getString(1), rs.getString(2));
+                } else {
+                    byClient.add(rs.getString(1));
+                }
+            }
+        }
+        for (Map.Entry<String, String> session : passing.entrySet()) {
+            if (!PersonsSession.isPersons(session.getValue(), titleOfSession(conn, session.getKey()))) {
+                byTitle.add(session.getKey());
+            }
+        }
+        return new LeftOutSessions(byClient, byTitle);
+    }
+
+    /**
+     * What the readers of his words leave out, in typed messages (HE segments).
+     *
+     * @param byClient messages of sessions whose client fails the shared test of {@link PersonsSession}
+     * @param byTitle messages of sessions whose client passes and whose title fails it
+     */
+    public record LeftOut(int byClient, int byTitle) {
+    }
+
+    /**
+     * How many typed messages the readers of his words leave out over the whole lane, by the reason.
+     *
+     * @return the counts; zeros when the lane is off or cannot be read (logged)
+     */
+    public LeftOut leftOutOfHis() {
+        if (!enabled()) {
+            return new LeftOut(0, 0);
+        }
+        return StoreReadLimit.run(() -> {
+            synchronized (store) {
+                try {
+                    Connection conn = store.sharedConnection();
+                    LeftOutSessions leftOut = leftOutSessions(conn);
+                    int byClient = 0;
+                    int byTitle = 0;
+                    try (Statement s = conn.createStatement();
+                            ResultSet rs = s.executeQuery("SELECT session_id, body FROM transcript_turn")) {
+                        while (rs.next()) {
+                            boolean client = leftOut.byClient().contains(rs.getString(1));
+                            if (client || leftOut.byTitle().contains(rs.getString(1))) {
+                                int segments = decode(decompress(rs.getBytes(2))).getOrDefault(Who.HE, List.of()).size();
+                                if (client) {
+                                    byClient += segments;
+                                } else {
+                                    byTitle += segments;
+                                }
+                            }
+                        }
+                    }
+                    return new LeftOut(byClient, byTitle);
+                } catch (Exception e) {
+                    log.error("transcript leftOutOfHis failed", e);
+                    return new LeftOut(0, 0);
+                }
+            }
+        });
     }
 
     /**
