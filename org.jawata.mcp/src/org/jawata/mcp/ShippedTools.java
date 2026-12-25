@@ -178,6 +178,13 @@ public final class ShippedTools {
         return new Built(List.copyOf(neutralTools(w, runTests, experience, ports, plans)), null, advisor, experience, needs, renames);
     }
 
+    /**
+     * Publishes the tools once the languages are loaded: a language's own rename_symbol is wrapped in the router when a language offers a renaming, and the tools are arranged in their published order.
+     *
+     * @param neutral the neutral wiring built before any language bound
+     * @param tools the tools the languages offer
+     * @return the built tools, sharing the neutral advisor, experience tool, needs and renames
+     */
     public static Built published(Built neutral, List<Tool> tools) {
         FindQualityIssueTool quality = tools.stream()
             .filter(FindQualityIssueTool.class::isInstance).map(FindQualityIssueTool.class::cast).findFirst().orElse(null);

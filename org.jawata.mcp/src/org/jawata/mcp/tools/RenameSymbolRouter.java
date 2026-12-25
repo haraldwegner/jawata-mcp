@@ -37,6 +37,13 @@ public final class RenameSymbolRouter implements Tool {
     private final RenameRouting renames;
     private final RefactoringChangeCache cache;
 
+    /**
+     * Keeps the wrapped language's rename_symbol tool, the owner's renaming routing and the staged change cache, and takes the wrapped tool's language as its own.
+     *
+     * @param wrapped the language's own rename_symbol tool, or null when none exists
+     * @param renames the owner's renaming route, change context and renaming languages
+     * @param cache the staged changes and undo handles the rename stages through
+     */
     public RenameSymbolRouter(Tool wrapped, RenameRouting renames, RefactoringChangeCache cache) {
         this.wrapped = wrapped;
         this.wrappedLanguage = wrapped == null ? "" : wrapped.languages().stream().findFirst().orElse("");
