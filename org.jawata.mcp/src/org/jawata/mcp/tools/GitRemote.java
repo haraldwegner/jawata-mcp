@@ -86,6 +86,12 @@ final class GitRemote {
      * Merges into the current branch. Without onConflict a conflict is aborted at once and the files are named, as before. With
      * onConflict=keep (28hb-337) a conflict stays in progress: each take resolves a named file whole to one side, and the answer names
      * each file still unmerged with its hunks. from merges that ref and reads no upstream and fetches nothing.
+     *
+     * @param folder    the repository, or a folder inside it
+     * @param arguments from (the ref to merge, by default the upstream), onConflict (only keep) and take (a map from file to ours or theirs,
+     *                  which needs onConflict=keep)
+     * @return the merged head and the last output lines; MERGE_CONFLICT with the tree as it was; with onConflict=keep the answer IN_PROGRESS
+     *         with the files still unmerged and their hunks, a take of a file that is not conflicted being listed under notConflicted
      */
     ToolResponse merge(Path folder, JsonNode arguments) throws IOException, InterruptedException {
         String onConflict = arguments.path("onConflict").asText("");
@@ -148,7 +154,12 @@ final class GitRemote {
         return ToolResponse.success(data);
     }
 
-    /** Gives up a merge in progress: the tree is as it was before the merge; with no merge in progress it answers NO_MERGE_IN_PROGRESS (28hb-337). */
+    /**
+     * Gives up a merge in progress: the tree is as it was before the merge (28hb-337).
+     *
+     * @param folder the repository, or a folder inside it
+     * @return aborted=true and the head; NO_MERGE_IN_PROGRESS when no merge is in progress
+     */
     ToolResponse mergeAbort(Path folder) throws IOException, InterruptedException {
         if (!GitTool.mergeHeadPresent(folder)) {
             return ToolResponse.error("NO_MERGE_IN_PROGRESS", "no merge is in progress in " + folder + ", so there is nothing to give up", null);

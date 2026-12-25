@@ -88,6 +88,7 @@ public final class GitTool implements Tool {
         return "git";
     }
 
+    /** The tool's description as the tool list publishes it; its usage lines and prose name the merge arguments and merge_abort. */
     @Override
     public String getDescription() {
         return """
@@ -129,6 +130,10 @@ public final class GitTool implements Tool {
             """;
     }
 
+    /**
+     * The schema of the arguments of every git action. {@code from}, {@code onConflict} and {@code take} belong to merge, and the action
+     * value {@code merge_abort} was added; each is described in {@link #execute(JsonNode)}.
+     */
     @Override
     public Map<String, Object> getInputSchema() {
         Map<String, Object> properties = new LinkedHashMap<>();
@@ -159,6 +164,15 @@ public final class GitTool implements Tool {
         return Map.of("type", "object", "properties", properties, "required", List.of("action", "folder"));
     }
 
+    /**
+     * Runs the git action named by {@code action} in {@code folder}. The merge action takes {@code from} (the ref to merge, by default the
+     * upstream of the current branch), {@code onConflict} (only {@code keep}: a conflicting merge is left in progress and every conflicted
+     * file is answered with its hunks; allowed only in a git worktree under /tmp, refused in a main checkout with MERGE_KEEP_NOT_ALLOWED) and
+     * {@code take} (a map from file to {@code ours} or {@code theirs} that resolves that file whole to one side; it needs onConflict=keep).
+     * The action {@code merge_abort} gives a merge in progress up and leaves the tree as it was, or answers NO_MERGE_IN_PROGRESS. A commit
+     * made while a merge is in progress finishes it as one two-parent commit, and is refused with MERGE_UNRESOLVED while a file still
+     * holds a conflict. A wrong value of onConflict or take is answered as INVALID_PARAMETER.
+     */
     @Override
     public ToolResponse execute(JsonNode arguments) {
         String folder = arguments.path("folder").asText("");
