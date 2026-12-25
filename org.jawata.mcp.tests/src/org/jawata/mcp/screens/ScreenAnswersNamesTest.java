@@ -21,17 +21,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * The table of the screens' engine-owned calls (28l S6): the fifteen names, and that each is answered by exactly one of the four answerers.
+ * The table of the screens' engine-owned calls (28l S6): the thirteen names, and that each is answered by exactly one of the three answerers.
  */
 class ScreenAnswersNamesTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** The ten calls group 1 answers, and the five group 2 answers. */
-    private static final Set<String> FIFTEEN = Set.of(
+    /** The ten calls group 1 answers, and the three group 2 answers the engine still owns. */
+    private static final Set<String> THIRTEEN = Set.of(
         "seatsView", "seatChange", "brainsStatus", "brainProbe", "conversationBrains", "conversationModels",
         "knowledgeStatus", "experienceVerb", "fieldStatus", "fieldSetSilence",
-        "resolutionStatus", "engineVersions", "brainConnect", "seatConfigSave", "seatConfigApply");
+        "brainConnect", "seatConfigSave", "seatConfigApply");
 
     /** A stand-in engine that answers nothing: the names are read without a call. */
     private static final class Silent implements ToolCalls {
@@ -59,8 +59,8 @@ class ScreenAnswersNamesTest {
     }
 
     @Test
-    void namesAreExactlyTheFifteenCalls() {
-        assertEquals(FIFTEEN, screen().names());
+    void namesAreExactlyTheThirteenCalls() {
+        assertEquals(THIRTEEN, screen().names());
     }
 
     @Test
@@ -70,14 +70,23 @@ class ScreenAnswersNamesTest {
         List<Set<String>> helpers = List.of(
             new SeatScreenAnswers(seats).names(),
             new MemoryScreenAnswers(tools).names(),
-            new HealthScreenAnswers(tools).names(),
             new ConfigScreenAnswers(seats).names());
-        for (String name : FIFTEEN) {
+        for (String name : THIRTEEN) {
             long owners = helpers.stream().filter(names -> names.contains(name)).count();
             assertEquals(1L, owners, name + " is answered by exactly one helper");
         }
         long total = helpers.stream().mapToLong(Set::size).sum();
-        assertEquals(15L, total, "the helpers together name fifteen calls, none twice");
+        assertEquals(13L, total, "the helpers together name thirteen calls, none twice");
+    }
+
+    @Test
+    void theTwoHealthCallsAreNoLongerTheEnginesToAnswer() {
+        ScreenAnswers screen = screen();
+        for (String name : List.of("resolutionStatus", "engineVersions")) {
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> screen.answer(name, JSON.createObjectNode()));
+            assertTrue(refused.getMessage().contains(name), refused.getMessage());
+        }
     }
 
     @Test
