@@ -199,10 +199,6 @@ org.jawata.mcp.learn.ProjectRecord#resumable(Run)
 # state ENDED are kept for an end that is not his to wait out and is not built yet, his own withdrawal of an order; the tests of an ended
 # order build one with it.
 org.jawata.mcp.learn.ProjectRecord#endReleaseOrder(String)
-# 28l S6 (C3 fix): caller is the S7 door, sprint 28l, not built yet; closes when S7 wires it
-org.jawata.mcp.screens.ScreenAnswers#answer(String,JsonNode)
-# 28l S6 (C3 fix): caller is the S7 door, sprint 28l, not built yet; closes when S7 wires it
-org.jawata.mcp.screens.ScreenAnswers#names()
 # 28l S6 (C3 fix): hollow at c4968008, not S6
 org.jawata.mcp.engine.MachineAgents#setting(String)
 # 28l S6 (C3 fix): hollow at c4968008, not S6

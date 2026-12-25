@@ -32,6 +32,9 @@
 #         ("could not run" is never reported as a pass)
 
 set -uo pipefail
+# a harness does not inherit the developer's door: the stand-in brains read the HTTP mcpServers entry
+unset JAWATA_DOOR_PROGRAM JAWATA_DOOR_ROUTES
+
 
 DIST="${1:-build/dist/target/dist}"
 JAR="$DIST/jawata.jar"
