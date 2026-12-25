@@ -136,29 +136,11 @@ while True:
         return params;
     }
 
-    private static ObjectNode openParams(String uri, String text, int version) {
-        ObjectNode params = MAPPER.createObjectNode();
-        ObjectNode document = params.putObject("textDocument");
-        document.put("uri", uri);
-        document.put("languageId", "cpp");
-        document.put("version", version);
-        document.put("text", text);
-        return params;
-    }
-
-    private static ObjectNode changeParams(String uri, String text, int version) {
-        ObjectNode params = MAPPER.createObjectNode();
-        ObjectNode document = params.putObject("textDocument");
-        document.put("uri", uri);
-        document.put("version", version);
-        params.putArray("contentChanges").addObject().put("text", text);
-        return params;
-    }
-
-    private static ObjectNode closeParams(String uri) {
-        ObjectNode params = MAPPER.createObjectNode();
-        params.putObject("textDocument").put("uri", uri);
-        return params;
+    /** The editor's contentChanges array for a whole-text replacement. */
+    private static JsonNode wholeText(String text) {
+        ObjectNode edits = MAPPER.createObjectNode();
+        edits.putArray("contentChanges").addObject().put("text", text);
+        return edits.path("contentChanges");
     }
 
     /** Waits until the stub has answered a request sent now, so every notification before it is recorded. */
@@ -174,7 +156,7 @@ while True:
         try {
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
-            CppLspFace.CLANGD.send(session, "textDocument/didOpen", openParams(uri, "int main() {}", 7));
+            CppLspFace.CLANGD.open(session, file, "int main() {}", 7);
             session.withDocument(file, "ignored", held -> session.request("test/use", uriParams(held.uri()), BOUND));
             sync(session);
             assertEquals(List.of("textDocument/didOpen", "test/use"), sequence(dir, uri),
@@ -192,8 +174,8 @@ while True:
         try {
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
-            CppLspFace.CLANGD.send(session, "textDocument/didOpen", openParams(uri, "int main() {}", 7));
-            CppLspFace.CLANGD.send(session, "textDocument/didChange", changeParams(uri, "int main() { return 1; }", 8));
+            CppLspFace.CLANGD.open(session, file, "int main() {}", 7);
+            CppLspFace.CLANGD.change(session, file, wholeText("int main() { return 1; }"), 8);
             int[] heldVersion = new int[1];
             session.withDocument(file, "ignored", held -> {
                 heldVersion[0] = held.version();
@@ -218,27 +200,12 @@ while True:
         try {
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
-            CppLspFace.CLANGD.send(session, "textDocument/didOpen", openParams(uri, "int main() {}", 7));
-            CppLspFace.CLANGD.send(session, "textDocument/didClose", closeParams(uri));
+            CppLspFace.CLANGD.open(session, file, "int main() {}", 7);
+            CppLspFace.CLANGD.close(session, file);
             session.withDocument(file, "int main() {}", held -> session.request("test/use", uriParams(held.uri()), BOUND));
             sync(session);
             assertEquals(List.of("textDocument/didOpen", "textDocument/didClose", "textDocument/didOpen", "test/use",
                 "textDocument/didClose"), sequence(dir, uri));
-        } finally {
-            session.close();
-        }
-    }
-
-    @Test
-    void anyOtherMethodIsNotForwardedRaw() throws IOException {
-        ClangdInstall install = stub();
-        Path dir = install.executable().getParent();
-        ClangdSession session = ClangdSession.start(install, folder(), folder());
-        try {
-            String uri = dir.resolve("circle.cpp").toUri().toString();
-            CppLspFace.CLANGD.send(session, "textDocument/didSave", closeParams(uri));
-            sync(session);
-            assertEquals(List.of(), sequence(dir, uri), "the face forwards only the editor's three methods");
         } finally {
             session.close();
         }
@@ -252,15 +219,14 @@ while True:
         try {
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
-            CppLspFace.CLANGD.send(session, "textDocument/didOpen", openParams(uri, "int main() {}", 7));
+            CppLspFace.CLANGD.open(session, file, "int main() {}", 7);
             ObjectNode params = MAPPER.createObjectNode();
-            params.putObject("textDocument").put("uri", uri).put("version", 8);
             ObjectNode edit = params.putArray("contentChanges").addObject();
             ObjectNode range = edit.putObject("range");
             range.putObject("start").put("line", 0).put("character", 11);
             range.putObject("end").put("line", 0).put("character", 11);
             edit.put("text", " return 1;");
-            CppLspFace.CLANGD.send(session, "textDocument/didChange", params);
+            CppLspFace.CLANGD.change(session, file, params.path("contentChanges"), 8);
             int[] heldVersion = new int[1];
             session.withDocument(file, "ignored", held -> {
                 heldVersion[0] = held.version();

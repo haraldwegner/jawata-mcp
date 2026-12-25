@@ -17,8 +17,6 @@ import org.jawata.mcp.lsp.LspRequests;
 import org.jawata.mcp.protocol.JsonRpcMessage;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Sprint 35a M5 slice S6-1: the C++ face of the language-server conversation. It keeps the text of each open buffer, forwards the
@@ -27,14 +25,43 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  */
 final class CppLanguageAnswers implements LanguageAnswers {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Duration BOUND = Duration.ofSeconds(30);
     private static final List<String> GLOBS = List.of(
             "**/*.cpp", "**/*.hpp", "**/*.h", "**/CMakeLists.txt", "**/compile_commands.json");
 
-    /** Sends one notification to the clangd session that holds the file. */
+    /**
+     * Hands the editor's three document messages to the clangd session that holds the file, each as a typed call: no member
+     * carries a method name or JSON of the protocol, so nothing decodes a message again by its method string.
+     */
     interface Sender {
-        void send(ClangdSession session, String method, JsonNode params);
+
+        /**
+         * The editor opened a file.
+         *
+         * @param session the clangd session of the project that holds the file
+         * @param file the opened file
+         * @param text the editor's text of the file
+         * @param version the version of the open, 1 for the first
+         */
+        void open(ClangdSession session, Path file, String text, int version);
+
+        /**
+         * The editor changed a file it had opened.
+         *
+         * @param session the clangd session of the project that holds the file
+         * @param file the changed file
+         * @param contentChanges the editor's edits, as it sent them; an empty array sends nothing
+         * @param version the version after the change
+         */
+        void change(ClangdSession session, Path file, JsonNode contentChanges, int version);
+
+        /**
+         * The editor closed a file.
+         *
+         * @param session the clangd session of the project that holds the file
+         * @param file the closed file
+         */
+        void close(ClangdSession session, Path file);
     }
 
     private final CppWorkspace workspace;
@@ -68,14 +95,7 @@ final class CppLanguageAnswers implements LanguageAnswers {
         }
         buffers.put(uri, text);
         versions.put(uri, 1);
-        ObjectNode document = JSON.createObjectNode();
-        document.put("uri", uri);
-        document.put("languageId", "cpp");
-        document.put("version", 1);
-        document.put("text", text);
-        ObjectNode params = JSON.createObjectNode();
-        params.set("textDocument", document);
-        sender.send(session.get(), "textDocument/didOpen", params);
+        sender.open(session.get(), Path.of(URI.create(uri)), text, 1);
     }
 
     @Override
@@ -90,12 +110,7 @@ final class CppLanguageAnswers implements LanguageAnswers {
         }
         buffers.put(uri, text);
         int version = versions.merge(uri, 1, Integer::sum);
-        ObjectNode params = JSON.createObjectNode();
-        ObjectNode document = params.putObject("textDocument");
-        document.put("uri", uri);
-        document.put("version", version);
-        params.set("contentChanges", edits);
-        sender.send(session.get(), "textDocument/didChange", params);
+        sender.change(session.get(), Path.of(URI.create(uri)), edits, version);
         return true;
     }
 
@@ -107,9 +122,7 @@ final class CppLanguageAnswers implements LanguageAnswers {
         }
         buffers.remove(uri);
         versions.remove(uri);
-        ObjectNode params = JSON.createObjectNode();
-        params.putObject("textDocument").put("uri", uri);
-        sender.send(session.get(), "textDocument/didClose", params);
+        sender.close(session.get(), Path.of(URI.create(uri)));
         return true;
     }
 

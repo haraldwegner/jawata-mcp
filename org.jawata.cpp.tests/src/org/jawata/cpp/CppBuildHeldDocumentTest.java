@@ -213,6 +213,34 @@ while True:
     }
 
     @Test
+    void aCheckWhoseDiagnosticsStepThrowsLeavesNoDocumentOpenInClangd() throws Exception {
+        ClangdInstall install = stub();
+        Path stubDir = install.executable().getParent();
+        Path root = sample();
+        ClangdSession session = sessionOn(install, root);
+        try {
+            Path circle = unitOf(root, "src/circle.cpp");
+            String uri = circle.toUri().toString();
+            // no include graph: the step that records the unit's includes throws a NullPointerException, not a Failure
+            CppBuild broken = new CppBuild(session, null, BOUND);
+            org.junit.jupiter.api.Assertions.assertThrows(NullPointerException.class, () -> broken.check(List.of(circle)),
+                "the exception of the diagnostics step reaches the caller of check");
+            sync(session);
+            int opens = messages(stubDir, "textDocument/didOpen", uri).size();
+            assertTrue(opens >= 1, "the check opened the unit");
+            assertEquals(opens, messages(stubDir, "textDocument/didClose", uri).size(),
+                "every open of the unit is followed by a close, though the check threw");
+            new CppBuild(session, new IncludeGraph(), BOUND).check(List.of(circle));
+            sync(session);
+            List<Integer> versions = versions(stubDir, "textDocument/didOpen", uri);
+            assertEquals(opens + 1, versions.size(), "the second check opens the unit again");
+            assertTrue(versions.get(versions.size() - 1) > versions.get(0), "the second open is at a higher version: " + versions);
+        } finally {
+            session.close();
+        }
+    }
+
+    @Test
     void aCheckReachingAHeaderTheEditorHoldsSendsNoOpenAndNoCloseForThatHeader() throws Exception {
         ClangdInstall install = stub();
         Path stubDir = install.executable().getParent();

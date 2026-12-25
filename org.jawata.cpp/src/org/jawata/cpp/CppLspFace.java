@@ -1,6 +1,5 @@
 package org.jawata.cpp;
 
-import java.net.URI;
 import java.nio.file.Path;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -41,27 +40,30 @@ public final class CppLspFace implements RoutedFace {
     });
 
     /**
-     * The real sender: the editor's three document messages go to the document table of the clangd session that holds the
-     * file, and nothing else is forwarded. Package-private so that {@code CppLspFaceEditorTableTest} can drive the real sender.
+     * The real sender: the editor's open, change and close go, typed, to the document table of the clangd session that holds
+     * the file ({@link ClangdSession#editorOpen}, {@link ClangdSession#editorChange}, {@link ClangdSession#editorClose}), and
+     * nothing else is forwarded. A change with no edits sends nothing. Package-private so that
+     * {@code CppLspFaceEditorTableTest} can drive the real sender.
      */
-    static final CppLanguageAnswers.Sender CLANGD = CppLspFace::sendToClangd;
+    static final CppLanguageAnswers.Sender CLANGD = new CppLanguageAnswers.Sender() {
 
-    private static void sendToClangd(ClangdSession session, String method, JsonNode params) {
-        JsonNode document = params.path("textDocument");
-        Path file = Path.of(URI.create(document.path("uri").asText()));
-        switch (method) {
-            case "textDocument/didOpen" -> session.editorOpen(file, document.path("text").asText(), document.path("version").asInt());
-            case "textDocument/didChange" -> {
-                JsonNode changes = params.path("contentChanges");
-                if (!changes.isEmpty()) {
-                    session.editorChange(file, changes, document.path("version").asInt());
-                }
-            }
-            case "textDocument/didClose" -> session.editorClose(file);
-            default -> {
+        @Override
+        public void open(ClangdSession session, Path file, String text, int version) {
+            session.editorOpen(file, text, version);
+        }
+
+        @Override
+        public void change(ClangdSession session, Path file, JsonNode contentChanges, int version) {
+            if (!contentChanges.isEmpty()) {
+                session.editorChange(file, contentChanges, version);
             }
         }
-    }
+
+        @Override
+        public void close(ClangdSession session, Path file) {
+            session.editorClose(file);
+        }
+    };
 
     private final long debounceMillis;
     private final CppWorkspace fixedWorkspace;

@@ -249,8 +249,29 @@ class CppLspFaceTest {
         }
     }
 
-    /** One notification the face sent to a clangd session: its method and params. */
-    private record Sent(String method, JsonNode params) {
+    /** One document the face opened in a clangd session: the file, the editor's text and the version. */
+    private record Opened(Path file, String text, int version) {
+    }
+
+    /** A typed sender that only records what the face asks of it: each open with its file, text and version, and each close with its file. */
+    private static final class RecordingSender implements CppLanguageAnswers.Sender {
+        final List<Opened> opens = Collections.synchronizedList(new ArrayList<>());
+        final List<Path> closes = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public void open(ClangdSession session, Path file, String text, int version) {
+            opens.add(new Opened(file, text, version));
+        }
+
+        @Override
+        public void change(ClangdSession session, Path file, JsonNode contentChanges, int version) {
+            // the tests of this class send no edit
+        }
+
+        @Override
+        public void close(ClangdSession session, Path file) {
+            closes.add(file);
+        }
     }
 
     /** (h) after didOpen, the sender received exactly one textDocument/didOpen with the editor's uri and text. */
@@ -258,18 +279,18 @@ class CppLspFaceTest {
     void didOpenReachesTheSessionWithTheEditorsText() throws Exception {
         try (Fixture f = new Fixture()) {
             Path report = f.file("src/report.cpp", "int report() { return 0; }\n");
-            List<Sent> sent = Collections.synchronizedList(new ArrayList<>());
-            CppLspFace face = new CppLspFace(f.workspace, DEBOUNCE_MILLIS, (session, method, params) -> sent.add(new Sent(method, params)));
+            RecordingSender sender = new RecordingSender();
+            CppLspFace face = new CppLspFace(f.workspace, DEBOUNCE_MILLIS, sender);
             face.attach(engine(List.of()));
             MessageRoute.Session session = face.open(f.toEditor::add);
             session.receive(JsonRpcMessage.request(1, "initialize", params("{\"capabilities\":{}}")));
             session.receive(JsonRpcMessage.notification("textDocument/didOpen", params(
                 "{\"textDocument\":{\"uri\":\"" + uriOf(report) + "\",\"languageId\":\"cpp\",\"version\":1,\"text\":\"int report() { return 1; }\"}}")));
-            List<Sent> opens = sent.stream().filter(s -> "textDocument/didOpen".equals(s.method())).toList();
-            assertEquals(1, opens.size(), "exactly one didOpen reaches the clangd session");
-            JsonNode document = opens.get(0).params().get("textDocument");
-            assertEquals(uriOf(report), document.get("uri").asText(), "its uri is the editor's file");
-            assertEquals("int report() { return 1; }", document.get("text").asText(), "its text is the editor's text");
+            assertEquals(1, sender.opens.size(), "exactly one open reaches the typed sender");
+            Opened opened = sender.opens.get(0);
+            assertEquals(Path.of(java.net.URI.create(uriOf(report))), opened.file(), "its file is the editor's file, as a Path");
+            assertEquals("int report() { return 1; }", opened.text(), "its text is the editor's text");
+            assertEquals(1, opened.version(), "the first open is version 1");
             session.closed();
         }
     }
@@ -279,17 +300,16 @@ class CppLspFaceTest {
     void closingTheSessionSendsOneDidCloseForTheOpenedFile() throws Exception {
         try (Fixture f = new Fixture()) {
             Path report = f.file("src/report.cpp", "int report() { return 0; }\n");
-            List<Sent> sent = Collections.synchronizedList(new ArrayList<>());
-            CppLspFace face = new CppLspFace(f.workspace, DEBOUNCE_MILLIS, (session, method, params) -> sent.add(new Sent(method, params)));
+            RecordingSender sender = new RecordingSender();
+            CppLspFace face = new CppLspFace(f.workspace, DEBOUNCE_MILLIS, sender);
             face.attach(engine(List.of()));
             MessageRoute.Session session = face.open(f.toEditor::add);
             session.receive(JsonRpcMessage.request(1, "initialize", params("{\"capabilities\":{}}")));
             session.receive(JsonRpcMessage.notification("textDocument/didOpen", params(
                 "{\"textDocument\":{\"uri\":\"" + uriOf(report) + "\",\"languageId\":\"cpp\",\"version\":1,\"text\":\"int report() { return 0; }\"}}")));
             session.closed();
-            List<Sent> closes = sent.stream().filter(s -> "textDocument/didClose".equals(s.method())).toList();
-            assertEquals(1, closes.size(), "exactly one didClose reaches the clangd session when the connection closes");
-            assertEquals(uriOf(report), closes.get(0).params().get("textDocument").get("uri").asText(), "its uri is the opened file");
+            assertEquals(1, sender.closes.size(), "exactly one close reaches the typed sender when the connection closes");
+            assertEquals(Path.of(java.net.URI.create(uriOf(report))), sender.closes.get(0), "its file is the opened file");
         }
     }
 

@@ -602,7 +602,7 @@ public final class ClangdSession {
      * nothing; an unheld file is closed first, to clear a document someone else left open, then opened with
      * textIfNotHeld at its next version. The caller closes it with release.
      */
-    Held acquire(Path file, String textIfNotHeld) {
+    private Held acquire(Path file, String textIfNotHeld) {
         String uri = file.toUri().toString();
         DocumentState state = documents.computeIfAbsent(uri, key -> new DocumentState());
         synchronized (state) {
@@ -624,7 +624,7 @@ public final class ClangdSession {
     /**
      * Closes a file acquired with acquire. A file the editor holds is left open and nothing is sent.
      */
-    void release(Path file) {
+    private void release(Path file) {
         String uri = file.toUri().toString();
         DocumentState state = documents.computeIfAbsent(uri, key -> new DocumentState());
         synchronized (state) {
@@ -632,6 +632,47 @@ public final class ClangdSession {
                 return;
             }
             notify("textDocument/didClose", identify(uri));
+        }
+    }
+
+    /**
+     * Runs one request against several files' documents as clangd must see them, the batch form of withDocument. Each
+     * file of the map, in the map's order, is taken the way acquire takes it: a held file gives its held version and
+     * sends nothing; an unheld file is opened with its text at the next version. The request runs with the held
+     * documents by file, and one finally closes, the way release does, exactly the files this call opened; a file the
+     * editor holds stays open. The closing also happens when the request throws, and when opening a later file throws,
+     * in which case the files opened so far are closed.
+     *
+     * @param textsIfNotHeld the files to take, each with the text to open it with when the editor does not hold it
+     * @param request what to run against the documents, given each file's held document
+     * @param <T> what the request returns
+     * @return what the request returns
+     */
+    <T> T withDocuments(java.util.Map<Path, String> textsIfNotHeld, java.util.function.Function<java.util.Map<Path, Held>, T> request) {
+        java.util.Map<Path, Held> documentsOf = new java.util.LinkedHashMap<>();
+        java.util.List<Path> taken = new java.util.ArrayList<>();
+        try {
+            for (java.util.Map.Entry<Path, String> entry : textsIfNotHeld.entrySet()) {
+                documentsOf.put(entry.getKey(), acquire(entry.getKey(), entry.getValue()));
+                taken.add(entry.getKey());
+            }
+            return request.apply(documentsOf);
+        } finally {
+            RuntimeException failure = null;
+            for (Path file : taken) {
+                try {
+                    release(file);
+                } catch (RuntimeException e) {
+                    if (failure == null) {
+                        failure = e;
+                    } else {
+                        failure.addSuppressed(e);
+                    }
+                }
+            }
+            if (failure != null) {
+                throw failure;
+            }
         }
     }
 

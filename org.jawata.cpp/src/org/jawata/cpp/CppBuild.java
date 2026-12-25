@@ -47,52 +47,72 @@ final class CppBuild {
         this.root = root;
     }
 
+    /**
+     * Checks the units in batches: each batch is opened together through the session's withDocuments, each unit is
+     * asked for its diagnostics and its includes, and the batch's documents are closed in one finally, also when a step
+     * throws. A unit the editor holds is checked at the held version and left open. A unit whose text cannot be read
+     * is answered by one problem saying so.
+     *
+     * @param units the units to check, in the order to answer
+     * @return the problems of each unit, keyed in the order asked
+     */
     Result check(List<Path> units) {
         lastCompiled = List.copyOf(units);
         Map<Path, List<Problem>> found = new HashMap<>();
         for (int start = 0; start < units.size(); start += batchSize) {
             List<Path> batch = units.subList(start, Math.min(units.size(), start + batchSize));
-            Map<Path, ClangdSession.Held> opened = new LinkedHashMap<>();
+            Map<Path, String> texts = new LinkedHashMap<>();
             for (Path unit : batch) {
-                String text;
                 try {
-                    text = Files.readString(unit);
+                    texts.put(unit, Files.readString(unit));
                 } catch (IOException e) {
                     found.put(unit, List.of(new Problem(unit, 1, 0, 0,
                         "Cannot read " + absolute(unit) + ": " + e.getMessage() + ".")));
-                    continue;
                 }
-                opened.put(unit, session.acquire(unit, text));
             }
-            for (Map.Entry<Path, ClangdSession.Held> entry : opened.entrySet()) {
-                Path unit = entry.getKey();
-                JsonNode diagnostics = session.diagnosticsOf(entry.getValue(), answerBound);
-                if (diagnostics == null) {
-                    found.put(unit, List.of(new Problem(unit, 1, 0, 0, "clangd gave no answer for " + absolute(unit)
-                        + " within " + answerBound.toSeconds() + " s.")));
-                } else {
-                    List<Problem> own = new ArrayList<>(problemsOf(unit, diagnostics));
-                    try {
-                        ObjectNode linkParams = MAPPER.createObjectNode();
-                        linkParams.set("textDocument", textDocumentOf(uri(unit)));
-                        JsonNode links = session.request("textDocument/documentLink", linkParams, answerBound);
-                        List<Path> includes = IncludeGraph.directIncludes(links);
-                        graph.record(unit, includes);
-                        walkHeaders(includes);
-                    } catch (ClangdSession.Failure e) {
-                        own.add(new Problem(unit, 2, 0, 0, "documentLink gave no answer for " + absolute(unit)
-                            + ": " + e.getMessage() + "."));
-                    }
-                    found.put(unit, own);
-                }
-                session.release(unit);
-            }
+            session.withDocuments(texts, opened -> {
+                checkOpened(opened, found);
+                return null;
+            });
         }
         Map<Path, List<Problem>> problems = new LinkedHashMap<>();
         for (Path unit : units) {
             problems.put(unit, found.get(unit));
         }
         return new Result(problems);
+    }
+
+    /**
+     * Asks clangd for the diagnostics of each opened unit at the version it was given, then for its includes, and
+     * records the unit's problems; a unit whose diagnostics do not come in time gets one problem saying so, and a unit
+     * whose documentLink fails keeps its diagnostics and gets one warning. The documents are closed by the caller.
+     *
+     * @param opened the units of one batch with their held documents
+     * @param found where each unit's problems are put
+     */
+    private void checkOpened(Map<Path, ClangdSession.Held> opened, Map<Path, List<Problem>> found) {
+        for (Map.Entry<Path, ClangdSession.Held> entry : opened.entrySet()) {
+            Path unit = entry.getKey();
+            JsonNode diagnostics = session.diagnosticsOf(entry.getValue(), answerBound);
+            if (diagnostics == null) {
+                found.put(unit, List.of(new Problem(unit, 1, 0, 0, "clangd gave no answer for " + absolute(unit)
+                    + " within " + answerBound.toSeconds() + " s.")));
+            } else {
+                List<Problem> own = new ArrayList<>(problemsOf(unit, diagnostics));
+                try {
+                    ObjectNode linkParams = MAPPER.createObjectNode();
+                    linkParams.set("textDocument", textDocumentOf(uri(unit)));
+                    JsonNode links = session.request("textDocument/documentLink", linkParams, answerBound);
+                    List<Path> includes = IncludeGraph.directIncludes(links);
+                    graph.record(unit, includes);
+                    walkHeaders(includes);
+                } catch (ClangdSession.Failure e) {
+                    own.add(new Problem(unit, 2, 0, 0, "documentLink gave no answer for " + absolute(unit)
+                        + ": " + e.getMessage() + "."));
+                }
+                found.put(unit, own);
+            }
+        }
     }
 
     /** Records the edges of the headers a unit includes, breadth first, for the headers under the root only; a header that gives no answer is left out. */
@@ -114,17 +134,17 @@ final class CppBuild {
             } catch (IOException e) {
                 continue;
             }
-            session.acquire(header, text);
-            List<Path> includes = null;
-            try {
-                ObjectNode linkParams = MAPPER.createObjectNode();
-                linkParams.set("textDocument", textDocumentOf(uri(header)));
-                includes = IncludeGraph.directIncludes(session.request("textDocument/documentLink", linkParams, answerBound));
-                graph.record(header, includes);
-            } catch (ClangdSession.Failure e) {
-                includes = null;
-            }
-            session.release(header);
+            List<Path> includes = session.withDocument(header, text, held -> {
+                try {
+                    ObjectNode linkParams = MAPPER.createObjectNode();
+                    linkParams.set("textDocument", textDocumentOf(uri(header)));
+                    List<Path> reached = IncludeGraph.directIncludes(session.request("textDocument/documentLink", linkParams, answerBound));
+                    graph.record(header, reached);
+                    return reached;
+                } catch (ClangdSession.Failure e) {
+                    return null;
+                }
+            });
             if (includes != null) {
                 open.addAll(includes);
             }

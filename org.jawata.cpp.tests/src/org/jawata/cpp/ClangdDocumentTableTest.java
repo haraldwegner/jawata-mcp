@@ -180,12 +180,16 @@ while True:
     }
 
     /** The methods, in the order received, of the messages that name the uri. */
-    private static List<String> sequence(Path dir, String uri) throws IOException {
+    private static List<String> sequence(Path dir, String uri) {
         List<String> out = new ArrayList<>();
-        for (JsonNode message : received(dir)) {
-            if (uri.equals(uriOf(message))) {
-                out.add(message.path("method").asText());
+        try {
+            for (JsonNode message : received(dir)) {
+                if (uri.equals(uriOf(message))) {
+                    out.add(message.path("method").asText());
+                }
             }
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
         return out;
     }
@@ -238,7 +242,7 @@ while True:
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
             session.editorOpen(file, "int main() {}", 4);
-            ClangdSession.Held held = session.acquire(file, "saved text");
+            ClangdSession.Held held = session.withDocuments(java.util.Map.of(file, "saved text"), docs -> docs.get(file));
             sync(session);
             assertEquals(uri, held.uri());
             assertEquals(4, held.version());
@@ -257,15 +261,16 @@ while True:
         try {
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
-            ClangdSession.Held first = session.acquire(file, "int main() {}");
-            sync(session);
-            assertEquals(List.of("textDocument/didOpen"), sequence(dir, uri));
+            ClangdSession.Held first = session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> {
+                sync(session);
+                assertEquals(List.of("textDocument/didOpen"), sequence(dir, uri));
+                return docs.get(file);
+            });
             assertTrue(first.version() >= 2, "an unheld acquire does not open at version 1: " + first.version());
             assertEquals(first.version(), versionOf(firstWith(dir, "textDocument/didOpen", uri)));
-            session.release(file);
             sync(session);
             assertEquals(List.of("textDocument/didOpen", "textDocument/didClose"), sequence(dir, uri));
-            ClangdSession.Held second = session.acquire(file, "int main() {}");
+            ClangdSession.Held second = session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> docs.get(file));
             assertTrue(second.version() > first.version(),
                 "the second acquire opens at a higher version: " + first.version() + " then " + second.version());
         } finally {
@@ -282,7 +287,7 @@ while True:
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
             session.editorOpen(file, "int main() {}", 2);
-            session.release(file);
+            session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> docs);
             sync(session);
             assertEquals(List.of("textDocument/didOpen"), sequence(dir, uri));
         } finally {
@@ -301,7 +306,7 @@ while True:
             String uri = file.toUri().toString();
             session.editorOpen(file, "int main() {}", 3);
             session.request("test/publish", uriParams(uri), BOUND);
-            ClangdSession.Held held = session.acquire(file, "int main() {}");
+            ClangdSession.Held held = session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> docs.get(file));
             JsonNode published = session.diagnosticsOf(held, Duration.ofMillis(300));
             assertNotNull(published, "the publish of the held version is answered");
             assertEquals("kept", published.path("diagnostics").get(0).path("message").asText());
@@ -326,7 +331,7 @@ while True:
             String uri = file.toUri().toString();
             session.editorOpen(file, "int main() {}", 3);
             session.request("test/publish", uriParams(uri), BOUND);
-            ClangdSession.Held held = session.acquire(file, "int main() {}");
+            ClangdSession.Held held = session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> docs.get(file));
             JsonNode kept = session.diagnosticsOf(held, Duration.ofMillis(300));
             assertNotNull(kept, "the version-3 publish is kept");
             assertEquals("kept", kept.path("diagnostics").get(0).path("message").asText());
@@ -346,13 +351,14 @@ while True:
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
             session.prime(file, "int main() {}");
-            ClangdSession.Held held = session.acquire(file, "int main() {}");
-            sync(session);
-            assertEquals(List.of("textDocument/didOpen", "textDocument/didClose", "textDocument/didOpen"),
-                sequence(dir, uri));
+            ClangdSession.Held held = session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> {
+                sync(session);
+                assertEquals(List.of("textDocument/didOpen", "textDocument/didClose", "textDocument/didOpen"),
+                    sequence(dir, uri));
+                return docs.get(file);
+            });
             assertTrue(held.version() > versionOf(firstWith(dir, "textDocument/didOpen", uri)),
                 "the acquire opens above the primed version");
-            session.release(file);
             sync(session);
             assertEquals(List.of("textDocument/didOpen", "textDocument/didClose", "textDocument/didOpen",
                 "textDocument/didClose"), sequence(dir, uri));
@@ -375,7 +381,7 @@ while True:
             assertEquals(List.of("textDocument/didOpen", "textDocument/didClose", "textDocument/didOpen"),
                 sequence(dir, uri));
             assertEquals(4, versionOf(messages(dir, "textDocument/didOpen", uri).get(1)));
-            ClangdSession.Held held = session.acquire(file, "int main() {}");
+            ClangdSession.Held held = session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> docs.get(file));
             assertEquals(4, held.version());
         } finally {
             session.close();
@@ -412,7 +418,7 @@ while True:
             sync(session);
             session.editorOpen(file, "int main() {}", 1);
             sync(session);
-            ClangdSession.Held held = session.acquire(file, "int main() {}");
+            ClangdSession.Held held = session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> docs.get(file));
             JsonNode published = session.diagnosticsOf(held, Duration.ofMillis(300));
             assertNotNull(published, "the publish of the editor's open is answered");
             assertEquals("open number 2", published.path("diagnostics").get(0).path("message").asText(),
@@ -430,9 +436,11 @@ while True:
         try {
             Path file = dir.resolve("circle.cpp");
             String uri = file.toUri().toString();
-            ClangdSession.Held held = session.acquire(file, "int main() {}");
-            sync(session);
-            assertEquals(List.of("textDocument/didOpen"), sequence(dir, uri));
+            ClangdSession.Held held = session.withDocuments(java.util.Map.of(file, "int main() {}"), docs -> {
+                sync(session);
+                assertEquals(List.of("textDocument/didOpen"), sequence(dir, uri));
+                return docs.get(file);
+            });
             assertTrue(held.version() >= 2, "the version is not 1: " + held.version());
         } finally {
             session.close();
@@ -557,6 +565,55 @@ while True:
             assertFalse(session.editorChange(file, MAPPER.readTree("[{\"text\": \"int main() { return 1; }\"}]"), 2), "a change of an unheld file is refused");
             sync(session);
             assertEquals(List.of(), sequence(dir, uri));
+        } finally {
+            session.close();
+        }
+    }
+
+    @Test
+    void withDocumentsOpensEachUnheldFileOnceAndClosesEachOnceAlsoWhenTheRequestThrows() throws IOException {
+        ClangdInstall install = stub("normal");
+        Path dir = install.executable().getParent();
+        ClangdSession session = ClangdSession.start(install, folder(), folder());
+        try {
+            Path first = dir.resolve("circle.cpp");
+            Path second = dir.resolve("square.cpp");
+            java.util.Map<Path, String> texts = new java.util.LinkedHashMap<>();
+            texts.put(first, "int a() { return 1; }");
+            texts.put(second, "int b() { return 2; }");
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> session.withDocuments(texts, docs -> {
+                    throw new IllegalStateException("the request fails");
+                }), "the exception of the request reaches the caller");
+            sync(session);
+            for (Path file : texts.keySet()) {
+                assertEquals(List.of("textDocument/didOpen", "textDocument/didClose"), sequence(dir, file.toUri().toString()),
+                    "each file is opened once and closed once though the request threw: " + file);
+            }
+        } finally {
+            session.close();
+        }
+    }
+
+    @Test
+    void withDocumentsLeavesAFileTheEditorHoldsOpenAndSendsNothingForIt() throws IOException {
+        ClangdInstall install = stub("normal");
+        Path dir = install.executable().getParent();
+        ClangdSession session = ClangdSession.start(install, folder(), folder());
+        try {
+            Path held = dir.resolve("circle.cpp");
+            Path unheld = dir.resolve("square.cpp");
+            session.editorOpen(held, "int main() {}", 5);
+            java.util.Map<Path, String> texts = new java.util.LinkedHashMap<>();
+            texts.put(held, "saved text");
+            texts.put(unheld, "int b() { return 2; }");
+            java.util.Map<Path, ClangdSession.Held> given = session.withDocuments(texts, docs -> docs);
+            sync(session);
+            assertEquals(5, given.get(held).version(), "the held file is given at the editor's version");
+            assertEquals(List.of("textDocument/didOpen"), sequence(dir, held.toUri().toString()),
+                "nothing is sent for the held file and it is not closed");
+            assertEquals(List.of("textDocument/didOpen", "textDocument/didClose"), sequence(dir, unheld.toUri().toString()),
+                "the unheld file of the same call is opened and closed");
         } finally {
             session.close();
         }

@@ -44,8 +44,8 @@ class CppLanguageAnswersTest {
         }
     }
 
-    /** One notification the face sent: the method and its params, to the session of the project with this key. */
-    private record Sent(String projectKey, String method, JsonNode params) {
+    /** One typed call the face made on its sender: "open", "change" or "close", with the file, the text (open), the version (open, change) and the edits (change). */
+    private record Sent(String kind, Path file, String text, int version, JsonNode edits) {
     }
 
     /** A workspace over the replay clangd with one project, and the notifications its face sends, recorded. */
@@ -62,7 +62,22 @@ class CppLanguageAnswersTest {
             Files.writeString(root.resolve("compile_commands.json"), "[]");
             workspace = new CppWorkspace(replay::pathValue);
             projectKey = workspace.addProjectAt(root).key();
-            answers = new CppLanguageAnswers(workspace, (session, method, params) -> sent.add(new Sent(projectKey, method, params)));
+            answers = new CppLanguageAnswers(workspace, new CppLanguageAnswers.Sender() {
+                @Override
+                public void open(ClangdSession session, Path file, String text, int version) {
+                    sent.add(new Sent("open", file, text, version, null));
+                }
+
+                @Override
+                public void change(ClangdSession session, Path file, JsonNode contentChanges, int version) {
+                    sent.add(new Sent("change", file, null, version, contentChanges));
+                }
+
+                @Override
+                public void close(ClangdSession session, Path file) {
+                    sent.add(new Sent("close", file, null, 0, null));
+                }
+            });
         }
 
         Path file(String name) throws IOException {
@@ -73,7 +88,7 @@ class CppLanguageAnswersTest {
         }
 
         List<Sent> sentWith(String method) {
-            return sent.stream().filter(s -> method.equals(s.method())).toList();
+            return sent.stream().filter(s -> method.equals(s.kind())).toList();
         }
 
         @Override
@@ -112,11 +127,11 @@ class CppLanguageAnswersTest {
         try (Fixture f = new Fixture()) {
             Path file = f.file("src/main.cpp");
             f.answers.open(uriOf(file), "int main() { return 1; }\n");
-            List<Sent> opened = f.sentWith("textDocument/didOpen");
-            assertEquals(1, opened.size(), "exactly one didOpen");
-            JsonNode document = opened.get(0).params().path("textDocument");
-            assertEquals(uriOf(file), document.path("uri").asText(), "the uri of the file");
-            assertEquals("int main() { return 1; }\n", document.path("text").asText(), "the editor's text");
+            List<Sent> opened = f.sentWith("open");
+            assertEquals(1, opened.size(), "exactly one open");
+            assertEquals(file, opened.get(0).file(), "the file, as a Path");
+            assertEquals("int main() { return 1; }\n", opened.get(0).text(), "the editor's text");
+            assertEquals(1, opened.get(0).version(), "the first open is version 1");
             assertEquals(Optional.of("int main() { return 1; }\n"), f.answers.textOf(uriOf(file)), "textOf answers the open text");
         }
     }
@@ -135,12 +150,15 @@ class CppLanguageAnswersTest {
             range.putObject("end").put("line", 0).put("character", 21);
             edit.put("text", "1");
             assertTrue(f.answers.change(uri, edits), "a change to the open buffer answers true");
-            List<Sent> changed = f.sentWith("textDocument/didChange");
-            assertEquals(1, changed.size(), "exactly one didChange");
+            List<Sent> changed = f.sentWith("change");
+            assertEquals(1, changed.size(), "exactly one change");
+            assertEquals(2, changed.get(0).version(), "the change carries the incremented version");
+            assertEquals(edits, changed.get(0).edits(), "the change carries the editor's edits as they are");
             assertEquals("int main() { return 1; }\n", f.answers.textOf(uri).orElseThrow(), "textOf answers the edited text");
             assertFalse(f.answers.change(uriOf(f.file("src/never.cpp")), edits), "a change to a file never opened answers false");
             assertTrue(f.answers.close(uri), "close answers true");
-            assertEquals(1, f.sentWith("textDocument/didClose").size(), "exactly one didClose");
+            assertEquals(1, f.sentWith("close").size(), "exactly one close");
+            assertEquals(file, f.sentWith("close").get(0).file(), "the closed file, as a Path");
             assertTrue(f.answers.textOf(uri).isEmpty(), "textOf is empty after close");
         }
     }
