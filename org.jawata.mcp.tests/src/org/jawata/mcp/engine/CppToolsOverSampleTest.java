@@ -237,6 +237,53 @@ class CppToolsOverSampleTest {
         }
     }
 
+    @Test
+    void searchSymbolsFindsTheAreaOfShapeAtItsPosition() throws Exception {
+        Path root = copySample();
+        Open open = openOn(root);
+        try {
+            engine.whiteboard().bindProvider(open.provider());
+            var answer = engine.api().tools().callTool("search_symbols", JSON.createObjectNode().put("query", "area"));
+            for (int i = 0; i < 300 && (!answer.isSuccess() || (answer.getData() instanceof Map<?, ?> m && m.get("results") instanceof List<?> l && l.isEmpty())); i++) {
+                Thread.sleep(100);
+                answer = engine.api().tools().callTool("search_symbols", JSON.createObjectNode().put("query", "area"));
+            }
+            assertTrue(answer.isSuccess(), "search_symbols must answer for area; got: " + answer.getError());
+            List<?> rows = (List<?>) ((Map<?, ?>) answer.getData()).get("results");
+            assertTrue(!rows.isEmpty(), "search_symbols answered no row for area");
+            boolean found = rows.stream().anyMatch(o -> o instanceof Map<?, ?> r
+                && String.valueOf(r.get("filePath")).endsWith("geometry/shape.hpp")
+                && isNumber(r.get("line"), 10) && isNumber(r.get("column"), 19));
+            assertTrue(found, "no row for area at shape.hpp line 10 column 19 in " + rows);
+        } finally {
+            close(open);
+        }
+    }
+
+    @Test
+    void findReferencesOfAreaAtShapeNamesAReferenceInReportCpp() throws Exception {
+        Path root = copySample();
+        Open open = openOn(root);
+        try {
+            engine.whiteboard().bindProvider(open.provider());
+            Path shape = fileOf(root, "include/geometry/shape.hpp");
+            JsonNode arguments = JSON.createObjectNode().put("kind", "references").put("filePath", shape.toString()).put("line", 10).put("column", 19);
+            var answer = engine.api().tools().callTool("find_references", arguments);
+            for (int i = 0; i < 300 && (!answer.isSuccess() || (answer.getData() instanceof Map<?, ?> m && m.get("references") instanceof List<?> l && l.stream().noneMatch(o -> o instanceof Map<?, ?> r && String.valueOf(r.get("filePath")).endsWith("report.cpp")))); i++) {
+                Thread.sleep(100);
+                answer = engine.api().tools().callTool("find_references", arguments);
+            }
+            assertTrue(answer.isSuccess(), "find_references must answer for area at shape.hpp; got: " + answer.getError());
+            List<?> rows = (List<?>) ((Map<?, ?>) answer.getData()).get("references");
+            assertTrue(!rows.isEmpty(), "find_references answered no reference row for area");
+            boolean inReport = rows.stream().anyMatch(o -> o instanceof Map<?, ?> r
+                && String.valueOf(r.get("filePath")).endsWith("report.cpp"));
+            assertTrue(inReport, "no reference row in report.cpp for area at shape.hpp: " + rows);
+        } finally {
+            close(open);
+        }
+    }
+
     /** Every row of the answer's diagnostics, one line each, for a failing assertion's message (measurement only). */
     private static String diagnosticRows(Map<?, ?> data) {
         if (!(data.get("diagnostics") instanceof List<?> rows)) {
