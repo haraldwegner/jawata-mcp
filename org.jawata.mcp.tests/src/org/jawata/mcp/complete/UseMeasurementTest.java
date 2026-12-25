@@ -148,6 +148,58 @@ class UseMeasurementTest {
         assertEquals(out, UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3));
     }
 
+    /** The text of exactly {@code length} characters: the phrase "compile it now " repeated, cut at the length. */
+    private static String repeated(int length) {
+        StringBuilder sb = new StringBuilder();
+        while (sb.length() < length) {
+            sb.append("compile it now ");
+        }
+        sb.setLength(length);
+        return sb.toString();
+    }
+
+    /** One message of 400000 generated characters in each file, with a short line: the run finishes within 60 seconds and returns its report. */
+    @Test
+    void aVeryLongMessageFinishesWithinSixtySecondsAndReturnsItsReport() throws Exception {
+        Path tune = dir.resolve("long-tune.jsonl");
+        Path check = dir.resolve("long-check.jsonl");
+        Path names = dir.resolve("long-names.txt");
+        String longLine = repeated(400000);
+        Files.writeString(tune, "compile it\n" + longLine + "\n", StandardCharsets.UTF_8);
+        Files.writeString(check, "compile it\n" + longLine + "\n", StandardCharsets.UTF_8);
+        Files.writeString(names, "alpha\nbeta\n", StandardCharsets.UTF_8);
+
+        List<String> out = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+            java.time.Duration.ofSeconds(60),
+            () -> UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3));
+        assertTrue(out.size() >= 6, out.toString());
+        assertTrue(out.get(0).startsWith("N "), out.get(0));
+    }
+
+    /** Messages longer than 2000 characters are counted in a TRUNCATED line (2001, 5000 and 2500 count, 2000 does not); with short messages only there is no such line. */
+    @Test
+    void messagesLongerThanTheCapAreCountedInTheReport() throws Exception {
+        Path tune = dir.resolve("cap-tune.jsonl");
+        Path check = dir.resolve("cap-check.jsonl");
+        Path names = dir.resolve("cap-names.txt");
+        Files.writeString(tune, String.join("\n",
+            "compile it", repeated(2001), repeated(5000), "it works", ""), StandardCharsets.UTF_8);
+        Files.writeString(check, String.join("\n",
+            "compile it", repeated(2500), repeated(2000), "the code compiles it", ""), StandardCharsets.UTF_8);
+        Files.writeString(names, "alpha\nbeta\n", StandardCharsets.UTF_8);
+
+        List<String> out = UseMeasurement.run(tune, check, names, Dictionary.bundled(), 3);
+        assertEquals("TRUNCATED 3 messages longer than 2000 characters", out.get(out.size() - 1), out.toString());
+
+        Path shortTune = dir.resolve("short-tune.jsonl");
+        Path shortCheck = dir.resolve("short-check.jsonl");
+        Files.writeString(shortTune, "compile it\nit works\n", StandardCharsets.UTF_8);
+        Files.writeString(shortCheck, "compile it\nthe code compiles it\n", StandardCharsets.UTF_8);
+        List<String> plain = UseMeasurement.run(shortTune, shortCheck, names, Dictionary.bundled(), 3);
+        assertEquals(6, plain.size(), plain.toString());
+        assertFalse(plain.stream().anyMatch(line -> line.startsWith("TRUNCATED")), plain.toString());
+    }
+
     private static final int TUNE_COUNT = 1100;
     private static final int CHECK_COUNT = 600;
 

@@ -125,6 +125,54 @@ public final class UseMeasurement {
     private static final int MEMO_ENTRIES = 500_000;
     private static final String PARTIAL = " PARTIAL";
 
+    /** A message longer than this many characters is measured on its first MESSAGE_LIMIT characters only; a surrogate pair is never split. */
+    private static final int MESSAGE_LIMIT = 2000;
+
+    /** The messages with each one longer than MESSAGE_LIMIT cut to its first MESSAGE_LIMIT characters. */
+    private static List<String> capped(List<String> messages) {
+        List<String> out = new ArrayList<>(messages.size());
+        for (String message : messages) {
+            out.add(message.length() > MESSAGE_LIMIT ? cut(message) : message);
+        }
+        return out;
+    }
+
+    /** The first MESSAGE_LIMIT characters of a message, one character fewer when the cut would split a surrogate pair. */
+    private static String cut(String message) {
+        int end = MESSAGE_LIMIT;
+        if (Character.isHighSurrogate(message.charAt(end - 1))) {
+            end--;
+        }
+        return message.substring(0, end);
+    }
+
+    /** The number of messages of both files that are longer than MESSAGE_LIMIT characters. */
+    private static int countLonger(Path tune, Path check) {
+        int count = 0;
+        for (String message : ReplayHarness.readMessages(tune)) {
+            if (message.length() > MESSAGE_LIMIT) {
+                count++;
+            }
+        }
+        for (String message : ReplayHarness.readMessages(check)) {
+            if (message.length() > MESSAGE_LIMIT) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** The report with its TRUNCATED line added as the last line when count is above 0; the line ends in PARTIAL when the report is interrupted. */
+    private static List<String> withTruncated(List<String> report, int count) {
+        if (count == 0) {
+            return report;
+        }
+        boolean partial = report.stream().anyMatch(line -> line.endsWith(PARTIAL));
+        List<String> out = new ArrayList<>(report);
+        out.add("TRUNCATED " + count + " messages longer than " + MESSAGE_LIMIT + " characters" + (partial ? PARTIAL : ""));
+        return out;
+    }
+
     /** Tunes N and the threshold on the tune messages, measures the check messages, and returns the report lines. */
     public static List<String> run(Path tune, Path check, Path names, Dictionary dictionary, int limit) {
         return run(tune, check, names, dictionary, limit, null, 0, System::nanoTime);
@@ -135,15 +183,24 @@ public final class UseMeasurement {
      * stream, a PROGRESS line is printed after every 500 messages of a pass and at its end; a null stream prints nothing.
      * With limitSeconds above 0, the run stops before the next message once that many whole seconds have passed on the
      * clock since the start; it then returns the lines already complete and the figures of the interrupted pass, each
-     * line ending in PARTIAL. A limit of 0 or less means no limit.
+     * line ending in PARTIAL. A limit of 0 or less means no limit. A message longer than MESSAGE_LIMIT characters is measured
+     * on its first MESSAGE_LIMIT characters only; when any message was cut, the report ends with the line
+     * {@code TRUNCATED <n> messages longer than 2000 characters} (ending in PARTIAL when the report is interrupted).
      */
     public static List<String> run(Path tune, Path check, Path names, Dictionary dictionary, int limit,
+            PrintStream progress, long limitSeconds, LongSupplier nanoClock) {
+        return withTruncated(measure(tune, check, names, dictionary, limit, progress, limitSeconds, nanoClock),
+            countLonger(tune, check));
+    }
+
+    /** The report of {@link #run(Path, Path, Path, Dictionary, int, PrintStream, long, LongSupplier)} without its TRUNCATED line. */
+    private static List<String> measure(Path tune, Path check, Path names, Dictionary dictionary, int limit,
             PrintStream progress, long limitSeconds, LongSupplier nanoClock) {
         Pace pace = new Pace(progress, nanoClock, limitSeconds);
         Pace.install(pace);
         try {
-        List<String> tuneMessages = ReplayHarness.readMessages(tune);
-        List<String> checkMessages = ReplayHarness.readMessages(check);
+        List<String> tuneMessages = capped(ReplayHarness.readMessages(tune));
+        List<String> checkMessages = capped(ReplayHarness.readMessages(check));
         Remembering memo = new Remembering(Suggester.of(wiredWords(tuneMessages, readNames(names), dictionary)), MEMO_ENTRIES);
         Suggester suggester = memo;
 
