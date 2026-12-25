@@ -25,19 +25,34 @@ public final class ConfigScreenAnswers {
 
     private final SeatSettings seats;
 
+    /**
+     * Keeps the engine's seat settings; the brain login command, the stored seat choices and their replacement are read and written
+     * through them.
+     *
+     * @param seats the engine's seat settings
+     */
     public ConfigScreenAnswers(SeatSettings seats) {
         this.seats = seats;
     }
 
-    /** The names of the calls this answers. */
+    /**
+     * Returns the constant set of the three seat-configuration call names (brainConnect, seatConfigSave, seatConfigApply);
+     * {@link #answer} takes only these and refuses any other.
+     *
+     * @return the three seat-configuration call names, the set that answer accepts
+     */
     public Set<String> names() {
         return CALLS;
     }
 
     /**
+     * Answers one of the three seat-configuration calls over the seat settings: brainConnect gives the login command of the named
+     * brain, seatConfigSave gives the stored seat choices, and seatConfigApply replaces them and gives back the refused pairs. An
+     * unknown brain throws IllegalArgumentException, and so does a name not held here.
+     *
      * @param call the call's name, one of {@link #names()}
      * @param args the call's arguments as the screen sends them
-     * @return the answer, in the shape the screen reads
+     * @return the JSON of the brain's login command object, the array of stored seat choices, or the object holding the refused pairs
      * @throws IllegalArgumentException for a name this does not answer, or a brain the engine does not know
      */
     public JsonNode answer(String call, JsonNode args) {

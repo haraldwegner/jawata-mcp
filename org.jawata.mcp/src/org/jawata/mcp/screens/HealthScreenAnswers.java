@@ -24,19 +24,33 @@ public final class HealthScreenAnswers {
 
     private final ToolCalls tools;
 
+    /**
+     * Keeps the engine's tool calls; both health answers are asked of the health_check tool through them.
+     *
+     * @param tools the engine's tool calls
+     */
     public HealthScreenAnswers(ToolCalls tools) {
         this.tools = tools;
     }
 
-    /** The names of the calls this answers. */
+    /**
+     * Returns the constant set of the two health call names (resolutionStatus, engineVersions); {@link #answer} takes only these and
+     * refuses any other.
+     *
+     * @return the two health call names, the set that answer accepts
+     */
     public Set<String> names() {
         return CALLS;
     }
 
     /**
+     * Answers one of the two health calls, each from a health_check answer: resolutionStatus gives the projects that are unresolved or
+     * unhealthy with the workspace's health and warning, and engineVersions gives the version and start time. A name not held here
+     * throws IllegalArgumentException.
+     *
      * @param call the call's name, one of {@link #names()}
      * @param args the call's arguments as the screen sends them (none are used)
-     * @return the answer, in the shape the screen reads
+     * @return the JSON of the resolution status (the unusable projects with the workspace's health and warning) or of the engine's version and start time
      * @throws IllegalArgumentException for a name this does not answer
      * @throws IllegalStateException    when the engine does not answer its health
      */

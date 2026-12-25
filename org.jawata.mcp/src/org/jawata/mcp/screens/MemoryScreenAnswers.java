@@ -31,19 +31,34 @@ public final class MemoryScreenAnswers {
 
     private final ToolCalls tools;
 
+    /**
+     * Keeps the engine's tool calls; every memory and field answer is asked of the experience and field tools through them.
+     *
+     * @param tools the engine's tool calls
+     */
     public MemoryScreenAnswers(ToolCalls tools) {
         this.tools = tools;
     }
 
-    /** The names of the calls this answers. */
+    /**
+     * Returns the constant set of the four memory and field call names (knowledgeStatus, experienceVerb, fieldStatus,
+     * fieldSetSilence); {@link #answer} takes only these and refuses any other.
+     *
+     * @return the four memory and field call names, the set that answer accepts
+     */
     public Set<String> names() {
         return CALLS;
     }
 
     /**
+     * Answers one of the four memory and field calls. knowledgeStatus asks the experience tool for its stats; experienceVerb answers
+     * list, promote and promote_rule through it, and refuses the host's own verbs and any other; fieldStatus reads the field tool's
+     * pile and the store's health from one recall; fieldSetSilence sets the silence and then answers as fieldStatus does. A tool the
+     * engine does not publish, or a failed answer, throws IllegalStateException.
+     *
      * @param call the call's name, one of {@link #names()}
      * @param args the call's arguments as the screen sends them
-     * @return the answer, in the shape the screen reads
+     * @return the JSON the memory page shows: the store stats object, the list or promotion answer of experienceVerb, or the field status object with the store's health
      * @throws IllegalArgumentException for a name this does not answer, or a verb or switch the engine refuses
      */
     public JsonNode answer(String call, JsonNode args) {

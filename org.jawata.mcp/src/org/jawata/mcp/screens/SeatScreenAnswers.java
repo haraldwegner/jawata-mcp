@@ -26,19 +26,34 @@ public final class SeatScreenAnswers {
 
     private final SeatSettings seats;
 
+    /**
+     * Keeps the engine's seat settings; the seat views and changes, the brains, the probe and the conversation lists are all asked of
+     * them.
+     *
+     * @param seats the engine's seat settings
+     */
     public SeatScreenAnswers(SeatSettings seats) {
         this.seats = seats;
     }
 
-    /** The names of the calls this answers. */
+    /**
+     * Returns the constant set of the six seat and brain call names (seatsView, seatChange, brainsStatus, brainProbe,
+     * conversationBrains, conversationModels); {@link #answer} takes only these and refuses any other.
+     *
+     * @return the six seat and brain call names, the set that answer accepts
+     */
     public Set<String> names() {
         return CALLS;
     }
 
     /**
+     * Answers one of the six seat and brain calls. seatsView and seatChange read the seats with the held switches the arguments give,
+     * and seatChange answers the seats as they would be with its change held. brainsStatus, brainProbe, conversationBrains and
+     * conversationModels read or probe the brains. A name not held here throws IllegalArgumentException.
+     *
      * @param call the call's name, one of {@link #names()}
      * @param args the call's arguments as the screen sends them
-     * @return the answer, in the shape the screen reads
+     * @return the JSON the seat page shows: an object for seatsView, seatChange and brainProbe, an array for brainsStatus and the two conversation calls
      * @throws IllegalArgumentException for a name this does not answer, or a change the engine refuses
      */
     public JsonNode answer(String call, JsonNode args) {

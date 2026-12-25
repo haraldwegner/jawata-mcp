@@ -24,6 +24,13 @@ public final class ScreenAnswers {
     private final HealthScreenAnswers health;
     private final ConfigScreenAnswers config;
 
+    /**
+     * Builds the four helpers: the seat and configuration answers over the seat settings, the memory and health answers over the
+     * engine's tool calls.
+     *
+     * @param seats the engine's seat settings, which the seat and configuration answers read and change
+     * @param tools the engine's tool calls, which the memory and health answers are asked through
+     */
     public ScreenAnswers(SeatSettings seats, ToolCalls tools) {
         this.seat = new SeatScreenAnswers(seats);
         this.memory = new MemoryScreenAnswers(tools);
@@ -31,15 +38,23 @@ public final class ScreenAnswers {
         this.config = new ConfigScreenAnswers(seats);
     }
 
-    /** The names of the fifteen calls this answers. */
+    /**
+     * Returns the constant table of the fifteen call names, the same fifteen the four helpers' names hold together; {@link #answer}
+     * takes only these and refuses any other.
+     *
+     * @return the fifteen call names, the same set that answer accepts
+     */
     public Set<String> names() {
         return NAMES;
     }
 
     /**
+     * Answers one screen call by handing it to the helper whose names hold it, in the order seat, memory, health, configuration. A
+     * name none of the four holds throws IllegalArgumentException; a helper's own refusal or failure passes through unchanged.
+     *
      * @param call the call's name, one of {@link #names()}
      * @param args the call's arguments as the screen sends them
-     * @return the answer, in the shape the screen reads
+     * @return the JSON that the helper holding the call answers with, as that helper gives it
      * @throws IllegalArgumentException for a name this does not answer, or a refusal of the helper that owns it
      */
     public JsonNode answer(String call, JsonNode args) {
