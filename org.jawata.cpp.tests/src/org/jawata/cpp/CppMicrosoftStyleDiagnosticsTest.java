@@ -81,9 +81,7 @@ class CppMicrosoftStyleDiagnosticsTest {
             assertTrue(rows.isPresent(), "no answer for " + relative);
             return rows.get();
         } finally {
-            if (workspace instanceof AutoCloseable closeable) {
-                closeable.close();
-            }
+            provider.workspace().close();
         }
     }
 
