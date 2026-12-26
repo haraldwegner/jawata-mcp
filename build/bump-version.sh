@@ -8,6 +8,8 @@
 # an untracked file, or a bundle folder that is not org.jawata.*. An entry is matched by file AND
 # position, never by the old number alone: a hand bump once changed coincidental version strings.
 # The release notes docs/release-notes/v<version>.md are written by hand and are not part of the bump.
+# One more file is written, not bumped: docs/version.json, by build/make-version-file.sh from the manifest of org.jawata.resident, when the
+# repository has that bundle (28l S11); it holds the engine version and the minimum Java version that a starter reads.
 #
 # Usage: bump-version.sh <x.y.z>      (run from inside the repository to bump)
 #   e.g. bump-version.sh 4.6.37
@@ -121,6 +123,16 @@ done < <(git ls-files -z)
 if [ "$COUNT" -eq 0 ]; then
     echo "bump-version: no tracked entry holds $OLD, so nothing was changed"
     exit 1
+fi
+# 28l S11: the published version file follows the manifest the bump has just changed. A repository without the resident bundle has no
+# such file to keep, so nothing is written there (the fixtures of bump-version-test.sh are such repositories).
+RESIDENT_MF="$ROOT/org.jawata.resident/META-INF/MANIFEST.MF"
+if [ -f "$RESIDENT_MF" ]; then
+    bash "$(dirname "${BASH_SOURCE[0]}")/make-version-file.sh" "$RESIDENT_MF" "$ROOT/docs/version.json" || {
+        echo "bump-version: the entries were bumped but docs/version.json could not be written" >&2
+        exit 3
+    }
+    echo "changed: docs/version.json"
 fi
 echo "bump-version: $COUNT file(s) changed from $OLD to $NEW"
 exit 0
