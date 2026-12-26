@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Sourced helper, never run: the search path the test JVM is started with.
+#
+# Main's order, word for word: "The engine's suite launcher runs every test with a search path of a
+# stand-in folder under /tmp plus the system folders, never the user's local bin folders".
+#
+# Why: the test JVM inherited the developer's PATH, so a test that looks up a program found
+# ~/.local/bin and the nvm folders. jawata_test_path makes a fresh folder under a parent folder and
+# sets TEST_PATH to that folder followed by the system folders only. The launchers start the test JVM
+# as env PATH="$TEST_PATH" "$JAVA_BIN" ..., and remove TEST_BIN when they end.
+#
+# Usage: source build/test-path.sh; jawata_test_path <parent folder>; then use $TEST_BIN and $TEST_PATH.
+# Sets: TEST_BIN (the stand-in folder, created here), TEST_PATH ($TEST_BIN:/usr/bin:/bin).
+
+jawata_test_path() {
+    TEST_BIN="$(mktemp -d "$1/jawata-test-path.XXXXXX")"
+    TEST_PATH="$TEST_BIN:/usr/bin:/bin"
+    # The test runner installs a test-side process guard (a SecurityManager) at its start; JDK 21 allows
+    # that only when the JVM is started with this flag. With the flag and no guard installed, nothing changes.
+    TEST_JVM_FLAGS="-Djava.security.manager=allow"
+}
