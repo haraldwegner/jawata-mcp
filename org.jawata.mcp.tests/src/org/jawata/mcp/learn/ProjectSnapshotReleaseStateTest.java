@@ -147,10 +147,16 @@ class ProjectSnapshotReleaseStateTest {
         closeStage(sprint, "2a");
 
         JsonNode row = sprintRow("28r");
+        // The non-release rows are collected first, so the assertion below runs over them unconditionally and cannot pass on an empty list.
+        List<JsonNode> nonRelease = new ArrayList<>();
         for (JsonNode each : row.path("progress")) {
             if (!each.path("row").asText().equals("release")) {
-                assertFalse(each.has("releaseState"), "a non-release row carries no releaseState: " + each);
+                nonRelease.add(each);
             }
+        }
+        assertFalse(nonRelease.isEmpty(), "the sprint has non-release rows to check");
+        for (JsonNode each : nonRelease) {
+            assertFalse(each.has("releaseState"), "a non-release row carries no releaseState: " + each);
         }
         assertTrue(rowOf(row, "release").has("releaseState"), "the release row carries releaseState");
 

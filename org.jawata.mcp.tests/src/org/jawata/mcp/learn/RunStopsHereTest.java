@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.jawata.mcp.agent.Channel;
@@ -191,16 +192,19 @@ class RunStopsHereTest {
 
         JsonNode snapshot = ProjectSnapshot.of(record);
 
-        int copies = 0;
+        // The release copies are collected first, then each is compared with its release row, so no assertion sits inside an if.
+        List<JsonNode> copies = new ArrayList<>();
         for (JsonNode waiting : snapshot.path("waitingForYou")) {
             if ("release".equals(waiting.path("kind").asText())) {
-                copies++;
-                JsonNode row = releaseRow(snapshot, waiting.path("sprint").asText(), waiting.path("stage").asText());
-                assertEquals(stops(row), stops(waiting));
+                copies.add(waiting);
             }
         }
-        assertTrue(copies > 0, "no release row was copied into waitingForYou");
-        assertEquals(2, copies);
+        assertTrue(!copies.isEmpty(), "no release row was copied into waitingForYou");
+        for (JsonNode waiting : copies) {
+            JsonNode row = releaseRow(snapshot, waiting.path("sprint").asText(), waiting.path("stage").asText());
+            assertEquals(stops(row), stops(waiting));
+        }
+        assertEquals(2, copies.size());
         assertTrue(stops(releaseRow(snapshot, "28h", "H1")));
         assertFalse(stops(releaseRow(snapshot, "28h", "H2")));
     }

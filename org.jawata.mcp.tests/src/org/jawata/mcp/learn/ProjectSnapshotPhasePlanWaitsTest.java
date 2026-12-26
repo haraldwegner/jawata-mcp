@@ -85,6 +85,11 @@ class ProjectSnapshotPhasePlanWaitsTest {
         assertEquals(0, rows.size(), rows.toString());
     }
 
+    /**
+     * The sprint 28j is still at its brainstorm, so waitingForYou holds a decisions row for it (no phase key) beside the
+     * sprint's own approvePlan row and the phase 2f approvePlan row. WaitingWords adds gateWord and needWord to the
+     * sprint's approvePlan row on purpose, so that row carries exactly kind, sprint, documentStep, gateWord and needWord.
+     */
     @Test
     @DisplayName("(8) the row of the sprint's own plan has no phase key, beside the row of a phase's plan")
     void theSprintPlanRowHasNoPhaseKey() throws IOException {
@@ -100,18 +105,32 @@ class ProjectSnapshotPhasePlanWaitsTest {
 
         JsonNode waiting = ProjectSnapshot.of(record).path("waitingForYou");
 
-        JsonNode own = null;
+        JsonNode sprintRow = null;
+        JsonNode phaseRow = null;
+        boolean sprintDecisions = false;
         for (JsonNode row : waiting) {
-            if (!row.has("phase")) {
-                own = row;
+            if (row.path("kind").asText().equals("approvePlan") && !row.has("phase")) {
+                sprintRow = row;
+            }
+            if (row.path("kind").asText().equals("approvePlan") && row.path("phase").asText().equals("2f")) {
+                phaseRow = row;
+            }
+            if (row.path("kind").asText().equals("decisions") && row.path("sprint").asText().equals("28j")
+                && row.path("documentStep").asText().equals("BRAINSTORM") && !row.has("phase")) {
+                sprintDecisions = true;
             }
         }
-        JsonNode sprintRow = own;
+        final JsonNode own = sprintRow;
+        final JsonNode phaseFound = phaseRow;
+        final boolean decisionsFound = sprintDecisions;
         assertAll(
-            () -> assertEquals(2, waiting.size(), waiting.toString()),
-            () -> assertTrue(sprintRow != null && sprintRow.path("kind").asText().equals("approvePlan"), waiting.toString()),
-            () -> assertEquals("PLAN", sprintRow.path("documentStep").asText(), waiting.toString()),
-            () -> assertEquals(3, sprintRow.size(), sprintRow.toString()));
+            () -> assertEquals(3, waiting.size(), waiting.toString()),
+            () -> assertTrue(own != null, waiting.toString()),
+            () -> assertEquals("PLAN", own.path("documentStep").asText(), waiting.toString()),
+            () -> assertEquals(5, own.size(), own.toString()),
+            () -> assertFalse(own.has("phase"), own.toString()),
+            () -> assertTrue(phaseFound != null, waiting.toString()),
+            () -> assertTrue(decisionsFound, waiting.toString()));
     }
 
     private static JsonNode stageRow(JsonNode snapshot, String sprint, String stage) {

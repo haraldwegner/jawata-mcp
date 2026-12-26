@@ -1,6 +1,7 @@
 package org.jawata.mcp;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -105,6 +106,40 @@ class RealAgentProcessGateTest {
                     () -> HostProcesses.system().run(HostCommand.of(fake.toAbsolutePath().toString())));
 
             assertTrue(error.getMessage().contains(fake.toAbsolutePath().toString()), error.getMessage());
+        } finally {
+            deleteTree(folder);
+        }
+    }
+
+    @Test
+    void isAStartIsTrueForAStackThatHoldsAProcessBuilderStartFrame() {
+        StackTraceElement[] stack = {
+                new StackTraceElement("org.jawata.mcp.engine.HostCall", "run", "HostCall.java", 10),
+                new StackTraceElement("java.lang.ProcessBuilder", "start", "ProcessBuilder.java", 1100),
+                new StackTraceElement("org.jawata.mcp.tests.Caller", "main", "Caller.java", 5)};
+
+        assertTrue(RealAgentProcessGate.isAStart(stack));
+    }
+
+    @Test
+    void isAStartIsFalseForAFileProbeWithNoProcessBuilderFrame() {
+        StackTraceElement[] stack = {
+                new StackTraceElement("sun.nio.fs.UnixFileSystemProvider", "isExecutable", "UnixFileSystemProvider.java", 1),
+                new StackTraceElement("java.nio.file.Files", "isExecutable", "Files.java", 2),
+                new StackTraceElement("org.jawata.mcp.engine.BrainRoster", "locate", "BrainRoster.java", 467)};
+
+        assertFalse(RealAgentProcessGate.isAStart(stack));
+    }
+
+    @Test
+    void aPermissionProbeOfAFakeRealAgentOutsideTheTempFolderIsNotRefused() throws IOException {
+        RealAgentProcessGate.install();
+        Path base = workingFolderOutsideTheTempDir();
+        Path folder = Files.createTempDirectory(base, "r13-probe");
+        try {
+            Path fake = executable(folder, "cursor-agent");
+
+            assertDoesNotThrow(() -> Files.isExecutable(fake));
         } finally {
             deleteTree(folder);
         }

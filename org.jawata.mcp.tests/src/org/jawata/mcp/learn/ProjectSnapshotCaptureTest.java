@@ -548,24 +548,28 @@ class ProjectSnapshotCaptureTest {
         JsonNode sprint = sprintNamed(parsed(built(scratch), "deliverables-fixes-additions.json"), "28m");
 
         assertEquals(2, sprint.path("deliverables").size(), "the sprint holds two deliverables");
-        List<Integer> percents = new ArrayList<>();
-        boolean fixesRow = false;
+        // Collect the rows of each kind first, then assert on the collected lists, so that no assertion sits inside an if.
+        List<JsonNode> deliverableRows = new ArrayList<>();
+        List<JsonNode> fixesRows = new ArrayList<>();
         for (JsonNode row : sprint.path("progress")) {
             String kind = row.path("row").asText();
             if (kind.equals("deliverable")) {
-                assertTrue(row.path("total").asInt() > 0, kind + " has a total above 0");
-                assertTrue(row.path("percent").isNumber(), kind + " has a percent");
-                percents.add(row.path("percent").asInt());
+                deliverableRows.add(row);
             }
             if (kind.equals("fixes")) {
-                assertTrue(row.path("total").asInt() > 0, "the fixes row has a total above 0");
-                assertTrue(row.path("percent").isNumber(), "the fixes row has a percent");
-                fixesRow = true;
+                fixesRows.add(row);
             }
         }
-        assertEquals(2, percents.size(), "two deliverable rows");
-        assertTrue(!percents.get(0).equals(percents.get(1)), "the two deliverable rows have different percents");
-        assertTrue(fixesRow, "a fixes row exists");
+        assertEquals(2, deliverableRows.size(), "two deliverable rows");
+        for (JsonNode row : deliverableRows) {
+            assertTrue(row.path("total").asInt() > 0, "a deliverable row has a total above 0");
+            assertTrue(row.path("percent").isNumber(), "a deliverable row has a percent");
+        }
+        assertTrue(deliverableRows.get(0).path("percent").asInt() != deliverableRows.get(1).path("percent").asInt(),
+            "the two deliverable rows have different percents");
+        assertEquals(1, fixesRows.size(), "exactly one fixes row");
+        assertTrue(fixesRows.get(0).path("total").asInt() > 0, "the fixes row has a total above 0");
+        assertTrue(fixesRows.get(0).path("percent").isNumber(), "the fixes row has a percent");
         assertEquals(3, sprint.path("additions").asInt(), "three additions");
     }
 
@@ -784,6 +788,10 @@ class ProjectSnapshotCaptureTest {
     void recordsTheProjectSnapshotFixtures() throws Exception {
         Map<String, String> texts = built(scratch);
         Path folder = fixturesFolder();
+        // Always runs, whatever the regenerate switch says: the scenarios built are exactly the files of FILES.
+        for (String file : FILES) {
+            assertNotNull(texts.get(file), "no scenario was built for " + file);
+        }
         if ("true".equals(System.getProperty("jawata.capture.regenerate"))) {
             Files.createDirectories(folder);
             for (String file : FILES) {

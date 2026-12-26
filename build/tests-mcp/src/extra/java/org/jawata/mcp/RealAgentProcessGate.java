@@ -20,7 +20,8 @@ import java.util.List;
  * <p>The guard lives on the test side only: no production code path changes, and the product's
  * HostProcesses behaves exactly as before. It works because ProcessBuilder.start calls
  * SecurityManager.checkExec before it starts a program, so every start through HostProcesses.system()
- * is checked here.
+ * is checked here. The JDK also calls checkExec from permission probes such as Files.isExecutable,
+ * which are not starts: the guard refuses only when a ProcessBuilder#start frame is on the stack.
  *
  * <p>Limit: the security manager is only available on the JDK before 24 and only when the JVM was
  * started with -Djava.security.manager=allow (build/test-path.sh gives that flag). On JDK 24 and
@@ -79,9 +80,15 @@ public final class RealAgentProcessGate extends SecurityManager {
         }
     }
 
-    /** Refuses a real agent program before ProcessBuilder starts it; every other program passes. */
+    /**
+     * Refuses a real agent program only when a real start is on the stack (see {@link #isAStart}).
+     * A permission probe such as Files.isExecutable reaches here too, and passes without refusal.
+     */
     @Override
     public void checkExec(String cmd) {
+        if (!isAStart(Thread.currentThread().getStackTrace())) {
+            return;
+        }
         Path resolved = resolveOnPath(cmd);
         Path fileName = Path.of(cmd).getFileName();
         String name = fileName == null ? cmd : fileName.toString();
@@ -89,6 +96,27 @@ public final class RealAgentProcessGate extends SecurityManager {
         if (message != null) {
             throw new AssertionError(message);
         }
+    }
+
+    /**
+     * Tells whether a real program start is on the stack: true when some frame is the method
+     * start of java.lang.ProcessBuilder. A permission probe such as Files.isExecutable calls
+     * checkExec without that frame, so it is not a start.
+     *
+     * <p>Pure function: it reads the frames it is given, so the unit test can call it with a
+     * made-up stack.
+     *
+     * @param stack the frames of the current thread, innermost first
+     * @return true when a ProcessBuilder#start frame is in the stack
+     */
+    public static boolean isAStart(StackTraceElement[] stack) {
+        for (StackTraceElement frame : stack) {
+            if ("java.lang.ProcessBuilder".equals(frame.getClassName())
+                    && "start".equals(frame.getMethodName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** No-op: the guard refuses only program starts, nothing else. */
