@@ -201,8 +201,8 @@ class RunStopsHereTest {
         }
         assertTrue(copies > 0, "no release row was copied into waitingForYou");
         assertEquals(2, copies);
-        assertTrue(stops(releaseRow(snapshot, "28h", "H2")));
-        assertFalse(stops(releaseRow(snapshot, "28h", "H1")));
+        assertTrue(stops(releaseRow(snapshot, "28h", "H1")));
+        assertFalse(stops(releaseRow(snapshot, "28h", "H2")));
     }
 
     @Test
@@ -248,7 +248,7 @@ class RunStopsHereTest {
     }
 
     @Test
-    @DisplayName("single-paused: one marked stage with a release at or after it has the stop on that release row; one with none at or after it has runEndsHere on its own row and no release row true")
+    @DisplayName("single-paused: one marked stage with a release at or after it has the stop on that release row; a release before the mark that no order lets past also stops the run, so no stage row says run ends here")
     void singlePausedStopsOrEnds() {
         ProjectRecord record = ProjectRecord.inMemory();
         ProjectRecord.Sprint sprint = record.addSprint("28o");
@@ -271,8 +271,10 @@ class RunStopsHereTest {
 
         JsonNode pausedSnapshot = ProjectSnapshot.of(paused);
 
-        assertFalse(stops(releaseRow(pausedSnapshot, "28p", "P1")));
-        assertTrue(ends(stageRow(pausedSnapshot, "28p", "P2")));
+        assertTrue(stops(releaseRow(pausedSnapshot, "28p", "P1")));
+        for (JsonNode row : allStageRows(pausedSnapshot)) {
+            assertFalse(ends(row), "a stage row says run ends here though a release stops it: " + row);
+        }
     }
 
     @Test

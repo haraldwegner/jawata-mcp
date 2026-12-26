@@ -3,6 +3,8 @@ package org.jawata.mcp.learn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.jawata.mcp.agent.Channel;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,7 +50,7 @@ class ProjectSnapshotRawAdditionsTest {
         if (signed) {
             sprint.signOff(DocumentStep.SPEC, SPEC, "abc");
         }
-        record.refreshRawAdditions();
+        record.giveOrder(Channel.HOST, "REFRESH", "");
         return sprint;
     }
 
@@ -131,7 +133,7 @@ class ProjectSnapshotRawAdditionsTest {
         if (signed) {
             sprint.signOff(DocumentStep.SPEC, SPEC, "abc");
         }
-        record.refreshRawAdditions();
+        record.giveOrder(Channel.HOST, "REFRESH", "");
         return sprint;
     }
 
@@ -208,7 +210,7 @@ class ProjectSnapshotRawAdditionsTest {
         Path spec = Path.of(specFile("> **STATUS: signed 2026-12-10 at GATE 1.**\nline two\n"));
         Sprint sprint = foundSprintWithSpec("held", rawFile(appendixDated("2026-12-09", "2026-12-11", "2026-12-12")), spec.toString());
         assertEquals(LocalDate.parse("2026-12-10"), sprint.specSignedOn().orElseThrow(), "the day the record entered from the status line");
-        record.refreshRawAdditions();
+        record.giveOrder(Channel.HOST, "REFRESH", "");
         assertEquals(2, record.rawAdditions(sprint), "rawAdditions after one refresh");
         assertEquals(2, sprint.additions(), "the count the record holds");
         // a found sprint has no row among the sprints of the snapshot: once imported it has one, and the row carries the count the record holds
@@ -227,7 +229,7 @@ class ProjectSnapshotRawAdditionsTest {
         assertEquals(1, record.rawAdditions(sprint), "after the first refresh");
         rawFile("## Appendix B\n### 2026-12-11, a\n### 2026-12-12, b\n");
         assertEquals(1, record.rawAdditions(sprint), "the raw document grew, no refresh yet");
-        record.refreshRawAdditions();
+        record.giveOrder(Channel.HOST, "REFRESH", "");
         assertEquals(2, record.rawAdditions(sprint), "after the next refresh");
     }
 

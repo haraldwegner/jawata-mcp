@@ -86,15 +86,16 @@ class ProjectSnapshotCaptureTest {
         Path additionsDir = folder.resolve("deliverables-fixes-additions");
         Path raw = Files.writeString(additionsDir.resolve("raw-28m.md"), "# Raw 28m\n## Appendix B\n### 2026-12-09, before the sign-off day\n### 2026-12-11, a\n### 2026-12-12, b\n### 2026-12-13, c\n### 2026-12-10, on the sign-off day\n");
         Path spec = Files.writeString(additionsDir.resolve("spec-28m.md"), "# Spec 28m\nStatus: signed 2026-12-10\n");
-        ProjectRecord.Sprint sprint28m = additions.addSprint("28m");
-        sprint28m.restoreStanding(sprint28m.standing(), new ProjectRecord.Documents(raw.toString(), "", spec.toString(), "", ""), "");
-        // the sign-off day is record data now: found enters it from the spec's status line, and this sprint was not found, so the day is held here
-        sprint28m.holdSpecSignedOn(java.time.LocalDate.parse("2026-12-10"));
-        sprint28m.holdDeliverables(List.of("alpha", "beta"));
-        sprint28m.addStage("1", "", "stage one", "from the plan", "", false, "");
-        sprint28m.addStage("2", "", "stage two", "from the plan", "", false, "");
-        sprint28m.addStage("3", "", "stage three", "from the plan", "", false, "");
-        sprint28m.addStage("4", "", "stage four", "from the plan", "", false, "");
+        ProjectRecord.Documents documents28m = new ProjectRecord.Documents(raw.toString(), "", spec.toString(), "", "");
+        additions.found("28m", documents28m,
+            List.of(new ProjectRecord.FoundStage("1", "", "stage one", "from the plan", "", false, "", List.of(), ""),
+                new ProjectRecord.FoundStage("2", "", "stage two", "from the plan", "", false, "", List.of(), ""),
+                new ProjectRecord.FoundStage("3", "", "stage three", "from the plan", "", false, "", List.of(), ""),
+                new ProjectRecord.FoundStage("4", "", "stage four", "from the plan", "", false, "", List.of(), "")),
+            List.of(), List.of(), List.of(), List.of(), List.of("alpha", "beta"), List.of());
+        ProjectRecord.Sprint sprint28m = additions.sprint("28m").get();
+        sprint28m.restoreStanding(ProjectRecord.Sprint.Standing.OPEN, documents28m, "");
+        sprint28m.setDocumentStep(ProjectRecord.DocumentStep.SPEC, "", ProjectRecord.DocumentStepState.NOT_STARTED);
         sprint28m.placeStage("1", null, "alpha", null);
         sprint28m.placeStage("2", null, "alpha", null);
         sprint28m.placeStage("3", null, "beta", null);
@@ -344,7 +345,6 @@ class ProjectSnapshotCaptureTest {
 
     /** The same, with the given run block in the snapshot's {@code run}. */
     private static String fileText(ProjectRecord record, Path folder, ProjectSnapshot.RunBlock run) throws Exception {
-        record.refreshRawAdditions();
         com.fasterxml.jackson.databind.node.ObjectNode snapshot = ProjectSnapshot.of(record, run);
         fixVolatile(snapshot, folder.toString(), new java.util.HashMap<>(), new int[1]);
         com.fasterxml.jackson.core.util.DefaultIndenter indent = new com.fasterxml.jackson.core.util.DefaultIndenter("  ", "\n");

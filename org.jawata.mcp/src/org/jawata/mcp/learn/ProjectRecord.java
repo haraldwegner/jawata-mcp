@@ -3212,38 +3212,79 @@ public final class ProjectRecord {
         if (run.paused()) {
             return Optional.of("the run is paused");
         }
+        return walkTheRun(run.startedAt()).reason();
+    }
+
+    /**
+     * The answer of one walk of the record: the reason the run stops ({@link #whyTheRunStops}), the stage where it stops and the stage where it
+     * ends. Package-private, read by {@link ProjectSnapshot}.
+     *
+     * @param reason the reason the run stops, or empty when it goes on
+     * @param stopsAt the release stage the run stops at, present only when a walked stage is marked
+     * @param endsAt the last marked stage with work, present only when the run does not stop at a release
+     */
+    record RunWalk(Optional<String> reason, Optional<Attachment> stopsAt, Optional<Attachment> endsAt) {
+    }
+
+    /**
+     * The run stops at the first release row at or after the first marked stage it ships or follows, and where no release lies inside or after the marked range it ends on the last marked stage.
+     * The stop is the first stage that gets a release no bound {@link ReleaseOrder} lets the run past, at the run's start; the end is the last marked
+     * stage that has work. The reason is the first stop met in walk order, the answer of {@link #whyTheRunStops}, and the stop and the end are read by the snapshot's run rows.
+     *
+     * @param start the run's start, or {@link Instant#MAX} when there is no run
+     * @return the walk's reason, stop and end
+     */
+    synchronized RunWalk walkTheRun(Instant start) {
+        Optional<Attachment> firstRelease = Optional.empty();
+        Optional<Attachment> lastWithWork = Optional.empty();
+        boolean anyMarked = false;
+        Optional<String> reason = Optional.empty();
+        boolean reasonFound = false;
         for (Sprint sprint : sprints()) {
             if (sprint.standing != Sprint.Standing.OPEN && sprint.standing != Sprint.Standing.IMPORTED) {
                 continue;
             }
             for (Stage stage : sprint.stages()) {
                 boolean hasWork = !stageClosed(sprint.name(), stage.id());
-                if (stage.toDo().marked() && hasWork) {
-                    Optional<String> waits = sprint.waitsForHim();
-                    if (waits.isPresent()) {
-                        return waits;
+                if (stage.toDo().marked()) {
+                    anyMarked = true;
+                    if (hasWork) {
+                        lastWithWork = Optional.of(new Attachment(sprint.name(), stage.id()));
+                        if (!reasonFound) {
+                            Optional<String> waits = sprint.waitsForHim();
+                            Optional<String> decision = waits.isPresent() ? waits : sprint.showstopperAt(stage);
+                            if (decision.isEmpty()) {
+                                // a spec or plan, the sprint's or a phase's own, that waits for its audit is the workflow's, not his: the run says so before it asks for a plan
+                                Optional<String> inAudit = sprint.inAudit(stage);
+                                // nothing is implemented without a plan: a marked stage that no approved plan holds stops the run, with the sprint's own sentence
+                                decision = inAudit.isPresent() ? inAudit : sprint.whyNoPlan(stage);
+                            }
+                            reason = decision;
+                            reasonFound = true;
+                        }
                     }
-                    Optional<String> decision = sprint.showstopperAt(stage);
-                    if (decision.isPresent()) {
-                        return decision;
-                    }
-                    // a spec or plan, the sprint's or a phase's own, that waits for its audit is the workflow's, not his: the run says so before it asks for a plan
-                    Optional<String> inAudit = sprint.inAudit(stage);
-                    // nothing is implemented without a plan: a marked stage that no approved plan holds stops the run, with the sprint's own sentence
-                    return inAudit.isPresent() ? inAudit : sprint.whyNoPlan(stage);
                 }
-                if (stage.getsRelease()) {
-                    List<ReleaseOrder> bound = releaseOrders().stream()
-                        .filter(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id())).toList();
-                    if (bound.stream().noneMatch(order -> order.letsTheRunPast(run.startedAt()))) {
+                List<ReleaseOrder> bound = releaseOrders().stream()
+                    .filter(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id())).toList();
+                if (stage.getsRelease() && bound.stream().noneMatch(order -> order.letsTheRunPast(start))) {
+                    if (!reasonFound) {
                         boolean published = bound.stream().anyMatch(order -> order.state() == ReleaseOrder.State.USED);
-                        return Optional.of(sprint.name() + " " + stage.id()
+                        reason = Optional.of(sprint.name() + " " + stage.id()
                             + (published ? " is published; it waits for your Run or go on" : " waits for your release"));
+                        reasonFound = true;
+                    }
+                    if (firstRelease.isEmpty()) {
+                        firstRelease = Optional.of(new Attachment(sprint.name(), stage.id()));
                     }
                 }
             }
         }
-        return Optional.of("no marked stage has work left");
+        if (!reasonFound) {
+            reason = Optional.of("no marked stage has work left");
+        }
+        Optional<Attachment> stopsAt = anyMarked ? firstRelease : Optional.empty();
+        Optional<Attachment> endsAt = stopsAt.isEmpty() ? lastWithWork : Optional.empty();
+        return new RunWalk(reason, stopsAt, endsAt);
     }
 
     /**
@@ -3304,28 +3345,6 @@ public final class ProjectRecord {
             }
         }
         return Optional.empty();
-    }
-
-    /**
-     * The last marked stage of the run's walk: the last stage that is marked, over the sprints in the record's order (only the OPEN and IMPORTED ones
-     * are walked) and each sprint's stages in stage order. It is the end of the marked range that the run's resumption walks, so a release row of this
-     * stage is the one where the run stops; empty when no walked stage is marked.
-     *
-     * @return the sprint name and stage id of the last marked stage, or empty when none is marked
-     */
-    synchronized Optional<Attachment> lastMarkedStage() {
-        Optional<Attachment> last = Optional.empty();
-        for (Sprint sprint : sprints.values()) {
-            if (sprint.standing != Sprint.Standing.OPEN && sprint.standing != Sprint.Standing.IMPORTED) {
-                continue;
-            }
-            for (Stage stage : sprint.stages) {
-                if (stage.toDo().marked()) {
-                    last = Optional.of(new Attachment(sprint.name, stage.id));
-                }
-            }
-        }
-        return last;
     }
 
     /**
@@ -4436,7 +4455,7 @@ public final class ProjectRecord {
      * Counts the raw-document additions of every sprint of the record and holds each count in the sprint, so that a snapshot reads the count
      * from the record and opens no document. Called by found and by the REFRESH order only; no reader calls it.
      */
-    public synchronized void refreshRawAdditions() {
+    private synchronized void refreshRawAdditions() {
         for (Sprint sprint : sprints.values()) {
             sprint.holdAdditions(countRawAdditions(sprint));
         }

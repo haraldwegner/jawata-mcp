@@ -529,7 +529,7 @@ class ProjectRecordFileTest {
         ProjectRecord.Answer answer = record.found("28k", new ProjectRecord.Documents(raw, "", spec, "", ""), List.of(), List.of(), List.of(),
             List.of(), List.of(), List.of(), List.of());
         assertTrue(answer.applied(), answer.reason());
-        record.refreshRawAdditions();
+        record.giveOrder(Channel.HOST, "REFRESH", "");
         Sprint held = record.sprint("28k").orElseThrow();
         assertEquals(java.time.LocalDate.parse("2026-12-10"), held.specSignedOn().orElseThrow(), "specSignedOn before the save");
         assertEquals(2, held.additions(), "additions before the save");

@@ -303,14 +303,14 @@
   "releases" : [
     {
       "kind" : "release",
-      "runStopsHere" : false,
+      "runStopsHere" : true,
       "sprint" : "28h-bugfixes",
       "stage" : "2a",
       "state" : "ready"
     },
     {
       "kind" : "release",
-      "runStopsHere" : true,
+      "runStopsHere" : false,
       "sprint" : "28h-bugfixes",
       "stage" : "2b",
       "state" : "waiting"
@@ -964,7 +964,7 @@
   "waitingForYou" : [
     {
       "kind" : "release",
-      "runStopsHere" : false,
+      "runStopsHere" : true,
       "sprint" : "28h-bugfixes",
       "stage" : "2a",
       "state" : "ready"

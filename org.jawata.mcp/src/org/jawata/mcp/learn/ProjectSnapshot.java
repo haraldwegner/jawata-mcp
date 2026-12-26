@@ -1,5 +1,6 @@
 package org.jawata.mcp.learn;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -134,8 +135,9 @@ public final class ProjectSnapshot {
             ArrayNode waiting = snapshot.putArray("waitingForYou");
             ArrayNode closed = snapshot.putArray("closed");
             // where the run stops (the first release row it reaches), or, when no release lies in its range, where it ends (the last marked stage)
-            Optional<ProjectRecord.Attachment> runStop = runStopOf(record);
-            Optional<ProjectRecord.Attachment> runEnd = runStop.isPresent() ? Optional.empty() : record.lastMarkedStage();
+            ProjectRecord.RunWalk walk = record.walkTheRun(Instant.MAX);
+            Optional<ProjectRecord.Attachment> runStop = walk.stopsAt();
+            Optional<ProjectRecord.Attachment> runEnd = walk.endsAt();
             List<Sprint> foundSprints = new ArrayList<>();
             for (Sprint sprint : record.sprints()) {
                 if (sprint.standing() == Sprint.Standing.FOUND) {
@@ -353,29 +355,6 @@ public final class ProjectSnapshot {
         } catch (RuntimeException unparsable) {
             return true;
         }
-    }
-
-    /**
-     * The stage where the run stops, as the sprint name and the stage id, or empty when the walk holds none. The walk goes over every OPEN or
-     * IMPORTED sprint in the record's order, each sprint's stages in stage order: let M1 be the first marked stage of the walk; the stop is the
-     * first stage at or after M1 that gets a release (a release waits for the person's word, so the run halts there).
-     */
-    private static Optional<ProjectRecord.Attachment> runStopOf(ProjectRecord record) {
-        boolean seenMark = false;
-        for (Sprint sprint : record.sprints()) {
-            if (sprint.standing() != Sprint.Standing.OPEN && sprint.standing() != Sprint.Standing.IMPORTED) {
-                continue;
-            }
-            for (Stage stage : sprint.stages()) {
-                if (stage.toDo().marked()) {
-                    seenMark = true;
-                }
-                if (seenMark && stage.getsRelease()) {
-                    return Optional.of(new ProjectRecord.Attachment(sprint.name(), stage.id()));
-                }
-            }
-        }
-        return Optional.empty();
     }
 
     /**
