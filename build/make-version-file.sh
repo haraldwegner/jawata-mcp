@@ -10,7 +10,9 @@
 #     "minimumJava": <n>
 #   }
 # The output is written to a temporary file beside it and moved over it. Nothing is written here by hand:
-# both values come from the manifest. Called by build/bump-version.sh; self-test: build/make-version-file-test.sh.
+# both values come from the manifest. An ide key that the output file already holds is kept after
+# minimumJava, as it was (the block is copied from that file; no ide key in it means none is added).
+# Called by build/bump-version.sh; self-test: build/make-version-file-test.sh.
 set -uo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -48,12 +50,28 @@ if [ -z "$minimum" ]; then
     exit 2
 fi
 
+# An ide key that the output file already holds is kept: its block is taken from that file. The block
+# starts at the line of exactly two spaces and "ide":; when that line opens an object, it runs to the
+# first line of exactly two spaces and a closing brace. A trailing comma is removed from its last line.
+ide_block=""
+if [ -f "$OUTPUT" ] && [ -r "$OUTPUT" ]; then
+    ide_block=$(awk '
+        /^  "ide":/ { print; if ($0 ~ /\{$/) { inblock = 1; next } exit }
+        inblock { print; if ($0 ~ /^  }/) exit }
+    ' "$OUTPUT" | sed '$ s/,$//')
+fi
+
 mkdir -p "$(dirname "$OUTPUT")" || exit 2
 tmp="$OUTPUT.tmp.$$"
 {
     printf '{\n'
     printf '  "version": "%s",\n' "$version"
-    printf '  "minimumJava": %s\n' "$minimum"
+    if [ -n "$ide_block" ]; then
+        printf '  "minimumJava": %s,\n' "$minimum"
+        printf '%s\n' "$ide_block"
+    else
+        printf '  "minimumJava": %s\n' "$minimum"
+    fi
     printf '}\n'
 } > "$tmp" || { rm -f "$tmp"; exit 2; }
 mv "$tmp" "$OUTPUT" || { rm -f "$tmp"; exit 2; }

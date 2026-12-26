@@ -95,5 +95,35 @@ bash "$SCRIPT" "$SCRATCH/t7/lf.MF" "$SCRATCH/t7/lf.json" >/dev/null 2>&1
 cmp -s "$SCRATCH/t7/crlf.json" "$SCRATCH/t7/lf.json" && [ -s "$SCRATCH/t7/lf.json" ]
 check "T7 CRLF manifest gives the same output as the LF manifest" "$?"
 
+# T8: an existing output file that holds an ide key keeps that key and its whole value verbatim;
+# version and minimumJava come from the manifest (9.8.7 and 25, not the old 1.0.0 and 17).
+mkdir -p "$SCRATCH/t8"
+printf 'Bundle-Version: 9.8.7\nBundle-RequiredExecutionEnvironment: JavaSE-25\n' > "$SCRATCH/t8/MANIFEST.MF"
+SHA8=$(printf 'c%.0s' $(seq 1 64))
+cat > "$SCRATCH/t8/ide-block.txt" <<EOF
+  "ide": {
+    "version": "0.1.0",
+    "files": {
+      "linux-x64": {
+        "url": "https://example.invalid/ide-linux-x64.tar.gz",
+        "sha256": "$SHA8"
+      }
+    }
+  }
+EOF
+{
+    printf '{\n  "version": "1.0.0",\n  "minimumJava": 17,\n'
+    cat "$SCRATCH/t8/ide-block.txt"
+    printf '}\n'
+} > "$SCRATCH/t8/out.json"
+bash "$SCRIPT" "$SCRATCH/t8/MANIFEST.MF" "$SCRATCH/t8/out.json" >/dev/null 2>&1
+{
+    printf '{\n  "version": "9.8.7",\n  "minimumJava": 25,\n'
+    cat "$SCRATCH/t8/ide-block.txt"
+    printf '}\n'
+} > "$SCRATCH/t8/expected.json"
+cmp -s "$SCRATCH/t8/out.json" "$SCRATCH/t8/expected.json"
+check "T8 existing output keeps its ide key verbatim; version 9.8.7 and minimumJava 25 come from the manifest" "$?"
+
 echo "make-version-file self-test: $ok ok, $failed failed"
 if [ "$failed" -eq 0 ]; then exit 0; else exit 1; fi
