@@ -2141,7 +2141,11 @@ public final class AcpServer {
         return EngineLine.of(mode, run != null, run != null && run.paused(), current, marked);
     }
 
-    /** The whole snapshot of the project record, format 1; a connection with no record is refused, saying so. */
+    /**
+     * The whole snapshot of the project record, {@code "format": 2} ({@link org.jawata.mcp.learn.ProjectSnapshot#FORMAT}), with the run block of this
+     * connection's chat. The additions of each sprint are the count the record holds, not recounted here: only found and the REFRESH order count them.
+     * A connection with no record is refused, saying so.
+     */
     private JsonRpcMessage projectSnapshot(Object id) {
         org.jawata.mcp.learn.ProjectRecord held = projectRecord.get();
         if (held == null) {

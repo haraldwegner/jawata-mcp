@@ -106,6 +106,14 @@ public final class ProjectSnapshot {
     /**
      * The snapshot of the record, as it is now, with the given run block in {@code run}. Apart from {@code run} it equals {@link #of(ProjectRecord)}.
      * The record is read under its own lock, so the snapshot shows one state; nothing is written and no listener is told.
+     * A sprint row carries {@code stateStep}, the name of the document step {@link Sprint#waitsAt()} answers, or JSON null when it answers none (a stage
+     * of the sprint has started, the sprint is CLOSED, or every document step is DONE), and {@code statePhrase}, empty exactly when {@code stateStep} is
+     * null; a sprint whose step is BRAINSTORM also gets a {@code decisions} row in {@code waitingForYou}. A phase's own plan approval row in
+     * {@code waitingForYou} carries {@code phase} and {@code reason}, and its {@code gateWord} names the phase (see {@link WaitingWords#put}). The
+     * release row where the run stops has {@code runStopsHere} true (its copy in {@code waitingForYou} carries the same value): the first release row at or
+     * after the first marked stage, over the OPEN and IMPORTED sprints in the record's order. Every stage row of a sprint that is not FOUND has
+     * {@code runEndsHere}, true only on the last marked stage and only when no release row has {@code runStopsHere}. A sprint's {@code additions} is the
+     * count the record holds ({@link ProjectRecord#rawAdditions}), not recounted here: only found and the REFRESH order count it.
      *
      * @param record the record to project; it is only read
      * @param run    the run block to write into {@code run}

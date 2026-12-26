@@ -2462,7 +2462,9 @@ public final class ProjectRecord {
      * sign-off file does not make a phase done: that is {@link #signImport}. The sprint also holds the phases of its plan (each with the plan document it lives in), what it delivers, and
      * the headings of its old plan that fit nowhere ({@code unplaced}, held beside {@code unread}). A stage that names a phase is entered into it. A
      * phase name that is blank or given twice, or a stage that names a phase not in {@code phases}, is refused with nothing entered. A null list
-     * reads as empty.
+     * reads as empty. Once the checks pass, the call reads the sign-off day from the status line of the spec document once and holds it in the sprint
+     * ({@code specSignedOn}), and counts the additions of the sprint's raw document after that day ({@link #refreshRawAdditions()}), which opens the raw
+     * document for reading; a snapshot reads that count and opens no file.
      */
     public synchronized Answer found(String name, Documents documents, List<FoundStage> stages, List<FoundAudit> audits,
         List<FoundSignOff> signOffs, List<String> unread, List<FoundPhase> phases, List<String> deliverables, List<String> unplaced) {
@@ -3525,7 +3527,7 @@ public final class ProjectRecord {
 
     /**
      * His order for work an agent must do (his command {@code give_order}): it is entered waiting, with the next id, saved, recorded in the
-     * history and published; the engine hands it on later ({@link #handOnTheNextOrder}). It starts no run and changes no sprint. An order of
+     * history and published; the engine hands it on later ({@link #handOnTheNextOrder}). It starts no run and changes no sprint's documents, stages or marks; the one write it makes to a sprint is that an order of the kind REFRESH first recounts the raw-document additions of every sprint ({@link #refreshRawAdditions()}), before it checks whether a refresh is already asked, so the recount also runs when no order is entered. An order of
      * the kind RELEASE is his order to release and is opened as his typed word opens it ({@link #openReleaseOrder}). Only HOST.
      *
      * @param from     the channel the command arrived on
