@@ -68,6 +68,54 @@
         {"seat": "tester", "brain": "codex", "model": ""}
       ]},
       "answer": {"refused": [{"seat": "tester", "reason": "codex is not logged in"}]}
+    },
+    "addProject": {
+      "inputs": {"input": {"name": "c4-demo", "projectPath": "/tmp/c4-live-inputs/c4-demo", "workspaceName": "c4-workspace"}}
+    },
+    "setProjectWorkspace": {
+      "inputs": {"input": {"projectId": "c4-demo-project", "workspaceName": "c4-workspace-two"}}
+    },
+    "renameWorkspace": {
+      "inputs": {"input": {"oldName": "c4-workspace", "newName": "c4-workspace-renamed"}}
+    },
+    "renameProject": {
+      "inputs": {"input": {"projectId": "c4-demo-project", "name": "c4-demo-renamed"}}
+    },
+    "setWorkspaceMaxHeap": {
+      "inputs": {"workspaceName": "c4-workspace-renamed", "maxHeapMb": 2048}
+    },
+    "setWorkspacePlansFolder": {
+      "inputs": {"workspaceName": "c4-workspace-renamed", "folder": "/tmp/c4-live-inputs/plans"}
+    },
+    "setWorkspaceDebuggable": {
+      "inputs": {"workspaceName": "c4-workspace-renamed", "debuggable": true}
+    },
+    "discoverWorkspaceProjects": {
+      "inputs": {"workspaceFile": "/tmp/c4-live-inputs/demo.code-workspace"}
+    },
+    "scanFolderForProjects": {
+      "inputs": {"folder": "/tmp/c4-live-inputs/scan"}
+    },
+    "importWorkspaceProjects": {
+      "inputs": {"input": {"workspaceFile": "", "scanFolder": "/tmp/c4-live-inputs/scan", "selectedPaths": ["/tmp/c4-live-inputs/scan/alpha"], "workspaceName": "c4-imported"}}
+    },
+    "savePermissions": {
+      "inputs": {"allow": ["Bash(git status:*)"], "deny": ["Bash(rm -rf:*)"], "environment": ["C4_LIVE=1"], "shellWithoutHooks": ""}
+    },
+    "startRuntime": {
+      "inputs": {"projectId": "no-such-project"}
+    },
+    "getRuntimeStatus": {
+      "inputs": {"projectId": "c4-demo-project"}
+    },
+    "answerEditorUpdate": {
+      "inputs": {"id": "c4-update-1", "update": false}
+    },
+    "updateSettings": {
+      "inputs": {
+        "input": {"updatePolicy": "ask", "autoCheckForUpdates": false, "dataRoot": "/tmp/c4-live-inputs/data", "globalRuntimeSource": {"kind": "managed"}, "useSystemTray": false, "autostartOnBoot": false, "mcpClientPaths": {}, "mcpMergeMode": "safeMerge", "mcpBackupBeforeWrite": true, "deployTargets": {"cursor": false, "claude": false, "codex": false, "copilotCli": false, "vscode": false, "antigravity": false}},
+        "settings": {"updatePolicy": "ask", "autoCheckForUpdates": false, "dataRoot": "/tmp/c4-live-inputs/data", "globalRuntimeSource": {"kind": "managed"}, "useSystemTray": false, "autostartOnBoot": false, "mcpClientPaths": {}, "mcpMergeMode": "safeMerge", "mcpBackupBeforeWrite": true, "deployTargets": {"cursor": false, "claude": false, "codex": false, "copilotCli": false, "vscode": false, "antigravity": false}}
+      }
     }
   }
 }
