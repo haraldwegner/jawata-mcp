@@ -144,6 +144,7 @@
       "stagesTotal" : 0,
       "standing" : "open",
       "statePhrase" : "back at its brainstorm",
+      "stateStep" : "BRAINSTORM",
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -248,6 +249,7 @@
       "stagesTotal" : 0,
       "standing" : "open",
       "statePhrase" : "spec not signed off",
+      "stateStep" : "SIGN_OFF",
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {

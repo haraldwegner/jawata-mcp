@@ -841,6 +841,58 @@ public final class ProjectRecord {
             return name;
         }
 
+        /**
+         * The document step the sprint waits at: empty when the sprint is CLOSED, when any of its stages has started (see
+         * {@link #anyStageStarted()}: a sprint at work states its progress by its stages, not by its documents), or when every document step is
+         * DONE; else the first step, in the order of {@link DocumentStep}, that is not DONE. The AUDIT step is passed over while it is
+         * NOT_STARTED (no audit exists, so none runs): AUDIT is answered only when an audit exists and does not yet sign off the current spec.
+         * One exception: when the step found is not BRAINSTORM and the sprint holds an open sign-off wait ({@link Wait.Kind#SIGN_OFF}), the
+         * answer is {@link DocumentStep#SIGN_OFF}. Never null.
+         *
+         * @return the step the sprint waits at, or empty when there is none
+         */
+        public Optional<DocumentStep> waitsAt() {
+            if (standing == Standing.CLOSED || anyStageStarted()) {
+                return Optional.empty();
+            }
+            for (DocumentStep step : DocumentStep.values()) {
+                DocumentStepState state = documentStep(step).state();
+                if (state == DocumentStepState.DONE || step == DocumentStep.AUDIT && state == DocumentStepState.NOT_STARTED) {
+                    continue;
+                }
+                if (step != DocumentStep.BRAINSTORM && holdsOpenSignOffWait()) {
+                    return Optional.of(DocumentStep.SIGN_OFF);
+                }
+                return Optional.of(step);
+            }
+            return Optional.empty();
+        }
+
+        /**
+         * Whether any stage of the sprint has started: a plan hangs under it ({@link ProjectRecord#plansUnder}) or it is closed
+         * ({@link ProjectRecord#stageClosed}). A sprint with such a stage is at work and waits at no document step.
+         *
+         * @return true when at least one stage has plans attached or is closed
+         */
+        public boolean anyStageStarted() {
+            for (Stage stage : stages()) {
+                if (!plansUnder(name, stage.id()).isEmpty() || stageClosed(name, stage.id())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Whether the sprint holds an open sign-off wait, that is, its spec is written and waits for his sign-off. */
+        private boolean holdsOpenSignOffWait() {
+            for (Wait wait : waits()) {
+                if (wait.kind() == Wait.Kind.SIGN_OFF) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /** The sprint's own move to IMPORTED: a FOUND sprint becomes IMPORTED, any other is refused with its standing named; changes nothing when refused. */
         Answer imported() {
             if (standing != Standing.FOUND) {
@@ -3253,6 +3305,28 @@ public final class ProjectRecord {
     }
 
     /**
+     * The last marked stage of the run's walk: the last stage that is marked, over the sprints in the record's order (only the OPEN and IMPORTED ones
+     * are walked) and each sprint's stages in stage order. It is the end of the marked range that the run's resumption walks, so a release row of this
+     * stage is the one where the run stops; empty when no walked stage is marked.
+     *
+     * @return the sprint name and stage id of the last marked stage, or empty when none is marked
+     */
+    synchronized Optional<Attachment> lastMarkedStage() {
+        Optional<Attachment> last = Optional.empty();
+        for (Sprint sprint : sprints.values()) {
+            if (sprint.standing != Sprint.Standing.OPEN && sprint.standing != Sprint.Standing.IMPORTED) {
+                continue;
+            }
+            for (Stage stage : sprint.stages) {
+                if (stage.toDo().marked()) {
+                    last = Optional.of(new Attachment(sprint.name, stage.id));
+                }
+            }
+        }
+        return last;
+    }
+
+    /**
      * The stages a release order ships, in the record's order (28i R1.1 P104), over the sprints that are OPEN or IMPORTED (a FOUND or CLOSED sprint
      * ships none). In each such sprint, going over its stages in stage order: let {@code from} be the index after the last stage that gets a
      * release and is released (0 when there is none), and {@code to} the first stage at or after {@code from} that gets a release and is not
@@ -3492,6 +3566,8 @@ public final class ProjectRecord {
             }
         }
         if (kind.get() == Order.Kind.REFRESH) {
+            // the count is written here, by the step that brings the raw documents in; it writes no order and no history
+            refreshRawAdditions();
             // one refresh at a time: while one waits or is in work a second give writes nothing and says which order is there
             Optional<Order> asked = orders.refreshAsked();
             if (asked.isPresent()) {
@@ -4301,7 +4377,7 @@ public final class ProjectRecord {
      * The raw-document additions after the spec's sign-off, as the record holds them (see {@link #refreshRawAdditions()}): the dated headings
      * {@code ### yyyy-mm-dd, title} under the first {@code ## Appendix B} heading of the raw document, outside fenced code, dated later than the
      * calendar day the spec was signed (in the record's clock zone). 0 when the sprint has no raw path, the raw file could not be read, the spec is
-     * not signed, there is no Appendix B heading, or the count was never refreshed. Opens no file.
+     * not signed, there is no Appendix B heading, or the count was never written. The count is written by found and by the REFRESH order, and no reader refreshes it. Opens no file.
      */
     public int rawAdditions(Sprint sprint) {
         return sprint.additions();
@@ -4309,7 +4385,7 @@ public final class ProjectRecord {
 
     /**
      * Counts the additions of one sprint from its raw document: the day is the record's Signed time of the spec step when there is one, else the
-     * day the sprint holds in {@code specSignedOn}. The only code that opens a raw document for additions.
+     * day the sprint holds in {@code specSignedOn}. The only code that opens a raw document for additions; it runs only through refreshRawAdditions, which found and the REFRESH order call.
      */
     private int countRawAdditions(Sprint sprint) {
         String raw = sprint.documents().raw();
@@ -4356,7 +4432,7 @@ public final class ProjectRecord {
 
     /**
      * Counts the raw-document additions of every sprint of the record and holds each count in the sprint, so that a snapshot reads the count
-     * from the record and opens no document.
+     * from the record and opens no document. Called by found and by the REFRESH order only; no reader calls it.
      */
     public synchronized void refreshRawAdditions() {
         for (Sprint sprint : sprints.values()) {

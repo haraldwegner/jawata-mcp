@@ -125,6 +125,9 @@ public final class ProjectSnapshot {
             ArrayNode releases = snapshot.putArray("releases");
             ArrayNode waiting = snapshot.putArray("waitingForYou");
             ArrayNode closed = snapshot.putArray("closed");
+            // where the run stops (the first release row it reaches), or, when no release lies in its range, where it ends (the last marked stage)
+            Optional<ProjectRecord.Attachment> runStop = runStopOf(record);
+            Optional<ProjectRecord.Attachment> runEnd = runStop.isPresent() ? Optional.empty() : record.lastMarkedStage();
             List<Sprint> foundSprints = new ArrayList<>();
             for (Sprint sprint : record.sprints()) {
                 if (sprint.standing() == Sprint.Standing.FOUND) {
@@ -163,7 +166,7 @@ public final class ProjectSnapshot {
                 ArrayNode deliverables = shown.putArray("deliverables");
                 sprint.deliverables().forEach(deliverables::add);
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
-                    if ("back at its brainstorm".equals(SprintStatePhrase.of(sprint))) {
+                    if (sprint.waitsAt().equals(Optional.of(DocumentStep.BRAINSTORM))) {
                         WaitingWords.put(waiting.addObject().put("kind", "decisions").put("sprint", sprint.name())
                             .put("documentStep", DocumentStep.BRAINSTORM.name()), "decisions");
                     }
@@ -189,6 +192,7 @@ public final class ProjectSnapshot {
                 shown.put("stagesDone", record.stagesDone(sprint.name())).put("stagesTotal", sprint.stages().size());
                 shown.put("additions", record.rawAdditions(sprint));
                 shown.put("statePhrase", SprintStatePhrase.of(sprint));
+                shown.put("stateStep", sprint.waitsAt().map(DocumentStep::name).orElse(null));
                 // The sprint's findings ledger, when its file exists: the count of its data rows and the file's absolute path.
                 var ledger = FindingsLedger.fileOf(record, sprint);
                 List<String[]> ledgerRows = ledger.map(FindingsLedger::dataRows).orElse(List.of());
@@ -198,6 +202,9 @@ public final class ProjectSnapshot {
                 ArrayNode stages = shown.putArray("stages");
                 for (Stage stage : sprint.stages()) {
                     ObjectNode counted = stageOf(record, held, sprint, stage);
+                    // true on the one stage row where the run ends: the last marked stage, when no release row is where the run stops
+                    counted.put("runEndsHere", runEnd.isPresent() && runEnd.get().sprint().equals(sprint.name())
+                        && runEnd.get().stage().equals(stage.id()));
                     // The findings homed in the stage: a stage with no homed row sends no findings key.
                     int homed = FindingsLedger.homedIn(ledgerRows, stage.id());
                     if (homed > 0) {
@@ -210,6 +217,8 @@ public final class ProjectSnapshot {
                         boolean ordered = record.released(sprint.name(), stage.id());
                         row.put("state", ordered ? "ordered" : stageClosed ? "ready" : "waiting");
                         row.put("kind", "release");
+                        row.put("runStopsHere", runStop.isPresent() && runStop.get().sprint().equals(sprint.name())
+                            && runStop.get().stage().equals(stage.id()));
                         if (!ordered && stageClosed) {
                             waiting.add(row.deepCopy());
                         }
@@ -336,6 +345,29 @@ public final class ProjectSnapshot {
         } catch (RuntimeException unparsable) {
             return true;
         }
+    }
+
+    /**
+     * The stage where the run stops, as the sprint name and the stage id, or empty when the walk holds none. The walk goes over every OPEN or
+     * IMPORTED sprint in the record's order, each sprint's stages in stage order: let M1 be the first marked stage of the walk; the stop is the
+     * first stage at or after M1 that gets a release (a release waits for the person's word, so the run halts there).
+     */
+    private static Optional<ProjectRecord.Attachment> runStopOf(ProjectRecord record) {
+        boolean seenMark = false;
+        for (Sprint sprint : record.sprints()) {
+            if (sprint.standing() != Sprint.Standing.OPEN && sprint.standing() != Sprint.Standing.IMPORTED) {
+                continue;
+            }
+            for (Stage stage : sprint.stages()) {
+                if (stage.toDo().marked()) {
+                    seenMark = true;
+                }
+                if (seenMark && stage.getsRelease()) {
+                    return Optional.of(new ProjectRecord.Attachment(sprint.name(), stage.id()));
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /**

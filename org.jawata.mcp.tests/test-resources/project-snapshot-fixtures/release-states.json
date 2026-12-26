@@ -218,18 +218,21 @@
   "releases" : [
     {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28t",
       "stage" : "2a",
       "state" : "ordered"
     },
     {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28v",
       "stage" : "2a",
       "state" : "waiting"
     },
     {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28u",
       "stage" : "2a",
       "state" : "ready"
@@ -372,6 +375,7 @@
             "reason" : "",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -383,7 +387,8 @@
       "stagesDone" : 1,
       "stagesTotal" : 1,
       "standing" : "open",
-      "statePhrase" : "back at its brainstorm",
+      "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -526,6 +531,7 @@
             "reason" : "",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : true,
           "serves" : {
             "deliverable" : null,
@@ -537,7 +543,8 @@
       "stagesDone" : 0,
       "stagesTotal" : 1,
       "standing" : "open",
-      "statePhrase" : "back at its brainstorm",
+      "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -680,6 +687,7 @@
             "reason" : "",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -691,7 +699,8 @@
       "stagesDone" : 1,
       "stagesTotal" : 1,
       "standing" : "open",
-      "statePhrase" : "back at its brainstorm",
+      "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -706,28 +715,8 @@
   ],
   "waitingForYou" : [
     {
-      "documentStep" : "BRAINSTORM",
-      "gateWord" : "Brainstorm",
-      "kind" : "decisions",
-      "needWord" : "decisions",
-      "sprint" : "28t"
-    },
-    {
-      "documentStep" : "BRAINSTORM",
-      "gateWord" : "Brainstorm",
-      "kind" : "decisions",
-      "needWord" : "decisions",
-      "sprint" : "28v"
-    },
-    {
-      "documentStep" : "BRAINSTORM",
-      "gateWord" : "Brainstorm",
-      "kind" : "decisions",
-      "needWord" : "decisions",
-      "sprint" : "28u"
-    },
-    {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28u",
       "stage" : "2a",
       "state" : "ready"

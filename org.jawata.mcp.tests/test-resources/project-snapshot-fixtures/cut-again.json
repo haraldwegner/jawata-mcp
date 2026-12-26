@@ -125,6 +125,7 @@
       "stagesTotal" : 0,
       "standing" : "open",
       "statePhrase" : "back at its brainstorm",
+      "stateStep" : "BRAINSTORM",
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -216,6 +217,7 @@
       "stagesTotal" : 0,
       "standing" : "open",
       "statePhrase" : "back at its brainstorm",
+      "stateStep" : "BRAINSTORM",
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {

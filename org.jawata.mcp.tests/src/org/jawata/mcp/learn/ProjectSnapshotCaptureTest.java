@@ -651,7 +651,7 @@ class ProjectSnapshotCaptureTest {
         JsonNode ofSprint = rows.stream().filter(row -> !row.has("phase")).findFirst().orElseThrow(() -> new AssertionError("no sprint plan row in " + rows));
         JsonNode ofPhase = rows.stream().filter(row -> row.has("phase")).findFirst().orElseThrow(() -> new AssertionError("no phase plan row in " + rows));
         assertWordsOf(ofSprint, "Plan", "plan approval");
-        assertWordsOf(ofPhase, "Plan", "plan approval");
+        assertWordsOf(ofPhase, "Plan of phase 2f", "plan approval");
         assertFalse(ofPhase.path("phase").asText().isEmpty(), ofPhase.toString());
         assertFalse(ofPhase.path("reason").asText().isEmpty(), ofPhase.toString());
     }

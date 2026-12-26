@@ -303,24 +303,28 @@
   "releases" : [
     {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28h-bugfixes",
       "stage" : "2a",
       "state" : "ready"
     },
     {
       "kind" : "release",
+      "runStopsHere" : true,
       "sprint" : "28h-bugfixes",
       "stage" : "2b",
       "state" : "waiting"
     },
     {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28h-bugfixes",
       "stage" : "3",
       "state" : "waiting"
     },
     {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28h-bugfixes",
       "stage" : "4",
       "state" : "waiting"
@@ -479,6 +483,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -513,6 +518,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : true,
           "serves" : {
             "deliverable" : null,
@@ -555,6 +561,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -589,6 +596,7 @@
             "reason" : "the person sees the stop at once",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -616,6 +624,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -643,6 +652,7 @@
             "reason" : "the person sees the choice",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -677,6 +687,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : true,
           "serves" : {
             "deliverable" : null,
@@ -704,6 +715,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -753,6 +765,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : true,
           "serves" : {
             "deliverable" : null,
@@ -780,6 +793,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -807,6 +821,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -849,6 +864,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -876,6 +892,7 @@
             "reason" : "the person sees the page",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -918,6 +935,7 @@
             "reason" : "the person releases it",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -929,7 +947,8 @@
       "stagesDone" : 2,
       "stagesTotal" : 14,
       "standing" : "open",
-      "statePhrase" : "back at its brainstorm",
+      "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -944,14 +963,8 @@
   ],
   "waitingForYou" : [
     {
-      "documentStep" : "BRAINSTORM",
-      "gateWord" : "Brainstorm",
-      "kind" : "decisions",
-      "needWord" : "decisions",
-      "sprint" : "28h-bugfixes"
-    },
-    {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28h-bugfixes",
       "stage" : "2a",
       "state" : "ready"

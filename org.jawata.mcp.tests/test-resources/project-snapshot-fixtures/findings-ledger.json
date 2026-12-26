@@ -161,6 +161,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -192,6 +193,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -219,6 +221,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -231,6 +234,7 @@
       "stagesTotal" : 3,
       "standing" : "open",
       "statePhrase" : "back at its brainstorm",
+      "stateStep" : "BRAINSTORM",
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {

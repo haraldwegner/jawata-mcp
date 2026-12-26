@@ -14,7 +14,8 @@ public final class WaitingWords {
 
     /**
      * Puts the two words of a row of the given kind on the row: {@code signOff} gives Spec and sign-off, {@code approvePlan} gives Plan and plan
-     * approval, {@code decisions} gives Brainstorm and decisions. Both keys are strings, never null and never empty.
+     * approval, or, when the row already holds a phase, {@code Plan of phase <phase>} and plan approval, so two plan approvals of one sprint
+     * tell apart; {@code decisions} gives Brainstorm and decisions. Both keys are strings, never null and never empty.
      *
      * @param row  the waiting row
      * @param kind the kind of the row: signOff, approvePlan or decisions
@@ -23,10 +24,19 @@ public final class WaitingWords {
     public static ObjectNode put(ObjectNode row, String kind) {
         return switch (kind) {
             case "signOff" -> row.put("gateWord", "Spec").put("needWord", "sign-off");
-            case "approvePlan" -> row.put("gateWord", "Plan").put("needWord", "plan approval");
+            case "approvePlan" -> row.put("gateWord", planGate(row)).put("needWord", "plan approval");
             case "decisions" -> row.put("gateWord", "Brainstorm").put("needWord", "decisions");
             default -> throw new IllegalArgumentException("no words for a waiting row of the kind " + kind);
         };
+    }
+
+    /**
+     * The gate word of a plan approval row: {@code Plan of phase <phase>} when the row names a phase, which a phase's own plan row does; the
+     * sprint's own plan row names none and keeps {@code Plan}.
+     */
+    private static String planGate(ObjectNode row) {
+        String phase = row.path("phase").asText("");
+        return phase.isEmpty() ? "Plan" : "Plan of phase " + phase;
     }
 
     /**

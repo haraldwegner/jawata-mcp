@@ -203,9 +203,56 @@ class ProjectSnapshotWaitingTest {
         JsonNode ofPhase = rows.stream().filter(row -> row.has("phase")).findFirst().orElseThrow(() -> new AssertionError(rows.toString()));
         assertAll(
             () -> assertWords(ofSprint, "Plan", "plan approval"),
-            () -> assertWords(ofPhase, "Plan", "plan approval"),
+            () -> assertWords(ofPhase, "Plan of phase 2f", "plan approval"),
             () -> assertEquals("2f", ofPhase.path("phase").asText(), ofPhase.toString()),
             () -> assertEquals("the plan of phase 2f waits for his approval", ofPhase.path("reason").asText(), ofPhase.toString()));
+    }
+
+    @Test
+    @DisplayName("F5b: a sprint's own plan row and a phase's plan row of one sprint have different gateWords, Plan and Plan of phase 2f, and are not equal")
+    void aSprintAndPhasePlanRowsDiffer() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        brainstormDone(sprint);
+        sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.DONE);
+        sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.NOT_STARTED);
+        AuditFixtures.signOffSpecPlan(sprint);
+        String phasePlan = document("plan-2f.md");
+        sprint.addPhase("2f", phasePlan);
+        AuditFixtures.record(sprint, Audit.Gate.SPEC_PLAN, "phase:2f", Audit.Verdict.SIGN_OFF, AuditFixtures.shaOf(phasePlan), new Audit.Hired("fixture"));
+
+        List<JsonNode> rows = rowsOfKind(ProjectSnapshot.of(record), "approvePlan");
+
+        JsonNode ofSprint = rows.stream().filter(row -> !row.has("phase")).findFirst().orElseThrow(() -> new AssertionError(rows.toString()));
+        JsonNode ofPhase = rows.stream().filter(row -> row.has("phase")).findFirst().orElseThrow(() -> new AssertionError(rows.toString()));
+        assertAll(
+            () -> assertFalse(ofSprint.path("gateWord").asText().equals(ofPhase.path("gateWord").asText()), rows.toString()),
+            () -> assertFalse(ofSprint.equals(ofPhase), rows.toString()),
+            () -> assertWords(ofSprint, "Plan", "plan approval"),
+            () -> assertWords(ofPhase, "Plan of phase 2f", "plan approval"));
+    }
+
+    @Test
+    @DisplayName("F5c: two phases of one sprint, both with plans waiting for approval, give two rows with two different gateWords")
+    void twoPhasePlanRowsDiffer() throws IOException {
+        ProjectRecord record = record();
+        Sprint sprint = record.addSprint("28j");
+        brainstormDone(sprint);
+        sprint.setDocumentStep(DocumentStep.SPEC, document("spec.md"), DocumentStepState.DONE);
+        sprint.setDocumentStep(DocumentStep.PLAN, document("plan.md"), DocumentStepState.DONE);
+        AuditFixtures.signOffSpecPlan(sprint);
+        for (String name : List.of("2f", "2g")) {
+            String phasePlan = document("plan-" + name + ".md");
+            sprint.addPhase(name, phasePlan);
+            AuditFixtures.record(sprint, Audit.Gate.SPEC_PLAN, "phase:" + name, Audit.Verdict.SIGN_OFF, AuditFixtures.shaOf(phasePlan), new Audit.Hired("fixture"));
+        }
+
+        List<JsonNode> rows = rowsOfKind(ProjectSnapshot.of(record), "approvePlan");
+
+        List<String> gates = rows.stream().filter(row -> row.has("phase")).map(row -> row.path("gateWord").asText()).toList();
+        assertAll(
+            () -> assertEquals(2, gates.size(), rows.toString()),
+            () -> assertEquals(Set.of("Plan of phase 2f", "Plan of phase 2g"), Set.copyOf(gates), rows.toString()));
     }
 
     /** A record kept in a file on a fixed clock, as the showstopper tests keep theirs. */

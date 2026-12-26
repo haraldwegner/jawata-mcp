@@ -2121,7 +2121,6 @@ public final class AcpServer {
         int marked = 0;
         int current = 0;
         if (run != null && held != null) {
-            held.refreshRawAdditions();
             JsonNode snapshot = org.jawata.mcp.learn.ProjectSnapshot.of(held);
             java.util.Set<String> closed = new java.util.HashSet<>();
             for (JsonNode row : snapshot.path("closed")) {
@@ -2148,7 +2147,6 @@ public final class AcpServer {
         if (held == null) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, NO_PROJECT_RECORD, null);
         }
-        held.refreshRawAdditions();
         return JsonRpcMessage.successResponse(id, org.jawata.mcp.learn.ProjectSnapshot.of(held, runBlockOfTheChat()));
     }
 

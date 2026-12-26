@@ -168,6 +168,7 @@
   "releases" : [
     {
       "kind" : "release",
+      "runStopsHere" : true,
       "sprint" : "28p",
       "stage" : "S1",
       "state" : "waiting"
@@ -380,6 +381,7 @@
             "reason" : "advised",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -422,6 +424,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -434,6 +437,7 @@
       "stagesTotal" : 2,
       "standing" : "open",
       "statePhrase" : "writing its spec",
+      "stateStep" : "SPEC",
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {

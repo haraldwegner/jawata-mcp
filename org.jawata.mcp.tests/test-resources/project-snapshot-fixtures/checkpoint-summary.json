@@ -264,6 +264,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -298,6 +299,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : true,
           "serves" : {
             "deliverable" : null,
@@ -309,7 +311,8 @@
       "stagesDone" : 1,
       "stagesTotal" : 2,
       "standing" : "open",
-      "statePhrase" : "back at its brainstorm",
+      "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -322,13 +325,5 @@
       }
     }
   ],
-  "waitingForYou" : [
-    {
-      "documentStep" : "BRAINSTORM",
-      "gateWord" : "Brainstorm",
-      "kind" : "decisions",
-      "needWord" : "decisions",
-      "sprint" : "28f"
-    }
-  ]
+  "waitingForYou" : [ ]
 }

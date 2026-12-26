@@ -210,12 +210,14 @@
   "releases" : [
     {
       "kind" : "release",
+      "runStopsHere" : true,
       "sprint" : "28j",
       "stage" : "3",
       "state" : "waiting"
     },
     {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28j",
       "stage" : "5",
       "state" : "waiting"
@@ -363,6 +365,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -397,6 +400,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : true,
           "serves" : {
             "deliverable" : null,
@@ -439,6 +443,7 @@
             "reason" : "the person marks stages on the page",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -466,6 +471,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -508,6 +514,7 @@
             "reason" : "the person releases it",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -519,7 +526,8 @@
       "stagesDone" : 1,
       "stagesTotal" : 5,
       "standing" : "open",
-      "statePhrase" : "back at its brainstorm",
+      "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -532,13 +540,5 @@
       }
     }
   ],
-  "waitingForYou" : [
-    {
-      "documentStep" : "BRAINSTORM",
-      "gateWord" : "Brainstorm",
-      "kind" : "decisions",
-      "needWord" : "decisions",
-      "sprint" : "28j"
-    }
-  ]
+  "waitingForYou" : [ ]
 }

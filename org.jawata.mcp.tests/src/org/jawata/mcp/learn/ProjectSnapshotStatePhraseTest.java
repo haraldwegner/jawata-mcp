@@ -81,10 +81,10 @@ class ProjectSnapshotStatePhraseTest {
     }
 
     @Test
-    @DisplayName("a sprint whose brainstorm and spec are DONE and whose audit is not shows 'spec in audit'")
-    void aSprintWhoseAuditIsNotDoneIsInAudit() throws IOException {
+    @DisplayName("a sprint whose brainstorm and spec are DONE and that has no audit at all does not show 'spec in audit': the audit step is passed over and it shows 'spec not signed off'")
+    void aSprintWithNoAuditIsNotInAudit() throws IOException {
         sprintDoneThrough("s3", 2);
-        assertEquals("spec in audit", sprintRow("s3").path("statePhrase").asText("<absent>"));
+        assertEquals("spec not signed off", sprintRow("s3").path("statePhrase").asText("<absent>"));
     }
 
     /**

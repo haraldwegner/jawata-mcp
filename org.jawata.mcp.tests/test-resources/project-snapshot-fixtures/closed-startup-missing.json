@@ -148,6 +148,7 @@
   "releases" : [
     {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28n",
       "stage" : "1",
       "state" : "ready"
@@ -247,6 +248,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -259,6 +261,7 @@
       "stagesTotal" : 1,
       "standing" : "closed",
       "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -401,6 +404,7 @@
             "reason" : "the person releases it",
             "row" : true
           },
+          "runEndsHere" : false,
           "running" : false,
           "serves" : {
             "deliverable" : null,
@@ -412,7 +416,8 @@
       "stagesDone" : 1,
       "stagesTotal" : 1,
       "standing" : "open",
-      "statePhrase" : "back at its brainstorm",
+      "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -427,14 +432,8 @@
   ],
   "waitingForYou" : [
     {
-      "documentStep" : "BRAINSTORM",
-      "gateWord" : "Brainstorm",
-      "kind" : "decisions",
-      "needWord" : "decisions",
-      "sprint" : "28n"
-    },
-    {
       "kind" : "release",
+      "runStopsHere" : false,
       "sprint" : "28n",
       "stage" : "1",
       "state" : "ready"

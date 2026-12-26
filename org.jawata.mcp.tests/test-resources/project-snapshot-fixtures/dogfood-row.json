@@ -185,6 +185,7 @@
             "reason" : "",
             "row" : false
           },
+          "runEndsHere" : false,
           "running" : true,
           "serves" : {
             "deliverable" : "Dogfood",
@@ -196,7 +197,8 @@
       "stagesDone" : 0,
       "stagesTotal" : 1,
       "standing" : "open",
-      "statePhrase" : "back at its brainstorm",
+      "statePhrase" : "",
+      "stateStep" : null,
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -209,13 +211,5 @@
       }
     }
   ],
-  "waitingForYou" : [
-    {
-      "documentStep" : "BRAINSTORM",
-      "gateWord" : "Brainstorm",
-      "kind" : "decisions",
-      "needWord" : "decisions",
-      "sprint" : "28w"
-    }
-  ]
+  "waitingForYou" : [ ]
 }

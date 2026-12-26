@@ -187,7 +187,8 @@
       "stagesDone" : 0,
       "stagesTotal" : 0,
       "standing" : "open",
-      "statePhrase" : "spec in audit",
+      "statePhrase" : "spec not signed off",
+      "stateStep" : "SIGN_OFF",
       "unplaced" : [ ],
       "unread" : [ ],
       "whole" : {
@@ -210,7 +211,7 @@
     },
     {
       "documentStep" : "PLAN",
-      "gateWord" : "Plan",
+      "gateWord" : "Plan of phase 2f",
       "kind" : "approvePlan",
       "needWord" : "plan approval",
       "phase" : "2f",
