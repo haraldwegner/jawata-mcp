@@ -10,9 +10,10 @@ import org.jawata.mcp.embed.MatMul;
 import org.jawata.mcp.embed.MatMuls;
 
 /**
- * The distilgpt2 decoder: the next-token probabilities of a GPT-2 model read from its weights. Each token is run through
- * the layers one position at a time; the keys and values of every position are kept per layer, so a feed that extends an
- * earlier one computes only the new positions. The output is a softmax over the logits, that is probabilities.
+ * The distilgpt2 decoder: the next-token probabilities of a GPT-2 model read from its weights. The new ids of one feed
+ * are run through the layers as one batch; the keys and values of every position are kept per layer, so a feed that
+ * extends an earlier one computes only the new positions. The output is a softmax over the logits, that is
+ * probabilities.
  */
 public final class Gpt2LogitSource implements LogitSource {
 
@@ -189,8 +190,12 @@ public final class Gpt2LogitSource implements LogitSource {
     }
 
     /**
-     * Feeds the ids from start on, one token at a time, and returns the probabilities after the last one. The keys and
-     * values of positions before start are kept from the previous feed.
+     * Feeds the ids from start on as ONE batch and returns the probabilities after the last one: per layer each matrix
+     * product runs over all new ids at once instead of once per id, and the attention of each new id sees the kept keys
+     * and values and those of the earlier ids of the batch (causal). The cost per id therefore falls as the batch
+     * grows; a feed of one id costs what a token-at-a-time step costs. The measured cost per id before and after is in
+     * 3.6r-W4b-evidence.md. The keys and values of positions before start are kept from the previous feed. The values
+     * equal those of {@link #feedStepwise} within float rounding.
      *
      * @param ids the whole id sequence of the context
      * @param start the first position that is not yet fed
@@ -199,16 +204,12 @@ public final class Gpt2LogitSource implements LogitSource {
      */
     @Override
     public float[] feed(long[] ids, int start) {
-        if (ids.length > MAX_POSITIONS) {
-            throw new IllegalArgumentException("the sequence has " + ids.length + " tokens; the model takes at most "
-                    + MAX_POSITIONS + " positions");
-        }
-        for (int i = start; i < ids.length; i++) {
-            float[] hidden = forward(ids[i], i);
-            calls++;
-            if (i == ids.length - 1) {
-                last = outputProbabilities(hidden);
-            }
+        checkLength(ids);
+        int count = ids.length - start;
+        if (count > 0) {
+            float[] rows = forwardBatch(ids, start);
+            calls += count;
+            last = outputProbabilities(Arrays.copyOfRange(rows, (count - 1) * hidden, count * hidden));
         }
         return last.clone();
     }
@@ -369,5 +370,81 @@ public final class Gpt2LogitSource implements LogitSource {
             out[i] = (float) (e[i] / total);
         }
         return out;
+    }
+
+    /**
+     * The reference feed: the ids from start on, one token at a time, the way feed did before it took one batch.
+     *
+     * @param ids the whole id sequence of the context
+     * @param start the first position that is not yet fed
+     * @return the next-token probabilities after the last id fed
+     */
+    float[] feedStepwise(long[] ids, int start) {
+        checkLength(ids);
+        for (int i = start; i < ids.length; i++) {
+            float[] hidden = forward(ids[i], i);
+            calls++;
+            if (i == ids.length - 1) {
+                last = outputProbabilities(hidden);
+            }
+        }
+        return last.clone();
+    }
+
+    /**
+     * Refuses a sequence longer than the model's positions.
+     *
+     * @param ids the whole id sequence of the context
+     * @throws IllegalArgumentException when the sequence is longer than the model's 1024 positions
+     */
+    private static void checkLength(long[] ids) {
+        if (ids.length > MAX_POSITIONS) {
+            throw new IllegalArgumentException("the sequence has " + ids.length + " tokens; the model takes at most "
+                    + MAX_POSITIONS + " positions");
+        }
+    }
+
+    /**
+     * Runs the ids from start on through all blocks as one batch: per layer the layer norms and each matrix product
+     * (qkv, attention projection, fc, mlp projection) run over all new ids at once, and the attention of the id at
+     * position p sees the kept keys and values and those of the earlier ids of the batch, positions 0..p, never a
+     * later one. The keys and values of every new position are kept per layer.
+     *
+     * @param ids the whole id sequence of the context
+     * @param start the first position that is not yet fed, less than ids.length
+     * @return the hidden vectors of the new ids, one hidden-wide row each, before the final layer norm
+     */
+    private float[] forwardBatch(long[] ids, int start) {
+        int t = ids.length - start;
+        ensureCapacity(ids.length);
+        float[] h = new float[t * hidden];
+        for (int r = 0; r < t; r++) {
+            int p = start + r;
+            for (int k = 0; k < hidden; k++) {
+                h[r * hidden + k] = wteT[k * vocab + (int) ids[p]] + wpe[p * hidden + k];
+            }
+        }
+        for (int n = 0; n < blocks.length; n++) {
+            Block b = blocks[n];
+            float[] x = h.clone();
+            b.ln1.applyInPlace(x, t);
+            float[] qkv = b.qkv.apply(x, t);
+            for (int r = 0; r < t; r++) {
+                System.arraycopy(qkv, r * 3 * hidden + hidden, keys[n], (start + r) * hidden, hidden);
+                System.arraycopy(qkv, r * 3 * hidden + 2 * hidden, values[n], (start + r) * hidden, hidden);
+            }
+            float[] context = new float[t * hidden];
+            for (int r = 0; r < t; r++) {
+                float[] row = Arrays.copyOfRange(qkv, r * 3 * hidden, (r + 1) * 3 * hidden);
+                System.arraycopy(attend(row, n, start + r), 0, context, r * hidden, hidden);
+            }
+            add(h, b.attnProj.apply(context, t));
+            x = h.clone();
+            b.ln2.applyInPlace(x, t);
+            float[] m = b.fc.apply(x, t);
+            Activation.GELU_TANH.applyInPlace(m);
+            add(h, b.mlpProj.apply(m, t));
+        }
+        return h;
     }
 }
