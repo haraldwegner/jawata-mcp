@@ -173,7 +173,7 @@ public final class CompletionDoor {
      * not false) takes a ticket, so a newer one stops it; it sends one {@code _jawata/complete/word} notification
      * {@code {requestId, index, word, last}} for each grey word as soon as it is computed while the running product of the
      * first-token probabilities reaches {@link #PHRASE_THRESHOLD}, and with the typo correction on, at most one
-     * {@code _jawata/complete/correction} notification {@code {requestId, from, to}} before its first word; its reply adds
+     * {@code _jawata/complete/correction} notification {@code {requestId, from, to}} before its first word (rule one of that correction is sent without waiting for the model; rule two waits for the model); its reply adds
      * {@code requestId}, {@code done} true and {@code phrase}, the sent words joined. With no notifier nothing is sent and
      * {@code phrase} holds the whole phrase. A request with {@code stream} false sends nothing, makes no correction, takes
      * no ticket, and replies {@code requestId}, {@code done} true and the whole {@code phrase} when it reaches the
@@ -206,17 +206,22 @@ public final class CompletionDoor {
         java.util.function.BooleanSupplier superseded = streaming ? () -> tickets.get() > ticket : () -> false;
         boolean hasLetters = prefix != null && !prefix.isEmpty();
         boolean hasText = typed.chars().anyMatch(c -> !Character.isWhitespace(c));
+        boolean asksTypo = streaming && hasText && typoCorrection && !superseded.getAsBoolean();
+        // rule one needs no model, so it is sent before the model lock is taken
+        Correction fix = asksTypo ? correctionOf(typed, null) : null;
+        if (fix != null && notifier != null && !superseded.getAsBoolean()) {
+            sendCorrection(requestId, fix, notifier);
+        }
         AutoCloseable held;
         synchronized (modelLock) {
             held = modelSlot.current();
         }
-        Correction fix = streaming && hasText && typoCorrection && !superseded.getAsBoolean() ? correctionOf(typed, held) : null;
-        if (fix != null && notifier != null && !superseded.getAsBoolean()) {
-            ObjectNode note = JSON.createObjectNode();
-            note.set("requestId", requestId);
-            note.put("from", fix.typed());
-            note.put("to", fix.replacement());
-            notifier.accept(JsonRpcMessage.notification(CORRECTION_METHOD, note));
+        // rule two waits for the model, and runs only when rule one gave no correction
+        if (fix == null && asksTypo) {
+            fix = correctionOf(typed, held);
+            if (fix != null && notifier != null && !superseded.getAsBoolean()) {
+                sendCorrection(requestId, fix, notifier);
+            }
         }
         String text = fix == null ? before.asText() : fix.corrected();
         List<String> shown;
@@ -376,6 +381,15 @@ public final class CompletionDoor {
      */
     public JsonRpcMessage answer(Object id, JsonNode params, Channel from) {
         return answer(id, params, from, null);
+    }
+
+    /** Sends the {@code _jawata/complete/correction} notification {@code {requestId, from, to}} of one correction. */
+    private void sendCorrection(JsonNode requestId, Correction fix, java.util.function.Consumer<JsonRpcMessage> notifier) {
+        ObjectNode note = JSON.createObjectNode();
+        note.set("requestId", requestId);
+        note.put("from", fix.typed());
+        note.put("to", fix.replacement());
+        notifier.accept(JsonRpcMessage.notification(CORRECTION_METHOD, note));
     }
 
     /**
