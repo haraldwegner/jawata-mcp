@@ -283,11 +283,13 @@ public final class JavaLanguageServer {
         actionKinds.addAll(RefactoringCatalogue.kinds());
         requests.register("textDocument/codeAction", "codeActionProvider", Map.of("codeActionKinds", actionKinds), codeActions::codeAction);
         requests.register("jawata/refactor/stage", null, null, codeActions.refactorings()::stage);
+        LspFileOperations fileOperations = new LspFileOperations(tools, caller, lspEdits, movedFileEdits);
+        LspEditorCommands editorCommands = new LspEditorCommands(fileOperations, service);
         List<String> commands = new ArrayList<>(navigation.commands());
         commands.add(LspRefactorings.COMMAND);
+        commands.addAll(editorCommands.names());
         requests.register("workspace/executeCommand", "executeCommandProvider", Map.of("commands", commands),
-            params -> executeCommand(params, navigation, codeActions.refactorings()));
-        LspFileOperations fileOperations = new LspFileOperations(tools, caller, lspEdits, movedFileEdits);
+            params -> executeCommand(params, navigation, codeActions.refactorings(), editorCommands));
         requests.register("workspace/willRenameFiles", null, null, fileOperations::willRenameFiles); // announced under workspace.fileOperations, which initializeResult owns
         LspFormatting formatting = new LspFormatting(lspEdits);
         requests.register("textDocument/onTypeFormatting", "documentOnTypeFormattingProvider",
@@ -308,9 +310,13 @@ public final class JavaLanguageServer {
     }
 
     /** Runs a listed command: the refactor command goes to the staging of the catalogue, every other listed command to the navigation's tools. */
-    private static Object executeCommand(JsonNode params, LspNavigation navigation, LspRefactorings refactorings) throws Exception {
+    private static Object executeCommand(JsonNode params, LspNavigation navigation, LspRefactorings refactorings, LspEditorCommands editors)
+            throws Exception {
         if (LspRefactorings.COMMAND.equals(params.path("command").asText())) {
             return refactorings.stage(params.path("arguments").path(0));
+        }
+        if (editors.serves(params.path("command").asText())) {
+            return editors.run(params.path("command").asText(), params.path("arguments").path(0));
         }
         return navigation.executeCommand(params);
     }

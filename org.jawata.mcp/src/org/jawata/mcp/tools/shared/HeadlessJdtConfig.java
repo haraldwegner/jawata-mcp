@@ -10,6 +10,7 @@ import org.eclipse.text.templates.ContextTypeRegistry;
 import org.eclipse.text.templates.TemplatePersistenceData;
 import org.eclipse.text.templates.TemplateStoreCore;
 import org.jawata.core.JavaBinding;
+import org.jawata.mcp.engine.SettingKeys;
 
 /**
  * Sprint 23 (Stage 5) — one-shot headless configuration of
@@ -150,6 +151,9 @@ public final class HeadlessJdtConfig {
             core.put(org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants.FORMATTER_TAB_CHAR, org.eclipse.jdt.core.JavaCore.SPACE);
             core.put(org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants.FORMATTER_TAB_SIZE, "4");
             core.put(org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants.FORMATTER_INDENTATION_SIZE, "4");
+            // S10c-5: annotation processing is a workspace option too. A project that declares its own value still wins; a project
+            // that declares none inherits this one, which comes from the jawata.annotation.processing setting (default off).
+            core.put("org.eclipse.jdt.core.compiler.processAnnotations", processAnnotationsOption());
             org.eclipse.jdt.core.JavaCore.setOptions(core);
 
             // FORMATTER TAB CHAR FOR STATEMENT REWRITES IS NOT SET BY THE ABOVE, and BOTH central routes were
@@ -254,4 +258,15 @@ public final class HeadlessJdtConfig {
     }
 
     private HeadlessJdtConfig() {}
+
+    /**
+     * The JDT value of {@code org.eclipse.jdt.core.compiler.processAnnotations} for the
+     * {@code jawata.annotation.processing} setting: {@code enabled} when the setting reads true, {@code disabled} otherwise.
+     *
+     * @return {@code enabled} or {@code disabled}
+     */
+    public static String processAnnotationsOption() {
+        boolean on = SettingKeys.ANNOTATION_PROCESSING.value().orElse("false").trim().equalsIgnoreCase("true");
+        return on ? "enabled" : "disabled";
+    }
 }

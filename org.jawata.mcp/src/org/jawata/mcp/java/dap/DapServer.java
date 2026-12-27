@@ -42,6 +42,14 @@ public final class DapServer {
     private final PersonDebugTurn turn;
     private final AtomicInteger seq = new AtomicInteger();
     private PersonDebugTurn.Launch launch;
+    /** The arguments of the last launch, which a restart launches again with; null until something was launched. */
+    private JsonNode lastLaunch;
+    /** Whether the running session was attached rather than launched; an attached program cannot be restarted. */
+    private boolean attached;
+    /** The exception breakpoints armed for the editor, cleared before the editor's next list is armed. */
+    private final ArrayList<String> exceptionBreakpoints = new ArrayList<>();
+    /** The function breakpoints armed for the editor, cleared before the editor's next list is armed. */
+    private final ArrayList<String> functionBreakpoints = new ArrayList<>();
     private volatile String sessionId;
     /** The breakpoints this server armed, by the source file they were set for, so a new list for a file replaces the old one. */
     private final Map<String, ArrayList<String>> breakpointsBySource = new HashMap<>();
@@ -112,6 +120,12 @@ public final class DapServer {
                 case "next" -> step(requestSeq, "next", "over", arguments);
                 case "stepIn" -> step(requestSeq, "stepIn", "in", arguments);
                 case "stepOut" -> step(requestSeq, "stepOut", "out", arguments);
+                case "pause" -> pause(requestSeq, arguments);
+                case "attach" -> attach(requestSeq, arguments);
+                case "terminate" -> terminate(requestSeq);
+                case "restart" -> restart(requestSeq);
+                case "setExceptionBreakpoints" -> setExceptionBreakpoints(requestSeq, arguments);
+                case "setFunctionBreakpoints" -> setFunctionBreakpoints(requestSeq, arguments);
                 default -> refuse(requestSeq, command, "the request " + command + " is not served yet");
             }
         } catch (RuntimeException e) {
@@ -125,14 +139,28 @@ public final class DapServer {
     }
 
     private void initialize(int requestSeq) {
-        ObjectNode body = JSON.createObjectNode().put("supportsConfigurationDoneRequest", true);
+        ArrayNode filters = JSON.createArrayNode();
+        filters.addObject().put("filter", "caught").put("label", "Caught Exceptions").put("default", false);
+        filters.addObject().put("filter", "uncaught").put("label", "Uncaught Exceptions").put("default", false);
+        ObjectNode body = JSON.createObjectNode().put("supportsConfigurationDoneRequest", true)
+            .put("supportsTerminateRequest", true).put("supportsRestartRequest", true).put("supportsFunctionBreakpoints", true);
+        body.set("exceptionBreakpointFilters", filters);
         respond(requestSeq, "initialize", body);
         say(event("initialized", null));
     }
 
     private void launch(int requestSeq, JsonNode arguments) {
+        startLaunch(requestSeq, "launch", arguments);
+    }
+
+    /**
+     * Launches the program the arguments name, answering to {@code command}: refuses while a program already runs, works out the main
+     * class and classpath from the project model when the arguments leave them out, and then has the debug tool launch it. A restart is
+     * answered as a restart, not as a launch.
+     */
+    private void startLaunch(int requestSeq, String command, JsonNode arguments) {
         if (launch != null) {
-            refuse(requestSeq, "launch", "a program is already running under this debugger");
+            refuse(requestSeq, command, "a program is already running under this debugger");
             return;
         }
         ObjectNode call = JSON.createObjectNode().put("action", "launch");
@@ -141,14 +169,26 @@ public final class DapServer {
         if (!call.has("mainClass") || !call.has("classpath")) {
             String refusal = takeFromProjectModel(arguments, call);
             if (refusal != null) {
-                refuse(requestSeq, "launch", refusal);
+                refuse(requestSeq, command, refusal);
                 return;
             }
         }
-        PersonDebugTurn.Launch begun = turn.begin();
         copy(arguments, "cwd", call, "workingDirectory");
         copy(arguments, "args", call, "args");
         copy(arguments, "jvmArgs", call, "jvmArgs");
+        callAndStart(requestSeq, command, call, arguments.deepCopy(), false);
+    }
+
+    /**
+     * What launch and attach share: the person's turn begins, the debug tool is asked with the call, and a refusal gives the turn back and
+     * is answered with the tool's message. On success the turn is kept, the fields of the session are reset, and the session is answered
+     * to {@code command} and said to the editor.
+     *
+     * @param remembered the arguments a restart launches again with, or null for an attach
+     * @param attachedNow whether the session is an attach
+     */
+    private void callAndStart(int requestSeq, String command, ObjectNode call, JsonNode remembered, boolean attachedNow) {
+        PersonDebugTurn.Launch begun = turn.begin();
         ToolResponse answer;
         try {
             answer = callDebug(call);
@@ -158,7 +198,7 @@ public final class DapServer {
         }
         if (!answer.isSuccess()) {
             begun.end();
-            refuse(requestSeq, "launch", answer.getError().getMessage());
+            refuse(requestSeq, command, answer.getError().getMessage());
             return;
         }
         launch = begun;
@@ -168,9 +208,129 @@ public final class DapServer {
         stepping.clear();
         frames.clear();
         breakpointsBySource.clear();
+        exceptionBreakpoints.clear();
+        functionBreakpoints.clear();
+        lastLaunch = remembered;
+        attached = attachedNow;
         sessionId = JSON.valueToTree(answer.getData()).path("sessionId").asText();
-        respond(requestSeq, "launch", null);
+        respond(requestSeq, command, null);
         say(event("jawata/session", JSON.createObjectNode().put("sessionId", sessionId)));
+    }
+
+    /**
+     * Attaches the debugger to a JVM already running on this machine, named by its process id. Refused while a program runs under this
+     * debugger, and when the process id is missing or not a positive whole number. The person's turn begins as for a launch.
+     */
+    private void attach(int requestSeq, JsonNode arguments) {
+        if (launch != null) {
+            refuse(requestSeq, "attach", "a program is already running under this debugger");
+            return;
+        }
+        JsonNode processId = arguments.path("processId");
+        if (!processId.isInt() || processId.asInt() <= 0) {
+            refuse(requestSeq, "attach", "attach needs processId, the positive process id of a running JVM");
+            return;
+        }
+        callAndStart(requestSeq, "attach", JSON.createObjectNode().put("action", "attach").put("pid", processId.asInt()), null, true);
+    }
+
+    /**
+     * Lets the running session go and tells the editor the program ended, once. With nothing running it answers success and asks the
+     * engine nothing.
+     */
+    private void terminate(int requestSeq) {
+        if (sessionId != null || launch != null) {
+            end();
+            endedBecause(null);
+        }
+        respond(requestSeq, "terminate", null);
+    }
+
+    /**
+     * Ends the running session and launches again with the arguments of the last launch, answered as a restart. Refused when nothing was
+     * launched, and when the running program was attached, since an attached program is attached again rather than restarted.
+     */
+    private void restart(int requestSeq) {
+        if (attached) {
+            refuse(requestSeq, "restart", "an attached program cannot be restarted: attach it again");
+            return;
+        }
+        if (lastLaunch == null) {
+            refuse(requestSeq, "restart", "nothing was launched, so there is nothing to restart");
+            return;
+        }
+        end();
+        startLaunch(requestSeq, "restart", lastLaunch);
+    }
+
+    /**
+     * Arms the exception breakpoints the editor asks for. The engine has one exception kind, so either filter {@code caught} or
+     * {@code uncaught} arms one breakpoint on {@code java.lang.Throwable}. The editor sends its whole list each time, so the breakpoints
+     * armed before are cleared first, and an empty list only clears. Refused with no program launched.
+     */
+    private void setExceptionBreakpoints(int requestSeq, JsonNode arguments) {
+        if (sessionId == null) {
+            refuse(requestSeq, "setExceptionBreakpoints", "no program has been launched");
+            return;
+        }
+        clearArmed(exceptionBreakpoints);
+        boolean wanted = false;
+        for (JsonNode filter : arguments.path("filters")) {
+            wanted = wanted || "caught".equals(filter.asText()) || "uncaught".equals(filter.asText());
+        }
+        ArrayNode results = JSON.createArrayNode();
+        if (wanted) {
+            ToolResponse answer = callDebug(JSON.createObjectNode().put("action", "breakpoint_set").put("sessionId", sessionId)
+                .put("kind", "exception").put("className", "java.lang.Throwable"));
+            recordArmed(results.addObject(), answer, exceptionBreakpoints);
+        }
+        respond(requestSeq, "setExceptionBreakpoints", JSON.createObjectNode().set("breakpoints", results));
+    }
+
+    /**
+     * Arms the function breakpoints the editor names: each {@code package.Class.method} becomes a method breakpoint on that class and
+     * method. The ones armed before are cleared first. A name without a dot is answered unverified, with no engine call for it. Refused
+     * with no program launched.
+     */
+    private void setFunctionBreakpoints(int requestSeq, JsonNode arguments) {
+        if (sessionId == null) {
+            refuse(requestSeq, "setFunctionBreakpoints", "no program has been launched");
+            return;
+        }
+        clearArmed(functionBreakpoints);
+        ArrayNode results = JSON.createArrayNode();
+        for (JsonNode wanted : arguments.path("breakpoints")) {
+            String name = wanted.path("name").asText();
+            ObjectNode result = results.addObject().put("name", name);
+            int dot = name.lastIndexOf('.');
+            if (dot <= 0 || dot == name.length() - 1) {
+                result.put("verified", false).put("message", "a function breakpoint name must be package.Class.method");
+                continue;
+            }
+            ToolResponse answer = callDebug(JSON.createObjectNode().put("action", "breakpoint_set").put("sessionId", sessionId)
+                .put("kind", "method").put("className", name.substring(0, dot)).put("method", name.substring(dot + 1)));
+            recordArmed(result, answer, functionBreakpoints);
+        }
+        respond(requestSeq, "setFunctionBreakpoints", JSON.createObjectNode().set("breakpoints", results));
+    }
+
+    /** Clears each breakpoint the list holds in the engine, and empties the list. */
+    private void clearArmed(ArrayList<String> armed) {
+        for (String id : armed) {
+            callDebug(JSON.createObjectNode().put("action", "breakpoint_clear").put("sessionId", sessionId).put("breakpointId", id));
+        }
+        armed.clear();
+    }
+
+    /** Fills in one breakpoint's answer: verified from the engine's bound when it armed, or false with the engine's message when it refused. */
+    private static void recordArmed(ObjectNode result, ToolResponse answer, ArrayList<String> armed) {
+        if (answer.isSuccess()) {
+            JsonNode data = JSON.valueToTree(answer.getData());
+            armed.add(data.path("breakpointId").asText());
+            result.put("verified", data.path("bound").asBoolean());
+        } else {
+            result.put("verified", false).put("message", answer.getError().getMessage());
+        }
     }
 
     /**
@@ -447,6 +607,31 @@ public final class DapServer {
             return "null";
         }
         return "java.lang.String".equals(value.path("type").asText()) ? "\"" + plain.asText() + "\"" : plain.asText();
+    }
+
+    /**
+     * Pauses the program the launch started, as the debug tool's action pause on the session: the thread the editor names, or every
+     * thread when it names none. The engine's answer names the threads it stopped; the first is told as a stopped event with reason pause.
+     */
+    private void pause(int requestSeq, JsonNode arguments) {
+        if (sessionId == null) {
+            refuse(requestSeq, "pause", "no program has been launched");
+            return;
+        }
+        forgetWhatTheStopShowed();
+        boolean named = arguments.has("threadId");
+        ObjectNode call = JSON.createObjectNode().put("action", "pause").put("sessionId", sessionId);
+        if (named) {
+            call.put("threadId", arguments.path("threadId").asLong());
+        }
+        ToolResponse answer = callDebug(call);
+        if (!answer.isSuccess()) {
+            refuse(requestSeq, "pause", answer.getError().getMessage());
+            return;
+        }
+        respond(requestSeq, "pause", JSON.createObjectNode());
+        long threadId = JSON.valueToTree(answer.getData()).path("threadIds").path(0).asLong();
+        say(event("stopped", JSON.createObjectNode().put("reason", "pause").put("threadId", threadId).put("allThreadsStopped", !named)));
     }
 
     /** Resumes the one thread the editor names. */

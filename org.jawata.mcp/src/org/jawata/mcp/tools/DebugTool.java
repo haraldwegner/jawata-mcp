@@ -60,7 +60,7 @@ public class DebugTool extends AbstractTool {
         "discover", "launch", "attach", "status", "detach", "cancel",
         "preset_args",
         "breakpoint_set", "breakpoint_clear", "breakpoint_list",
-        "wait", "threads", "snapshot", "evaluate", "step", "resume", "instances",
+        "wait", "threads", "snapshot", "evaluate", "step", "resume", "pause", "instances",
         "set_value", "force_return", "pop_frame", "redefine", "mutations",
         "probe_set", "probe_clear", "probe_list", "probe_read",
         "replay", "artifacts", "artifact_delete");
@@ -172,7 +172,7 @@ public class DebugTool extends AbstractTool {
               + line / method / field / condition / hitCount. breakpoint_list; breakpoint_clear (breakpointId).
             - wait (timeoutMillis): next hit.
             - threads. snapshot (threadId; frameIndex, depth, maxItems, maxBytes). evaluate (threadId, expression).
-            - step (threadId, mode in|over|out|to_line; to_line: className, line). resume (threadId or all).
+            - step (threadId, mode in|over|out|to_line; to_line: className, line). resume, pause (threadId or all).
             - instances (className; offset, limit).
             - set_value (threadId, name, expression), force_return, pop_frame, redefine (className, classFile:
               bodies only), mutations (what you changed).
@@ -244,7 +244,7 @@ public class DebugTool extends AbstractTool {
         properties.put("breakpointId", Map.of("type", "string",
             "description", "breakpoint_clear."));
         properties.put("threadId", Map.of("type", "integer",
-            "description", "Suspended thread; resume: omit for all."));
+            "description", "Suspended thread; resume and pause: omit for all."));
         properties.put("frameIndex", Map.of("type", "integer",
             "description", "Stack frame (default 0, top)."));
         properties.put("expression", Map.of("type", "string",
@@ -307,6 +307,7 @@ public class DebugTool extends AbstractTool {
                 case "evaluate" -> evaluate(arguments);
                 case "step" -> step(arguments);
                 case "resume" -> resume(arguments);
+                case "pause" -> pause(arguments);
                 case "instances" -> instances(arguments);
                 case "set_value" -> setValue(arguments);
                 case "force_return" -> forceReturn(arguments);
@@ -648,6 +649,13 @@ public class DebugTool extends AbstractTool {
         DebugController debugger = debuggerOf(arguments);
         long threadId = longParam(arguments, "threadId", -1);
         return ToolResponse.success(debugger.resume(threadId < 0 ? null : threadId),
+            ResponseMeta.builder().build());
+    }
+
+    private ToolResponse pause(JsonNode arguments) throws Exception {
+        DebugController debugger = debuggerOf(arguments);
+        long threadId = longParam(arguments, "threadId", -1);
+        return ToolResponse.success(debugger.pause(threadId < 0 ? null : threadId),
             ResponseMeta.builder().build());
     }
 

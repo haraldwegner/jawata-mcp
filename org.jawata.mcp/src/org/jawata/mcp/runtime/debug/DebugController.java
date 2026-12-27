@@ -2010,4 +2010,69 @@ public final class DebugController implements AutoCloseable {
         return types.isEmpty() || !(types.get(0) instanceof ClassType classType)
             ? Optional.empty() : Optional.of(classType);
     }
+
+    /**
+     * Stop running threads of the target, the way a breakpoint hit stops one: each paused
+     * thread is held by this session in the same {@code suspended} map, so the threads,
+     * snapshot, step, evaluate and resume actions work on it afterwards.
+     *
+     * <p>With no threadId every running thread is paused, except the ones this session
+     * already holds and the JVM's own system threads. With a threadId that one thread is
+     * paused; a thread the target does not have is refused, naming the id.</p>
+     *
+     * <p>A target still held before its first instruction cannot be paused: it is not
+     * running yet, so there is nothing to stop.</p>
+     */
+    public Map<String, Object> pause(Long threadId) throws DebugException {
+        requireLive();
+        if (awaitingStart) {
+            throw new DebugException("NOT_STARTED",
+                "The program has not started yet: it is held before its first instruction. "
+                    + "Resume it to start it, then pause it.");
+        }
+        List<Long> pausedIds = new ArrayList<>();
+        if (threadId == null) {
+            for (ThreadReference thread : vm.allThreads()) {
+                if (suspended.containsKey(thread.uniqueID()) || isSystemThread(thread)) {
+                    continue;
+                }
+                pauseThread(thread);
+                pausedIds.add(thread.uniqueID());
+            }
+            return Map.of("paused", pausedIds.size(), "scope", "every running thread",
+                "threadIds", pausedIds);
+        }
+        ThreadReference thread = threadWithId(threadId);
+        if (!suspended.containsKey(threadId)) {
+            pauseThread(thread);
+            pausedIds.add(threadId);
+        }
+        return Map.of("paused", pausedIds.size(), "scope", "thread " + threadId,
+            "threadIds", pausedIds);
+    }
+
+    /** Hold the thread in this session's bookkeeping BEFORE it is reported paused. */
+    private void pauseThread(ThreadReference thread) {
+        thread.suspend();
+        suspended.put(thread.uniqueID(), thread);
+    }
+
+    private ThreadReference threadWithId(long threadId) throws DebugException {
+        for (ThreadReference thread : vm.allThreads()) {
+            if (thread.uniqueID() == threadId) {
+                return thread;
+            }
+        }
+        throw new DebugException("THREAD_NOT_FOUND",
+            "The target has no thread " + threadId + ". Use the threads action for the ids it has.");
+    }
+
+    private static boolean isSystemThread(ThreadReference thread) {
+        try {
+            com.sun.jdi.ThreadGroupReference group = thread.threadGroup();
+            return group != null && "system".equals(group.name());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
 }

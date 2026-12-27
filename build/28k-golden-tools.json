@@ -2757,6 +2757,7 @@
       "evaluate",
       "step",
       "resume",
+      "pause",
       "instances",
       "set_value",
       "force_return",
@@ -2941,7 +2942,7 @@
      "type": "string"
     },
     "threadId": {
-     "description": "Suspended thread; resume: omit for all.",
+     "description": "Suspended thread; resume and pause: omit for all.",
      "type": "integer"
     },
     "timeoutMillis": {
