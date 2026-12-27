@@ -64,6 +64,10 @@ public final class DapServer {
     private final AtomicBoolean terminatedTold = new AtomicBoolean();
     private volatile boolean ending;
     private volatile Thread stopLoop;
+    /** The arguments of a pause the editor sent before configurationDone; carried out once the program starts. Null when none waits. */
+    private volatile JsonNode deferredPause;
+    /** Whether the program has been started: by configurationDone for a launch, at once for an attach. */
+    private volatile boolean programStarted;
     private final Function<String, Optional<Path>> sources;
     private final DapProjectModel model;
     /** The text of a class by its name, for a source the editor asks for by reference; empty when none is known. */
@@ -222,6 +226,8 @@ public final class DapServer {
         ending = false;
         terminatedTold.set(false);
         stopLoop = null;
+        deferredPause = null;
+        programStarted = attachedNow;
         stepping.clear();
         frames.clear();
         breakpointsBySource.clear();
@@ -403,8 +409,19 @@ public final class DapServer {
             refuse(requestSeq, "configurationDone", answer.getError().getMessage());
             return;
         }
+        programStarted = true;
         respond(requestSeq, "configurationDone", null);
         watchForStops();
+        JsonNode waiting = deferredPause;
+        if (waiting != null) {
+            deferredPause = null;
+            PauseDone done = carryOutPause(waiting);
+            if (done.problem != null) {
+                say(event("output", JSON.createObjectNode().put("category", "stderr").put("output", done.problem + "\n")));
+            } else {
+                saysPauseStop(done.threadId, waiting);
+            }
+        }
     }
 
     private void disconnect(int requestSeq) {
@@ -421,6 +438,7 @@ public final class DapServer {
             }
         } finally {
             sessionId = null;
+            deferredPause = null;
             if (launch != null) {
                 launch.end();
                 launch = null;
@@ -670,6 +688,26 @@ public final class DapServer {
             refuse(requestSeq, "pause", "no program has been launched");
             return;
         }
+        if (!programStarted) {
+            // The program is still held before its first instruction: the pause waits for configurationDone, which starts the stop poller.
+            deferredPause = arguments;
+            respond(requestSeq, "pause", JSON.createObjectNode());
+            return;
+        }
+        PauseDone done = carryOutPause(arguments);
+        if (done.problem != null) {
+            refuse(requestSeq, "pause", done.problem);
+            return;
+        }
+        respond(requestSeq, "pause", JSON.createObjectNode());
+        saysPauseStop(done.threadId, arguments);
+    }
+
+    /**
+     * Makes one engine pause call for the arguments of a pause request. The thread the stopped event names is the first the engine
+     * stopped; when it stopped none, the named thread, or else the first suspended thread of the engine's thread list.
+     */
+    private PauseDone carryOutPause(JsonNode arguments) {
         forgetWhatTheStopShowed();
         boolean named = arguments.has("threadId");
         ObjectNode call = JSON.createObjectNode().put("action", "pause").put("sessionId", sessionId);
@@ -678,12 +716,50 @@ public final class DapServer {
         }
         ToolResponse answer = callDebug(call);
         if (!answer.isSuccess()) {
-            refuse(requestSeq, "pause", answer.getError().getMessage());
-            return;
+            return PauseDone.refused(answer.getError().getMessage());
         }
-        respond(requestSeq, "pause", JSON.createObjectNode());
-        long threadId = JSON.valueToTree(answer.getData()).path("threadIds").path(0).asLong();
-        say(event("stopped", JSON.createObjectNode().put("reason", "pause").put("threadId", threadId).put("allThreadsStopped", !named)));
+        JsonNode stopped = JSON.valueToTree(answer.getData()).path("threadIds");
+        if (stopped.size() > 0) {
+            return PauseDone.stopped(stopped.path(0).asLong());
+        }
+        if (named) {
+            return PauseDone.stopped(arguments.path("threadId").asLong());
+        }
+        ToolResponse listed = callDebug(JSON.createObjectNode().put("action", "threads").put("sessionId", sessionId));
+        if (!listed.isSuccess()) {
+            return PauseDone.refused(listed.getError().getMessage());
+        }
+        for (JsonNode thread : JSON.valueToTree(listed.getData()).path("threads")) {
+            if (thread.path("suspended").asBoolean()) {
+                return PauseDone.stopped(thread.path("threadId").asLong());
+            }
+        }
+        return PauseDone.refused("no thread could be paused");
+    }
+
+    /** Says the stopped event of a pause: reason pause, the thread it stopped, and all threads only when the editor named none. */
+    private void saysPauseStop(long threadId, JsonNode arguments) {
+        say(event("stopped", JSON.createObjectNode().put("reason", "pause").put("threadId", threadId)
+            .put("allThreadsStopped", !arguments.has("threadId"))));
+    }
+
+    /** What one pause came to: the thread it stopped, or the message the engine or the server refused it with. */
+    private static final class PauseDone {
+        final String problem;
+        final long threadId;
+
+        private PauseDone(String problem, long threadId) {
+            this.problem = problem;
+            this.threadId = threadId;
+        }
+
+        static PauseDone stopped(long threadId) {
+            return new PauseDone(null, threadId);
+        }
+
+        static PauseDone refused(String message) {
+            return new PauseDone(message, 0);
+        }
     }
 
     /** Resumes the one thread the editor names. */
