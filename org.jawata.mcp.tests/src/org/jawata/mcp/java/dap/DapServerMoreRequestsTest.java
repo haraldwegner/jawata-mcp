@@ -366,6 +366,53 @@ class DapServerMoreRequestsTest {
         assertEquals("breakpoint_set", tools.calls.get(3).path("action").asText());
     }
 
+    /*
+     * S10c mcp4: a restart whose launch succeeded says the event initialized again, so the editor sends its breakpoints and configurationDone
+     * again; without it the restarted program is held and no stop reaches the editor. A refused restart says no initialized.
+     */
+    @Test
+    @DisplayName("a restart whose launch succeeds says initialized again, once")
+    void aRestartSaysInitializedAgain() {
+        launched();
+
+        send("restart", null);
+
+        assertTrue(responseTo(2).path("success").asBoolean(), responseTo(2).toString());
+        assertEquals(1L, eventCount("initialized"), "the editor is told to send its breakpoints and configurationDone again");
+    }
+
+    @Test
+    @DisplayName("a restart with nothing launched says no initialized")
+    void aRefusedRestartWithNothingLaunchedSaysNoInitialized() {
+        send("restart", null);
+
+        assertFalse(responseTo(1).path("success").asBoolean());
+        assertEquals(0L, eventCount("initialized"));
+    }
+
+    @Test
+    @DisplayName("a restart after an attach says no initialized")
+    void aRefusedRestartAfterAnAttachSaysNoInitialized() {
+        send("attach", JSON.createObjectNode().put("processId", 4242));
+
+        send("restart", null);
+
+        assertFalse(responseTo(2).path("success").asBoolean());
+        assertEquals(0L, eventCount("initialized"));
+    }
+
+    @Test
+    @DisplayName("a restart the engine refuses to launch answers success false and says no initialized")
+    void aRestartTheEngineRefusesSaysNoInitialized() {
+        launched();
+        tools.byAction.put("launch", arguments -> ToolResponse.error("INVALID_PARAMETER", "launch refused", "fix the classpath"));
+
+        send("restart", null);
+
+        assertFalse(responseTo(2).path("success").asBoolean(), responseTo(2).toString());
+        assertEquals(0L, eventCount("initialized"));
+    }
+
     @Test
     @DisplayName("setFunctionBreakpoints without a launched program is refused")
     void functionBreakpointsWithoutAProgramAreRefused() {

@@ -215,6 +215,11 @@ public final class DapServer {
         sessionId = JSON.valueToTree(answer.getData()).path("sessionId").asText();
         respond(requestSeq, command, null);
         say(event("jawata/session", JSON.createObjectNode().put("sessionId", sessionId)));
+        // A restarted program is held before its first instruction until the editor sends configurationDone, and the editor sends that only
+        // after the event initialized: so a restart that launched says initialized again (the first one came from initialize).
+        if ("restart".equals(command)) {
+            say(event("initialized", null));
+        }
     }
 
     /**
