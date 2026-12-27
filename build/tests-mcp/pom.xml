@@ -60,6 +60,8 @@
                     <include>access/*.json</include>
                     <!-- Sprint 28i, R1.1 E11: the frozen copy of an old plan, read by the import's reader of old plans. -->
                     <include>plans/*.md</include>
+                    <!-- Sprint 28l, S6: the recorded Eclipse answers of the screen calls the engine's service is compared with. -->
+                    <include>screens/*.json</include>
                 </includes>
             </resource>
         </resources>

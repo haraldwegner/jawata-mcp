@@ -163,6 +163,23 @@ public final class SettingKeys {
         "The folder of the project's plans, which the host sets; the project record is kept in project-control.json in it. When it is not set, "
             + "or names a folder that does not exist, the record stays in the engine's own folder.", null, Audience.LAUNCHER);
 
+    /**
+     * The formatter profile the engine formats with (S10c-5): the settings of the first profile in an Eclipse formatter profile file
+     * replace the built-in formatting.
+     */
+    public static final SettingKey FORMATTER_PROFILE = register("jawata.formatter.profile", "none",
+        "The path of an Eclipse formatter profile file; the engine formats with the settings of its first profile instead of its built-in "
+            + "formatting. An absolute path, or a path relative to the workspace folder; a path that does not exist or a file with no profile "
+            + "is refused with a message naming the path, and the built-in formatting stays in use.", null, Audience.PERSON);
+
+    /**
+     * Whether the engine's compilation runs annotation processors (S10c-5): true runs the processors found on a project's classpath and
+     * compiles what they generate.
+     */
+    public static final SettingKey ANNOTATION_PROCESSING = register("jawata.annotation.processing", "false",
+        "When true the engine's compilation runs the annotation processors found on a project's classpath and compiles the sources they "
+            + "generate; false leaves annotation processing off.", null, Audience.PERSON);
+
     private SettingKeys() {
     }
 
@@ -208,11 +225,13 @@ public final class SettingKeys {
         java.util.Map.entry("jawata.seats.brains", "Brain of each seat"),
         java.util.Map.entry("jawata.seats.workflow", "Place of each seat in the workflow"),
         java.util.Map.entry("jawata.seats.sealed", "Hire only the seats sealed in the engine"),
-        java.util.Map.entry("jawata.plans.folder", "Folder of the project's plans"));
+        java.util.Map.entry("jawata.plans.folder", "Folder of the project's plans"),
+        java.util.Map.entry("jawata.formatter.profile", "Formatter profile file"),
+        java.util.Map.entry("jawata.annotation.processing", "Run annotation processors when compiling"));
 
     /** The settings that are on or off, so a screen shows each as a checkbox rather than a text field. */
     private static final java.util.Set<String> ON_OFF = java.util.Set.of("jawata.transcript.enabled", "jawata.experience.allowSchemaUpgrade",
-        "jawata.absolute.paths", "jawata.embed.disabled", "jawata.embed.symptoms", "jawata.seats.sealed");
+        "jawata.absolute.paths", "jawata.embed.disabled", "jawata.embed.symptoms", "jawata.seats.sealed", "jawata.annotation.processing");
 
     /**
      * The short words a settings screen labels a setting with, the same for every host; the dotted key belongs in the mouseover. A host may

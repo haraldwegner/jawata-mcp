@@ -62,4 +62,13 @@ public interface LanguageAnswers {
 
     /** The filters of {@code workspace.fileOperations.willRename}. */
     List<Map<String, Object>> renameFileFilters();
+
+    /**
+     * Takes the language's part of the editor's settings from a {@code workspace/didChangeConfiguration}; a language with no settings of
+     * its own does nothing. A RuntimeException is logged by the conversation and never reaches the editor.
+     *
+     * @param settings the notification's {@code settings} object
+     */
+    default void configurationChanged(JsonNode settings) {
+    }
 }

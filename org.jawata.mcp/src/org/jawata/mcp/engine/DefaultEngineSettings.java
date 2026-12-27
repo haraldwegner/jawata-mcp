@@ -48,6 +48,10 @@ public final class DefaultEngineSettings implements EngineSettings {
 
     @Override
     public Optional<String> get(String key) {
+        Optional<String> editor = EditorSettings.get(key);
+        if (editor.isPresent()) {
+            return editor;
+        }
         String property = System.getProperty(key);
         if (property != null) {
             return Optional.of(property);

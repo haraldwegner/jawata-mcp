@@ -159,6 +159,47 @@ final class LspFileOperations {
         }
     }
 
+    /**
+     * Answers the edit that sets the package declaration of a Java file the editor has just pasted into a folder, to the package the
+     * folder names under its source root. The file is read from disk; its unit is the one the model holds for it, so a file the model
+     * does not hold yet answers null with a warning. Answers null as well when no change is needed, when the folder is outside every
+     * source root, or when the uri names no readable file. Called by the editor's paste action after it has copied the file; it never
+     * throws to the editor.
+     *
+     * @param argument the command's argument, {@code {"uri": "<file uri of the pasted file>"}}
+     * @return a WorkspaceEdit {@code {"changes": {uri: [TextEdit]}}}, or null when no change is needed
+     */
+    Object pasteJavaFile(JsonNode argument) {
+        String uri = argument.path("uri").asText();
+        try {
+            Path file = Path.of(new java.net.URI(uri));
+            if (!Files.isRegularFile(file)) {
+                log.warn("pasteJavaFile: {} is not a readable file, so no package line is set", uri);
+                return null;
+            }
+            ICompilationUnit unit = edits.unit(uri);
+            if (unit == null) {
+                log.warn("pasteJavaFile: the model holds no unit for {}, so no package line is set", file);
+                return null;
+            }
+            String target = packageOf(unit, file.getParent());
+            if (target == null) {
+                log.warn("pasteJavaFile: {} is outside its source root, so no package line is set", file);
+                return null;
+            }
+            IPackageDeclaration[] declared = unit.getPackageDeclarations();
+            if (declared.length > 0 && declared[0].getElementName().equals(target)) {
+                return null;
+            }
+            Map<String, List<Object>> changes = new LinkedHashMap<>();
+            moved.packageLine(unit, file, target, changes);
+            return Map.of("changes", changes);
+        } catch (Exception e) {
+            log.warn("pasteJavaFile: {} could not be fixed: {}", uri, e.getMessage());
+            return null;
+        }
+    }
+
     /** The units of the Java files below a folder that the model holds, by file. */
     private Map<Path, ICompilationUnit> unitsUnder(Path folder) {
         Map<Path, ICompilationUnit> units = new LinkedHashMap<>();

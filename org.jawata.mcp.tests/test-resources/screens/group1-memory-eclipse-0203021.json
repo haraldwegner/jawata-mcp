@@ -1,0 +1,51 @@
+{
+  "_note": "Recorded from jawata-eclipse commit 0203021, bundles/org.jawata.eclipse.screens: MemoryCalls.java (status(), the list and promote verbs, the experience helper's data) and ReportingCalls.java (read(), setSilence()). Eclipse is not run. Each answer is what its source gives for the stated inputs, given the engine's canned published answers listed under published. Keys only the host knows are listed in ScreenGroup1MemoryComparisonTest.HOST_ONLY.",
+  "calls": {
+    "knowledgeStatus": {
+      "inputs": {},
+      "published": {
+        "experience:stats": {
+          "success": true,
+          "data": {"entries": 12, "quality": {"open": 0}, "transcript": {"enabled": false, "installed": false}}
+        }
+      },
+      "answer": {
+        "mode": "file",
+        "stats": {"entries": 12, "quality": {"open": 0}, "transcript": {"enabled": false, "installed": false}}
+      }
+    },
+    "experienceVerb": {
+      "inputs": {"verb": "list", "args": {"limit": 5, "type": "lesson"}},
+      "published": {
+        "experience:list": {
+          "success": true,
+          "data": {"count": 1, "entries": [{"id": "lesson-1", "type": "lesson"}]}
+        }
+      },
+      "answer": {"count": 1, "entries": [{"id": "lesson-1", "type": "lesson"}]}
+    },
+    "fieldStatus": {
+      "inputs": {},
+      "published": {
+        "field:pile": {"success": true, "data": {"shapes": [], "lifetimeEvents": 0}},
+        "experience:recall": {"success": true, "data": {"entries": []}}
+      },
+      "answer": {
+        "pile": {"shapes": [], "lifetimeEvents": 0},
+        "store": {"health": "healthy", "millis": 0, "slowAboveMillis": 1200}
+      }
+    },
+    "fieldSetSilence": {
+      "inputs": {"silenced": true},
+      "published": {
+        "field:silence": {"success": true, "data": {"nudges": true, "silenced": true, "strikes": 0, "changed": true}},
+        "field:pile": {"success": true, "data": {"shapes": [], "lifetimeEvents": 0}},
+        "experience:recall": {"success": true, "data": {"entries": []}}
+      },
+      "answer": {
+        "pile": {"shapes": [], "lifetimeEvents": 0},
+        "store": {"health": "healthy", "millis": 0, "slowAboveMillis": 1200}
+      }
+    }
+  }
+}

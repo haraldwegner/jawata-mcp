@@ -209,4 +209,9 @@ org.jawata.mcp.engine.SeatSettings.Change#switched(boolean)
 org.jawata.mcp.engine.SettingKey#meaningFor(boolean)
 org.jawata.mcp.engine.SettingKeys#all()
 org.jawata.mcp.engine.SettingKeys#isOnOff(SettingKey)
+# 28l S6 (C3 fix): hollow at c4968008, not S6
+# 28l S6 (C3 fix): hollow at c4968008, not S6
+# 28l S6 (C3 fix): hollow at c4968008, not S6
+# 28l S6 (C3 fix): hollow at c4968008, not S6
+# 28l S6 (C3 fix): hollow at c4968008, not S6
 org.jawata.mcp.engine.SettingKeys#labelOf(SettingKey)

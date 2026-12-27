@@ -1,0 +1,53 @@
+{
+  "source": "jawata-eclipse commit 0203021, read from its source and not run: bundles/org.jawata.eclipse/src/org/jawata/eclipse/access/EngineSeatDoor.java lines 55-148 (seats, edit, brains, probe, conversationBrains, conversationModels); bundles/org.jawata.eclipse/src/org/jawata/eclipse/access/SeatChanges.java lines 11-50 (the change mapping); bundles/org.jawata.eclipse.screens/src/org/jawata/eclipse/screens/SeatsCalls.java lines 44-100 (what a change answers).",
+  "recordedAs": "The answers are the JSON shape Eclipse's code writes for the stated inputs. A value is fixed here only where the inputs fix it; every other key is compared by name only. Brain rows depend on the PATH of the machine, so their values are not fixed except for the registry's stand-in brain 'fake'.",
+  "calls": {
+    "conversationBrains": {
+      "inputs": {},
+      "shape": "array",
+      "rowKeys": ["id", "label", "ready", "install"],
+      "fixedRows": {
+        "fake": {"id": "fake", "label": "fake", "ready": true, "install": null}
+      }
+    },
+    "conversationModels": {
+      "inputs": {"brain": "fake"},
+      "shape": "array of names",
+      "answer": ["Opus", "Sonnet"]
+    },
+    "seatsView": {
+      "inputs": {"held": {}},
+      "shape": "object",
+      "topKeys": ["seats", "errors", "refusals"],
+      "rowKeys": ["name", "command", "purpose", "when", "on", "brain", "model", "customised", "acceptsUncontainedWrites"],
+      "fixedRows": {
+        "architect": {"name": "architect", "command": "refactor", "purpose": "Reviews the design.", "on": true, "brain": "claude-code", "model": null},
+        "developer": {"name": "developer", "command": null, "purpose": "Writes the code.", "on": true}
+      }
+    },
+    "seatChange": {
+      "inputs": {"held": {}, "seat": "architect", "change": {"setting": "enabled", "value": false}},
+      "shape": "object, the seats view with the change held",
+      "topKeys": ["seats", "errors", "refusals"],
+      "rowKeys": ["name", "command", "purpose", "when", "on", "brain", "model", "customised", "acceptsUncontainedWrites"],
+      "fixedRows": {
+        "architect": {"name": "architect", "command": "refactor", "purpose": "Reviews the design.", "on": false, "brain": "claude-code", "model": null},
+        "developer": {"name": "developer", "command": null, "purpose": "Writes the code.", "on": true}
+      }
+    },
+    "brainsStatus": {
+      "inputs": {},
+      "shape": "array, one row per brain",
+      "rowKeys": ["id", "label", "installed", "login", "reason", "loginCommand", "hirable", "takesModel", "writesHeldByInstruction", "models"],
+      "fixedRows": {
+        "claude-code": {"id": "claude-code", "label": "Claude Code"}
+      }
+    },
+    "brainProbe": {
+      "inputs": {"brain": "fake", "model": "opus"},
+      "shape": "object",
+      "topKeys": ["brain", "ok", "answer", "seconds", "error", "loginCommand", "costUsd", "modelsUsed"],
+      "fixed": {"brain": "fake", "ok": true}
+    }
+  }
+}

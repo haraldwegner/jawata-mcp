@@ -80,6 +80,36 @@ public final class DapFace implements RoutedFace {
         return Optional.empty();
     }
 
+    /**
+     * The text of the class the running program calls {@code className}: the source of its compilation unit in a loaded project, else
+     * the source of its class file (an attached program's or the JDK's); empty when neither is known.
+     */
+    private Optional<String> sourceTextOf(String className) {
+        IJdtService engine = model.get();
+        if (engine == null) {
+            return Optional.empty();
+        }
+        String typeName = className.replace('$', '.');
+        for (LoadedProject project : engine.allProjects()) {
+            try {
+                IType type = project.javaProject().findType(typeName);
+                if (type != null) {
+                    ICompilationUnit unit = type.getCompilationUnit();
+                    if (unit != null && unit.getSource() != null) {
+                        return Optional.of(unit.getSource());
+                    }
+                    org.eclipse.jdt.core.IClassFile classFile = type.getClassFile();
+                    if (classFile != null && classFile.getSource() != null) {
+                        return Optional.of(classFile.getSource());
+                    }
+                }
+            } catch (JavaModelException e) {
+                // this project cannot say: the next one may
+            }
+        }
+        return Optional.empty();
+    }
+
     /** The component runtime hands in the host the engine was built from. */
     void bindHost(EngineHost host) {
         this.host = host;
@@ -124,7 +154,7 @@ public final class DapFace implements RoutedFace {
             throw new IllegalStateException("this host debugs the person's programs itself");
         }
         CallerIdentity caller = CallerIdentity.editor("dap-" + connections.incrementAndGet());
-        DapServer server = new DapServer(attached.tools(), caller, out, turn, this::sourceOf, new EngineDapProjectModel(model));
+        DapServer server = new DapServer(attached.tools(), caller, out, turn, this::sourceOf, new EngineDapProjectModel(model), this::sourceTextOf);
         return new MessageRoute.Session() {
             @Override
             public void receive(JsonRpcMessage message) {

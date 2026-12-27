@@ -32,6 +32,9 @@
 #         ("could not run" is never reported as a pass)
 
 set -uo pipefail
+# a harness does not inherit the developer's door: the stand-in brains read the HTTP mcpServers entry
+unset JAWATA_DOOR_PROGRAM JAWATA_DOOR_ROUTES
+
 
 # A harness does not inherit the developer's door: the stand-in brains read the HTTP mcpServers entry, so no resident may start with a door.
 unset JAWATA_DOOR_PROGRAM JAWATA_DOOR_ROUTES

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sprint 28l S6b: the screen answers are a face of the engine, beside /acp, /lsp and /dap. It is a declarative service of the engine's
+     face slot, so the engine's whiteboard tracker attaches it after the engine starts and mounts it on the listener under the listener's key. -->
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.3.0" name="org.jawata.mcp.screens.ScreensFace" immediate="true">
+  <implementation class="org.jawata.mcp.screens.ScreensFace"/>
+  <service>
+    <provide interface="org.jawata.mcp.engine.EngineFace"/>
+  </service>
+</scr:component>

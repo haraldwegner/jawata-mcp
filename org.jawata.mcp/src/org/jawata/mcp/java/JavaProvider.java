@@ -103,7 +103,8 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
         org.jawata.mcp.tools.shared.HeadlessJdtConfig.ensureInitialized();
         // The runtime a child JVM runs on is the host's to say, by project (contract §4.2): the test runner, the mutation run and the
         // debug launch ask the resolver, which asks the runtimes the host's Java binding supplies.
-        org.jawata.mcp.runtime.ChildJvm.hostedBy(host.binding(JavaBinding.class).orElseThrow().runtimes(), model);
+        org.jawata.mcp.runtime.ChildJvm.hostedBy(
+            org.jawata.mcp.runtime.EditorRuntimes.over(host.binding(JavaBinding.class).orElseThrow().runtimes()), model);
         // 28i 3.1b: the completion door offers the names of the loaded project's own source, read from the same model at each request
         org.jawata.mcp.agent.CompletionDoor.installNames(org.jawata.mcp.agent.CompletionDoor.namesOf(model));
     }
