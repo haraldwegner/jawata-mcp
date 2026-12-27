@@ -106,7 +106,9 @@ class CompletionDoorTest {
 
         JsonNode answer = throughTheServer(params("go on ", null), Channel.HOST);
 
-        assertEquals(List.of("plan", "power", "play", "problem"), candidatesOf(answer));
+        // his counted words first, then the English words (the last source, ranked below his counts and the names), cut at 20
+        assertEquals(List.of("plan", "power", "play", "problem",
+            "a", "i", "am", "an", "as", "at", "be", "by", "cs", "do", "go", "he", "if", "in", "is", "it"), candidatesOf(answer));
         assertTrue(candidatesOf(answer).size() <= CompletionDoor.CANDIDATE_LIMIT);
     }
 
@@ -132,7 +134,10 @@ class CompletionDoorTest {
 
         JsonNode answer = throughTheServer(params("go on ", "pl"), Channel.HOST);
 
-        assertEquals(List.of("plan", "play", "PlanBoard"), candidatesOf(answer));
+        // his words, then the names that start with pl, then the English words that start with pl, cut at 20
+        assertEquals(List.of("plan", "play", "PlanBoard",
+            "plea", "plot", "plug", "plus", "place", "plain", "plane", "plans", "plant", "plays", "plots", "placed",
+            "places", "plan's", "planet", "played", "please"), candidatesOf(answer));
     }
 
     @Test
@@ -158,11 +163,14 @@ class CompletionDoorTest {
     }
 
     @Test
-    @DisplayName("a door with no supplier installed answers an empty candidate list, not an error")
+    @DisplayName("a door with no supplier installed offers only the English words, not an error")
     void aDoorWithNothingInstalledAnswersEmpty() {
         JsonNode answer = direct(new CompletionDoor(), params("go on ", "pl"), Channel.HOST);
 
-        assertEquals(List.of(), candidatesOf(answer));
+        // no his words and no names: the English words are the source the constructor always gives, so they are offered
+        assertEquals(List.of("plan",
+            "play", "plea", "plot", "plug", "plus", "place", "plain", "plane", "plans", "plant", "plays", "plots",
+            "placed", "places", "plan's", "planet", "played", "please", "plenty"), candidatesOf(answer));
         assertTrue(answer.path("error").isMissingNode() || answer.path("error").isNull(), "no error: " + answer);
     }
 
@@ -174,7 +182,10 @@ class CompletionDoorTest {
 
         JsonNode answer = direct(door, params("so ", "pro"), Channel.HOST);
 
-        assertEquals(List.of("progress"), candidatesOf(answer));
+        // his word first; every further candidate is an English word that starts with pro, cut at 20
+        assertEquals(List.of("progress",
+            "prone", "proof", "prove", "prompt", "proper", "proved", "proves", "problem", "process", "produce",
+            "product", "program", "project", "promise", "propose", "protect", "protest", "provide", "proving"), candidatesOf(answer));
     }
 
     @Test
@@ -224,7 +235,10 @@ class CompletionDoorTest {
 
         JsonNode answer = neverThrows(door, params("go on ", "pl"));
 
-        assertEquals(List.of("plan"), candidatesOf(answer));
+        // his word first, then the English words that start with pl, cut at 20
+        assertEquals(List.of("plan",
+            "play", "plea", "plot", "plug", "plus", "place", "plain", "plane", "plans", "plant", "plays", "plots",
+            "placed", "places", "plan's", "planet", "played", "please", "plenty"), candidatesOf(answer));
     }
 
     @Test
@@ -232,13 +246,22 @@ class CompletionDoorTest {
     void aNewConnectionRefreshesHisWords() {
         said("plan plan", "a");
         CompletionDoor door = new CompletionDoor(() -> lane, () -> List.of());
-        assertEquals(List.of("plan"), candidatesOf(direct(door, params("x ", "pl"), Channel.HOST)));
+        assertEquals(List.of("plan",
+            "play", "plea", "plot", "plug", "plus", "place", "plain", "plane", "plans", "plant", "plays", "plots",
+            "placed", "places", "plan's", "planet", "played", "please", "plenty"),
+            candidatesOf(direct(door, params("x ", "pl"), Channel.HOST)));
 
         said("play play play", "a");
-        assertEquals(List.of("plan"), candidatesOf(direct(door, params("x ", "pl"), Channel.HOST)),
+        assertEquals(List.of("plan",
+            "play", "plea", "plot", "plug", "plus", "place", "plain", "plane", "plans", "plant", "plays", "plots",
+            "placed", "places", "plan's", "planet", "played", "please", "plenty"),
+            candidatesOf(direct(door, params("x ", "pl"), Channel.HOST)),
             "the counts are rebuilt only when a connection opens");
 
         door.connectionOpened();
-        assertEquals(List.of("play", "plan"), candidatesOf(direct(door, params("x ", "pl"), Channel.HOST)));
+        assertEquals(List.of("play", "plan",
+            "plea", "plot", "plug", "plus", "place", "plain", "plane", "plans", "plant", "plays", "plots",
+            "placed", "places", "plan's", "planet", "played", "please", "plenty"),
+            candidatesOf(direct(door, params("x ", "pl"), Channel.HOST)));
     }
 }
