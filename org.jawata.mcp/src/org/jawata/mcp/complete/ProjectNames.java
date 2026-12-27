@@ -49,6 +49,25 @@ public final class ProjectNames implements WordSource {
         return out;
     }
 
+    /**
+     * Whether a name is one of the project names, compared ignoring case.
+     *
+     * @param name the name to look for; null is not a project name
+     * @return whether it is a project name in any letter case
+     */
+    public boolean containsIgnoringCase(String name) {
+        if (name == null) {
+            return false;
+        }
+        sync();
+        for (String n : names) {
+            if (n.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean contains(String name) {
         if (name == null) {
             return false;

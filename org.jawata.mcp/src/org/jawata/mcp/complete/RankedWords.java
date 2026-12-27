@@ -15,11 +15,27 @@ public final class RankedWords implements WordSource {
     private final List<String> ranked;
     /** The ranked words in lowercase, parallel to {@code ranked}: computed once, so a call compares without lowering every word. */
     private final List<String> lowered;
+    /** The lowercase words as a set, built once, for {@link #contains(String)}. */
+    private final java.util.Set<String> known;
 
     /** A word source over the given words, best first; the words keep that order and their original case in the answers. */
     public RankedWords(List<String> ranked) {
         this.ranked = List.copyOf(ranked);
         this.lowered = this.ranked.stream().map(w -> w.toLowerCase(Locale.ROOT)).toList();
+        this.known = new java.util.HashSet<>(this.lowered);
+    }
+
+    /**
+     * Whether a word is one of the ranked words, compared ignoring case; the empty text and null are not contained.
+     *
+     * @param word the word, or null
+     * @return true when the word is in the list
+     */
+    public boolean contains(String word) {
+        if (word == null || word.isEmpty()) {
+            return false;
+        }
+        return known.contains(word.toLowerCase(Locale.ROOT));
     }
 
     /** The ranked list of the bundled word list, read from the class path; offline, no other resource. */

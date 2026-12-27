@@ -33,15 +33,44 @@ class CompletePackageFenceTest {
         "org.jawata.mcp.complete.ProjectNames",
         "org.jawata.mcp.complete.HisWordCounts",
         "org.jawata.mcp.complete.NextWords",
-        "org.jawata.mcp.complete.RankedWords");
+        "org.jawata.mcp.complete.RankedWords",
+        "org.jawata.mcp.complete.ByteLevelBpe",
+        "org.jawata.mcp.complete.ByteLevelBpe$1",
+        "org.jawata.mcp.complete.CompletionModel",
+        "org.jawata.mcp.complete.Gpt2LogitSource",
+        "org.jawata.mcp.complete.Gpt2LogitSource$Block",
+        "org.jawata.mcp.complete.LogitSource",
+        "org.jawata.mcp.complete.ModelWords",
+        "org.jawata.mcp.complete.ModelWords$1",
+        "org.jawata.mcp.complete.ModelWords$Phrase",
+        "org.jawata.mcp.complete.ModelWords$Scored");
 
     private static PackageFence fence() {
-        return new PackageFence("org/jawata/", List.of(PACKAGE));
+        return new PackageFence("org/jawata/", List.of(PACKAGE,
+            "org/jawata/mcp/embed/CompletionWeights",
+            "org/jawata/mcp/embed/Linear",
+            "org/jawata/mcp/embed/LayerNorm",
+            "org/jawata/mcp/embed/Activation",
+            "org/jawata/mcp/embed/MatMul",
+            "org/jawata/mcp/embed/MatMuls"));
     }
 
     @Test
-    void theClassListHoldsEightClasses() {
-        assertEquals(8, CLASSES.size());
+    void theClassListHoldsEveryClassOfThePackage() {
+        assertEquals(18, CLASSES.size());
+    }
+
+    /**
+     * The negative control: EmbeddingService, a production class outside the package, references
+     * MiniLmEmbedder, which the allow-list does not allow, so the fence must name it.
+     */
+    @Test
+    void theFenceSeesAMiniLmEmbedderReference() {
+        byte[] bytes = bytesOf("org/jawata/mcp/knowledge/EmbeddingService");
+        assertNotNull(bytes, "EmbeddingService must be on the test classpath");
+        List<String> foreign = fence().foreignReferences(bytes);
+        assertTrue(foreign.contains("org/jawata/mcp/embed/MiniLmEmbedder"),
+            "the fence did not name MiniLmEmbedder: " + foreign);
     }
 
     @Test

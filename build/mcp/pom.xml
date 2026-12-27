@@ -18,6 +18,8 @@
         <!-- 28h z-step 12: the seat files sealed in the engine are generated from jawata-studio at the commit named in
              build/seats.ref; the engine repository holds no copy. A checkout elsewhere is named with -Djawata.studio=<folder>. -->
         <jawata.studio>${project.basedir}/../../../jawata-studio</jawata.studio>
+        <!-- 3.6 W3: the fetched distilgpt2 files are cached here, outside the build outputs; a -Djawata.weights.cache names another folder. -->
+        <jawata.weights.cache>${project.basedir}/../weights-cache</jawata.weights.cache>
     </properties>
 
     <dependencies>
@@ -89,6 +91,24 @@
                                 <fail message="jawata-studio ${seats.ref} holds no seats/*.md, so the engine would be built without seats.">
                                     <condition><not><resourcecount count="0" when="greater"><fileset dir="${project.build.directory}/generated-seats" includes="seats/*.md" erroronmissingdir="false"/></resourcecount></not></condition>
                                 </fail>
+                            </target>
+                        </configuration>
+                    </execution>
+                    <!-- 3.6 W3: fetches the pinned distilgpt2 files (or takes them from the cache) and bundles them under complete/. -->
+                    <execution>
+                        <id>fetch-weights</id>
+                        <phase>process-classes</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target>
+                                <exec executable="java" failonerror="true">
+                                    <arg value="-cp"/>
+                                    <arg value="${project.build.outputDirectory}:${settings.localRepository}/com/fasterxml/jackson/core/jackson-core/${v.jackson}/jackson-core-${v.jackson}.jar:${settings.localRepository}/com/fasterxml/jackson/core/jackson-databind/${v.jackson}/jackson-databind-${v.jackson}.jar:${settings.localRepository}/com/fasterxml/jackson/core/jackson-annotations/${v.jackson}/jackson-annotations-${v.jackson}.jar"/>
+                                    <arg value="org.jawata.mcp.embed.FetchWeights"/>
+                                    <arg file="${project.basedir}/../../org.jawata.mcp/resources/complete/weights.pins"/>
+                                    <arg file="${jawata.weights.cache}"/>
+                                    <arg file="${project.build.outputDirectory}/complete"/>
+                                </exec>
                             </target>
                         </configuration>
                     </execution>

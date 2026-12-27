@@ -4,12 +4,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
 import org.eclipse.jdt.core.search.SearchMatch;
 import org.jawata.core.IJdtService;
+import org.jawata.mcp.complete.CompletionModel;
 import org.jawata.mcp.complete.Dictionary;
 import org.jawata.mcp.complete.HisMessages;
 import org.jawata.mcp.complete.HisWordCounts;
@@ -41,12 +43,27 @@ public final class CompletionDoor {
 
     private static final String METHOD = "_jawata/complete";
 
+    /** The notification that carries one grey word to the chat. */
+    private static final String WORD_METHOD = "_jawata/complete/word";
+
+    /** The notification that tells the chat a typo of the typed text was corrected. */
+    private static final String CORRECTION_METHOD = "_jawata/complete/correction";
+
+    /** The letters at the end of a text: the word being typed. */
+    private static final java.util.regex.Pattern TRAILING_LETTERS = java.util.regex.Pattern.compile("\\p{L}+$");
+
     private static final int METHOD_NOT_FOUND = -32601;
 
     private static final int INVALID_PARAMS = -32602;
 
     /** The most matches of one kind that the model is asked for when the project names are read. */
     private static final int NAME_WINDOW = 5000;
+
+    /**
+     * The confidence at or above which the grey phrase is answered: the tuned threshold of the combination row of distilgpt2 in
+     * the step 3e merge evidence (column threshold 1.00000e-06), as in UseMeasurement; a phrase below it is not answered.
+     */
+    private static final double PHRASE_THRESHOLD = 1.0E-6;
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -59,6 +76,25 @@ public final class CompletionDoor {
     private final His his = new His();
     private final Names projectNames = new Names();
     private final NextWords words;
+    private final Dictionary dictionary;
+    /** The ranked English words: the known words of the typo rules (28i 3.6 W29). */
+    private final org.jawata.mcp.complete.RankedWords rankedWords;
+    private final HisWordCounts hisCounts;
+    private final ProjectNames knownNames;
+    private final CompletionModelSlot modelSlot = new CompletionModelSlot();
+    private int openChats;
+
+    /** Whether the answer at a space after a typed word may correct it; on by default. */
+    private volatile boolean typoCorrection = true;
+
+    /** Guards the word list: its state is read and changed one request at a time. */
+    private final Object wordsLock = new Object();
+
+    /** Guards the model: one request at a time uses it, and a model is never closed under a running request. */
+    private final Object modelLock = new Object();
+
+    /** The ticket of the newest request of this door; a request whose ticket is lower is superseded. */
+    private final AtomicLong tickets = new AtomicLong();
 
     /** A door with no store and no names installed. */
     public CompletionDoor() {
@@ -70,7 +106,11 @@ public final class CompletionDoor {
         this.store = store;
         this.names = names;
         ProjectNames known = new ProjectNames(projectNames);
-        this.words = new NextWords(List.of(new HisWordCounts(his), known), known, Dictionary.bundled());
+        this.knownNames = known;
+        this.hisCounts = new HisWordCounts(his);
+        this.dictionary = Dictionary.bundled();
+        this.rankedWords = org.jawata.mcp.complete.RankedWords.bundled();
+        this.words = new NextWords(List.of(hisCounts, known), known, dictionary);
     }
 
     /** The door of this process. */
@@ -125,10 +165,33 @@ public final class CompletionDoor {
     }
 
     /**
-     * The answer to a {@code _jawata/complete} request received from {@code from}: {@code {candidates: [...]}}, at most
-     * {@link #CANDIDATE_LIMIT}; method not found from any channel but the person's; invalid params when {@code before} is not text.
+     * The answer to a {@code _jawata/complete} request received from {@code from}. Method not found from any channel but the
+     * person's; invalid params when {@code before} is not text.
+     *
+     * <p>Request fields: {@code before} and {@code prefix} (the word candidates of 3.4a); for grey text also
+     * {@code requestId} (number), {@code typed} (the whole input up to the caret), {@code context} ({@code user} and
+     * {@code agent}, both optional text) and {@code stream} (boolean, default true). The reply holds {@code candidates}, at
+     * most {@link #CANDIDATE_LIMIT}, computed on the typed text alone.</p>
+     *
+     * <p>A request without {@code requestId} answers {@code candidates} only: no phrase, no correction, no notification,
+     * and it takes no ticket, so it stops no running request. A streaming request (with {@code requestId}, {@code stream}
+     * not false) takes a ticket, so a newer one stops it; it sends one {@code _jawata/complete/word} notification
+     * {@code {requestId, index, word, last}} for each grey word as soon as it is computed while the running product of the
+     * first-token probabilities reaches {@link #PHRASE_THRESHOLD}, and with the typo correction on, at most one
+     * {@code _jawata/complete/correction} notification {@code {requestId, from, to}} before its first word; its reply adds
+     * {@code requestId}, {@code done} true and {@code phrase}, the sent words joined. With no notifier nothing is sent and
+     * {@code phrase} holds the whole phrase. A request with {@code stream} false sends nothing, makes no correction, takes
+     * no ticket, and replies {@code requestId}, {@code done} true and the whole {@code phrase} when it reaches the
+     * threshold. A {@code typed} of only blanks asks the model nothing and replies {@code candidates}, {@code requestId} and
+     * {@code done}. The model's text is {@code context.user}, {@code context.agent}, then {@code typed}, a blank line apart.</p>
+     *
+     * @param id the request id
+     * @param params the request params
+     * @param from the channel the request arrived on
+     * @param notifier takes each notification of the wire; null sends none
+     * @return the response
      */
-    public synchronized JsonRpcMessage answer(Object id, JsonNode params, Channel from) {
+    public JsonRpcMessage answer(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier) {
         if (from != Channel.HOST) {
             return JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + METHOD, null);
         }
@@ -136,13 +199,233 @@ public final class CompletionDoor {
         if (before == null || !before.isTextual()) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "before must be text", null);
         }
-        JsonNode typed = params.get("prefix");
-        String prefix = typed != null && typed.isTextual() ? typed.asText() : null;
+        JsonNode prefixNode = params.get("prefix");
+        String prefix = prefixNode != null && prefixNode.isTextual() ? prefixNode.asText() : null;
+        JsonNode requestId = params.get("requestId");
+        boolean wire = requestId != null && requestId.isNumber();
+        JsonNode typedNode = params.get("typed");
+        String typed = wire && typedNode != null && typedNode.isTextual() ? typedNode.asText() : before.asText();
+        JsonNode streamNode = params.get("stream");
+        boolean streaming = wire && !(streamNode != null && streamNode.isBoolean() && !streamNode.asBoolean());
+        long ticket = streaming ? tickets.incrementAndGet() : 0L;
+        java.util.function.BooleanSupplier superseded = streaming ? () -> tickets.get() > ticket : () -> false;
+        boolean hasLetters = prefix != null && !prefix.isEmpty();
+        boolean hasText = typed.chars().anyMatch(c -> !Character.isWhitespace(c));
+        AutoCloseable held;
+        synchronized (modelLock) {
+            held = modelSlot.current();
+        }
+        Correction fix = streaming && hasText && typoCorrection && !superseded.getAsBoolean() ? correctionOf(typed, held) : null;
+        if (fix != null && notifier != null && !superseded.getAsBoolean()) {
+            ObjectNode note = JSON.createObjectNode();
+            note.set("requestId", requestId);
+            note.put("from", fix.typed());
+            note.put("to", fix.replacement());
+            notifier.accept(JsonRpcMessage.notification(CORRECTION_METHOD, note));
+        }
+        String text = fix == null ? before.asText() : fix.corrected();
+        List<String> shown;
+        synchronized (wordsLock) {
+            shown = words.complete(text, prefix, CANDIDATE_LIMIT);
+        }
+        String phrase = null;
+        synchronized (modelLock) {
+            boolean listEmpty = shown.isEmpty();
+            boolean asksModel = hasText && (hasLetters ? listEmpty : !showsCandidate(shown, prefix));
+            if (!superseded.getAsBoolean() && asksModel && held instanceof CompletionModel model) {
+                List<String> fromModel = model.words().candidates(text, hasLetters ? prefix : "", CANDIDATE_LIMIT);
+                if (!fromModel.isEmpty()) {
+                    shown = fromModel;
+                }
+            }
+            if (wire && hasText && !superseded.getAsBoolean()) {
+                String typedNow = fix == null ? typed : fix.corrected();
+                String letters = trailingLetters(typedNow);
+                String modelText = modelText(params.get("context"), typedNow);
+                String modelBefore = modelText.substring(0, modelText.length() - letters.length());
+                if (streaming) {
+                    phrase = streamedPhrase(held, modelBefore, letters, typedNow, requestId, superseded, notifier);
+                } else {
+                    phrase = phraseText(held, modelBefore, letters, superseded);
+                }
+            }
+        }
+        if (superseded.getAsBoolean() && notifier == null) {
+            phrase = null;
+        }
         ArrayNode candidates = JSON.createArrayNode();
-        words.complete(before.asText(), prefix, CANDIDATE_LIMIT).forEach(candidates::add);
+        shown.forEach(candidates::add);
         ObjectNode result = JSON.createObjectNode();
         result.set("candidates", candidates);
+        if (phrase != null) {
+            result.put("phrase", phrase);
+        }
+        if (wire) {
+            result.set("requestId", requestId);
+            result.put("done", true);
+        }
         return JsonRpcMessage.successResponse(id, result);
+    }
+
+    /** The letters at the end of a text, the part of a word being typed; empty when the text ends in a non-letter. */
+    private static String trailingLetters(String text) {
+        java.util.regex.Matcher m = TRAILING_LETTERS.matcher(text);
+        return m.find() ? m.group() : "";
+    }
+
+    /**
+     * The text the model reads: the user's last message, the agent's last answer and the typed text, a blank line apart; a
+     * missing or empty field is left out.
+     *
+     * @param context the {@code context} object of the request, or null
+     * @param typed the typed text, as corrected
+     * @return the model text
+     */
+    private static String modelText(JsonNode context, String typed) {
+        List<String> parts = new java.util.ArrayList<>();
+        for (String field : new String[] {"user", "agent"}) {
+            JsonNode value = context == null ? null : context.get(field);
+            if (value != null && value.isTextual() && !value.asText().isEmpty()) {
+                parts.add(value.asText());
+            }
+        }
+        parts.add(typed);
+        return String.join("\n\n", parts);
+    }
+
+    /**
+     * Streams the grey words of the loaded model: each word is sent as a {@code _jawata/complete/word} notification as soon as
+     * it is computed, while the running confidence reaches {@link #PHRASE_THRESHOLD}; the first word under it ends the stream
+     * unsent. The first word is the rest of the word being typed when the typed text ends in letters, else it takes a blank
+     * unless the typed text ends in a whitespace character; every further word takes a blank. A failure of the model never
+     * reaches the answer.
+     *
+     * @param held what the model slot holds
+     * @param modelBefore the model text without the typed letters at its end
+     * @param letters the letters typed of the word, empty at a word start
+     * @param typed the typed text, as corrected
+     * @param requestId the request's number, echoed in each notification
+     * @param superseded asked before each further word; true stops the stream
+     * @param notifier takes each notification; null sends none
+     * @return the sent words joined, a leading blank cut, or null when no word was sent
+     */
+    private static String streamedPhrase(AutoCloseable held, String modelBefore, String letters, String typed, JsonNode requestId,
+            java.util.function.BooleanSupplier superseded, Consumer<JsonRpcMessage> notifier) {
+        if (!(held instanceof CompletionModel model)) {
+            return null;
+        }
+        boolean endsInWhitespace = Character.isWhitespace(typed.charAt(typed.length() - 1));
+        StringBuilder sent = new StringBuilder();
+        int[] counts = new int[2];
+        try {
+            model.words().streamFrom(modelBefore, letters, superseded, (word, confidence, last) -> {
+                int position = counts[0]++;
+                if (confidence < PHRASE_THRESHOLD) {
+                    return false;
+                }
+                String piece;
+                if (position > 0) {
+                    piece = " " + word;
+                } else if (!letters.isEmpty()) {
+                    piece = word.length() >= letters.length() ? word.substring(letters.length()) : "";
+                } else {
+                    piece = endsInWhitespace ? word : " " + word;
+                }
+                if (piece.isEmpty()) {
+                    return true;
+                }
+                sent.append(piece);
+                if (notifier != null) {
+                    ObjectNode note = JSON.createObjectNode();
+                    note.set("requestId", requestId);
+                    note.put("index", counts[1]);
+                    note.put("word", piece);
+                    note.put("last", last);
+                    notifier.accept(JsonRpcMessage.notification(WORD_METHOD, note));
+                }
+                counts[1]++;
+                return true;
+            });
+        } catch (RuntimeException e) {
+            // a failing model ends the stream; what was sent stays sent
+        }
+        String phrase = sent.toString();
+        if (phrase.startsWith(" ")) {
+            phrase = phrase.substring(1);
+        }
+        return phrase.isEmpty() ? null : phrase;
+    }
+
+    /**
+     * The answer to a {@code _jawata/complete} request with no notifier: the four-argument answer with {@code notifier} null,
+     * so a streaming request sends nothing and its reply carries the whole phrase.
+     *
+     * @param id the request id
+     * @param params the request params
+     * @param from the channel the request arrived on
+     * @return the response
+     */
+    public JsonRpcMessage answer(Object id, JsonNode params, Channel from) {
+        return answer(id, params, from, null);
+    }
+
+    /**
+     * The grey phrase of the loaded model after a text and a typed prefix (empty at a word start), its words joined by one space,
+     * when the model is loaded and the phrase reaches {@link #PHRASE_THRESHOLD}; null otherwise. A failure of the model never
+     * reaches the answer.
+     *
+     * @param held what the model slot holds
+     * @param before the text before the cursor
+     * @param prefix the letters typed of the word, empty at a word start
+     * @param superseded asked before each further word; true stops the phrase
+     * @return the phrase text, or null when no phrase is answered
+     */
+    private static String phraseText(AutoCloseable held, String before, String prefix,
+            java.util.function.BooleanSupplier superseded) {
+        if (!(held instanceof CompletionModel model)) {
+            return null;
+        }
+        try {
+            org.jawata.mcp.complete.ModelWords.Phrase phrase = model.words().phraseFrom(before, prefix, superseded);
+            if (phrase == null || phrase.words().isEmpty() || phrase.confidence() < PHRASE_THRESHOLD) {
+                return null;
+            }
+            return String.join(" ", phrase.words());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** A correction at the space after a typed word: the word as typed, its replacement, and the text with it replaced. */
+    private record Correction(String typed, String replacement, String corrected) {
+    }
+
+    /**
+     * The typo correction of the last word of a text, when the text ends in one space after a word of letters: the
+     * word is run through the typo rules with the door's dictionary, his counts, the project names and the loaded
+     * model's scores (none when no model is loaded).
+     *
+     * @param text the text before the cursor
+     * @param held what the model slot holds
+     * @return the correction, or null when nothing changes
+     */
+    private Correction correctionOf(String text, AutoCloseable held) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?<![\\p{L}\\p{Nd}'])(\\p{L}+(?:'\\p{L}+)*) $").matcher(text);
+        if (!m.find()) {
+            return null;
+        }
+        String typed = m.group(1);
+        String textBefore = text.substring(0, m.start(1));
+        if (textBefore.endsWith(" ")) {
+            textBefore = textBefore.substring(0, textBefore.length() - 1);
+        }
+        org.jawata.mcp.complete.TypoCorrection.Scorer scorer = held instanceof CompletionModel model ? model.words().memoScorer() : null;
+        String replacement = new org.jawata.mcp.complete.TypoCorrection(rankedWords::contains, hisCounts.counts(), knownNames::containsIgnoringCase)
+            .correct(typed, textBefore, scorer);
+        if (replacement.equals(typed)) {
+            return null;
+        }
+        return new Correction(typed, replacement, text.substring(0, m.start(1)) + replacement + text.substring(m.end(1)));
     }
 
     /** His typed texts, read from the installed store. */
@@ -186,6 +469,63 @@ public final class CompletionDoor {
         @Override
         public long generation() {
             return generation.get();
+        }
+    }
+
+    /**
+     * Installs the bundled completion model as the shared door's loader; loads nothing.
+     */
+    public static void installModelLoader() {
+        shared().modelSlot().install(() -> CompletionModel.openBundled());
+    }
+
+    /**
+     * Whether the word list already shows a candidate: among its first three entries, one with at least three letters still to
+     * type after the typed prefix, counting its position as the entry's rank.
+     */
+    private static boolean showsCandidate(List<String> list, String prefix) {
+        int typedLetters = prefix == null ? 0 : prefix.length();
+        for (int i = 0; i < Math.min(3, list.size()); i++) {
+            if (list.get(i).length() - typedLetters - (i + 1) >= 3) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Turns the typo correction at the space after a typed word on or off. On (the default), an answer to a request whose
+     * text ends in one space after a word of letters may carry a {@code correction} object; off, it never does, so the
+     * timing can be run without it.
+     *
+     * @param on whether the correction is made
+     */
+    public void setTypoCorrection(boolean on) {
+        this.typoCorrection = on;
+    }
+
+    public CompletionModelSlot modelSlot() {
+        return modelSlot;
+    }
+
+    public synchronized void chatOpened() {
+        openChats++;
+        if (openChats == 1) {
+            synchronized (modelLock) {
+                modelSlot.chatOpened();
+            }
+        }
+    }
+
+    public synchronized void chatClosed() {
+        if (openChats == 0) {
+            return;
+        }
+        openChats--;
+        if (openChats == 0) {
+            synchronized (modelLock) {
+                modelSlot.chatClosed();
+            }
         }
     }
 }

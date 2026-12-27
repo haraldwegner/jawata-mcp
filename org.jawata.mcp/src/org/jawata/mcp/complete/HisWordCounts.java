@@ -53,6 +53,16 @@ public final class HisWordCounts implements WordSource {
      * The words that start with the prefix and are not the prefix itself, most typed first, at most {@code limit}; a null prefix or a limit
      * of zero or less answers nothing.
      */
+    /**
+     * The count of each lower-cased word of his messages, rebuilt when the messages changed.
+     *
+     * @return the counts, read only by the caller
+     */
+    public Map<String, Integer> counts() {
+        sync();
+        return counts;
+    }
+
     @Override
     public List<String> candidates(String prefix, int limit) {
         if (prefix == null || limit <= 0) {

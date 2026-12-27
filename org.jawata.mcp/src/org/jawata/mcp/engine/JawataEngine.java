@@ -1095,6 +1095,7 @@ public class JawataEngine {
 				getExperienceTool().setTranscriptStore(transcripts);
 				// Sprint 28i 3.1b: the same store gives the completion door the words he typed.
 				org.jawata.mcp.agent.CompletionDoor.installStore(() -> transcripts);
+				org.jawata.mcp.agent.CompletionDoor.installModelLoader();
 			} else {
 				// registerTools() runs above, so this cannot happen today — and if
 				// a reordering ever makes it happen, the symptom would be a quality

@@ -43,6 +43,8 @@
                 <!-- Sprint 28b: the leak corpus rides the same classpath path. -->
                 <includes>
                     <include>embed-goldens/*.json</include>
+                    <!-- 3.6: the distilgpt2 golden of the decoder test (recorded from Jlama). -->
+                    <include>complete-goldens/*.json</include>
                     <include>field/*.txt</include>
                     <!-- REL44-33: the saved backup copy whose count is one high. -->
                     <include>backups/*.zip</include>

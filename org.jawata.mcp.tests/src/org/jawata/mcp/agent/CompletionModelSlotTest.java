@@ -1,0 +1,113 @@
+package org.jawata.mcp.agent;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+
+import org.junit.jupiter.api.Test;
+
+/** Step 3.6r C3: the completion model is loaded only while a chat is open, and never at start. */
+class CompletionModelSlotTest {
+
+	/** A loader that counts its runs, and whose handle counts its closes. */
+	private static final class Counting {
+		final AtomicInteger runs = new AtomicInteger();
+		final AtomicInteger closes = new AtomicInteger();
+		boolean closeThrows;
+
+		Supplier<AutoCloseable> loader() {
+			return () -> {
+				runs.incrementAndGet();
+				return () -> {
+					closes.incrementAndGet();
+					if (closeThrows) {
+						throw new IllegalStateException("close fails");
+					}
+				};
+			};
+		}
+	}
+
+	@Test
+	void constructingAndInstallingLoadsNothing() {
+		Counting fake = new Counting();
+		CompletionModelSlot slot = new CompletionModelSlot();
+		slot.install(fake.loader());
+		CompletionDoor door = new CompletionDoor(null, null);
+		door.modelSlot().install(fake.loader());
+		assertEquals(0, slot.loads());
+		assertEquals(0, door.modelSlot().loads());
+		assertEquals(0, fake.runs.get());
+	}
+
+	@Test
+	void chatOpenedLoadsOnceAndASecondOpenDoesNothing() {
+		Counting fake = new Counting();
+		CompletionModelSlot slot = new CompletionModelSlot();
+		slot.install(fake.loader());
+		slot.chatOpened();
+		assertEquals(1, slot.loads());
+		assertTrue(slot.isLoaded());
+		slot.chatOpened();
+		assertEquals(1, slot.loads());
+	}
+
+	@Test
+	void chatClosedClosesTheLoadedModelAndEmptiesTheSlot() {
+		Counting fake = new Counting();
+		CompletionModelSlot slot = new CompletionModelSlot();
+		slot.install(fake.loader());
+		slot.chatOpened();
+		slot.chatClosed();
+		assertEquals(1, fake.closes.get());
+		assertFalse(slot.isLoaded());
+	}
+
+	@Test
+	void chatOpenedAfterCloseLoadsAgain() {
+		Counting fake = new Counting();
+		CompletionModelSlot slot = new CompletionModelSlot();
+		slot.install(fake.loader());
+		slot.chatOpened();
+		slot.chatClosed();
+		slot.chatOpened();
+		assertEquals(2, slot.loads());
+		assertTrue(slot.isLoaded());
+	}
+
+	@Test
+	void aSlotWithNoLoaderDoesNothingAndThrowsNothing() {
+		CompletionModelSlot slot = new CompletionModelSlot();
+		assertDoesNotThrow(() -> {
+			slot.chatOpened();
+			slot.chatClosed();
+		});
+		assertEquals(0, slot.loads());
+		assertFalse(slot.isLoaded());
+	}
+
+	@Test
+	void aCloseThatThrowsDoesNotMakeChatClosedThrow() {
+		Counting fake = new Counting();
+		fake.closeThrows = true;
+		CompletionModelSlot slot = new CompletionModelSlot();
+		slot.install(fake.loader());
+		slot.chatOpened();
+		assertDoesNotThrow(slot::chatClosed);
+		assertFalse(slot.isLoaded());
+	}
+
+	@Test
+	void theSharedDoorHasNoLoaderInstalled() {
+		CompletionDoor.shared().chatOpened();
+		try {
+			assertEquals(0, CompletionDoor.shared().modelSlot().loads());
+		} finally {
+			CompletionDoor.shared().chatClosed();
+		}
+	}
+}

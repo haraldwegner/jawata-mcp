@@ -507,7 +507,7 @@ public final class UseMeasurement {
             label, f.allKeysPercent(), f.savableKeysPercent(), f.shownNotTakenPercent());
     }
 
-    private static NextWords wiredWords(List<String> tuneMessages, List<String> nameList, Dictionary dictionary) {
+    static NextWords wiredWords(List<String> tuneMessages, List<String> nameList, Dictionary dictionary) {
         NameFeed feed = new NameFeed() {
             @Override
             public Iterable<String> names() {

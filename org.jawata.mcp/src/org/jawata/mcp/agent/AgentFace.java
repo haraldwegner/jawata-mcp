@@ -147,6 +147,7 @@ public final class AgentFace implements RoutedFace {
     private MessageRoute route(Supplier<AgentBrain> brains, Supplier<AgentBrain> sideBrains, long keepaliveSeconds) {
         return new MessageRoute(PATH, out -> {
             AcpServer server = open(brains.get(), out, sideBrains);
+            CompletionDoor.shared().chatOpened();
             return new MessageRoute.Session() {
                 @Override
                 public void receive(JsonRpcMessage message) {
@@ -156,6 +157,7 @@ public final class AgentFace implements RoutedFace {
                 @Override
                 public void closed() {
                     server.closed();
+                    CompletionDoor.shared().chatClosed();
                 }
 
                 @Override
