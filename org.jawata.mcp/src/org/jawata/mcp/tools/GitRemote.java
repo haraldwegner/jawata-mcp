@@ -1,8 +1,11 @@
 package org.jawata.mcp.tools;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,24 +82,69 @@ final class GitRemote {
         return ToolResponse.success(data);
     }
 
-    /** Fetches, then merges the upstream into the current branch; a conflict is aborted at once, so the tree is as it was. */
-    ToolResponse merge(Path folder) throws IOException, InterruptedException {
+    /**
+     * Merges into the current branch. Without onConflict a conflict is aborted at once and the files are named, as before. With
+     * onConflict=keep (28hb-337) a conflict stays in progress: each take resolves a named file whole to one side, and the answer names
+     * each file still unmerged with its hunks. from merges that ref and reads no upstream and fetches nothing.
+     *
+     * @param folder    the repository, or a folder inside it
+     * @param arguments from (the ref to merge, by default the upstream), onConflict (only keep) and take (a map from file to ours or theirs,
+     *                  which needs onConflict=keep)
+     * @return the merged head and the last output lines; MERGE_CONFLICT with the tree as it was; with onConflict=keep the answer IN_PROGRESS
+     *         with the files still unmerged and their hunks, a take of a file that is not conflicted being listed under notConflicted
+     */
+    ToolResponse merge(Path folder, JsonNode arguments) throws IOException, InterruptedException {
+        String onConflict = arguments.path("onConflict").asText("");
+        if (!onConflict.isEmpty() && !onConflict.equals("keep")) {
+            return ToolResponse.invalidParameter("onConflict", "onConflict takes only keep, not '" + onConflict + "'");
+        }
+        boolean keep = onConflict.equals("keep");
+        Map<String, String> takes = new LinkedHashMap<>();
+        if (arguments.has("take")) {
+            if (!keep) {
+                return ToolResponse.invalidParameter("take", "take needs onConflict=keep, the value that leaves a conflict for the person to resolve");
+            }
+            Iterator<Map.Entry<String, JsonNode>> named = arguments.get("take").fields();
+            while (named.hasNext()) {
+                Map.Entry<String, JsonNode> entry = named.next();
+                String side = entry.getValue().asText("");
+                if (!side.equals("ours") && !side.equals("theirs")) {
+                    return ToolResponse.invalidParameter("take", "take of " + entry.getKey() + " must be ours or theirs, not '" + side + "'");
+                }
+                takes.put(entry.getKey(), side);
+            }
+        }
+        if (keep) {
+            Optional<ToolResponse> refusal = GitTool.keepRefusal(folder);
+            if (refusal.isPresent()) {
+                return refusal.get();
+            }
+        }
         Optional<String> author = GitTool.agentAuthor(folder);
         if (author.isPresent()) {
             return GitTool.refused("AGENT_ATTRIBUTION", "the repository's configured author names an AI agent: " + author.get());
         }
-        String upstream = upstreamOf(folder);
-        fetchRemoteOf(folder, upstream);
+        if (keep && GitTool.mergeHeadPresent(folder)) {
+            return keptConflicts(folder, takes);
+        }
+        String from = arguments.path("from").asText("").strip();
+        String ref = from.isEmpty() ? upstreamOf(folder) : from;
+        if (from.isEmpty()) {
+            fetchRemoteOf(folder, ref);
+        }
         String output;
         try {
-            output = GitTool.git(folder, "merge", "--no-edit", upstream);
+            output = GitTool.git(folder, "merge", "--no-edit", ref);
         } catch (IOException failed) {
             List<String> conflicted = GitTool.lines(GitTool.git(folder, "diff", "--name-only", "--diff-filter=U"));
             if (conflicted.isEmpty()) {
                 throw failed;
             }
+            if (keep) {
+                return keptConflicts(folder, takes);
+            }
             GitTool.git(folder, "merge", "--abort");
-            return ToolResponse.error("MERGE_CONFLICT", "merging " + upstream + " conflicts in " + conflicted + "; the merge was aborted and the tree is as it was",
+            return ToolResponse.error("MERGE_CONFLICT", "merging " + ref + " conflicts in " + conflicted + "; the merge was aborted and the tree is as it was",
                 "Nothing was merged. The conflict is the person's to resolve.");
         }
         List<String> lines = GitTool.lines(output);
@@ -104,6 +152,73 @@ final class GitRemote {
         data.put("merged", GitTool.git(folder, "rev-parse", "HEAD"));
         data.put("output", String.join("\n", lines.subList(Math.max(0, lines.size() - 20), lines.size())));
         return ToolResponse.success(data);
+    }
+
+    /**
+     * Gives up a merge in progress: the tree is as it was before the merge (28hb-337).
+     *
+     * @param folder the repository, or a folder inside it
+     * @return aborted=true and the head; NO_MERGE_IN_PROGRESS when no merge is in progress
+     */
+    ToolResponse mergeAbort(Path folder) throws IOException, InterruptedException {
+        if (!GitTool.mergeHeadPresent(folder)) {
+            return ToolResponse.error("NO_MERGE_IN_PROGRESS", "no merge is in progress in " + folder + ", so there is nothing to give up", null);
+        }
+        GitTool.git(folder, "merge", "--abort");
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("aborted", true);
+        data.put("head", GitTool.git(folder, "rev-parse", "HEAD"));
+        return ToolResponse.success(data);
+    }
+
+    /**
+     * Applies each take to its file while the file is still unmerged, then answers IN_PROGRESS with every file still unmerged and its
+     * hunks; a take of a file that is not conflicted is listed under notConflicted and left alone (28hb-337).
+     */
+    private static ToolResponse keptConflicts(Path folder, Map<String, String> takes) throws IOException, InterruptedException {
+        List<String> notConflicted = new ArrayList<>();
+        for (Map.Entry<String, String> take : takes.entrySet()) {
+            if (!GitTool.lines(GitTool.git(folder, "diff", "--name-only", "--diff-filter=U")).contains(take.getKey())) {
+                notConflicted.add(take.getKey());
+                continue;
+            }
+            GitTool.git(folder, "checkout", "--" + take.getValue(), "--", take.getKey());
+            GitTool.git(folder, "add", "--", take.getKey());
+        }
+        Path top = Path.of(GitTool.git(folder, "rev-parse", "--show-toplevel"));
+        List<Map<String, Object>> conflicts = new ArrayList<>();
+        for (String file : GitTool.lines(GitTool.git(folder, "diff", "--name-only", "--diff-filter=U"))) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("file", file);
+            entry.put("hunks", hunksOf(top.resolve(file)));
+            conflicts.add(entry);
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("merge", "IN_PROGRESS");
+        data.put("conflicts", conflicts);
+        if (!notConflicted.isEmpty()) {
+            data.put("notConflicted", notConflicted);
+        }
+        return ToolResponse.success(data);
+    }
+
+    /** The conflict hunks of a file: each text from a line starting with seven "<" signs to the line starting with seven ">" signs. */
+    private static List<String> hunksOf(Path file) throws IOException {
+        List<String> hunks = new ArrayList<>();
+        StringBuilder current = null;
+        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            if (line.startsWith("<<<<<<<")) {
+                current = new StringBuilder();
+            }
+            if (current != null) {
+                current.append(line).append('\n');
+                if (line.startsWith(">>>>>>>")) {
+                    hunks.add(current.toString());
+                    current = null;
+                }
+            }
+        }
+        return hunks;
     }
 
     /** Deletes a tag or a branch of the remote, only on the person's own message "/delete &lt;name&gt;". */

@@ -88,6 +88,7 @@ public final class GitTool implements Tool {
         return "git";
     }
 
+    /** The tool's description as the tool list publishes it; its usage lines and prose name the merge arguments and merge_abort. */
     @Override
     public String getDescription() {
         return """
@@ -98,7 +99,9 @@ public final class GitTool implements Tool {
                    git(action="commit",  folder="/abs/repo", files=["path", ...], message="...")
                    git(action="discard", folder="/abs/repo-or-hire-folder", planId="<the hire's plan id>", files=["path", ...])
                    git(action="bump", folder="/abs/repo", version="4.6.37")
-                   git(action="fetch" | "merge" | "latest_release", folder="/abs/repo")
+                   git(action="fetch" | "latest_release", folder="/abs/repo")
+                   git(action="merge", folder="/abs/repo" [, from="ref", onConflict="keep", take={"file": "ours"|"theirs"}])
+                   git(action="merge_abort", folder="/abs/repo")
                    git(action="ci_runs", folder="/abs/repo" [, sha="..."])
                    git(action="ci_log", folder="/abs/repo", runId=123)
                    git(action="issue_create" | "pr_create", folder="/abs/repo", title="...", body="..." [, base="main", head="branch"])
@@ -117,17 +120,24 @@ public final class GitTool implements Tool {
             commit refuses a message naming an AI agent as co-author.
             bump: runs the repository's own build/bump-version.sh with the version and edits no file itself; answers the script's exit code,
             its last 20 output lines and the files it changed.
-            fetch, merge: fetch answers ahead and behind; merge aborts at a conflict. An AI agent as author refuses merge.
+            fetch: answers ahead and behind. merge: from is the ref to merge, by default the upstream; without onConflict=keep a conflict aborts the merge.
+            onConflict=keep keeps a conflicting merge in progress and answers each conflicted file with its hunks; it is allowed only in a
+            worktree under /tmp. take names a file to resolve whole to ours or theirs. merge_abort gives the merge up and leaves the tree as it was.
+            An AI agent as author refuses merge.
             ci_runs, ci_log, latest_release: through gh; ci_log answers the last 200 lines of a run's failed log.
             issue_*, pr_*: through gh, create, comment on or close an issue or a pull request.
             which seat may call it is decided by the seat's tool list.
             """;
     }
 
+    /**
+     * The schema of the arguments of every git action. {@code from}, {@code onConflict} and {@code take} belong to merge, and the action
+     * value {@code merge_abort} was added; each is described in {@link #execute(JsonNode)}.
+     */
     @Override
     public Map<String, Object> getInputSchema() {
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put("action", Map.of("type", "string", "enum", List.of("commit", "discard", "bump", "fetch", "merge", "ci_runs", "ci_log",
+        properties.put("action", Map.of("type", "string", "enum", List.of("commit", "discard", "bump", "fetch", "merge", "merge_abort", "ci_runs", "ci_log",
             "latest_release", "issue_create", "issue_comment", "issue_close", "pr_create", "pr_comment", "pr_close"), "description", "What to do."));
         properties.put("folder", Map.of("type", "string", "description", "The repository, or a folder inside it, as an absolute path."));
         properties.put("planId", Map.of("type", "string", "description", "commit, discard: the plan id of the hire whose step is committed, or whose files are put back."));
@@ -139,6 +149,11 @@ public final class GitTool implements Tool {
         properties.put("acceptedBecause", Map.of("type", "string", "description",
             "commit: a sentence saying why the lead takes the plan's work although its checks did not pass; with it the commit is made without the checks, and the sentence is recorded as the reason of the lead's judgement."));
         properties.put("version", Map.of("type", "string", "description", "bump: the new version, three dot-separated numbers such as 4.6.37."));
+        properties.put("from", Map.of("type", "string", "description", "merge: the ref to merge; by default the upstream of the current branch."));
+        properties.put("onConflict", Map.of("type", "string", "description",
+            "merge: only keep. With keep a conflicting merge stays in progress and answers each conflicted file with its hunks; allowed only in a worktree under /tmp."));
+        properties.put("take", Map.of("type", "object", "description",
+            "merge: a map from file to ours or theirs, resolving that file whole to one side of a kept conflict."));
         properties.put("sha", Map.of("type", "string", "description", "ci_runs: the commit whose runs are listed (default HEAD)."));
         properties.put("runId", Map.of("type", "integer", "description", "ci_log: the id of the CI run."));
         properties.put("number", Map.of("type", "integer", "description", "issue_comment, issue_close, pr_comment, pr_close: the number of the issue or pull request."));
@@ -149,6 +164,15 @@ public final class GitTool implements Tool {
         return Map.of("type", "object", "properties", properties, "required", List.of("action", "folder"));
     }
 
+    /**
+     * Runs the git action named by {@code action} in {@code folder}. The merge action takes {@code from} (the ref to merge, by default the
+     * upstream of the current branch), {@code onConflict} (only {@code keep}: a conflicting merge is left in progress and every conflicted
+     * file is answered with its hunks; allowed only in a git worktree under /tmp, refused in a main checkout with MERGE_KEEP_NOT_ALLOWED) and
+     * {@code take} (a map from file to {@code ours} or {@code theirs} that resolves that file whole to one side; it needs onConflict=keep).
+     * The action {@code merge_abort} gives a merge in progress up and leaves the tree as it was, or answers NO_MERGE_IN_PROGRESS. A commit
+     * made while a merge is in progress finishes it as one two-parent commit, and is refused with MERGE_UNRESOLVED while a file still
+     * holds a conflict. A wrong value of onConflict or take is answered as INVALID_PARAMETER.
+     */
     @Override
     public ToolResponse execute(JsonNode arguments) {
         String folder = arguments.path("folder").asText("");
@@ -162,7 +186,8 @@ public final class GitTool implements Tool {
                 case "discard" -> discard(Path.of(folder), arguments);
                 case "bump" -> bump(Path.of(folder), arguments);
                 case "fetch" -> remote.fetch(Path.of(folder));
-                case "merge" -> remote.merge(Path.of(folder));
+                case "merge" -> remote.merge(Path.of(folder), arguments);
+                case "merge_abort" -> remote.mergeAbort(Path.of(folder));
                 case "ci_runs" -> remote.ciRuns(Path.of(folder), arguments);
                 case "ci_log" -> remote.ciLog(Path.of(folder), arguments);
                 case "latest_release" -> remote.latestRelease(Path.of(folder));
@@ -172,7 +197,7 @@ public final class GitTool implements Tool {
                 case "pr_create" -> remote.issueOrPullRequest(Path.of(folder), arguments, action);
                 case "pr_comment" -> remote.issueOrPullRequest(Path.of(folder), arguments, action);
                 case "pr_close" -> remote.issueOrPullRequest(Path.of(folder), arguments, action);
-                default -> ToolResponse.invalidParameter("action", "action must be one of commit, discard, bump, fetch, merge, ci_runs, ci_log, "
+                default -> ToolResponse.invalidParameter("action", "action must be one of commit, discard, bump, fetch, merge, merge_abort, ci_runs, ci_log, "
                     + "latest_release, issue_create, issue_comment, issue_close, pr_create, pr_comment, pr_close");
             };
         } catch (IOException e) {
@@ -181,6 +206,57 @@ public final class GitTool implements Tool {
             Thread.currentThread().interrupt();
             return ToolResponse.error("INTERRUPTED", "the git command was interrupted", null);
         }
+    }
+
+    /**
+     * Commits the named files. With no merge in progress this is the commit as it always was; with a merge in progress it refuses while any
+     * file still holds a conflict, stages the named files and commits without a path list, so git finishes the merge as one commit.
+     */
+    private Optional<ToolResponse> commitFiles(Path top, List<String> own, String message) throws IOException, InterruptedException {
+        if (!mergeHeadPresent(top)) {
+            stage(top, own);
+            List<String> commit = new ArrayList<>(List.of("commit", "-q", "-m", message, "--"));
+            commit.addAll(own);
+            git(top, commit.toArray(String[]::new));
+            return Optional.empty();
+        }
+        List<String> unresolved = lines(git(top, "diff", "--name-only", "--diff-filter=U"));
+        if (!unresolved.isEmpty()) {
+            return Optional.of(refused("MERGE_UNRESOLVED", "a merge is in progress and these files still hold conflicts: " + String.join(", ", unresolved)));
+        }
+        stage(top, own);
+        git(top, "commit", "-q", "-m", message);
+        return Optional.empty();
+    }
+
+    /** True when a merge is in progress in the folder: MERGE_HEAD exists there. */
+    static boolean mergeHeadPresent(Path folder) {
+        try {
+            return git(folder, "rev-parse", "-q", "--verify", "MERGE_HEAD") != null;
+        } catch (IOException | InterruptedException e) {
+            return false;
+        }
+    }
+
+    /**
+     * The MERGE_KEEP_NOT_ALLOWED refusal for a merge that keeps its conflicts: empty when the folder is a git worktree under /tmp, which is the
+     * only place such a merge is allowed.
+     */
+    static Optional<ToolResponse> keepRefusal(Path folder) {
+        try {
+            String gitDir = git(folder, "rev-parse", "--git-dir");
+            String commonDir = git(folder, "rev-parse", "--git-common-dir");
+            String top = git(folder, "rev-parse", "--show-toplevel");
+            boolean worktree = !folder.resolve(gitDir).normalize().equals(folder.resolve(commonDir).normalize());
+            if (worktree && top.startsWith("/tmp/")) {
+                return Optional.empty();
+            }
+        } catch (IOException | InterruptedException e) {
+            return Optional.of(ToolResponse.error("GIT_FAILED", e.getMessage(), "Nothing was merged."));
+        }
+        return Optional.of(ToolResponse.error("MERGE_KEEP_NOT_ALLOWED",
+            "onConflict=keep is allowed only in a git worktree under /tmp; this folder is not one, so nothing was merged",
+            "Nothing was merged."));
     }
 
     /** Puts back single files a hire changed (28h Stage 28 (h)): only for the caller that issued the hire, and only what the plan's answer names. */
@@ -408,10 +484,10 @@ public final class GitTool implements Tool {
         if (notCompiling.isPresent()) {
             return refused(notCompiling.get().code(), notCompiling.get().why());
         }
-        stage(top, own);
-        List<String> commit = new ArrayList<>(List.of("commit", "-q", "-m", message, "--"));
-        commit.addAll(own);
-        git(top, commit.toArray(String[]::new));
+        Optional<ToolResponse> unfinished = commitFiles(top, own, message);
+        if (unfinished.isPresent()) {
+            return unfinished.get();
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         String sha = git(top, "rev-parse", "HEAD");
         data.put("commit", sha);
@@ -466,10 +542,10 @@ public final class GitTool implements Tool {
         if (notCompiling.isPresent()) {
             return refused(notCompiling.get().code(), notCompiling.get().why());
         }
-        stage(top, own);
-        List<String> commit = new ArrayList<>(List.of("commit", "-q", "-m", message, "--"));
-        commit.addAll(own);
-        git(top, commit.toArray(String[]::new));
+        Optional<ToolResponse> unfinished = commitFiles(top, own, message);
+        if (unfinished.isPresent()) {
+            return unfinished.get();
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("commit", git(top, "rev-parse", "HEAD"));
         data.put("files", own);
