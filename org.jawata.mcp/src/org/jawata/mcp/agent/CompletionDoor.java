@@ -61,6 +61,12 @@ public final class CompletionDoor {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** The monotonic time the connection opened: the zero of the timing line's arrived figure. */
+    private volatile long connectedAt = System.nanoTime();
+    /** The last timing line the door wrote, and how many it has written; read by the tests. */
+    private volatile String lastTiming;
+    private final java.util.concurrent.atomic.AtomicInteger timingLines = new java.util.concurrent.atomic.AtomicInteger();
+
     private static final class Holder {
         private static final CompletionDoor SHARED = new CompletionDoor();
     }
@@ -163,6 +169,7 @@ public final class CompletionDoor {
     public void connectionOpened() {
         his.generation.incrementAndGet();
         projectNames.generation.incrementAndGet();
+        connectedAt = System.nanoTime();
         Thread build = new Thread(() -> {
             try {
                 hisCounts.counts();
@@ -197,6 +204,9 @@ public final class CompletionDoor {
      * threshold. A {@code typed} of only blanks asks the model nothing and replies {@code candidates}, {@code requestId} and
      * {@code done}. The model's text is {@code context.user}, {@code context.agent}, then {@code typed}, a blank line apart; a candidate request with {@code context} asks the model with the same text as the phrase request.</p>
      *
+     * <p>Each answer that is not an error writes one {@code complete-timing} INFO line with the request, its kind, and the
+     * milliseconds of arrival, rule one, the model lock, the first word and the end, and the ids fed under the lock.</p>
+     *
      * @param id the request id
      * @param params the request params
      * @param from the channel the request arrived on
@@ -204,6 +214,7 @@ public final class CompletionDoor {
      * @return the response
      */
     public JsonRpcMessage answer(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier) {
+        long arrival = System.nanoTime();
         if (from != Channel.HOST) {
             return JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + METHOD, null);
         }
@@ -219,6 +230,16 @@ public final class CompletionDoor {
         String typed = wire && typedNode != null && typedNode.isTextual() ? typedNode.asText() : before.asText();
         JsonNode streamNode = params.get("stream");
         boolean streaming = wire && !(streamNode != null && streamNode.isBoolean() && !streamNode.asBoolean());
+        final long[] firstWordAt = {-1L};
+        if (notifier != null) {
+            java.util.function.Consumer<JsonRpcMessage> original = notifier;
+            notifier = message -> {
+                if (firstWordAt[0] < 0 && WORD_METHOD.equals(message.getMethod())) {
+                    firstWordAt[0] = System.nanoTime();
+                }
+                original.accept(message);
+            };
+        }
         long ticket = streaming ? tickets.incrementAndGet() : 0L;
         java.util.function.BooleanSupplier superseded = streaming ? () -> tickets.get() > ticket : () -> false;
         boolean hasLetters = prefix != null && !prefix.isEmpty();
@@ -226,6 +247,7 @@ public final class CompletionDoor {
         boolean asksTypo = streaming && hasText && typoCorrection && !superseded.getAsBoolean();
         // rule one needs no model, so it is sent before the model lock is taken
         Correction fix = asksTypo ? correctionOf(typed, null) : null;
+        long correctionReady = asksTypo ? millisSince(arrival) : -1L;
         if (fix != null && notifier != null && !superseded.getAsBoolean()) {
             sendCorrection(requestId, fix, notifier);
         }
@@ -246,7 +268,11 @@ public final class CompletionDoor {
             shown = words.complete(text, prefix, CANDIDATE_LIMIT);
         }
         String phrase = null;
+        long lockAcquired = millisSince(arrival);
+        long fedBefore = -1L;
+        long fedAfter = -1L;
         synchronized (modelLock) {
+            fedBefore = held instanceof CompletionModel counted ? counted.words().fedIds() : -1L;
             boolean asksModel = hasText && (hasLetters || !showsCandidate(shown, prefix));
             if (!superseded.getAsBoolean() && asksModel && held instanceof CompletionModel model) {
                 List<String> fromModel = model.words().candidates(modelText(params.get("context"), text), hasLetters ? prefix : "", CANDIDATE_LIMIT);
@@ -265,6 +291,7 @@ public final class CompletionDoor {
                     phrase = phraseText(held, modelBefore, letters, superseded);
                 }
             }
+            fedAfter = held instanceof CompletionModel counted ? counted.words().fedIds() : -1L;
         }
         if (superseded.getAsBoolean() && notifier == null) {
             phrase = null;
@@ -280,6 +307,12 @@ public final class CompletionDoor {
             result.set("requestId", requestId);
             result.put("done", true);
         }
+        long done = millisSince(arrival);
+        long contextIds = fedBefore < 0 || fedAfter <= fedBefore ? -1L : fedAfter - fedBefore;
+        long firstWord = firstWordAt[0] < 0 ? -1L : (firstWordAt[0] - arrival) / 1_000_000L;
+        logTiming(String.format("complete-timing request=%s kind=%s arrived=%d correction-ready=%d lock-acquired=%d first-word=%d done=%d context-ids=%d",
+            wire ? requestId.asText() : "none", wire ? "phrase" : "candidates", (arrival - connectedAt) / 1_000_000L,
+            correctionReady, lockAcquired, firstWord, done, contextIds));
         return JsonRpcMessage.successResponse(id, result);
     }
 
@@ -567,5 +600,27 @@ public final class CompletionDoor {
                 modelSlot.chatClosed();
             }
         }
+    }
+
+    /** The last {@code complete-timing} line the door wrote, or null when it has written none. */
+    public String lastTimingLine() {
+        return lastTiming;
+    }
+
+    /** How many {@code complete-timing} lines the door has written. */
+    public int timingLineCount() {
+        return timingLines.get();
+    }
+
+    /** Whole milliseconds from a monotonic start to now. */
+    private static long millisSince(long start) {
+        return (System.nanoTime() - start) / 1_000_000L;
+    }
+
+    /** Writes one {@code complete-timing} line at INFO and keeps it for the tests that read it. */
+    private void logTiming(String line) {
+        timingLines.incrementAndGet();
+        lastTiming = line;
+        LOG.info(line);
     }
 }

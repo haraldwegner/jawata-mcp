@@ -212,6 +212,18 @@ public final class ModelWords {
         return stopped[0] || taken.isEmpty() ? null : new Phrase(taken, confidence[0]);
     }
 
+    /** The ids fed to the source so far, counted cumulatively; the door reads it under the model lock for its timing line. */
+    private long fedIdCount;
+
+    /**
+     * The cumulative number of ids this model has fed to its source: the sum of {@code ids.length - start} over every feed.
+     *
+     * @return the ids fed so far
+     */
+    public long fedIds() {
+        return fedIdCount;
+    }
+
     /**
      * The next-token probabilities after a text, feeding the model only the ids that differ from the last fed ids on.
      *
@@ -226,6 +238,7 @@ public final class ModelWords {
         }
         int start = Math.min(common, ids.length - 1);
         float[] probabilities = source.feed(ids, start);
+        fedIdCount += ids.length - start;
         lastIds = ids;
         return probabilities;
     }
