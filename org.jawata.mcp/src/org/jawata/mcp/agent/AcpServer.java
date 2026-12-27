@@ -14,6 +14,7 @@ import org.jawata.mcp.execution.RunEffects;
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.execution.Hirer;
 import org.jawata.mcp.execution.SeatHire;
+import org.jawata.mcp.execution.TypedWords;
 import org.jawata.mcp.protocol.JsonRpcMessage;
 import org.jawata.mcp.tools.ShellJobs;
 
@@ -710,16 +711,28 @@ public final class AcpServer {
         if (!"team".equals(value) && !"single".equals(value)) {
             return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "Mode is team or single, not: " + value, null);
         }
-        boolean team = "team".equals(value);
-        if (!session.setMode(from, team ? org.jawata.mcp.execution.Mode.TEAM : org.jawata.mcp.execution.Mode.SINGLE)) {
+        if (!applyMode(session, "team".equals(value), from)) {
             return JsonRpcMessage.errorResponse(id, NOT_PERMITTED,
                 "Only the person sets the mode; a message from a hired agent does not change it.", null);
         }
-        grant(session, team);
-        tellProjectChanged();
         ObjectNode result = JSON.createObjectNode();
         result.set("configOptions", configOptions(session));
         return JsonRpcMessage.successResponse(id, result);
+    }
+
+    /**
+     * Sets the session's mode, tells the brain through {@link #grant} and tells the project's watchers; the one place the mode option and the
+     * typed autocontinue words both set it through. Only the person's channel may.
+     *
+     * @return whether the mode was set; false when the channel is not the person's
+     */
+    private boolean applyMode(PrincipalSession session, boolean team, Channel from) {
+        if (!session.setMode(from, team ? org.jawata.mcp.execution.Mode.TEAM : org.jawata.mcp.execution.Mode.SINGLE)) {
+            return false;
+        }
+        grant(session, team);
+        tellProjectChanged();
+        return true;
     }
 
     private JsonRpcMessage setConfigOption(Object id, JsonNode params, Channel from) {
@@ -1446,7 +1459,9 @@ public final class AcpServer {
         }
         String messageId = "msg_" + UUID.randomUUID();
         String typed = textOf(params.get("prompt"));
-        String text = expanded(typed);
+        org.jawata.mcp.execution.TypedWords table = typedWords.get();
+        List<org.jawata.mcp.execution.TypedWord> words = table.read(typed, programWordsOf());
+        String text = table.order(words, typed);
         boolean pausesTheRun = false;
         if (from == Channel.HOST) {
             // Only the person's message is the person's word: it restarts the tries. The same call from a hired agent does not.
@@ -1456,7 +1471,16 @@ public final class AcpServer {
             // 28hb-227: his message begins the chat's hire names again; a turn the engine starts by itself never comes through here
             HireRegistry.shared().messageBegins(session.id());
             // 28h D57 (j): his message is what a release is checked against; only this path, the host's, writes it.
-            brain.toolSessionKey().ifPresent(key -> org.jawata.mcp.execution.PersonsWords.said(key, typed));
+            brain.toolSessionKey().ifPresent(key -> org.jawata.mcp.execution.PersonsWords.said(key, typed, table.hiredSeats(words)));
+            // S2 W5: a word that needs input and has none is answered with its question; the brain is not called and the turn ends
+            java.util.Optional<String> missing = table.missingInput(words, typed);
+            if (missing.isPresent()) {
+                return askForInput(id, session, messageId, typed, missing.get());
+            }
+            // S2 W5: the typed autocontinue words set the mode through the setter of the mode option; the turn then goes on to main with the ordered text
+            words.stream().findFirst().filter(first -> first.atStart() && "command".equals(first.kind())
+                && ("autocontinue".equals(first.word()) || "autocontinue-off".equals(first.word())))
+                .ifPresent(first -> applyMode(session, "autocontinue".equals(first.word()), from));
             // 28i 1.9 (a) I4a2: the same typed release word, matched by the pattern PersonsWords applies, also gives the chat's project record his
             // order, whether or not the brain presents a tool-session key
             if (org.jawata.mcp.execution.PersonsWords.isReleaseWord(typed)) {
@@ -1480,8 +1504,8 @@ public final class AcpServer {
                 tellProjectChanged();
             }
             pausesTheRun = messagePausesTheRun(session, typed);
-            // 1.5 C1b: no message he types is a command to the grant or to the mode: a typed /autocontinue and /autocontinue-off are ordinary
-            // messages and reach the brain as typed. The grant changes by the option autonomy, the mode by the option mode (his channel only).
+            // S2 W5 (this reverses 1.5 C1b, finding F10 of the design): a typed /autocontinue and /autocontinue-off are typed commands that act through
+            // the setter of the option mode (his channel only), above; where the commands folder has no file for them they stay ordinary text.
         }
         java.util.concurrent.locks.ReentrantLock turn = turnLocks.computeIfAbsent(session.id(), key -> new java.util.concurrent.locks.ReentrantLock());
         String stopReason;
@@ -1653,8 +1677,8 @@ public final class AcpServer {
         }
     }
 
-    /** Where the text of a seat's or a skill's word comes from; none offered leaves every prompt as it was typed. */
-    private volatile java.util.function.Function<String, java.util.Optional<String>> commandTexts = name -> java.util.Optional.empty();
+    /** Where the words a person types are read from, a table over two empty folders until the engine offers one: every prompt then goes as typed. */
+    private volatile Supplier<TypedWords> typedWords = () -> TypedWords.over(java.util.Optional::empty, java.util.Optional::empty);
 
     /** The brain a consult is answered by, one for each consult (application wiring). */
     private volatile java.util.function.Supplier<AgentBrain> consultBrains =
@@ -1703,25 +1727,24 @@ public final class AcpServer {
         return JsonRpcMessage.successResponse(id, JSON.createObjectNode().put("prompt", written.toString().strip()));
     }
 
-    /** Installs the source of the texts of the words a person types (application wiring). */
-    void offerCommandTexts(java.util.function.Function<String, java.util.Optional<String>> texts) {
-        this.commandTexts = texts;
+    /** Installs the table of the words a person types, read again for each message (application wiring; S2 W5). */
+    void offerTypedWords(Supplier<TypedWords> table) {
+        this.typedWords = table;
     }
 
-    private static final java.util.regex.Pattern A_TYPED_WORD = java.util.regex.Pattern.compile("^/([\\w-]+)(?:\\s+([\\s\\S]*))?$");
+    /** The words of the message the brain's program answers to by itself, as the table reads them (they are the program's, not the engine's). */
+    private List<String> programWordsOf() {
+        return brain.ownCommands().stream().map(AdvertisedCommand::name).toList();
+    }
 
     /**
-     * The prompt the brain is sent for what the person typed (D53 (d)): a {@code /word} of a seat or a skill becomes the text of that seat or
-     * skill, followed by what was typed after the word. Anything else is sent as it was typed.
+     * His message carried a word that needs input and none follows it: the question goes to the person's chat as a message of its own, the
+     * turn is kept in the conversation's history with that answer, and the brain is not called (S2 W5).
      */
-    private String expanded(String typed) {
-        java.util.regex.Matcher word = A_TYPED_WORD.matcher(typed.strip());
-        if (!word.matches()) {
-            return typed;
-        }
-        return commandTexts.apply(word.group(1))
-            .map(text -> word.group(2) == null || word.group(2).isBlank() ? text : text + "\n\nARGUMENTS: " + word.group(2))
-            .orElse(typed);
+    private JsonRpcMessage askForInput(Object id, PrincipalSession session, String messageId, String typed, String question) {
+        update(session.id(), messageChunk("agent_message_chunk", question, messageId));
+        recorder.record(AgentRecorder.Level.PRINCIPAL, session, messageId, typed, question, List.of());
+        return JsonRpcMessage.successResponse(id, JSON.createObjectNode().put("stopReason", "end_turn"));
     }
 
     /** The picture blocks of a prompt, as the host sent them. */
@@ -1946,6 +1969,9 @@ public final class AcpServer {
             ObjectNode entry = list.addObject();
             entry.put("name", command.name());
             entry.put("description", command.description());
+            if (!command.hint().isBlank()) {
+                entry.putObject("input").put("hint", command.hint());
+            }
             entry.putObject("_meta").put("jawata/group", command.group());
         }
         update(sessionId, update);

@@ -945,7 +945,21 @@ public final class HireRegistry {
         if (callerKey != null && !callerKey.isEmpty() && sessionId != null && !sessionId.isEmpty()) {
             issuedBy.put(callerKey, sessionId);
             speakingKeys.add(callerKey);
+            keyOfSession.put(sessionId, callerKey);
         }
+    }
+
+    /** The latest key spoken for each id passed to {@link #speaksFor} as the session: for a chat, the key its brain presents now. */
+    private final ConcurrentHashMap<String, String> keyOfSession = new ConcurrentHashMap<>();
+
+    /**
+     * The key the brain of the chat at the root of this caller's chain presents, which is the key the chat's mode is held under: the key
+     * remembered for {@link #rootOf} of the caller, or the caller's own id when none is remembered (a caller that traces to no chat's brain).
+     *
+     * @param callerId the id the call came under
+     */
+    public String principalKeyOf(String callerId) {
+        return keyOfSession.getOrDefault(rootOf(callerId), callerId);
     }
 
     /**

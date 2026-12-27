@@ -257,7 +257,7 @@ class AgentContractTest {
     void r3TheAgentAdvertisesCommandsWithTheirGroups() throws IOException {
         List<Line> r3 = recording("R3");
         List<AdvertisedCommand> commands = recordedCommands(r3);
-        assertTrue(commands.stream().map(AdvertisedCommand::group).collect(Collectors.toSet()).containsAll(Set.of("seat", "skill", "utility")),
+        assertTrue(commands.stream().map(AdvertisedCommand::group).collect(Collectors.toSet()).containsAll(Set.of("seat", "skill", "command")),
             "the recording does not hold all three groups: " + commands);
         List<String> answer = recordedAnswer(r3);
 

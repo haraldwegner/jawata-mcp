@@ -54,13 +54,46 @@ class SeatTreeFromSeatFilesTest {
     void theSignedTreeIsTheOneTheStudioMirrors() {
         String table = SeatTree.standard().declarations().entrySet().stream()
             .sorted(Map.Entry.comparingByKey())
-            .map(e -> e.getKey() + ">" + e.getValue().parent() + ":" + e.getValue().role().spelling() + ":" + e.getValue().escalatesTo().orElse("-"))
+            .map(e -> e.getKey() + ">" + e.getValue().parent() + ":" + e.getValue().role().spelling() + ":" + e.getValue().escalatesTo().orElse("-") + (e.getValue().helper() ? ":helper" : ""))
             .collect(java.util.stream.Collectors.joining(" "));
 
-        assertEquals("architect>main:reviewer:- cataloguer>chief-engineer:reviewer:- chief-engineer>pm:lead:- consultant>main:reviewer:- "
-            + "debugger>pm:reviewer:- developer>chief-engineer:worker:senior-developer javadoc-writer>chief-engineer:worker:- pm>main:lead:- "
+        assertEquals("architect>main:reviewer:- cataloguer>chief-engineer:reviewer:- chief-engineer>pm:lead:-:helper consultant>main:reviewer:-:helper "
+            + "debugger>pm:reviewer:- developer>chief-engineer:worker:senior-developer javadoc-writer>chief-engineer:worker:- pm>main:lead:-:helper "
             + "profiler>pm:reviewer:- release-manager>main:worker:- senior-developer>chief-engineer:worker:- spec-auditor>main:reviewer:- spec-editor>main:reviewer:- "
-            + "test-manager>pm:lead:- test-writer>test-manager:worker:- tester>test-manager:worker:- ux>main:reviewer:-", table);
+            + "test-manager>pm:lead:-:helper test-writer>test-manager:worker:- tester>test-manager:worker:- ux>main:reviewer:-", table);
+    }
+
+    @Test
+    @DisplayName("the helper marker is true for pm, chief-engineer, test-manager and consultant, and false for architect, developer and a name the tree does not hold")
+    void theHelperMarkerNamesTheFourHelpers() {
+        SeatTree tree = SeatTree.standard();
+
+        assertTrue(tree.isHelper("pm"));
+        assertTrue(tree.isHelper("chief-engineer"));
+        assertTrue(tree.isHelper("test-manager"));
+        assertTrue(tree.isHelper("consultant"));
+        assertFalse(tree.isHelper("architect"));
+        assertFalse(tree.isHelper("developer"));
+        assertFalse(tree.isHelper("no-such-seat"));
+    }
+
+    @Test
+    @DisplayName("a seat file neither takes the helper marker away from a signed helper nor changes who hires it")
+    void aSeatFileDoesNotChangeTheHelperMarker() throws IOException {
+        seat("consultant", "parent: pm\n");
+
+        SeatTree tree = load().tree();
+
+        assertTrue(tree.isHelper("consultant"));
+        assertTrue(tree.mayHire("pm", "consultant"));
+    }
+
+    @Test
+    @DisplayName("a seat that only a seat file adds is no helper")
+    void aSeatFileSeatIsNoHelper() throws IOException {
+        seat("scribe", "parent: chief-engineer\nrole: reviewer\n");
+
+        assertFalse(load().tree().isHelper("scribe"));
     }
 
     @Test

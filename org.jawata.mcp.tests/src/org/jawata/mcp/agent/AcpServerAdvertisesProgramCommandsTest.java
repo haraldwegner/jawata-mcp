@@ -20,7 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * Sprint 28k K1, instruction 1: the chat's slash-command list carries the program's own commands in group {@code utility} beside the engine's
+ * Sprint 28k K1, instruction 1: the chat's slash-command list carries the program's own commands in group {@code command} beside the engine's
  * seats and skills, and follows the person's choice of main's program. The stand-in brain below plays a program that has {@code compact} (the
  * Claude adapter's command) and a program that has none; no test here starts a real agent.
  */
@@ -58,7 +58,7 @@ class AcpServerAdvertisesProgramCommandsTest {
         @Override
         public List<AdvertisedCommand> ownCommands() {
             return "claude-code".equals(program)
-                ? List.of(new AdvertisedCommand("compact", "Compacts the conversation", "utility"))
+                ? List.of(new AdvertisedCommand("compact", "Compacts the conversation", "command"))
                 : List.of();
         }
     }
@@ -103,7 +103,7 @@ class AcpServerAdvertisesProgramCommandsTest {
         AcpServer server = server();
         try {
             List<String> advertised = lastAdvertised(open(server, 1));
-            assertTrue(advertised.contains("compact@utility"), "THE CLAIM: compact in group utility was not advertised: " + advertised);
+            assertTrue(advertised.contains("compact@command"), "THE CLAIM: compact in group command was not advertised: " + advertised);
             assertTrue(advertised.contains("refactor@seat") && advertised.contains("review@skill"), "the engine's seats and skills went missing: " + advertised);
         } finally {
             server.closed();
@@ -132,7 +132,7 @@ class AcpServerAdvertisesProgramCommandsTest {
             String session = open(server, 1);
             ObjectNode toClaude = JSON.createObjectNode().put("sessionId", session).put("configId", AcpServer.PRINCIPAL_BRAIN).put("value", "claude-code");
             server.receive(JsonRpcMessage.request(2, "session/set_config_option", toClaude), Channel.HOST);
-            assertTrue(lastAdvertised(session).contains("compact@utility"), "no list with compact was sent after the switch to claude-code");
+            assertTrue(lastAdvertised(session).contains("compact@command"), "no list with compact was sent after the switch to claude-code");
 
             ObjectNode toCodex = JSON.createObjectNode().put("sessionId", session).put("configId", AcpServer.PRINCIPAL_BRAIN).put("value", "codex");
             server.receive(JsonRpcMessage.request(3, "session/set_config_option", toCodex), Channel.HOST);

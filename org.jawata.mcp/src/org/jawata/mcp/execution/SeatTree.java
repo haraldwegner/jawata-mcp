@@ -65,8 +65,9 @@ public final class SeatTree {
      * @param parent      the seat that hires it
      * @param role        what it is
      * @param escalatesTo the seat a task it could not do goes to, or none
+     * @param helper      true for a seat the roster names apart from the seats a lead hires; no seat file can declare it
      */
-    public record Declaration(String parent, Role role, Optional<String> escalatesTo) {
+    public record Declaration(String parent, Role role, Optional<String> escalatesTo, boolean helper) {
     }
 
     /**
@@ -106,23 +107,24 @@ public final class SeatTree {
 
     private static Map<String, Declaration> standardDeclarations() {
         Map<String, Declaration> p = new LinkedHashMap<>();
-        for (String s : new String[] {"architect", "ux", "spec-editor", "spec-auditor", "consultant"}) {
-            p.put(s, new Declaration(TOP, Role.REVIEWER, Optional.empty()));
+        for (String s : new String[] {"architect", "ux", "spec-editor", "spec-auditor"}) {
+            p.put(s, new Declaration(TOP, Role.REVIEWER, Optional.empty(), false));
         }
-        p.put("pm", new Declaration(TOP, Role.LEAD, Optional.empty()));
-        p.put(ReleaseManagerSeat.NAME, new Declaration(TOP, Role.WORKER, Optional.empty()));
-        p.put("chief-engineer", new Declaration("pm", Role.LEAD, Optional.empty()));
-        p.put("test-manager", new Declaration("pm", Role.LEAD, Optional.empty()));
+        p.put("consultant", new Declaration(TOP, Role.REVIEWER, Optional.empty(), true));
+        p.put("pm", new Declaration(TOP, Role.LEAD, Optional.empty(), true));
+        p.put(ReleaseManagerSeat.NAME, new Declaration(TOP, Role.WORKER, Optional.empty(), false));
+        p.put("chief-engineer", new Declaration("pm", Role.LEAD, Optional.empty(), true));
+        p.put("test-manager", new Declaration("pm", Role.LEAD, Optional.empty(), true));
         for (String s : new String[] {"debugger", "profiler"}) {
-            p.put(s, new Declaration("pm", Role.REVIEWER, Optional.empty()));
+            p.put(s, new Declaration("pm", Role.REVIEWER, Optional.empty(), false));
         }
-        p.put("developer", new Declaration("chief-engineer", Role.WORKER, Optional.of("senior-developer")));
+        p.put("developer", new Declaration("chief-engineer", Role.WORKER, Optional.of("senior-developer"), false));
         for (String s : new String[] {"senior-developer", "javadoc-writer"}) {
-            p.put(s, new Declaration("chief-engineer", Role.WORKER, Optional.empty()));
+            p.put(s, new Declaration("chief-engineer", Role.WORKER, Optional.empty(), false));
         }
-        p.put("cataloguer", new Declaration("chief-engineer", Role.REVIEWER, Optional.empty()));
-        p.put("test-writer", new Declaration("test-manager", Role.WORKER, Optional.empty()));
-        p.put("tester", new Declaration("test-manager", Role.WORKER, Optional.empty()));
+        p.put("cataloguer", new Declaration("chief-engineer", Role.REVIEWER, Optional.empty(), false));
+        p.put("test-writer", new Declaration("test-manager", Role.WORKER, Optional.empty(), false));
+        p.put("tester", new Declaration("test-manager", Role.WORKER, Optional.empty(), false));
         return p;
     }
 
@@ -224,7 +226,7 @@ public final class SeatTree {
             refusals.add(name + ": it declares a " + PARENT_KEY + " but no " + ROLE_KEY + " (lead, worker or reviewer), and the default tree does not know it");
             return;
         }
-        declared.put(name, new Declaration(parent, role, escalation));
+        declared.put(name, new Declaration(parent, role, escalation, before != null && before.helper()));
     }
 
     private static void checkTree(Map<String, Declaration> declared, List<String> refusals) {
@@ -338,6 +340,12 @@ public final class SeatTree {
     /** Whether the tree knows the seat. */
     public boolean knows(String seat) {
         return TOP.equals(seat) || seats.containsKey(seat);
+    }
+
+    /** Whether the seat is a helper: a seat the roster names apart from the seats a lead hires. False for a seat the tree does not hold. */
+    public boolean isHelper(String seat) {
+        Declaration d = seats.get(seat);
+        return d != null && d.helper();
     }
 
     /** Each seat the tree holds, with what the tree says of it; read by the tests that compare a loaded tree with the signed one. */

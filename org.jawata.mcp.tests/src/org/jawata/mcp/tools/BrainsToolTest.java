@@ -238,6 +238,80 @@ class BrainsToolTest {
         }
     }
 
+    private static final String SEAT_REGISTRY = "{\"cursor\":{\"model\":\"m\"},\"claude-code\":{\"model\":\"h\"},\"codex\":{\"model\":\"c\"}}";
+
+    /** The seat file of the developer in the seats folder, with the given tool list. */
+    private static void developerSeat(Path seats, String tools) throws IOException {
+        Files.writeString(seats.resolve("developer.md"), "---\nname: developer\ntools: " + tools + "\n---\nbody\n");
+    }
+
+    private ToolResponse setDeveloper(Path seats, String brain) {
+        return tool(seats).execute(JSON.createObjectNode().put("action", "set").put("seat", "developer").put("brain", brain));
+    }
+
+    /** The brain the stored choices hold for the developer, read back through the tool's choices action; null when none is stored. */
+    @SuppressWarnings("unchecked")
+    private String storedBrainOfDeveloper(Path seats) {
+        ToolResponse answer = tool(seats).execute(JSON.createObjectNode().put("action", "choices"));
+        assertTrue(answer.isSuccess(), () -> String.valueOf(answer.getError()));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) ((Map<String, Object>) answer.getData()).get("seats");
+        return rows.stream().filter(row -> "developer".equals(row.get("seat"))).map(row -> (String) row.get("brain")).findFirst().orElse(null);
+    }
+
+    @Test
+    @DisplayName("2f S5b: a set whose cell for the seat is REFUSED answers the hire's own sentence as the error and stores nothing")
+    void aBrainWhoseCellIsRefusedIsNotStoredAndTheHiresSentenceIsTheError(@TempDir Path seats, @TempDir Path data) throws IOException {
+        stored.put("jawata.agent.hireBrains", SEAT_REGISTRY);
+        developerSeat(seats, "[inspect, Edit]");
+        String hiresSentence = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> org.jawata.mcp.execution.SeatHire.read("---\nname: developer\nbrain: codex\ntools: [inspect, Edit]\n---\nbody\n")).getMessage();
+        org.jawata.mcp.execution.SeatBrains.install(data.resolve("choices"));
+        try {
+            ToolResponse earlier = setDeveloper(seats, "cursor");
+            assertTrue(earlier.isSuccess(), () -> String.valueOf(earlier.getError()));
+
+            ToolResponse refused = setDeveloper(seats, "codex");
+
+            assertFalse(refused.isSuccess(), "a brain whose cell is refused was stored");
+            assertEquals(hiresSentence, refused.getError().getMessage());
+            assertEquals("cursor", storedBrainOfDeveloper(seats), "CONTROL: the refused set changed what is stored");
+        } finally {
+            org.jawata.mcp.execution.SeatBrains.uninstall();
+        }
+    }
+
+    @Test
+    @DisplayName("2f S5b: a set whose cell for the seat is ALLOWED stores the brain (holds before the refusal and after it)")
+    void aBrainWhoseCellIsAllowedIsStored(@TempDir Path seats, @TempDir Path data) throws IOException {
+        stored.put("jawata.agent.hireBrains", SEAT_REGISTRY);
+        developerSeat(seats, "[inspect, Edit]");
+        org.jawata.mcp.execution.SeatBrains.install(data.resolve("choices"));
+        try {
+            ToolResponse set = setDeveloper(seats, "cursor");
+
+            assertTrue(set.isSuccess(), () -> String.valueOf(set.getError()));
+            assertEquals("cursor", storedBrainOfDeveloper(seats));
+        } finally {
+            org.jawata.mcp.execution.SeatBrains.uninstall();
+        }
+    }
+
+    @Test
+    @DisplayName("2f S5b: a set whose cell for the seat is only WARNED is not refused and stores the brain (holds before the refusal and after it)")
+    void aBrainWhoseCellIsOnlyWarnedIsStored(@TempDir Path seats, @TempDir Path data) throws IOException {
+        stored.put("jawata.agent.hireBrains", SEAT_REGISTRY);
+        developerSeat(seats, "[inspect]");
+        org.jawata.mcp.execution.SeatBrains.install(data.resolve("choices"));
+        try {
+            ToolResponse set = setDeveloper(seats, "cursor");
+
+            assertTrue(set.isSuccess(), () -> String.valueOf(set.getError()));
+            assertEquals("cursor", storedBrainOfDeveloper(seats));
+        } finally {
+            org.jawata.mcp.execution.SeatBrains.uninstall();
+        }
+    }
+
     @Test
     @DisplayName("28h D57 (c): a brain the registry does not name is refused by name, never answered with an empty list")
     void anUnknownBrainIsRefused(@TempDir Path seats) {

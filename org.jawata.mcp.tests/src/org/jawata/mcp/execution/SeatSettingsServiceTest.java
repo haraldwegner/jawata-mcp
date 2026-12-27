@@ -451,17 +451,13 @@ class SeatSettingsServiceTest {
     }
 
     @Test
-    void aSeatListingInspectAndReadOnAStoredAntigravityBrainCarriesItsOwnRefusal() throws IOException {
+    void aSeatListingInspectAndReadOnAStoredAntigravityBrainHasNoRefusal() throws IOException {
         aSeatThatMustNotWrite("[inspect, Read]");
         stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=antigravity");
-        IllegalArgumentException hire = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-            () -> SeatHire.read("---\nname: developer\nbrain: antigravity\ntools: [inspect, Read]\n---\nbody\n"));
 
         SeatSettings.Seat developer = seat("developer");
 
-        assertTrue(developer.refusal().isPresent(), "the row: " + developer);
-        assertEquals("REFUSED", developer.refusal().get().state());
-        assertEquals(hire.getMessage(), developer.refusal().get().sentence(), "the hire's own sentence");
+        assertTrue(developer.refusal().isEmpty(), "the row: " + developer);
     }
 
     @Test
@@ -485,6 +481,51 @@ class SeatSettingsServiceTest {
         aSeatThatMustNotWrite("[inspect, Edit]");
 
         assertEquals(Optional.empty(), seat("developer").refusal(), "the row is not set: " + seat("developer"));
+    }
+
+    /** The sentence the hire itself gives a seat listing {@code tools} on codex: what the door must answer for a proposal that stores it (W8, F16). */
+    private static String theHiresOwnSentenceOnCodex(String tools) {
+        return org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> SeatHire.read("---\nname: developer\nbrain: codex\ntools: " + tools + "\n---\nbody\n")).getMessage();
+    }
+
+    @Test
+    void anEditToABrainWhoseCellIsRefusedReturnsTheHiresSentenceAndStoresNothing() throws IOException {
+        aSeatThatMustNotWrite("[inspect, Edit]");
+        Map<String, String> before = new HashMap<>(stored);
+
+        SeatSettings.Edited edited = door().edit(Map.of(), "developer", SeatSettings.Change.brain("codex", null));
+
+        assertEquals(Optional.of(theHiresOwnSentenceOnCodex("[inspect, Edit]")), edited.refusal());
+        assertEquals(before, stored, "the door stored something");
+    }
+
+    @Test
+    void aCheckOfAProposalThatGivesASeatABrainWhoseCellIsRefusedAnswersTheHiresSentence() throws IOException {
+        aSeatThatMustNotWrite("[inspect, Edit]");
+
+        Optional<String> refusal = door().check(Map.of(SettingKeys.SEATS_BRAINS.name(), "developer=codex"));
+
+        assertEquals(Optional.of(theHiresOwnSentenceOnCodex("[inspect, Edit]")), refusal);
+    }
+
+    @Test
+    void aBrainStoredEarlierAndNotChangedByTheProposalRefusesNothing() throws IOException {
+        aSeatThatMustNotWrite("[inspect, Edit]");
+        stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=codex");
+
+        SeatSettings.Edited edited = door().edit(Map.copyOf(stored), "architect", SeatSettings.Change.switched(false));
+
+        assertEquals(Optional.empty(), edited.refusal(), "a seat the proposal does not change was refused");
+    }
+
+    @Test
+    void anEditOfAMustNotWriteSeatToABrainWhoseCellIsOnlyWarnedStillRefusesNothing() throws IOException {
+        aSeatThatMustNotWrite("[inspect]");
+
+        SeatSettings.Edited edited = door().edit(Map.of(), "developer", SeatSettings.Change.brain("cursor", null));
+
+        assertEquals(Optional.empty(), edited.refusal(), "a WARNED cell was taken for a refusal");
     }
 
     @Test

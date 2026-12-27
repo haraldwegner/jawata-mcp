@@ -67,6 +67,8 @@ class SeatWritesTest {
     @Test
     @DisplayName("a dialect's own answer equals its program's adapter asked with the seat's writes, for every program and role, and for a Claude Code seat that lists experience")
     void theDialectAnswersWhatTheAdapterAnswersForTheSeatsWrites() {
+        // Design section 8.2, target, of ARCHITECTURE-28h-bugfixes-2f.md: "AntigravityAcpAdapter#writeContainment(writes) reports what holds a
+        // writing seat's writes back; that is the hook guard the studio installs for agy". Finding 28hb-318 is closed by this, so there is no exception for Antigravity.
         for (SeatHire.Brain brain : SeatHire.Brain.programs()) {
             for (ProgramRoleTable.Role role : ProgramRoleTable.Role.values()) {
                 SeatHire seat = new SeatHire(role.word(), brain, null, role.tools(), HiredBrain.Ceilings.none(), "");

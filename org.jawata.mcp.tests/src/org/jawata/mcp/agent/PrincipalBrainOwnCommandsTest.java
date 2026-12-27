@@ -39,13 +39,13 @@ class PrincipalBrainOwnCommandsTest {
     }
 
     @Test
-    @DisplayName("main on the claude-code stand-in lists exactly one command of its program, compact, in the group utility")
+    @DisplayName("main on the claude-code stand-in lists exactly one command of its program, compact, in the group command")
     void mainOnClaudeListsCompactInTheUtilityGroup() {
         PrincipalBrain brain = over(AcpBrainSession.programFor(REGISTRY, "claude-code"));
         List<AdvertisedCommand> commands = brain.ownCommands();
         assertEquals(1, commands.size(), "main on claude-code lists " + commands);
         assertEquals("compact", commands.get(0).name());
-        assertEquals("utility", commands.get(0).group());
+        assertEquals("command", commands.get(0).group());
         assertFalse(commands.get(0).description().isBlank(), "compact is listed with no description");
     }
 

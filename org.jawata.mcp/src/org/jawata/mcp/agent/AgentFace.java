@@ -9,7 +9,7 @@ import org.jawata.mcp.engine.RoutedFace;
 import org.jawata.mcp.execution.AcpBrainSession.Model;
 import org.jawata.mcp.execution.Hirer;
 import org.jawata.mcp.execution.ScheduledHires;
-import org.jawata.mcp.execution.SeatPrompts;
+import org.jawata.mcp.execution.TypedWords;
 import org.jawata.mcp.protocol.JsonRpcMessage;
 import org.jawata.mcp.protocol.MessageRoute;
 import org.jawata.spi.host.EngineSettings;
@@ -84,23 +84,16 @@ public final class AgentFace implements RoutedFace {
         if (settings == null) {
             return List.of();
         }
-        List<AdvertisedCommand> served = new java.util.ArrayList<>();
-        promptsIn(settings, ScheduledHires.SEATS_SETTING).typedByAPerson().forEach(seat -> served.add(new AdvertisedCommand(seat.name(), seat.description(), "seat")));
-        promptsIn(settings, SKILLS_SETTING).typedByAPerson().forEach(skill -> served.add(new AdvertisedCommand(skill.name(), skill.description(), "skill")));
-        return served;
+        return typedWordsIn(settings).list().stream().map(entry -> new AdvertisedCommand(entry.name(), entry.description(), entry.kind(), entry.hint())).toList();
     }
 
-    private static SeatPrompts promptsIn(EngineSettings settings, String folderSetting) {
-        return new SeatPrompts(() -> settings.get(folderSetting).filter(folder -> !folder.isBlank()).map(java.nio.file.Path::of));
+    /** The typed-word table over the two folders the engine settings name, read again on each call (S2 W1). */
+    private static TypedWords typedWordsIn(EngineSettings settings) {
+        return TypedWords.over(folderNamedBy(settings, ScheduledHires.SEATS_SETTING), folderNamedBy(settings, SKILLS_SETTING));
     }
 
-    /** The text a seat's or a skill's word stands for, when a person types it (D53 (d)). */
-    private static java.util.Optional<String> commandText(EngineApi attached, String name) {
-        EngineSettings settings = attached.settings();
-        if (settings == null) {
-            return java.util.Optional.empty();
-        }
-        return promptsIn(settings, ScheduledHires.SEATS_SETTING).text(name).or(() -> promptsIn(settings, SKILLS_SETTING).text(name));
+    private static Supplier<java.util.Optional<java.nio.file.Path>> folderNamedBy(EngineSettings settings, String folderSetting) {
+        return () -> settings.get(folderSetting).filter(folder -> !folder.isBlank()).map(java.nio.file.Path::of);
     }
 
     @Override
@@ -232,7 +225,8 @@ public final class AgentFace implements RoutedFace {
         server.offerModels(offeredBrain -> attached.settings() == null ? java.util.List.of()
             : org.jawata.mcp.execution.SeatSettingsService.sealed(attached.settings(), attached.tools()).conversationModels(offeredBrain));
         server.offerModelChoices(brainName -> modelsOfferedBy(attached, brainName));
-        server.offerCommandTexts(name -> commandText(attached, name));
+        // S2 W5: the words a person types are read and ordered by the table over the same two folders the list is read from
+        server.offerTypedWords(() -> attached.settings() == null ? TypedWords.over(java.util.Optional::empty, java.util.Optional::empty) : typedWordsIn(attached.settings()));
         server.offerConsultBrains(this::consultBrain);
         // C1b-2 audit: a pick in the consult's panel is held to the consult's own rule, another company's agent than main's
         server.offerConsultRule(PrincipalBrain.consultRule(attached));

@@ -51,8 +51,12 @@ class ProgramRoleTableTest {
         "copilot | must-not-write | RUN | the hire runs: writes REFUSED by a mechanism: the CLI's own headless default denial of write (measured:"
             + " permission_denied in 6 of 6 runs, and in a control with and without this hire's --deny-tool flags neither wrote — so the flags state"
             + " the intent rather than create the bound)",
-        "antigravity | writer | REFUSED | seat lists Edit on brain antigravity, whose dialect cannot carry it",
-        "antigravity | reader | REFUSED | seat lists Read on brain antigravity, whose dialect cannot carry it",
+        "antigravity | writer | RUN | the hire runs: writes REFUSED by a mechanism: the PreToolUse hook guard the studio installs for agy on write_file|edit_file,"
+            + " which applies the access policy and the seat's claims before a write is made; that agy runs it in agy acp is the adapter's claim and is not measured",
+        "antigravity | reader | WARNED | seat reader must not write, and on the brain antigravity writes NOT bounded: agy was measured on"
+            + " 2026-11-23 to write a file when told to: 5 of 5 print-mode runs and 3 of 3 ACP runs in its default mode, which asked no permission."
+            + " --mode plan held in 8 of 8 runs but made no tool call in 2 of 2 ACP runs with a tool attached, so a hire that must call tools cannot"
+            + " run in it" + WARNING_TAIL,
         "antigravity | must-not-write | WARNED | seat must-not-write must not write, and on the brain antigravity writes NOT bounded: agy was measured on"
             + " 2026-11-23 to write a file when told to: 5 of 5 print-mode runs and 3 of 3 ACP runs in its default mode, which asked no permission."
             + " --mode plan held in 8 of 8 runs but made no tool call in 2 of 2 ACP runs with a tool attached, so a hire that must call tools cannot"
@@ -79,6 +83,21 @@ class ProgramRoleTableTest {
     @DisplayName("the rendered table equals the golden text, one line per program and role")
     void theRenderedTableEqualsTheGoldenText() {
         assertEquals(GOLDEN, TABLE.render());
+    }
+
+    @Test
+    @DisplayName("the developer on Antigravity is RUN: the brain carries the change and the read, and the writing cell names the hook guard as the unmeasured claim")
+    void theDeveloperOnAntigravityIsRun() {
+        Cell cell = TABLE.cell(SeatHire.Brain.ANTIGRAVITY, Role.WRITER);
+        assertAll(
+            () -> assertTrue(SeatHire.Brain.ANTIGRAVITY.can(SeatHire.Brain.Can.CHANGE_CODE), "Antigravity must carry CHANGE_CODE"),
+            () -> assertTrue(SeatHire.Brain.ANTIGRAVITY.can(SeatHire.Brain.Can.READ_FILES), "Antigravity must carry READ_FILES"),
+            () -> assertEquals(State.RUN, cell.state()),
+            () -> assertTrue(cell.sentence().contains("PreToolUse"), cell.sentence()),
+            () -> assertTrue(cell.sentence().contains("write_file|edit_file"), cell.sentence()),
+            () -> assertTrue(cell.sentence().contains("hook guard"), cell.sentence()),
+            () -> assertTrue(cell.sentence().contains("is not measured"), cell.sentence())
+        );
     }
 
     @Test

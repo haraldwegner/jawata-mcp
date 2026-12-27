@@ -34,8 +34,25 @@ final class AntigravityAcpAdapter implements AcpAdapter {
         return true;
     }
 
+    /**
+     * Whether the seat may write decides whether its hire is read-only: agy's own plan mode is not what bounds a hire, so the plan mode of the
+     * hire says nothing here, and no resident is attached to it.
+     */
+    @Override
+    public AcpAdapter.Writes writesOf(boolean editsFiles, boolean planMode, java.util.List<String> readers) {
+        return new AcpAdapter.Writes(!editsFiles, false, java.util.List.of(), "");
+    }
+
+    /**
+     * A writing seat is held by the hook guard this adapter claims; that agy runs the hook in agy acp is the adapter's claim and is not
+     * measured in this stage. A seat that must not write keeps the measured answer: agy writes when told to, so it is not bounded.
+     */
     @Override
     public WriteContainment writeContainment(AcpAdapter.Writes writes) {
+        if (!writes.readOnly()) {
+            return WriteContainment.mechanism("the PreToolUse hook guard the studio installs for agy on write_file|edit_file, which applies the"
+                + " access policy and the seat's claims before a write is made; that agy runs it in agy acp is the adapter's claim and is not measured");
+        }
         return WriteContainment.none("agy was measured on 2026-11-23 to write a file when told to: 5 of 5 print-mode runs and 3 of 3 ACP runs in its"
             + " default mode, which asked no permission. --mode plan held in 8 of 8 runs but made no tool call in 2 of 2 ACP runs with a tool"
             + " attached, so a hire that must call tools cannot run in it");

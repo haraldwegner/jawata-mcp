@@ -1,6 +1,7 @@
 package org.jawata.mcp.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
@@ -61,7 +62,8 @@ class AgentFaceAdvertisesSeatsTest {
 
         List<String> names = commands.stream().map(c -> c.path("name").asText()).toList();
         assertTrue(names.contains("refactor"), names.toString());
-        assertTrue(names.contains("worker"), "a seat with no typed word is offered under its name: " + names);
+        // 2f-arch-6b: a seat file with no command: is no word, so worker (no command:) is not advertised under its name
+        assertFalse(names.contains("worker"), "a seat with no command is no word and must not be advertised: " + names);
         assertTrue(!names.contains("nope") && !names.contains("off"), "a switched-off seat was advertised: " + names);
         JsonNode refactor = commands.stream().filter(c -> "refactor".equals(c.path("name").asText())).findFirst().orElseThrow();
         assertEquals("Reviews the design of a change.", refactor.path("description").asText());
@@ -69,13 +71,14 @@ class AgentFaceAdvertisesSeatsTest {
     }
 
     @Test
-    @DisplayName("D53 (d): a seat whose file says typed: false is off the list, and the skills of the skills folder are on it in the group skill")
+    @DisplayName("the advertised list carries every seat that is on offer, including one whose old typed: false line is no longer read, and the skills in the group skill")
     void theListCarriesTheTypedSeatsAndTheSkills(@TempDir Path dir) throws Exception {
         Path seats = Files.createDirectory(dir.resolve("seats"));
         Path skills = Files.createDirectory(dir.resolve("skills"));
         Files.writeString(seats.resolve("report.md"), "---\nname: report\ncommand: report\npurpose: Drafts a bug report.\n---\n\nYou are the report seat.\n");
         Files.writeString(seats.resolve("observer.md"), "---\nname: observer\ncommand: observer\ntyped: false\npurpose: Watches.\n---\n\nYou watch.\n");
         Files.writeString(skills.resolve("sprint.md"), "---\nname: sprint\npurpose: Runs the pipeline.\n---\n\nThe sprint text.\n");
+        Files.writeString(skills.resolve("_hire.md"), "---\nname: _hire\nkind: template\n---\n\nHe typed {words} and it is his order.\n\nHire {seat}: {message}\n");
         EngineSettings settings = key -> switch (key) {
             case ScheduledHires.SEATS_SETTING -> Optional.of(seats.toString());
             case AgentFace.SKILLS_SETTING -> Optional.of(skills.toString());
@@ -95,12 +98,14 @@ class AgentFaceAdvertisesSeatsTest {
             sessionId = message.path("result").path("sessionId").asText(sessionId);
             message.path("params").path("update").path("availableCommands").forEach(c -> listed.add(c.path("_meta").path("jawata/group").asText() + ":" + c.path("name").asText()));
         }
-        assertEquals(List.of("seat:report", "skill:sprint"), listed);
+        // 2f-arch-6b: typed: is no longer read, so observer (with its command) stays on the advertised list beside report and sprint.
+        assertEquals(List.of("seat:observer", "seat:report", "skill:sprint"), listed.stream().sorted().toList());
 
         var prompt = JSON.createObjectNode().put("sessionId", sessionId);
         prompt.putArray("prompt").addObject().put("type", "text").put("text", "/sprint the plan");
         server.receive(JsonRpcMessage.request(2, "session/prompt", prompt));
-        assertTrue(prompts.get(0).startsWith("The sprint text.") && prompts.get(0).endsWith("ARGUMENTS: the plan"), "picking a word runs what it stands for: " + prompts);
+        assertTrue(prompts.get(0).startsWith("He typed /sprint and it is his order.") && prompts.get(0).contains("The sprint text.")
+            && prompts.get(0).endsWith("ARGUMENTS: the plan"), "picking a word runs what it stands for, under the head line of the hire template: " + prompts);
     }
 
     @Test

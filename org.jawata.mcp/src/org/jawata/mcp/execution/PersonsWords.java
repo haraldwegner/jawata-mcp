@@ -3,6 +3,7 @@ package org.jawata.mcp.execution;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -15,6 +16,8 @@ import java.util.regex.Pattern;
 public final class PersonsWords {
 
     private static final Map<String, String> LAST = new ConcurrentHashMap<>();
+    /** The seats the last message of a key named by their hire words. */
+    private static final Map<String, Set<String>> HIRE_SEATS = new ConcurrentHashMap<>();
 
     /** The tag an order names: the first token after \"/release\" or \"release\" that has the shape of a version tag. */
     private static final Pattern TAG_AFTER_ORDER = Pattern.compile(
@@ -41,9 +44,23 @@ public final class PersonsWords {
 
     /** Records the message the person typed to the conversation whose principal brain presents this key. */
     public static void said(String brainKey, String text) {
+        said(brainKey, text, Set.of());
+    }
+
+    /**
+     * Records the message as {@link #said(String, String)} does, and the seats it named by their hire words, replacing the set of the message
+     * before; those seats are his permission for those hires in Single (S2 W6).
+     */
+    public static void said(String brainKey, String text, Set<String> hireSeats) {
         if (brainKey != null && !brainKey.isBlank() && text != null) {
             LAST.put(brainKey, text);
+            HIRE_SEATS.put(brainKey, hireSeats == null ? Set.of() : Set.copyOf(hireSeats));
         }
+    }
+
+    /** The seats the last message named by their hire words; an empty set, never null, for a key that recorded none or is not known. */
+    public static Set<String> hireSeatsOf(String brainKey) {
+        return brainKey == null ? Set.of() : HIRE_SEATS.getOrDefault(brainKey, Set.of());
     }
 
     /** The last message the person typed to the principal presenting this key; none when nothing was recorded for it. */
