@@ -495,7 +495,8 @@ public final class HireRegistry {
 
     /**
      * What a hire's context size does at its limit (28h D58 (c)): reaching it is noted, which its next tool answer tells it, and a quarter past
-     * it the hire is stopped as a person's stop ends it, unless hires of its own still run, whose reports it waits for.
+     * it the hire is stopped as a person's stop ends it, unless hires of its own still run, whose reports it waits for. A hire that reaches its
+     * limit and then goes quiet is stopped the same way before that (28hb-343, {@link #watchQuietAtItsLimit}).
      */
     private void heldToItsLimit(Running hire, long context) {
         if (hire.replaceAtTokens <= 0 || context < hire.replaceAtTokens) {
@@ -503,16 +504,67 @@ public final class HireRegistry {
         }
         if (hire.limitReachedAt < 0) {
             hire.limitReachedAt = context;
+            watchQuietAtItsLimit(hire);
         }
         if (hire.cutAt < 0 && context >= hire.replaceAtTokens + hire.replaceAtTokens / 4
             && (hire.planId.isEmpty() || runningNamesFor(hire.planId).isEmpty())) {
-            synchronized (this) {
-                hire.cutAt = context;
-                stopped.add(hire.thread);
-                hire.onStop.forEach(Runnable::run);
-                hire.thread.interrupt();
-            }
+            cut(hire, context);
         }
+    }
+
+    /** How long a hire at its limit must have made no call and reported no usage before the engine ends it, in milliseconds (28hb-343). */
+    private static final long QUIET_AT_LIMIT_MS = 6000;
+
+    /** How often a hire that reached its limit is looked at for that quiet, in milliseconds (28hb-343). */
+    private static final long QUIET_LOOK_EVERY_MS = 1000;
+
+    /** The one daemon thread that looks at the hires that reached their limit (28hb-343); it holds no hire once the hire ended or was cut. */
+    private final java.util.concurrent.ScheduledExecutorService quietAtLimit = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread watcher = new Thread(task, "jawata-hire-quiet-at-limit");
+        watcher.setDaemon(true);
+        return watcher;
+    });
+
+    /**
+     * Ends the hire as the stop of a person does: marks its context at the cut, lets the thread know it was stopped, runs its stop hooks, and
+     * interrupts it. Both ways a hire at its limit is cut, running on a quarter past it and going quiet at it, end it here.
+     */
+    private void cut(Running hire, long context) {
+        synchronized (this) {
+            hire.cutAt = context;
+            stopped.add(hire.thread);
+            hire.onStop.forEach(Runnable::run);
+            hire.thread.interrupt();
+        }
+    }
+
+    /**
+     * Starts the look at a hire that has just reached its limit (28hb-343): every {@value #QUIET_LOOK_EVERY_MS} ms until the hire has ended or been
+     * cut, a hire that made no call and reported no usage for {@value #QUIET_AT_LIMIT_MS} ms, and has no hire of its own running, is cut.
+     */
+    private void watchQuietAtItsLimit(Running hire) {
+        quietAtLimit.schedule(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (hire.cutAt >= 0 || hire.closed || !running.contains(hire)) {
+                        return;
+                    }
+                    boolean quiet = effectiveIdleSeconds(hire, System.currentTimeMillis()) * 1000 >= QUIET_AT_LIMIT_MS;
+                    if (quiet && (hire.planId.isEmpty() || runningNamesFor(hire.planId).isEmpty())) {
+                        synchronized (HireRegistry.this) {
+                            if (hire.cutAt < 0 && !hire.closed && running.contains(hire)) {
+                                cut(hire, hire.progress.contextTokens().orElse(hire.limitReachedAt));
+                            }
+                        }
+                        return;
+                    }
+                } catch (RuntimeException unlooked) {
+                    // a look that failed is made again at the next second: the hire must not stay uncut for it
+                }
+                quietAtLimit.schedule(this, QUIET_LOOK_EVERY_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+        }, QUIET_LOOK_EVERY_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     /** What the hire with this plan id is told with each tool answer once its context reached its limit; none before that (28h D58 (c)). */
