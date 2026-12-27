@@ -82,14 +82,14 @@ class WeightsFetcherTest {
         byte[] ours = Files.readAllBytes(out);
         assertFalse(new String(ours, StandardCharsets.ISO_8859_1).contains("__metadata__"));
         long n = java.nio.ByteBuffer.wrap(ours).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong(0);
-        assertEquals(8 + n + 22, ours.length, "no trailing bytes after the 22 data bytes");
+        assertEquals(8 + n + 28, ours.length, "no trailing bytes after the 28 data bytes");
 
         SafeTensorsHeader.Table table = SafeTensorsHeader.read(out);
         assertEquals("a", table.tensors().get(0).name());
         assertEquals("b", table.tensors().get(1).name());
         byte[] data = Arrays.copyOfRange(ours, (int) (8 + n), ours.length);
-        assertArrayEquals(Arrays.copyOfRange(WeightsFixtures.data(22), 0, 16), Arrays.copyOfRange(data, 0, 16));
-        assertArrayEquals(Arrays.copyOfRange(WeightsFixtures.data(22), 16, 22), Arrays.copyOfRange(data, 16, 22));
+        assertArrayEquals(Arrays.copyOfRange(WeightsFixtures.data(28), 0, 16), Arrays.copyOfRange(data, 0, 16));
+        assertArrayEquals(Arrays.copyOfRange(WeightsFixtures.data(28), 16, 28), Arrays.copyOfRange(data, 16, 28));
     }
 
     @Test

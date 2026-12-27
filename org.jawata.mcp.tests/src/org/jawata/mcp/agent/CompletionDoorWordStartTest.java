@@ -20,8 +20,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * Step 3.6 W27: the model is asked at a word start, and with letters typed only when the word list has nothing for them;
- * never on letters the list answers.
+ * Step 3.6 W27: the candidate list is asked of the model only at a word start with no list entry shown; the grey text
+ * starts after his first typed letters, whatever the list shows.
  */
 class CompletionDoorWordStartTest {
 
@@ -149,9 +149,9 @@ class CompletionDoorWordStartTest {
 		}
 	}
 
-	/** With letters typed, an empty list and a phrase below the threshold, the answer has no phrase field. */
+	/** With letters typed, an empty list and a phrase below 1.0E-6, the answer still has the phrase field: no cut. */
 	@Test
-	void withLettersTypedAndAnEmptyListAPhraseBelowTheThresholdGivesNoPhraseField() {
+	void withLettersTypedAndAnEmptyListAPhraseBelowOneInAMillionStillGivesThePhraseField() {
 		Phrase expected = new ModelWords(new UniformSource(1.0E-7f)).phraseFrom("This is ", "ac");
 		assertNotNull(expected, "the stand-in must give a phrase for the typed letters");
 		assertTrue(expected.confidence() < 1.0E-6, "the stand-in confidence must be below the threshold");
@@ -161,7 +161,7 @@ class CompletionDoorWordStartTest {
 		door.chatOpened();
 		try {
 			JsonNode answered = result(door, "This is ", "ac");
-			assertFalse(answered.has("phrase"), "below the threshold, so no phrase: " + answered);
+			assertTrue(answered.has("phrase"), "below 1.0E-6 the phrase is still answered, no cut: " + answered);
 		} finally {
 			door.chatClosed();
 		}

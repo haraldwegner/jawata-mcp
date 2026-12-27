@@ -59,12 +59,6 @@ public final class CompletionDoor {
     /** The most matches of one kind that the model is asked for when the project names are read. */
     private static final int NAME_WINDOW = 5000;
 
-    /**
-     * The confidence at or above which the grey phrase is answered: the tuned threshold of the combination row of distilgpt2 in
-     * the step 3e merge evidence (column threshold 1.00000e-06), as in UseMeasurement; a phrase below it is not answered.
-     */
-    private static final double PHRASE_THRESHOLD = 1.0E-6;
-
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final class Holder {
@@ -110,7 +104,7 @@ public final class CompletionDoor {
         this.hisCounts = new HisWordCounts(his);
         this.dictionary = Dictionary.bundled();
         this.rankedWords = org.jawata.mcp.complete.RankedWords.bundled();
-        this.words = new NextWords(List.of(hisCounts, known), known, dictionary);
+        this.words = new NextWords(List.of(hisCounts, known, rankedWords), known, dictionary);
     }
 
     /** The door of this process. */
@@ -295,8 +289,8 @@ public final class CompletionDoor {
 
     /**
      * Streams the grey words of the loaded model: each word is sent as a {@code _jawata/complete/word} notification as soon as
-     * it is computed, while the running confidence reaches {@link #PHRASE_THRESHOLD}; the first word under it ends the stream
-     * unsent. The first word is the rest of the word being typed when the typed text ends in letters, else it takes a blank
+     * it is computed, with no confidence cut (D6 (3)); the stream ends at a sentence end or the safety limit. The first word is
+     * the rest of the word being typed when the typed text ends in letters, else it takes a blank
      * unless the typed text ends in a whitespace character; every further word takes a blank. A failure of the model never
      * reaches the answer.
      *
@@ -320,9 +314,6 @@ public final class CompletionDoor {
         try {
             model.words().streamFrom(modelBefore, letters, superseded, (word, confidence, last) -> {
                 int position = counts[0]++;
-                if (confidence < PHRASE_THRESHOLD) {
-                    return false;
-                }
                 String piece;
                 if (position > 0) {
                     piece = " " + word;
@@ -371,7 +362,7 @@ public final class CompletionDoor {
 
     /**
      * The grey phrase of the loaded model after a text and a typed prefix (empty at a word start), its words joined by one space,
-     * when the model is loaded and the phrase reaches {@link #PHRASE_THRESHOLD}; null otherwise. A failure of the model never
+     * when the model is loaded and it has words for the phrase; null otherwise. A failure of the model never
      * reaches the answer.
      *
      * @param held what the model slot holds
@@ -387,7 +378,7 @@ public final class CompletionDoor {
         }
         try {
             org.jawata.mcp.complete.ModelWords.Phrase phrase = model.words().phraseFrom(before, prefix, superseded);
-            if (phrase == null || phrase.words().isEmpty() || phrase.confidence() < PHRASE_THRESHOLD) {
+            if (phrase == null || phrase.words().isEmpty()) {
                 return null;
             }
             return String.join(" ", phrase.words());

@@ -77,11 +77,11 @@ class ModelWordsTest {
     }
 
     /**
-     * A phrase has at most seven words, and its confidence is the product of the first-token probabilities of its words
-     * (0.5 to the seventh power here).
+     * A phrase has at most forty words (the safety limit), and its confidence is the product of the first-token probabilities
+     * of its words (0.5 to the fortieth power here).
      */
     @Test
-    void aPhraseHasAtMostSevenWordsAndItsConfidenceIsTheProductOfItsFirstProbabilities() {
+    void aPhraseHasAtMostFortyWordsAndItsConfidenceIsTheProductOfItsFirstProbabilities() {
         SyntheticModel m = new SyntheticModel(vocabulary());
         m.after("\n", Map.of(" the", 0.5f));
         m.after(" the", Map.of(" cat", 0.5f));

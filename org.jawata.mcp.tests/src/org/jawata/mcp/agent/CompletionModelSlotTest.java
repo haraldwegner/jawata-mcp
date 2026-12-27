@@ -10,6 +10,9 @@ import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 /** Step 3.6r C3: the completion model is loaded only while a chat is open, and never at start. */
 class CompletionModelSlotTest {
 
@@ -41,6 +44,23 @@ class CompletionModelSlotTest {
 		door.modelSlot().install(fake.loader());
 		assertEquals(0, slot.loads());
 		assertEquals(0, door.modelSlot().loads());
+		assertEquals(0, fake.runs.get());
+	}
+
+	/** A slot and a door built and used for a request with no chat opened load nothing and hold no model. */
+	@Test
+	void aDoorNotAskedForTheModelNeverLoadsIt() {
+		Counting fake = new Counting();
+		CompletionDoor door = new CompletionDoor(null, null);
+		door.modelSlot().install(fake.loader());
+		ObjectNode params = new ObjectMapper().createObjectNode();
+		params.put("before", "This is ");
+		params.put("typed", "This is ");
+		params.put("requestId", 1);
+		params.put("stream", false);
+		door.answer(1, params, Channel.HOST);
+		assertEquals(0, door.modelSlot().loads());
+		assertFalse(door.modelSlot().isLoaded());
 		assertEquals(0, fake.runs.get());
 	}
 

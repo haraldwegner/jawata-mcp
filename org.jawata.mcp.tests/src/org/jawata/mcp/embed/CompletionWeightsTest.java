@@ -17,11 +17,11 @@ class CompletionWeightsTest {
 
     private static final String NAME = "model.safetensors";
 
-    /** The 22 data bytes of the fixture header: a = 1.5, -2, 3, 4.25 as F32; b = 0x3C00 0x4000 0x0000 as F16. */
+    /** The 28 data bytes of the fixture header: a = 1.5, -2, 3, 4.25 as F32; b = 0.5, 2, 0 as F32. */
     private static byte[] data() {
-        ByteBuffer b = ByteBuffer.allocate(22).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN);
         b.putFloat(1.5f).putFloat(-2f).putFloat(3f).putFloat(4.25f);
-        b.putShort((short) 0x3C00).putShort((short) 0x4000).putShort((short) 0x0000);
+        b.putFloat(0.5f).putFloat(2f).putFloat(0f);
         return b.array();
     }
 
@@ -48,9 +48,18 @@ class CompletionWeightsTest {
         assertArrayEquals(new float[] {1.5f, -2f, 3f, 4.25f}, opened().tensor("a"), 0f);
     }
 
+    /**
+     * The completion model is 32-bit only (D6): an F16 model file is refused at open by check 4 with a WeightsRefused,
+     * its message naming the dtype.
+     */
     @Test
-    void an_f16_tensor_is_returned_converted_to_float() throws Exception {
-        assertArrayEquals(new float[] {1.0f, 2.0f, 0.0f}, opened().tensor("b"), 0f);
+    void an_f16_tensor_is_refused() throws Exception {
+        Path folder = WeightsFixtures.folder();
+        String f16 = "{\"a\":{\"dtype\":\"F16\",\"shape\":[2,2],\"data_offsets\":[0,8]}}";
+        WeightsFixtures.write(folder, NAME, WeightsFixtures.file(f16, WeightsFixtures.data(8)));
+        WeightsRefused e = assertThrows(WeightsRefused.class,
+                () -> CompletionWeights.open(folder, pins(WeightsFixtures.sha256(folder.resolve(NAME)))));
+        assertTrue(e.getMessage().contains("F16"), e.getMessage());
     }
 
     @Test

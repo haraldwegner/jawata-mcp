@@ -506,16 +506,16 @@ class CompletionDoorWireTest {
         }
     }
 
-    /** The stream stops before the word that brings the running confidence under the threshold. */
+    /** The stream sends every word the model has, a word under 1.0E-6 included, until a sentence end or the safety limit. */
     @Test
-    void theStreamStopsBeforeAWordUnderTheThreshold() {
+    void theStreamSendsEveryWordTheModelHasEvenUnderOneInAMillion() {
         CompletionDoor door = doorOver(WireSource.faint());
         try {
             List<JsonRpcMessage> notes = new CopyOnWriteArrayList<>();
             JsonNode reply = result(door, wire("I wrote ", 9, null), notes::add);
-            assertEquals(List.of("the", " cat"), wordTexts(notes), "" + notes);
+            assertTrue(wordTexts(notes).size() > 2, "the words under the threshold are sent too: " + notes);
             assertTrue(reply.path("done").asBoolean(), "" + reply);
-            assertEquals("the cat", reply.path("phrase").asText());
+            assertTrue(reply.path("phrase").asText().length() > "the cat".length(), "" + reply);
         } finally {
             door.chatClosed();
         }

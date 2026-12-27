@@ -54,14 +54,10 @@ final class SafeTensorsHeader {
     private static Tensor tensor(String file, String name, com.fasterxml.jackson.databind.JsonNode t, long dataSize)
             throws java.io.IOException {
         String dtype = t.path("dtype").isTextual() ? t.get("dtype").asText() : "";
-        long size;
-        if (dtype.equals("F32")) {
-            size = 4;
-        } else if (dtype.equals("F16") || dtype.equals("BF16")) {
-            size = 2;
-        } else {
-            throw refusal(file, name + " has dtype " + dtype + ", not F32, F16 or BF16");
+        if (!dtype.equals("F32")) {
+            throw refusal(file, name + " has dtype " + dtype + ", not F32");
         }
+        long size = 4;
         com.fasterxml.jackson.databind.JsonNode shape = t.get("shape");
         if (shape == null || !shape.isArray()) {
             throw refusal(file, name + " has no shape list");

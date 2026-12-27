@@ -9,14 +9,14 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Step 3.6 W27: the grey phrase is at most seven words. A stand-in model that never ends a sentence gives the cap as the
+ * Step 3.6 W27: the grey phrase is at most forty words. A stand-in model that never ends a sentence gives the cap as the
  * length, with and without a typed prefix; its confidence is still the product of the first-token probabilities.
  */
 class ModelWordsCapTest {
 
     /**
-     * With no prefix, a model that never ends a sentence gives a phrase of exactly seven words: the, cat, the, cat, the,
-     * cat, the; its confidence is 0.5 to the seventh power, one 0.5 per word.
+     * With no prefix, a model that never ends a sentence gives a phrase of exactly forty words, alternating the and cat;
+     * its confidence is 0.5 to the fortieth power, one 0.5 per word.
      */
     @Test
     void aPhraseWithNoPrefixIsExactlyFortyWordsAndItsConfidenceIsTheFortiethPowerOfHalf() {
@@ -34,8 +34,8 @@ class ModelWordsCapTest {
     }
 
     /**
-     * With a typed prefix, a model that never ends a sentence gives a phrase of exactly seven words, the first one
-     * completing the typed letters: actually, the, cat, the, cat, the, cat; its confidence is 0.5 to the seventh power.
+     * With a typed prefix, a model that never ends a sentence gives a phrase of exactly forty words, the first one
+     * completing the typed letters; its confidence is 0.5 to the fortieth power.
      */
     @Test
     void aPhraseWithATypedPrefixIsExactlyFortyWordsAndItsConfidenceIsTheFortiethPowerOfHalf() {

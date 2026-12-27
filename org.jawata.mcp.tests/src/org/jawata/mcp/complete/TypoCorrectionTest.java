@@ -69,6 +69,50 @@ class TypoCorrectionTest {
         assertEquals("teh", tc.correct("teh", "I wrote ", null));
     }
 
+    /** An unknown word one missing letter short of the one known common word is corrected by rule one. */
+    @Test
+    void aMissingLetterIsCorrectedByRuleOne() {
+        TypoCorrection tc = new TypoCorrection(set("the"), counts("the"), set());
+        assertEquals("the", tc.correct("th", "I wrote ", null));
+    }
+
+    /** An unknown word with one extra letter over the one known common word is corrected by rule one. */
+    @Test
+    void anExtraLetterIsCorrectedByRuleOne() {
+        TypoCorrection tc = new TypoCorrection(set("the"), counts("the"), set());
+        assertEquals("the", tc.correct("thee", "I wrote ", null));
+    }
+
+    /** An unknown word with one wrong letter against the one known common word is corrected by rule one. */
+    @Test
+    void aWrongLetterIsCorrectedByRuleOne() {
+        TypoCorrection tc = new TypoCorrection(set("the"), counts("the"), set());
+        assertEquals("the", tc.correct("thx", "I wrote ", null));
+    }
+
+    /** An unknown word with no known one-keystroke neighbour is left alone by rule one. */
+    @Test
+    void anUnknownWordWithNoKnownNeighbourIsNotChanged() {
+        TypoCorrection tc = new TypoCorrection(set("the"), counts("the"), set());
+        assertEquals("zzq", tc.correct("zzq", "I wrote ", null));
+    }
+
+    /** A known neighbour whose count is under MIN_COUNT, three, gives no correction by rule one. */
+    @Test
+    void aNeighbourUnderMinCountIsNotUsedByRuleOne() {
+        Map<String, Integer> low = new HashMap<>();
+        low.put("the", 2);
+        TypoCorrection tc = new TypoCorrection(set("the"), low, set());
+        assertEquals("teh", tc.correct("teh", "I wrote ", null));
+    }
+
+    /** A word two keystrokes away from the only known common word is not corrected by rule one. */
+    @Test
+    void aWordTwoKeystrokesAwayIsNotCorrectedByRuleOne() {
+        TypoCorrection tc = new TypoCorrection(set("the"), counts("the"), set());
+        assertEquals("zhx", tc.correct("zhx", "I wrote ", null));
+    }
+
     /** A known word is changed to a neighbour when the scorer makes the neighbour exactly 10000 times more likely. */
     @Test
     void aKnownWordIsChangedAtTheThresholdRatio() {

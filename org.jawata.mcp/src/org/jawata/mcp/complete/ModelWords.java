@@ -28,9 +28,8 @@ public final class ModelWords {
     static final double LOG_FLOOR = -30.0;
 
     /**
-     * The safety stop of a phrase, in words: the most words a phrase takes when no sentence end comes first. The value 40 is a
-     * placeholder; it is to be replaced by the figure measured from the replay of his frozen messages (evidence file
-     * 3.6r-limit-dev-evidence.md, figure still to come). It is the only stop besides the end of a sentence.
+     * The safety stop of a phrase, in words: the most words a phrase takes when no sentence end comes first. It is the named safety
+     * limit of 40 words of D6 (3), no longer a placeholder, and the only stop besides the end of a sentence.
      */
     static final int SAFETY_LIMIT_WORDS = 40;
 

@@ -3,6 +3,7 @@ package org.jawata.mcp.embed;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -44,10 +45,21 @@ class SafeTensorsHeaderTest {
         assertEquals(16, a.end());
 
         SafeTensorsHeader.Tensor b = tensor(table, "b");
-        assertEquals("F16", b.dtype());
+        assertEquals("F32", b.dtype());
         assertArrayEquals(new long[] {3}, b.shape());
         assertEquals(16, b.begin());
-        assertEquals(22, b.end());
+        assertEquals(28, b.end());
+    }
+
+    /** A header declaring a 16-bit tensor is refused, and the refusal names the dtype. */
+    @Test
+    void a_16_bit_tensor_is_refused_and_the_message_names_its_dtype() throws Exception {
+        for (String dtype : new String[] {"F16", "BF16"}) {
+            String header = "{\"a\":{\"dtype\":\"" + dtype + "\",\"shape\":[2],\"data_offsets\":[0,4]}}";
+            Path p = file("sixteen-" + dtype + ".safetensors", WeightsFixtures.file(header, WeightsFixtures.data(4)));
+            WeightsRefused refusal = refused(p);
+            assertTrue(refusal.getMessage().contains(dtype), "the refusal must name " + dtype + ": " + refusal.getMessage());
+        }
     }
 
     @Test
@@ -64,39 +76,39 @@ class SafeTensorsHeaderTest {
 
     @Test
     void a_header_that_is_not_json_is_refused_with_check_2() throws Exception {
-        Path p = file("model.safetensors", WeightsFixtures.file("not json at all!!", WeightsFixtures.data(22)));
+        Path p = file("model.safetensors", WeightsFixtures.file("not json at all!!", WeightsFixtures.data(28)));
         assertEquals("2", refused(p).check);
     }
 
     @Test
     void a_dtype_i64_is_refused_with_check_2() throws Exception {
         String header = "{\"a\":{\"dtype\":\"I64\",\"shape\":[2],\"data_offsets\":[0,16]},"
-                + "\"b\":{\"dtype\":\"F16\",\"shape\":[3],\"data_offsets\":[16,22]}}";
-        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(22)));
+                + "\"b\":{\"dtype\":\"F32\",\"shape\":[3],\"data_offsets\":[16,28]}}";
+        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(28)));
         assertEquals("2", refused(p).check);
     }
 
     @Test
     void a_negative_shape_value_is_refused_with_check_2() throws Exception {
         String header = "{\"a\":{\"dtype\":\"F32\",\"shape\":[-2,2],\"data_offsets\":[0,16]},"
-                + "\"b\":{\"dtype\":\"F16\",\"shape\":[3],\"data_offsets\":[16,22]}}";
-        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(22)));
+                + "\"b\":{\"dtype\":\"F32\",\"shape\":[3],\"data_offsets\":[16,28]}}";
+        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(28)));
         assertEquals("2", refused(p).check);
     }
 
     @Test
     void an_offset_beyond_the_data_area_is_refused_with_check_2() throws Exception {
         String header = "{\"a\":{\"dtype\":\"F32\",\"shape\":[2,2],\"data_offsets\":[0,16]},"
-                + "\"b\":{\"dtype\":\"F16\",\"shape\":[3],\"data_offsets\":[40,46]}}";
-        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(22)));
+                + "\"b\":{\"dtype\":\"F32\",\"shape\":[3],\"data_offsets\":[40,46]}}";
+        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(28)));
         assertEquals("2", refused(p).check);
     }
 
     @Test
     void rangesThatTileButEndBeyondTheDataAreaAreRefused() throws Exception {
         String header = "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[0,16]},"
-                + "\"b\":{\"dtype\":\"F16\",\"shape\":[3],\"data_offsets\":[16,22]}}";
-        byte[] data = Arrays.copyOf(WeightsFixtures.data(22), 20);
+                + "\"b\":{\"dtype\":\"F32\",\"shape\":[3],\"data_offsets\":[16,28]}}";
+        byte[] data = Arrays.copyOf(WeightsFixtures.data(28), 20);
         Path p = file("model.safetensors", WeightsFixtures.file(header, data));
         assertEquals("2", refused(p).check);
     }
@@ -104,30 +116,30 @@ class SafeTensorsHeaderTest {
     @Test
     void a_shape_that_disagrees_with_the_byte_count_is_refused_with_check_2() throws Exception {
         String header = "{\"a\":{\"dtype\":\"F32\",\"shape\":[2,2],\"data_offsets\":[0,16]},"
-                + "\"b\":{\"dtype\":\"F16\",\"shape\":[4],\"data_offsets\":[16,22]}}";
-        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(22)));
+                + "\"b\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[16,28]}}";
+        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(28)));
         assertEquals("2", refused(p).check);
     }
 
     @Test
     void two_overlapping_ranges_are_refused_with_check_2() throws Exception {
         String header = "{\"a\":{\"dtype\":\"F32\",\"shape\":[2,2],\"data_offsets\":[0,16]},"
-                + "\"b\":{\"dtype\":\"F16\",\"shape\":[3],\"data_offsets\":[8,14]}}";
-        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(22)));
+                + "\"b\":{\"dtype\":\"F32\",\"shape\":[3],\"data_offsets\":[8,14]}}";
+        Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(28)));
         assertEquals("2", refused(p).check);
     }
 
     @Test
     void a_gap_between_ranges_is_refused_with_check_2() throws Exception {
         String header = "{\"a\":{\"dtype\":\"F32\",\"shape\":[2,2],\"data_offsets\":[0,16]},"
-                + "\"b\":{\"dtype\":\"F16\",\"shape\":[3],\"data_offsets\":[18,24]}}";
+                + "\"b\":{\"dtype\":\"F32\",\"shape\":[3],\"data_offsets\":[18,24]}}";
         Path p = file("model.safetensors", WeightsFixtures.file(header, WeightsFixtures.data(24)));
         assertEquals("2", refused(p).check);
     }
 
     @Test
     void trailing_bytes_after_the_last_range_are_accepted() throws Exception {
-        byte[] data = Arrays.copyOf(WeightsFixtures.data(22), 27);
+        byte[] data = Arrays.copyOf(WeightsFixtures.data(28), 33);
         Path p = file("model.safetensors", WeightsFixtures.file(HEADER, data));
         SafeTensorsHeader.Table table = SafeTensorsHeader.read(p);
         assertEquals(2, table.tensors().size());

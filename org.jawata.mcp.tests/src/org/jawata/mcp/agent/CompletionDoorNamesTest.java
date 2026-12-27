@@ -25,6 +25,25 @@ class CompletionDoorNamesTest {
     @RegisterExtension
     TestProjectHelper helper = new TestProjectHelper();
 
+    /**
+     * C2 (D6): plain English words are candidates; with his counts and the names empty, a prefix only the English list
+     * covers ("ac" after "This is ") is offered its English word, "accept".
+     */
+    @Test
+    void anEnglishWordIsOfferedWhenHisCountsAndTheNamesDoNotCoverIt() {
+        CompletionDoor door = new CompletionDoor(null, null);
+        com.fasterxml.jackson.databind.node.ObjectNode params = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        params.put("before", "This is ac");
+        params.put("typed", "This is ac");
+        params.put("requestId", 1);
+        params.put("stream", false);
+        com.fasterxml.jackson.databind.JsonNode result =
+                (com.fasterxml.jackson.databind.JsonNode) door.answer(1, params, Channel.HOST).getResult();
+        List<String> candidates = new ArrayList<>();
+        result.path("candidates").forEach(c -> candidates.add(c.asText()));
+        assertTrue(candidates.contains("accept"), "the English word is offered: " + candidates);
+    }
+
     private static List<String> listed(Supplier<Iterable<String>> names) {
         List<String> out = new ArrayList<>();
         names.get().forEach(out::add);

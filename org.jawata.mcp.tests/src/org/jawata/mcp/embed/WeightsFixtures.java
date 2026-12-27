@@ -18,9 +18,9 @@ import java.util.HexFormat;
  */
 final class WeightsFixtures {
 
-    /** Two tensors: {@code a} F32 of shape [2,2] (16 bytes) and {@code b} F16 of shape [3] (6 bytes). */
+    /** Two tensors: {@code a} F32 of shape [2,2] (16 bytes) and {@code b} F32 of shape [3] (12 bytes). */
     static final String HEADER = "{\"a\":{\"dtype\":\"F32\",\"shape\":[2,2],\"data_offsets\":[0,16]},"
-            + "\"b\":{\"dtype\":\"F16\",\"shape\":[3],\"data_offsets\":[16,22]}}";
+            + "\"b\":{\"dtype\":\"F32\",\"shape\":[3],\"data_offsets\":[16,28]}}";
 
     /** The same header with a {@code __metadata__} entry added first. */
     static final String HEADER_WITH_METADATA = "{\"__metadata__\":{\"format\":\"pt\"}," + HEADER.substring(1);
@@ -53,16 +53,16 @@ final class WeightsFixtures {
                 .array();
     }
 
-    /** The valid two-tensor file: header {@link #HEADER} and 22 data bytes. */
+    /** The valid two-tensor file: header {@link #HEADER} and 28 data bytes. */
     static byte[] valid() {
-        return file(HEADER, data(22));
+        return file(HEADER, data(28));
     }
 
     /** The valid file with a {@code __metadata__} entry and five junk bytes after the last range. */
     static byte[] withMetadataAndTrailingJunk() {
         byte[] junk = {'j', 'u', 'n', 'k', '!'};
-        byte[] d = Arrays.copyOf(data(22), 27);
-        System.arraycopy(junk, 0, d, 22, junk.length);
+        byte[] d = Arrays.copyOf(data(28), 33);
+        System.arraycopy(junk, 0, d, 28, junk.length);
         return file(HEADER_WITH_METADATA, d);
     }
 

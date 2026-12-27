@@ -49,6 +49,8 @@ public final class CompletionModel implements AutoCloseable {
         words = null;
     }
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CompletionModel.class);
+
     /** The log line the last open of a model logged; null until a model has been opened. */
     static String lastLoadLine;
 
@@ -60,20 +62,26 @@ public final class CompletionModel implements AutoCloseable {
      * @return the log line text
      */
     static String loadLine(long weightBytes, long millis) {
-        throw new UnsupportedOperationException();
+        return "completion model loaded: " + weightBytes + " bytes of weights in " + millis + " ms";
     }
 
     /**
-     * Opens the model that a weights folder holds.
+     * Opens the model that a weights folder holds. It times the opening, sets {@link #lastLoadLine} to the load line of
+     * the weights' size and that time, and logs that line once at INFO.
      *
      * @param folder the folder with model.safetensors, tokenizer.json and weights.pins
      * @return the opened model
      */
     public static CompletionModel open(Path folder) {
+        long started = System.nanoTime();
         try {
             CompletionWeights weights = CompletionWeights.open(folder, CompletionWeights.bundledPins());
             ByteLevelBpe tokenizer = ByteLevelBpe.read(weights.tokenizerJson());
-            return new CompletionModel(new ModelWords(new Gpt2LogitSource(weights, tokenizer)));
+            CompletionModel model = new CompletionModel(new ModelWords(new Gpt2LogitSource(weights, tokenizer)));
+            long millis = (System.nanoTime() - started) / 1_000_000L;
+            lastLoadLine = loadLine(Files.size(folder.resolve("model.safetensors")), millis);
+            LOG.info(lastLoadLine);
+            return model;
         } catch (IOException e) {
             throw new UncheckedIOException("the completion model could not be read from " + folder, e);
         }

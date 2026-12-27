@@ -46,8 +46,8 @@ public final class CompletionWeights {
     }
 
     /**
-     * The values of the named tensor, read from the model file by its header entry: F32 as stored,
-     * F16 and BF16 converted to float.
+     * The values of the named tensor, read from the model file by its header entry: F32 as stored. A non-F32 model file
+     * never reaches here: check 4 at open refuses it (D6).
      *
      * @param name the name of the tensor
      * @return the values of the tensor as floats
@@ -69,14 +69,9 @@ public final class CompletionWeights {
             throw new java.io.UncheckedIOException(e);
         }
         java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        int width = t.dtype().equals("F32") ? 4 : 2;
-        float[] values = new float[raw.length / width];
+        float[] values = new float[raw.length / 4];
         for (int i = 0; i < values.length; i++) {
-            values[i] = switch (t.dtype()) {
-                case "F32" -> bytes.getFloat(i * 4);
-                case "F16" -> halfToFloat(bytes.getShort(i * 2));
-                default -> Float.intBitsToFloat((bytes.getShort(i * 2) & 0xFFFF) << 16);
-            };
+            values[i] = bytes.getFloat(i * 4);
         }
         return values;
     }
@@ -147,19 +142,4 @@ public final class CompletionWeights {
         return t;
     }
 
-    /** Converts the 16 bits of an IEEE half-precision number to float (zero, subnormal, normal, infinity and NaN). */
-    private static float halfToFloat(short half) {
-        int bits = half & 0xFFFF;
-        int sign = (bits >>> 15) << 31;
-        int exponent = (bits >>> 10) & 0x1F;
-        int mantissa = bits & 0x3FF;
-        if (exponent == 0) {
-            float magnitude = mantissa * (float) Math.scalb(1.0, -24);
-            return sign == 0 ? magnitude : -magnitude;
-        }
-        if (exponent == 31) {
-            return Float.intBitsToFloat(sign | 0x7F800000 | (mantissa << 13));
-        }
-        return Float.intBitsToFloat(sign | ((exponent + 112) << 23) | (mantissa << 13));
-    }
 }

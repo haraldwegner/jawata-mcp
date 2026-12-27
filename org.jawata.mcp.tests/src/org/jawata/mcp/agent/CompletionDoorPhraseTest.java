@@ -142,8 +142,9 @@ class CompletionDoorPhraseTest {
 		}
 	}
 
+	/** A phrase below 1.0E-6 is answered in the phrase field: the threshold cut is gone (D6 (3): no other cap). */
 	@Test
-	void aPhraseBelowTheThresholdGivesNoPhraseField() {
+	void aPhraseBelowOneInAMillionIsStillAnsweredInThePhraseField() {
 		Phrase expected = expectedPhrase(1.0E-7f, "This is ", "");
 		assertNotNull(expected, "the stand-in must give a phrase for the empty prefix");
 		assertTrue(expected.confidence() < 1.0E-6, "the stand-in confidence must be below the threshold");
@@ -154,7 +155,7 @@ class CompletionDoorPhraseTest {
 		try {
 			JsonNode answered = result(door, "This is ", "");
 			assertTrue(answered.has("candidates"), "the answer must carry candidates: " + answered);
-			assertFalse(answered.has("phrase"), "below the threshold, so no phrase: " + answered);
+			assertTrue(answered.has("phrase"), "below 1.0E-6 the phrase is still answered, no cut: " + answered);
 		} finally {
 			door.chatClosed();
 		}
