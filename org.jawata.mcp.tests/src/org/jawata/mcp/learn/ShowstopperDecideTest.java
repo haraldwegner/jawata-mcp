@@ -378,7 +378,7 @@ class ShowstopperDecideTest {
 
         assertAll(
             () -> assertTrue(ProjectRecord.HIS_COMMANDS.contains("decide"), ProjectRecord.HIS_COMMANDS.toString()),
-            () -> assertEquals("decide", ProjectRecord.HIS_COMMANDS.get(ProjectRecord.HIS_COMMANDS.size() - 1)),
+            () -> assertEquals("decide", ProjectRecord.HIS_COMMANDS.get(ProjectRecord.HIS_COMMANDS.indexOf("finding_seen_live") - 1)),
             () -> assertFalse(answer.isSuccess()),
             () -> assertTrue(answer.getError().getMessage().contains("decide") && answer.getError().getMessage().contains("his command"), answer.getError().getMessage()),
             () -> assertEquals(before, held()));

@@ -156,7 +156,7 @@ public final class ProjectSnapshot {
                 sprint.deliverables().forEach(deliverables::add);
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
                     for (ProjectRecord.Wait wait : sprint.waits()) {
-                        if (wait.kind() == ProjectRecord.Wait.Kind.SHOWSTOPPER) {
+                        if (wait.kind() == ProjectRecord.Wait.Kind.SHOWSTOPPER || wait.kind() == ProjectRecord.Wait.Kind.SEE_LIVE) {
                             continue;
                         }
                         boolean spec = wait.kind() == ProjectRecord.Wait.Kind.SIGN_OFF;
@@ -164,6 +164,8 @@ public final class ProjectSnapshot {
                             .put("documentStep", spec ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
                     }
                     sprint.openShowstoppers().forEach(open -> showstopperRow(waiting.addObject(), sprint, open));
+                    sprint.findings().stream().filter(built -> built.state() == SprintFinding.State.BUILT).forEach(built -> waiting.addObject()
+                        .put("kind", "seeLive").put("sprint", sprint.name()).put("stage", built.home()).put("finding", built.id()).put("text", built.text()));
                 }
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
                     for (ProjectRecord.Phase phase : sprint.phases()) {
@@ -319,6 +321,20 @@ public final class ProjectSnapshot {
         shown.put("running", progress.running());
         shown.put("noPlan", sprint.whyNoPlan(stage).orElse(null));
         shown.set("plans", plans);
+        // 28i S2 2.2: the findings whose home is this stage, in the order entered; their bar is kept apart from the bar of the plans.
+        ArrayNode findings = shown.putArray("findings");
+        int seenLive = 0;
+        int homed = 0;
+        for (SprintFinding finding : sprint.findings()) {
+            if (!finding.home().equals(stage.id())) {
+                continue;
+            }
+            homed++;
+            seenLive += finding.state() == SprintFinding.State.SEEN_LIVE ? 1 : 0;
+            findings.addObject().put("id", finding.id()).put("sourceSeat", finding.sourceSeat()).put("sourceKind", finding.sourceKind())
+                .put("text", finding.text()).put("state", finding.state().name()).put("enteredAt", finding.enteredAt().toString());
+        }
+        shown.putObject("findingsBar").put("done", seenLive).put("homed", homed);
         Optional<AuditDisplay> checkpointAudit = record.stageAudit(sprint.name(), stage.id());
         if (checkpointAudit.isPresent()) {
             writeAudit(shown.putObject("audit"), checkpointAudit.get());

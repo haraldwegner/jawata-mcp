@@ -29,11 +29,11 @@ public class ProjectTool implements Tool {
 
     private static final List<String> ACTIONS = java.util.stream.Stream.concat(
         List.of("list", "add", "remove", "sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "status", "sprint_found", "unowned_decisions",
-            "order_done", "showstopper").stream(),
+            "order_done", "showstopper", "finding_enter", "finding_built").stream(),
         HIS_COMMANDS.stream()).toList();
 
     /** The agent-side actions that change the project record; each is refused while the record cannot be written ({@link ProjectRecord#cannotBeWritten}). */
-    private static final List<String> CHANGES_THE_RECORD = List.of("sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "sprint_found", "order_done", "showstopper");
+    private static final List<String> CHANGES_THE_RECORD = List.of("sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "sprint_found", "order_done", "showstopper", "finding_enter", "finding_built");
 
     private final ListProjectsTool list;
     private final AddProjectTool add;
@@ -86,7 +86,7 @@ public class ProjectTool implements Tool {
             Manage projects in the loaded workspace.
 
             USAGE: project(action="<action>", ...)
-            ACTIONS: list, add, remove, sprint_add, stage_add, stage_place, phase_add, sprint_deliverables, status, unowned_decisions, sprint_found, order_done, showstopper.
+            ACTIONS: list, add, remove, sprint_add, stage_add, stage_place, phase_add, sprint_deliverables, status, unowned_decisions, sprint_found, order_done, showstopper, finding_enter, finding_built.
             HIS COMMANDS, given by the person on his channel in the view and refused for agents (a call of one changes nothing):
             %s.
 
@@ -100,11 +100,11 @@ public class ProjectTool implements Tool {
                            phase (the phase of the sprint the stage is in; cut it with phase_add first), deliverable, fix.
             - stage_place — put a stage the sprint holds into a phase, into a deliverable, or among its fixes, or take it out. It marks nothing and approves no plan.
                            Needs: sprint, stage, and at least one of: phase ("" takes the stage out of its phase), deliverable ("" takes the stage out of it), fix (true makes it a fix, false takes it out; a stage serves a deliverable or is a fix, not both).
-            - phase_add  — cut a phase into a sprint: a named slice of several of its stages. It marks nothing and starts no work.
+            - phase_add  — cut a phase into a sprint: a named slice of several of its stages.
                            Needs: sprint, name. Optional: planDocument (path of the phase's own plan; without it the sprint's plan
                            holds the phase's stages).
-            - sprint_deliverables — hold what a sprint delivers, in the spec's words; it replaces what was held. A sprint may have
-                           deliverables and no stages. Needs: sprint, deliverables (a list of texts).
+            - sprint_deliverables — hold what a sprint delivers, in the spec's words; it replaces what was held.
+                           Needs: sprint, deliverables (a list of texts).
             - status     — read the sprints, their stages and plans, the plans not attached, the file and push state. (no params)
             - unowned_decisions — list the decisions of a sprint's spec (paragraphs that open with **D and a number) that no line of
                            its plan names. Needs: sprint (its spec and plan are the record's), or spec and plan (two file paths).
@@ -112,12 +112,12 @@ public class ProjectTool implements Tool {
                            An audit's outcome is read from its file.
             - order_done — say that the order for work you were handed is done. Needs: order (its id, as the order's words name it).
                            Refused for an order to release and for an order that is not in work.
-            - showstopper — raise a showstopper on a step whose audits went round and whose lock still holds, for him to decide: whoever holds the run raises it,
-                           main in Single, the pm in Team. The engine counts the rounds from the audits and does not enforce a cap.
-                           Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement (what must be decided), watch (path of a readable file), choices (a list of
-                           {label, means, kind}, kind ORDER or OVERRIDE; two at least, counted after the engine's own choice). For CHECKPOINT give checkpoint or stage
-                           (the stage whose checkpoint is meant); for SPEC_PLAN give phase to mean a phase's own plan. Optional: noErrorFound (true when the rounds found
-                           no error: the engine puts its own choice Analyse first).
+            - showstopper — raise a showstopper for him to decide on a step whose audits went round and whose lock still holds (main in Single, the pm in Team;
+                           the engine counts the rounds). Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement, watch (path of a readable file),
+                           choices (list of {label, means, kind ORDER or OVERRIDE}; two at least). CHECKPOINT: give checkpoint or stage; SPEC_PLAN: phase for a
+                           phase's own plan. Optional: noErrorFound (true when the rounds found no error; the engine puts Analyse first).
+            - finding_enter — enter a finding under a stage the sprint holds. Needs: sprint, stage, sourceSeat, sourceKind, findingText. Answers its id.
+            - finding_built — BUILT on a check the engine saw: the checkStep-th (from 1) passed gate of plan planId. Needs: sprint, findingId, planId, checkStep.
 
             (Use load_project to (re)install the workspace.) Requires a loaded workspace.
             """.formatted(String.join(", ", HIS_COMMANDS));
@@ -140,7 +140,7 @@ public class ProjectTool implements Tool {
         properties.put("phase", Map.of("type", "string", "description", "stage_add: the name of the phase of the sprint the stage is in (optional); a phase is a slice of several stages."
             + " stage_place: the phase to put the stage into (optional); \"\" takes the stage out of its phase."
             + " showstopper: with gate SPEC_PLAN, the phase whose own plan is meant (optional); without it the sprint's plan."));
-        properties.put("stage", Map.of("type", "string", "description", "stage_place: the id of the stage, held by the sprint, that is placed: put into a phase or a deliverable, made a fix, or taken out. showstopper: with gate CHECKPOINT, the stage whose checkpoint is meant, in place of checkpoint."));
+        properties.put("stage", Map.of("type", "string", "description", "stage_place: the id of the stage, held by the sprint, that is placed: put into a phase or a deliverable, made a fix, or taken out. showstopper: with gate CHECKPOINT, the stage whose checkpoint is meant, in place of checkpoint. finding_enter: the stage of the sprint the finding is worked under."));
         properties.put("deliverable", Map.of("type", "string", "description", "stage_add: the deliverable of the sprint the stage serves (optional); one of the sprint's deliverables, held with sprint_deliverables."
             + " stage_place: the deliverable to put the stage into (optional); \"\" takes the stage out of its deliverable."));
         properties.put("fix", Map.of("type", "boolean", "description", "stage_add: true enters the stage as a fix (optional); a stage serves a deliverable or is a fix, not both."
@@ -187,7 +187,13 @@ public class ProjectTool implements Tool {
         properties.put("unplaced", Map.of("type", "array", "items", Map.of("type", "string"), "description", "sprint_found: the headings of the old plan that fit nowhere, by name, for him to settle. When phases is absent and documents.plan can be read, they are read from it."));
         properties.put("startupDocument", Map.of("type", "string", "description", "sprint_add: path of the start-up document the sprint was cut from."));
         properties.put("order", Map.of("type", "string", "description", "order_done: the id of the order for work that is done, for example o3."));
-        properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on."));
+        properties.put("findingId", Map.of("type", "string", "description", "finding_built: the id the engine gave the finding, for example f1."));
+        properties.put("sourceSeat", Map.of("type", "string", "description", "finding_enter: the seat whose word the finding is."));
+        properties.put("sourceKind", Map.of("type", "string", "description", "finding_enter: what kind of word the finding is, for example audit."));
+        properties.put("findingText", Map.of("type", "string", "description", "finding_enter: what was found, in words."));
+        properties.put("planId", Map.of("type", "string", "description", "finding_built: the id of the plan in the engine's plan ledger whose passed check closes the finding."));
+        properties.put("checkStep", Map.of("type", "integer", "description", "finding_built: which passed gate outcome of that plan, counted from 1, is the check."));
+        properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on. finding_enter and finding_built: the sprint that holds the finding."));
         properties.put("spec", Map.of("type", "string", "description", "unowned_decisions: path of the spec, where no sprint is named or its record holds none."));
         properties.put("plan", Map.of("type", "string", "description", "unowned_decisions: path of the plan, where no sprint is named or its record holds none."));
         properties.put("id", Map.of("type", "string", "description", "stage_add: the stage's id; an id is used once."));
@@ -251,6 +257,8 @@ public class ProjectTool implements Tool {
             case "unowned_decisions" -> unownedDecisions(arguments);
             case "order_done" -> orderDone(arguments);
             case "showstopper" -> showstopper(arguments);
+            case "finding_enter" -> findingEnter(arguments);
+            case "finding_built" -> findingBuilt(arguments);
             default -> ToolResponse.invalidParameter("action",
                 "Unknown action '" + action + "'. Allowed: " + ACTIONS);
         };
@@ -547,6 +555,62 @@ public class ProjectTool implements Tool {
         data.put("sprint", sprintName);
         data.put("rounds", held.roundsOf(raised));
         data.put("choices", raised.choices().size());
+        return ToolResponse.success(data);
+    }
+
+    /** finding_enter: an agent enters a finding under a stage of a sprint, OPEN; the record refuses an unknown sprint or stage. */
+    private ToolResponse findingEnter(JsonNode arguments) {
+        for (String required : new String[] {"sprint", "stage", "sourceSeat", "sourceKind", "findingText"}) {
+            if (text(arguments, required).isEmpty()) {
+                return ToolResponse.invalidParameter(required, required + " is required for finding_enter");
+            }
+        }
+        String sprintName = text(arguments, "sprint");
+        String stage = text(arguments, "stage");
+        ProjectRecord.Answer answer = record.enterFinding(org.jawata.mcp.agent.Channel.BRAIN, sprintName, stage, text(arguments, "sourceSeat"),
+            text(arguments, "sourceKind"), text(arguments, "findingText"));
+        if (!answer.applied()) {
+            return ToolResponse.preconditionNotMet(answer.reason(), "FINDING_REFUSED");
+        }
+        List<org.jawata.mcp.learn.SprintFinding> held = record.sprint(sprintName).orElseThrow().findings();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sprint", sprintName);
+        data.put("stage", stage);
+        data.put("finding", held.get(held.size() - 1).id());
+        data.put("state", org.jawata.mcp.learn.SprintFinding.State.OPEN.name());
+        return ToolResponse.success(data);
+    }
+
+    /**
+     * finding_built: a finding is BUILT on a check the engine's own plan ledger saw pass: the outcome is the checkStep-th (counted from 1) passed gate
+     * outcome of the named plan. A plan the ledger does not know, or a step outside its passed outcomes, is answered without calling the record.
+     */
+    private ToolResponse findingBuilt(JsonNode arguments) {
+        for (String required : new String[] {"sprint", "findingId", "planId"}) {
+            if (text(arguments, required).isEmpty()) {
+                return ToolResponse.invalidParameter(required, required + " is required for finding_built");
+            }
+        }
+        if (!arguments.path("checkStep").isInt()) {
+            return ToolResponse.invalidParameter("checkStep", "checkStep is required for finding_built: a whole number counted from 1");
+        }
+        String sprintName = text(arguments, "sprint");
+        String findingId = text(arguments, "findingId");
+        String planId = text(arguments, "planId");
+        int checkStep = arguments.path("checkStep").asInt();
+        List<org.jawata.mcp.step.GateOutcome> passed = record.ledger().passedOutcomes(new org.jawata.mcp.step.PlanId(planId));
+        if (checkStep < 1 || checkStep > passed.size()) {
+            return ToolResponse.preconditionNotMet("The engine saw no such check run: plan " + planId + " has " + passed.size()
+                + " passed check(s), and check step " + checkStep + " is not one of them", "NO_SUCH_CHECK");
+        }
+        ProjectRecord.Answer answer = record.findingBuilt(sprintName, findingId, passed.get(checkStep - 1));
+        if (!answer.applied()) {
+            return ToolResponse.preconditionNotMet(answer.reason(), "FINDING_REFUSED");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sprint", sprintName);
+        data.put("finding", findingId);
+        data.put("state", org.jawata.mcp.learn.SprintFinding.State.BUILT.name());
         return ToolResponse.success(data);
     }
 

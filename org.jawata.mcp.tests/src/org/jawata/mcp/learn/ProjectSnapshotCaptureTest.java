@@ -37,7 +37,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  */
 class ProjectSnapshotCaptureTest {
 
-    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json"};
+    private static final String[] FILES = {"empty.json", "stages-28h-bugfixes.json", "marked-two.json", "marked-three.json", "release-waiting.json", "single-paused.json", "import-found.json", "findings.json"};
 
     /** The phases, deliverables and not-placed headings of the found sprint 28k in import-found.json. */
     private static final List<ProjectRecord.FoundPhase> FOUND_PHASES = List.of(new ProjectRecord.FoundPhase("2e", "plans/2e-plan.md"),
@@ -78,7 +78,26 @@ class ProjectSnapshotCaptureTest {
                 new ProjectRecord.FoundStage("W2", "", "title W2", "found", "", false, "", List.of(), "2f")),
             List.of(), List.of(), List.of("odd.txt"), FOUND_PHASES, FOUND_DELIVERABLES, FOUND_UNPLACED);
         texts.put("import-found.json", fileText(found, folder));
+        texts.put("findings.json", fileText(findingsRecord(folder), folder));
         return texts;
+    }
+
+    /**
+     * 28i S2 2.2: sprint 28j with one stage that holds three findings entered through the record: f1 stays OPEN, f2 is BUILT on a check the
+     * engine saw pass (it waits for him to see it live) and f3 is BUILT and then SEEN_LIVE on his word.
+     */
+    private static ProjectRecord findingsRecord(Path folder) throws Exception {
+        ProjectRecord record = placed(folder, "findings");
+        ProjectRecord.Sprint sprint = record.addSprint("28j");
+        sprint.addStage("1", "", "The button works", "from the plan", "", false, "");
+        for (String text : new String[] {"the button does nothing", "the label is wrong", "the page is slow"}) {
+            assertTrue(record.enterFinding(org.jawata.mcp.agent.Channel.BRAIN, "28j", "1", "tester", "audit", text).applied(), text);
+        }
+        GateOutcome check = new GateOutcome("compile_workspace", JSON.createObjectNode(), 0, true);
+        assertTrue(record.findingBuilt("28j", "f2", check).applied(), "f2 was not built");
+        assertTrue(record.findingBuilt("28j", "f3", check).applied(), "f3 was not built");
+        assertTrue(record.findingSeenLive(org.jawata.mcp.agent.Channel.HOST, "28j", "f3", "I saw it work").applied(), "f3 was not seen live");
+        return record;
     }
 
     /** Sprint 28j of five stages, none marked: the one record the two marked snapshots are taken from, one after the other. */
@@ -202,6 +221,9 @@ class ProjectSnapshotCaptureTest {
                 } else if ("changedAt".equals(name)) {
                     // G6: the instant the sprint's total last changed is the record's own clock, so it is fixed like the instant of a command
                     object.put(name, "2026-12-11T09:30:00Z");
+                } else if ("enteredAt".equals(name)) {
+                    // 28i S2 2.2: the instant a finding was entered is the record's own clock, so it is fixed like the instant of a command
+                    object.put(name, "2026-12-11T09:30:00Z");
                 } else if ("hash".equals(name)) {
                     object.put(name, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest(("fixture command " + commands[0]).getBytes(StandardCharsets.UTF_8))));
@@ -322,6 +344,26 @@ class ProjectSnapshotCaptureTest {
     }
 
     @Test
+    @DisplayName("findings.json: one stage holds three findings, one OPEN, one BUILT and one SEEN_LIVE, with findingsBar done 1 of homed 3, and one waitingForYou row of kind seeLive")
+    void theFindingsFixtureHoldsThreeFindings() throws Exception {
+        JsonNode snapshot = parsed(built(scratch), "findings.json");
+
+        assertEquals(2, snapshot.path("format").asInt());
+        JsonNode stage = snapshot.path("sprints").get(0).path("stages").get(0);
+        JsonNode findings = stage.path("findings");
+        assertEquals(3, findings.size(), stage.toString());
+        assertEquals("OPEN", findings.get(0).path("state").asText());
+        assertEquals("BUILT", findings.get(1).path("state").asText());
+        assertEquals("SEEN_LIVE", findings.get(2).path("state").asText());
+        assertEquals(1, stage.path("findingsBar").path("done").asInt());
+        assertEquals(3, stage.path("findingsBar").path("homed").asInt());
+        JsonNode waiting = snapshot.path("waitingForYou");
+        assertEquals(1, waiting.size(), waiting.toString());
+        assertEquals("seeLive", waiting.get(0).path("kind").asText());
+        assertEquals(findings.get(1).path("id").asText(), waiting.get(0).path("finding").asText());
+    }
+
+    @Test
     @DisplayName("single-paused.json: a started run, paused, in Single: the run block names the chat, paused true and mode single, and the record shows the run command")
     void aPausedSingleRunShowsInTheRunBlock() throws Exception {
         JsonNode snapshot = parsed(built(scratch), "single-paused.json");
@@ -393,7 +435,7 @@ class ProjectSnapshotCaptureTest {
         // 28i 1.9 I8a: single-paused.json joins the five; until the chat repository holds it (the capture of I8b) it alone may be absent, and its
         // comparison is skipped, while the five stay compared and are skipped as a whole only when one of them is missing.
         for (String file : FILES) {
-            assumeTrue(Files.isRegularFile(folder.resolve(file)) || "single-paused.json".equals(file) || "import-found.json".equals(file), "fixture not found at " + folder.resolve(file));
+            assumeTrue(Files.isRegularFile(folder.resolve(file)) || "single-paused.json".equals(file) || "import-found.json".equals(file) || "findings.json".equals(file), "fixture not found at " + folder.resolve(file));
         }
         for (String file : FILES) {
             if (!Files.isRegularFile(folder.resolve(file))) {
@@ -411,7 +453,7 @@ class ProjectSnapshotCaptureTest {
         Map<String, String> texts = built(scratch);
 
         assertNotNull(texts.get("import-found.json"), "no scenario was built for import-found.json");
-        assertEquals(7, FILES.length);
+        assertEquals(8, FILES.length);
         assertEquals("import-found.json", FILES[6]);
         JsonNode snapshot = parsed(texts, "import-found.json");
         JsonNode row = snapshot.path("notInTheRecordYet").path("sprints").get(0);

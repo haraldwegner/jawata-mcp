@@ -922,7 +922,7 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override, give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide are his commands: refused for agents, they change nothing.",
+     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override, give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close, finding_read_in are his commands: refused for agents, they change nothing.",
      "enum": [
       "list",
       "add",
@@ -937,6 +937,8 @@
       "unowned_decisions",
       "order_done",
       "showstopper",
+      "finding_enter",
+      "finding_built",
       "mark",
       "unmark",
       "release_yes",
@@ -956,7 +958,10 @@
       "use_plans_folder",
       "start_sprint",
       "retry_push",
-      "decide"
+      "decide",
+      "finding_seen_live",
+      "finding_close",
+      "finding_read_in"
      ],
      "type": "string"
     },
@@ -997,6 +1002,10 @@
       "type": "object"
      },
      "type": "array"
+    },
+    "checkStep": {
+     "description": "finding_built: which passed gate outcome of that plan, counted from 1, is the check.",
+     "type": "integer"
     },
     "checkpoint": {
      "description": "showstopper: the checkpoint's name for gate CHECKPOINT; or give stage.",
@@ -1069,6 +1078,14 @@
      },
      "type": "object"
     },
+    "findingId": {
+     "description": "finding_built: the id the engine gave the finding, for example f1.",
+     "type": "string"
+    },
+    "findingText": {
+     "description": "finding_enter: what was found, in words.",
+     "type": "string"
+    },
     "fix": {
      "description": "stage_add: true enters the stage as a fix (optional); a stage serves a deliverable or is a fix, not both. stage_place: true makes the stage a fix, false takes it out of the fixes (optional).",
      "type": "boolean"
@@ -1132,6 +1149,10 @@
     },
     "planDocument": {
      "description": "phase_add: path of the phase's own plan document (optional); without it the sprint's plan holds the phase's stages.",
+     "type": "string"
+    },
+    "planId": {
+     "description": "finding_built: the id of the plan in the engine's plan ledger whose passed check closes the finding.",
      "type": "string"
     },
     "precedentOverride": {
@@ -1198,16 +1219,24 @@
      },
      "type": "array"
     },
+    "sourceKind": {
+     "description": "finding_enter: what kind of word the finding is, for example audit.",
+     "type": "string"
+    },
+    "sourceSeat": {
+     "description": "finding_enter: the seat whose word the finding is.",
+     "type": "string"
+    },
     "spec": {
      "description": "unowned_decisions: path of the spec, where no sprint is named or its record holds none.",
      "type": "string"
     },
     "sprint": {
-     "description": "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on.",
+     "description": "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on. finding_enter and finding_built: the sprint that holds the finding.",
      "type": "string"
     },
     "stage": {
-     "description": "stage_place: the id of the stage, held by the sprint, that is placed: put into a phase or a deliverable, made a fix, or taken out. showstopper: with gate CHECKPOINT, the stage whose checkpoint is meant, in place of checkpoint.",
+     "description": "stage_place: the id of the stage, held by the sprint, that is placed: put into a phase or a deliverable, made a fix, or taken out. showstopper: with gate CHECKPOINT, the stage whose checkpoint is meant, in place of checkpoint. finding_enter: the stage of the sprint the finding is worked under.",
      "type": "string"
     },
     "stages": {

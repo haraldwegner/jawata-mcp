@@ -444,6 +444,20 @@ public class PlanRecordFile {
                     }
                 }
             }
+            if (!sprint.findings().isEmpty()) {
+                ArrayNode findings = stored.putArray("findings");
+                for (SprintFinding entered : sprint.findings()) {
+                    ObjectNode row = findings.addObject();
+                    row.put("id", entered.id()).put("sourceSeat", entered.sourceSeat()).put("sourceKind", entered.sourceKind())
+                        .put("text", entered.text()).put("home", entered.home()).put("state", entered.state().name())
+                        .put("enteredAt", entered.enteredAt().toString());
+                    ArrayNode history = row.putArray("history");
+                    for (SprintFinding.Row action : entered.history()) {
+                        history.addObject().put("at", action.at().toString()).put("by", action.by()).put("what", action.what())
+                            .put("words", action.words());
+                    }
+                }
+            }
             Map<String, SprintProgress.Kept> keptTotals = sprint.totals();
             if (!keptTotals.isEmpty()) {
                 ObjectNode totals = stored.putObject("totals");
@@ -575,6 +589,29 @@ public class PlanRecordFile {
                 decided.isObject() ? new ProjectRecord.Decided(decided.path("choice").asInt(), Instant.parse(decided.path("at").asText()), decided.path("orderId").asText("")) : null));
         }
         return showstoppers;
+    }
+
+    /**
+     * The findings of a stored sprint (28i S2 2.1), in order; none when the node is absent or no array (a file with no finding, which never writes
+     * the key). A row with an unknown state or a time that cannot be parsed fails the read strictly, as an unknown audit gate does: the caller's
+     * catch moves the file aside.
+     */
+    private static List<SprintFinding> findingsOf(JsonNode array) {
+        List<SprintFinding> findings = new ArrayList<>();
+        if (!array.isArray()) {
+            return findings;
+        }
+        for (JsonNode row : array) {
+            List<SprintFinding.Row> history = new ArrayList<>();
+            for (JsonNode action : row.path("history")) {
+                history.add(new SprintFinding.Row(Instant.parse(action.path("at").asText()), action.path("by").asText(""),
+                    action.path("what").asText(""), action.path("words").asText("")));
+            }
+            findings.add(new SprintFinding(row.path("id").asText(), row.path("sourceSeat").asText(""), row.path("sourceKind").asText(""),
+                row.path("text").asText(""), row.path("home").asText(""), SprintFinding.State.valueOf(row.path("state").asText()),
+                Instant.parse(row.path("enteredAt").asText()), history));
+        }
+        return findings;
     }
 
     /**
@@ -752,6 +789,7 @@ public class PlanRecordFile {
             sprint.holdImportedSignOffs(importedSignOffsOf(stored.path("importedSignOffs")));
             sprint.restoreOverrides(overridesOf(stored.path("overrides")));
             sprint.restoreShowstoppers(showstoppersOf(stored.path("showstoppers")));
+            sprint.restoreFindings(findingsOf(stored.path("findings")));
             sprint.restoreTotals(totalsOf(stored.path("totals")));
         }
         for (String[] attachment : attachments) {

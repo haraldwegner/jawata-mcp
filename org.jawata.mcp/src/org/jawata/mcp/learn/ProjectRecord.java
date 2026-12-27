@@ -15,6 +15,7 @@ import java.util.function.Consumer;
 import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.ProjectRecord.Sprint.Standing;
 import org.jawata.mcp.learn.RecordPublisher.PushState;
+import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -49,7 +50,7 @@ public final class ProjectRecord {
     public record Wait(Kind kind, String sentence) {
 
         /** What he is waited for: the sign-off of the spec, the approval of the plan, or the decision of an open showstopper. */
-        public enum Kind { SIGN_OFF, APPROVE_PLAN, SHOWSTOPPER }
+        public enum Kind { SIGN_OFF, APPROVE_PLAN, SHOWSTOPPER, SEE_LIVE }
     }
 
     /**
@@ -450,6 +451,12 @@ public final class ProjectRecord {
         announce();
     }
 
+    /** Saves the record, tells the listeners, and publishes the saved file with the message: a meaningful change D1 names reaches a commit. */
+    private void changed(String message) {
+        changed();
+        publish(message);
+    }
+
     /** Saves the record to its file without telling the listeners: the first save of a command, whose history entry is saved and told next. */
     private void save() {
         noteTotals();
@@ -817,6 +824,8 @@ public final class ProjectRecord {
         private final List<Override> overrides = new ArrayList<>();
         /** The showstoppers agents raised on this sprint, in the order raised. */
         private final List<Showstopper> showstoppers = new ArrayList<>();
+        /** The findings agents entered into this sprint, in the order entered. */
+        private final List<SprintFinding> findings = new ArrayList<>();
         /** The total of steps each progress row (and {@code whole}) had when it last changed, when and by how many; noted at every save of the record. */
         private final Map<String, SprintProgress.Kept> totals = new LinkedHashMap<>();
         /** What the sprint delivers, in the spec's words. A sprint may have deliverables and no stages. */
@@ -1007,6 +1016,8 @@ public final class ProjectRecord {
                 List<Wait> held = new ArrayList<>();
                 documentWait().ifPresent(held::add);
                 openShowstoppers().forEach(open -> held.add(new Wait(Wait.Kind.SHOWSTOPPER, showstopperSentence(open))));
+                findings.stream().filter(built -> built.state() == SprintFinding.State.BUILT && standing() != Standing.CLOSED).forEach(built -> held.add(new Wait(Wait.Kind.SEE_LIVE,
+                    "finding " + built.id() + " is built and waits for you to see it live: " + built.text())));
                 return List.copyOf(held);
             }
         }
@@ -1894,6 +1905,21 @@ public final class ProjectRecord {
             }
         }
 
+        /** The findings entered into this sprint, in the order entered. */
+        public List<SprintFinding> findings() {
+            synchronized (ProjectRecord.this) {
+                return List.copyOf(findings);
+            }
+        }
+
+        /** Replaces the findings with what the file held; it saves nothing. The file's reader is the only production caller. */
+        void restoreFindings(List<SprintFinding> held) {
+            synchronized (ProjectRecord.this) {
+                findings.clear();
+                findings.addAll(held);
+            }
+        }
+
         /** The audits the showstopper's step has had, counted now: the round the step's next audit takes, less one. */
         public int roundsOf(Showstopper asked) {
             return nextRound(asked.step().gate(), asked.step().checkpoint()) - 1;
@@ -2645,12 +2671,12 @@ public final class ProjectRecord {
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
         "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override", "give_order",
-        "withdraw_order", "use_plans_folder", "start_sprint", "retry_push", "decide");
+        "withdraw_order", "use_plans_folder", "start_sprint", "retry_push", "decide", "finding_seen_live", "finding_close", "finding_read_in");
 
     /**
-     * Routes a command of the person by its name to its method, the twenty of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
+     * Routes a command of the person by its name to its method, the twenty-three of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
      * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override,
-     * give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}; a command that
+     * give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close, finding_read_in. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}; a command that
      * has more to tell him than that it was applied adds its own keys to the first ({@code use_plans_folder}: {@code sprintsLeftBehind}
      * and {@code said}). Caller arrives in 1.4c (the ACP command).
      */
@@ -2734,6 +2760,66 @@ public final class ProjectRecord {
             case "start_sprint" -> reasonOf(startSprint(from, arguments.path("document").asText("")));
             case "retry_push" -> reasonOf(retryPush(from));
             case "decide" -> reasonOf(decide(from, sprint, arguments.path("showstopper").asText(""), arguments.path("choice").asInt(-1)));
+            case "finding_seen_live", "finding_close" -> {
+                String findingId = arguments.path("finding").asText("");
+                String words = arguments.path("words").asText("");
+                synchronized (this) {
+                    Answer answered = name.equals("finding_close") ? findingClosedOnHisWordWithin(from, sprint, findingId, words, false)
+                        : findingSeenLiveWithin(from, sprint, findingId, words, false);
+                    if (answered.applied()) {
+                        recorded(name, PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("finding", findingId).put("words", words), from);
+                        publish(name.equals("finding_close") ? closedOnHisWordMessage(findingId) : seenLiveMessage(findingId));
+                    }
+                    yield reasonOf(answered);
+                }
+            }
+            case "finding_read_in" -> {
+                String ledgerPath = arguments.path("ledger").asText("");
+                String stagesPath = arguments.path("stages").asText("");
+                for (String[] named : new String[][] {{"ledger", ledgerPath}, {"stages", stagesPath}}) {
+                    boolean absolute;
+                    try {
+                        absolute = !named[1].isBlank() && Path.of(named[1]).isAbsolute();
+                    } catch (java.nio.file.InvalidPathException notAPath) {
+                        absolute = false;
+                    }
+                    if (!absolute) {
+                        yield "finding_read_in: " + named[0] + " must be the absolute path of a file";
+                    }
+                }
+                String ledgerText;
+                try {
+                    ledgerText = Files.readString(Path.of(ledgerPath), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (java.io.IOException unreadable) {
+                    yield "finding_read_in: cannot read " + ledgerPath;
+                }
+                String stagesText;
+                try {
+                    stagesText = Files.readString(Path.of(stagesPath), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (java.io.IOException unreadable) {
+                    yield "finding_read_in: cannot read " + stagesPath;
+                }
+                Optional<Sprint> target = sprint(sprint);
+                if (target.isEmpty()) {
+                    yield "no sprint " + sprint;
+                }
+                synchronized (this) {
+                    LedgerReadIn.Result read = LedgerReadIn.read(ledgerText, LedgerReadIn.stagesFrom(stagesText), id -> target.get().stage(id).isPresent());
+                    Answer answered = readInFindingsWithin(from, sprint, read, false);
+                    if (answered.applied()) {
+                        more.put("report", read.report()).put("rows", read.rows()).put("imported", read.imports().size());
+                        com.fasterxml.jackson.databind.node.ArrayNode irregular = more.putArray("irregular");
+                        read.irregular().forEach(bad -> irregular.addObject().put("id", bad.id()).put("why", bad.why()));
+                        ObjectNode perState = more.putObject("perState");
+                        read.perState().forEach((word, count) -> perState.put(word, count));
+                        ObjectNode perHome = more.putObject("perHome");
+                        read.perHome().forEach((home, count) -> perHome.put(home, count));
+                        recorded(name, PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("ledger", ledgerPath).put("stages", stagesPath), from);
+                        publish(readInMessage(sprint));
+                    }
+                    yield reasonOf(answered);
+                }
+            }
             case "sign_off" -> {
                 try {
                     yield reasonOf(signOff(from, sprint, DocumentStep.valueOf(arguments.path("documentStep").asText())));
@@ -3640,7 +3726,8 @@ public final class ProjectRecord {
     /**
      * Whether a stage is closed (28i R1.1 P104): the plans under it have all passed ({@link StageProgress#allPassed}) and, when the stage has a
      * checkpoint, the checkpoint's audit lock is open ({@link Sprint#lockOn} with {@link AuditStep#checkpoint}). A stage with no checkpoint owes no
-     * audit. Until a stage is closed it still has work, its release row waits, and it is not listed as closed. The one place that says what
+     * audit. And every finding homed under the stage is SEEN_LIVE ({@link SprintFinding.State}); a stage with no findings owes none. Until a stage
+     * is closed it still has work, its release row waits, and it is not listed as closed. The one place that says what
      * "closed" means; the run's walk, the snapshot's {@code closed} and its release rows all ask it.
      *
      * @param sprint the name of the sprint
@@ -3653,7 +3740,10 @@ public final class ProjectRecord {
         if (found.isEmpty()) {
             return false;
         }
-        return StageProgress.ofStage(this, StageProgress.held(this), held, found.get()).allPassed();
+        boolean findingsAllSeenLive = held.findings().stream()
+            .filter(finding -> stage.equals(finding.home()))
+            .allMatch(finding -> finding.state() == SprintFinding.State.SEEN_LIVE);
+        return findingsAllSeenLive && StageProgress.ofStage(this, StageProgress.held(this), held, found.get()).allPassed();
     }
 
     /**
@@ -3879,6 +3969,266 @@ public final class ProjectRecord {
         recorded("showstopper", arguments, from);
         publish("showstopper " + raised.id() + " raised on sprint " + asked.sprint());
         return new Answer(true, "");
+    }
+
+    /**
+     * An agent enters a finding into a sprint, on the word of a seat, under a stage of that sprint.
+     *
+     * @param from       the channel the call arrived on
+     * @param sprint     the sprint
+     * @param stage      the id of the stage of the sprint the finding is worked under
+     * @param sourceSeat the seat whose word the finding is
+     * @param sourceKind what kind of word it was
+     * @param text       what was found
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer enterFinding(Channel from, String sprint, String stage, String sourceSeat, String sourceKind, String text) {
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        if (stage == null || held.stage(stage).isEmpty()) {
+            return new Answer(false, "sprint " + sprint + " has no stage " + stage + " to work the finding under");
+        }
+        if (sourceSeat == null || sourceSeat.isBlank() || sourceKind == null || sourceKind.isBlank()) {
+            return new Answer(false, "a finding names on whose word it is: the source seat and the source kind");
+        }
+        if (text == null || text.isBlank()) {
+            return new Answer(false, "a finding with no text says nothing");
+        }
+        Instant now = clock.instant();
+        SprintFinding.Row entered = new SprintFinding.Row(now, from.name(), "entered", text);
+        String findingId = "f" + (held.findings.size() + 1);
+        held.findings.add(new SprintFinding(findingId, sourceSeat, sourceKind, text, stage, SprintFinding.State.OPEN, now,
+            List.of(entered)));
+        changed("finding " + findingId + " entered");
+        return new Answer(true, "");
+    }
+
+    /**
+     * The engine saw a check run clean for a finding: the finding is BUILT. The engine's own call, with no channel.
+     *
+     * @param sprint    the sprint
+     * @param findingId the finding
+     * @param check     the check the engine saw run
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer findingBuilt(String sprint, String findingId, GateOutcome check) {
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        int at = findingIndex(held, findingId);
+        if (at < 0) {
+            return new Answer(false, "sprint " + sprint + " has no finding " + findingId);
+        }
+        if (check == null || !check.succeeded() || check.errorCount() != 0) {
+            return new Answer(false, "a finding is built only when the engine saw a check run for it that answered with no error");
+        }
+        SprintFinding found = held.findings.get(at);
+        if (found.state() != SprintFinding.State.OPEN) {
+            return new Answer(false, "finding " + findingId + " is " + found.state() + ", not OPEN");
+        }
+        List<SprintFinding.Row> history = new ArrayList<>(found.history());
+        history.add(new SprintFinding.Row(clock.instant(), "engine", "built", check.tool() + " " + check.arguments()));
+        held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
+            SprintFinding.State.BUILT, found.enteredAt(), history));
+        changed("finding " + findingId + " built");
+        return new Answer(true, "");
+    }
+
+    /**
+     * He saw a built finding live: the finding is SEEN_LIVE. Only his word does it, so only the person's channel.
+     *
+     * @param from      the channel the call arrived on
+     * @param sprint    the sprint
+     * @param findingId the finding
+     * @param words     his words
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer findingSeenLive(Channel from, String sprint, String findingId, String words) {
+        return findingSeenLiveWithin(from, sprint, findingId, words, true);
+    }
+
+    /** The message a finding seen live is published with: the one place of its text, for the method and for the route. */
+    private static String seenLiveMessage(String findingId) {
+        return "finding " + findingId + " seen live";
+    }
+
+    /** The message a finding closed on his word is published with: the one place of its text, for the method and for the route. */
+    private static String closedOnHisWordMessage(String findingId) {
+        return "finding " + findingId + " closed on his word";
+    }
+
+    /** The message a ledger read-in is published with: the one place of its text, for the method and for the route. */
+    private static String readInMessage(String sprint) {
+        return "findings read in to sprint " + sprint;
+    }
+
+    /**
+     * {@link #findingSeenLive} with the publish left to the caller when {@code publishHere} is false: the change is then saved and announced
+     * only, and the caller publishes after it has recorded the history entry of his command. The caller holds the record's lock.
+     */
+    private Answer findingSeenLiveWithin(Channel from, String sprint, String findingId, String words, boolean publishHere) {
+        if (from != Channel.HOST) {
+            return new Answer(false, "only he sees a finding live: a call on the channel " + from + " cannot set finding " + findingId + " seen live");
+        }
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        int at = findingIndex(held, findingId);
+        if (at < 0) {
+            return new Answer(false, "sprint " + sprint + " has no finding " + findingId);
+        }
+        if (words == null || words.isBlank()) {
+            return new Answer(false, "seeing a finding live takes his words");
+        }
+        SprintFinding found = held.findings.get(at);
+        if (found.state() != SprintFinding.State.BUILT) {
+            return new Answer(false, "finding " + findingId + " is " + found.state() + ", only a BUILT finding is seen live");
+        }
+        List<SprintFinding.Row> history = new ArrayList<>(found.history());
+        history.add(new SprintFinding.Row(clock.instant(), from.name(), "seenLive", words));
+        held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
+            SprintFinding.State.SEEN_LIVE, found.enteredAt(), history));
+        if (publishHere) {
+            changed(seenLiveMessage(findingId));
+        } else {
+            save();
+        }
+        return new Answer(true, "");
+    }
+
+    /**
+     * His word closes a finding that no check closed: an OPEN or BUILT finding becomes SEEN_LIVE with his words in its history. Only HOST.
+     *
+     * @param from      the channel the call arrived on
+     * @param sprint    the sprint
+     * @param findingId the finding
+     * @param words     his words
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer findingClosedOnHisWord(Channel from, String sprint, String findingId, String words) {
+        return findingClosedOnHisWordWithin(from, sprint, findingId, words, true);
+    }
+
+    /** {@link #findingClosedOnHisWord} with the publish left to the caller when {@code publishHere} is false, as {@link #findingSeenLiveWithin}. */
+    private Answer findingClosedOnHisWordWithin(Channel from, String sprint, String findingId, String words, boolean publishHere) {
+        String refusal = hisCommandOnly("finding_close", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        int at = findingIndex(held, findingId);
+        if (at < 0) {
+            return new Answer(false, "sprint " + sprint + " has no finding " + findingId);
+        }
+        if (words == null || words.isBlank()) {
+            return new Answer(false, "closing a finding takes his words");
+        }
+        SprintFinding found = held.findings.get(at);
+        if (found.state() == SprintFinding.State.SEEN_LIVE) {
+            return new Answer(false, "finding " + findingId + " is already SEEN_LIVE");
+        }
+        List<SprintFinding.Row> history = new ArrayList<>(found.history());
+        history.add(new SprintFinding.Row(clock.instant(), from.name(), "closedOnHisWord", words));
+        held.findings.set(at, new SprintFinding(found.id(), found.sourceSeat(), found.sourceKind(), found.text(), found.home(),
+            SprintFinding.State.SEEN_LIVE, found.enteredAt(), history));
+        if (publishHere) {
+            changed(closedOnHisWordMessage(findingId));
+        } else {
+            save();
+        }
+        return new Answer(true, "");
+    }
+
+    /**
+     * His read-in of a findings ledger: the findings of a read ledger enter the sprint, once.
+     *
+     * @param from   the channel the call arrived on
+     * @param sprint the sprint
+     * @param read   what {@link LedgerReadIn#read} made of the ledger
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer readInFindings(Channel from, String sprint, LedgerReadIn.Result read) {
+        return readInFindingsWithin(from, sprint, read, true);
+    }
+
+    /** {@link #readInFindings} with the publish left to the caller when {@code publishHere} is false, as {@link #findingSeenLiveWithin}. */
+    private Answer readInFindingsWithin(Channel from, String sprint, LedgerReadIn.Result read, boolean publishHere) {
+        String refusal = hisCommandOnly("finding_read_in", from);
+        if (refusal != null) {
+            return new Answer(false, refusal);
+        }
+        Optional<String> unwritable = cannotBeWritten();
+        if (unwritable.isPresent()) {
+            return new Answer(false, unwritable.get());
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        for (SprintFinding present : held.findings) {
+            for (SprintFinding.Row row : present.history()) {
+                if (row.what().equals("imported")) {
+                    return new Answer(false, "findings of sprint " + sprint + " were already read in; a second read-in is refused");
+                }
+            }
+        }
+        Instant now = clock.instant();
+        for (LedgerReadIn.Import imported : read.imports()) {
+            LedgerReadIn.Row row = imported.row();
+            StringBuilder words = new StringBuilder("ledger row ").append(row.id()).append(", ").append(row.stateWord()).append(": imported");
+            if (imported.state() == SprintFinding.State.SEEN_LIVE) {
+                words.append(", not seen run");
+            }
+            if (!row.reason().isBlank()) {
+                words.append("; reason: ").append(row.reason());
+            }
+            if (!row.closedByTest().isBlank()) {
+                words.append("; closed by: ").append(row.closedByTest());
+            }
+            held.findings.add(new SprintFinding("f" + (held.findings.size() + 1), row.source().isBlank() ? "ledger" : row.source(), "ledger",
+                row.finding(), imported.stage(), imported.state(), now, List.of(new SprintFinding.Row(now, from.name(), "imported", words.toString()))));
+        }
+        if (!read.imports().isEmpty()) {
+            if (publishHere) {
+                changed(readInMessage(sprint));
+            } else {
+                save();
+            }
+        }
+        return new Answer(true, "");
+    }
+
+    /** Where the finding with this id sits in the sprint's findings; -1 when the sprint holds none of that id. The caller holds the record's lock. */
+    private static int findingIndex(Sprint held, String findingId) {
+        for (int at = 0; at < held.findings.size(); at++) {
+            if (held.findings.get(at).id().equals(findingId)) {
+                return at;
+            }
+        }
+        return -1;
     }
 
     /** The step a showstopper request is of: the spec, the sprint's plan or the plan of the phase it names, or the checkpoint it names. */
