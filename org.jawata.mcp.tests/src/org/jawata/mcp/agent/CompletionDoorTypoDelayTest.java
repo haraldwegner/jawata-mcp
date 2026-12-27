@@ -48,6 +48,7 @@ class CompletionDoorTypoDelayTest {
         private final AtomicInteger feeds = new AtomicInteger();
         private final CountDownLatch entered = new CountDownLatch(1);
         private final CountDownLatch release = new CountDownLatch(1);
+        private volatile boolean holdNext;
 
         @Override
         public long[] encode(String text) {
@@ -72,7 +73,9 @@ class CompletionDoorTypoDelayTest {
 
         @Override
         public float[] feed(long[] ids, int start) {
-            if (feeds.incrementAndGet() == 1) {
+            feeds.incrementAndGet();
+            if (holdNext) {
+                holdNext = false;
                 entered.countDown();
                 try {
                     release.await(20, TimeUnit.SECONDS);
@@ -150,6 +153,7 @@ class CompletionDoorTypoDelayTest {
         CompletionDoor door = door();
         HoldingSource source = new HoldingSource();
         openModel(door, new ModelWords(source));
+        source.holdNext = true; // the next feed is the older request's, not the warm-up of the chat opening
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             pool.submit(() -> door.answer(1, ask(1, "I would like to zebr "), Channel.HOST, m -> { }));

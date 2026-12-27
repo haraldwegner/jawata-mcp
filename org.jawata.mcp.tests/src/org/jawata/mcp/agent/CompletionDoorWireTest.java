@@ -195,6 +195,7 @@ class CompletionDoorWireTest {
         CompletionDoor door = new CompletionDoor(() -> lane, () -> List.of());
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
         door.chatOpened();
+        source.feeds.set(0); // the warm-up of the chat opening is not a call of a request; count from here
         return door;
     }
 

@@ -152,10 +152,27 @@ public final class CompletionDoor {
         };
     }
 
-    /** Raises the generation of both readers: called once when a host connection opens, so the next request reads them afresh. */
+    /** The logger of the completion door: the background build of the word counts and names logs its failures here. */
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CompletionDoor.class);
+
+    /**
+     * Raises the generation of both readers and starts, on a daemon thread, the build of his word counts and of the
+     * project names, so the next request does not pay for them; a failure of that build is logged and never reaches the
+     * connection.
+     */
     public void connectionOpened() {
         his.generation.incrementAndGet();
         projectNames.generation.incrementAndGet();
+        Thread build = new Thread(() -> {
+            try {
+                hisCounts.counts();
+                knownNames.containsIgnoringCase("");
+            } catch (RuntimeException e) {
+                LOG.warn("completion build of his word counts and names failed", e);
+            }
+        }, "jawata-completion-build");
+        build.setDaemon(true);
+        build.start();
     }
 
     /**

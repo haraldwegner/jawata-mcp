@@ -27,7 +27,11 @@ public final class HisWordCounts implements WordSource {
         this.messages = messages;
     }
 
-    private void sync() {
+    /**
+     * Rebuilds the counts when his texts changed since the last build; synchronized, so a request that arrives while the
+     * background build runs waits for that one build and never starts a second.
+     */
+    private synchronized void sync() {
         if (!built || messages.generation() != builtGeneration) {
             Map<String, Integer> fresh = new HashMap<>();
             for (String message : messages.messages()) {

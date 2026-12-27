@@ -97,6 +97,7 @@ class CompletionDoorSupersedeTest {
 		CompletionDoor door = new CompletionDoor(() -> null, () -> List.of());
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
 		door.chatOpened();
+		source.feeds.set(0); // the warm-up of the chat opening is not a feed of a request; count from here
 		return door;
 	}
 

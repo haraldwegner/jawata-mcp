@@ -19,7 +19,11 @@ public final class ProjectNames implements WordSource {
         this.feed = feed;
     }
 
-    private void sync() {
+    /**
+     * Rebuilds the names when the feed changed since the last build; synchronized, so a request that arrives while the
+     * background build runs waits for that one build and never starts a second.
+     */
+    private synchronized void sync() {
         if (!built || feed.generation() != builtGeneration) {
             TreeSet<String> fresh = new TreeSet<>();
             for (String name : feed.names()) {
