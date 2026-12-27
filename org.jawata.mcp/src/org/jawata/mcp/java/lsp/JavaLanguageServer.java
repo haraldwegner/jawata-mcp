@@ -393,6 +393,10 @@ public final class JavaLanguageServer {
      * Makes the engine hold the folders an editor has open: a folder inside a project the engine already holds is left as it is, any
      * other is added as a project through the gate's {@code project} tool, with progress shown while it loads when the editor takes
      * progress. A folder the engine cannot take (not a Java project) is skipped, because an editor opens folders of every kind.
+     *
+     * <p>What is sent to the client: when the engine does not take a folder, or the add fails with an exception, the editor is sent one
+     * {@code window/showMessage} of type Warning naming the folder and the cause, once per failed folder. A folder the engine already
+     * holds, a non-file folder and a folder that loads are not reported.</p>
      */
     private void loadFolders(List<String> uris) {
         for (String uri : uris) {
@@ -409,10 +413,15 @@ public final class JavaLanguageServer {
             try {
                 ToolResponse answer = tools.callTool("project", JSON.createObjectNode().put("action", "add").put("projectPath", folder.toString()), caller);
                 if (!answer.isSuccess()) {
-                    log.debug("The engine did not take the folder {}: {}", folder, answer);
+                    String cause = answer.getError() == null || answer.getError().getMessage() == null
+                        ? "the engine gave no reason" : answer.getError().getMessage();
+                    log.warn("The engine did not take the folder {}: {}", folder, cause);
+                    warnFolderNotTaken(folder, cause);
                 }
             } catch (ToolNotFoundException | RuntimeException e) {
-                log.warn("The folder {} could not be added", folder, e);
+                String cause = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
+                log.warn("The folder {} could not be added: {}", folder, cause, e);
+                warnFolderNotTaken(folder, cause);
             } finally {
                 endProgress(progress);
             }
@@ -450,6 +459,15 @@ public final class JavaLanguageServer {
         if (token != null) {
             out.accept(JsonRpcMessage.notification("$/progress", JSON.valueToTree(Map.of("token", token, "value", Map.of("kind", "end")))));
         }
+    }
+
+    /**
+     * Tells the editor that a folder the engine did not take is not loaded: one {@code window/showMessage} of type Warning (2) naming the
+     * folder and the cause. Called once per failed folder by {@link #loadFolders}; nothing else sends this message.
+     */
+    private void warnFolderNotTaken(Path folder, String cause) {
+        out.accept(JsonRpcMessage.notification("window/showMessage",
+            JSON.valueToTree(Map.of("type", 2, "message", "Jawata did not load the folder " + folder + ": " + cause))));
     }
 
     private static Map<String, Object> initializeResult() {

@@ -43,6 +43,8 @@ class JavaLanguageServerFoldersTest {
 
     private final List<JsonRpcMessage> sent = new CopyOnWriteArrayList<>();
     private final List<JsonNode> projectCalls = new CopyOnWriteArrayList<>();
+    private ToolResponse addAnswer;
+    private RuntimeException addThrows;
     private JavaLanguageServer server;
     private Path held;
     private Path other;
@@ -57,7 +59,10 @@ class JavaLanguageServerFoldersTest {
                 assertEquals("project", name, "the only tool the folders need");
                 assertEquals(CallerIdentity.Origin.EDITOR, caller.origin());
                 projectCalls.add(arguments);
-                return ToolResponse.success(Map.of("ok", true));
+                if (addThrows != null) {
+                    throw addThrows;
+                }
+                return addAnswer != null ? addAnswer : ToolResponse.success(Map.of("ok", true));
             }
 
             @Override
@@ -130,5 +135,57 @@ class JavaLanguageServerFoldersTest {
             .getParams().path("token").asText();
         assertTrue(sent.stream().filter(m -> "$/progress".equals(m.getMethod()))
             .allMatch(m -> token.equals(m.getParams().path("token").asText())), "one token for the report");
+    }
+
+    private List<JsonRpcMessage> warnings() {
+        List<JsonRpcMessage> shown = new ArrayList<>();
+        for (JsonRpcMessage message : sent) {
+            if ("window/showMessage".equals(message.getMethod())) {
+                shown.add(message);
+            }
+        }
+        return shown;
+    }
+
+    @Test
+    @DisplayName("a folder the engine refuses makes the editor one warning naming the folder and the engine's reason")
+    void refusedFolderIsReportedToTheEditor() throws Exception {
+        start();
+        addAnswer = ToolResponse.error("PROJECT_NOT_LOADED", "no Java project at that folder", null);
+
+        initialize(false, other);
+
+        List<JsonRpcMessage> shown = warnings();
+        assertEquals(1, shown.size(), "one warning for the refused folder: " + shown);
+        assertEquals(2, shown.get(0).getParams().path("type").asInt(), "a warning");
+        String text = shown.get(0).getParams().path("message").asText();
+        assertTrue(text.contains(other.toString()), "the warning names the folder: " + text);
+        assertTrue(text.contains("no Java project at that folder"), "the warning names the cause: " + text);
+    }
+
+    @Test
+    @DisplayName("a folder whose add fails with an exception makes the editor one warning naming the folder and the exception's message")
+    void failedFolderIsReportedToTheEditor() throws Exception {
+        start();
+        addThrows = new IllegalStateException("the workspace is half loaded");
+
+        initialize(false, other);
+
+        List<JsonRpcMessage> shown = warnings();
+        assertEquals(1, shown.size(), "one warning for the failed folder: " + shown);
+        assertEquals(2, shown.get(0).getParams().path("type").asInt(), "a warning");
+        String text = shown.get(0).getParams().path("message").asText();
+        assertTrue(text.contains(other.toString()), "the warning names the folder: " + text);
+        assertTrue(text.contains("the workspace is half loaded"), "the warning names the cause: " + text);
+    }
+
+    @Test
+    @DisplayName("a folder that loads makes the editor no warning")
+    void loadedFolderIsNotReportedToTheEditor() throws Exception {
+        start();
+
+        initialize(false, other);
+
+        assertEquals(List.of(), warnings(), "no warning for a folder that loads");
     }
 }
