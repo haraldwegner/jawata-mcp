@@ -66,6 +66,12 @@ public final class DapServer {
     private volatile Thread stopLoop;
     private final Function<String, Optional<Path>> sources;
     private final DapProjectModel model;
+    /** The text of a class by its name, for a source the editor asks for by reference; empty when none is known. */
+    private final Function<String, Optional<String>> sourceText;
+    /** The source reference given per class name with no known file, and the class name each reference stands for; kept for the server's life. */
+    private final AtomicInteger sourceReferences = new AtomicInteger();
+    private final Map<String, Integer> referenceByClass = new HashMap<>();
+    private final Map<Integer, String> classByReference = new HashMap<>();
 
     /** How long one wait for the program's next stop lasts; the loop asks again when nothing stopped. */
     private static final long WAIT_MILLIS = 60_000;
@@ -87,12 +93,22 @@ public final class DapServer {
      */
     public DapServer(ToolCalls tools, CallerIdentity caller, Consumer<JsonRpcMessage> out, PersonDebugTurn turn, Function<String, Optional<Path>> sources,
                      DapProjectModel model) {
+        this(tools, caller, out, turn, sources, model, className -> Optional.empty());
+    }
+
+    /**
+     * @param sourceText the text of a class by its name, which a source request for a frame's reference answers; empty for a class
+     *                   whose text is not known
+     */
+    public DapServer(ToolCalls tools, CallerIdentity caller, Consumer<JsonRpcMessage> out, PersonDebugTurn turn, Function<String, Optional<Path>> sources,
+                     DapProjectModel model, Function<String, Optional<String>> sourceText) {
         this.tools = tools;
         this.caller = caller;
         this.out = out;
         this.turn = turn;
         this.sources = sources;
         this.model = model;
+        this.sourceText = sourceText;
     }
 
     /** One message from the editor: a request is served, and anything else a debug client sends is not a request and is left alone. */
@@ -126,6 +142,7 @@ public final class DapServer {
                 case "restart" -> restart(requestSeq);
                 case "setExceptionBreakpoints" -> setExceptionBreakpoints(requestSeq, arguments);
                 case "setFunctionBreakpoints" -> setFunctionBreakpoints(requestSeq, arguments);
+                case "source" -> source(requestSeq, arguments);
                 default -> refuse(requestSeq, command, "the request " + command + " is not served yet");
             }
         } catch (RuntimeException e) {
@@ -498,12 +515,42 @@ public final class DapServer {
             ObjectNode described = stackFrames.addObject().put("id", id)
                 .put("name", frame.path("class").asText() + "." + frame.path("method").asText())
                 .put("line", frame.path("line").asInt()).put("column", 1);
+            String className = frame.path("class").asText();
             ObjectNode where = described.putObject("source").put("name", frame.path("source").asText());
-            sources.apply(frame.path("class").asText()).ifPresent(file -> where.put("path", file.toString()));
+            Optional<Path> file = sources.apply(className);
+            if (file.isPresent()) {
+                where.put("path", file.get().toString());
+            } else {
+                where.put("sourceReference", referenceOf(className));
+            }
         }
         ObjectNode body = JSON.createObjectNode().put("totalFrames", snapshot.path("stackDepth").asInt(stackFrames.size()));
         body.set("stackFrames", stackFrames);
         respond(requestSeq, "stackTrace", body);
+    }
+
+    /** The source reference of a class with no known file: the same class always gets the same one for this server's life, starting at 1. */
+    private int referenceOf(String className) {
+        return referenceByClass.computeIfAbsent(className, name -> {
+            int reference = sourceReferences.incrementAndGet();
+            classByReference.put(reference, name);
+            return reference;
+        });
+    }
+
+    /** A source request for a reference this server gave: the class's text, or the one line that says none is known. */
+    private void source(int requestSeq, JsonNode arguments) {
+        int reference = arguments.path("sourceReference").asInt(0);
+        if (reference == 0) {
+            reference = arguments.path("source").path("sourceReference").asInt(0);
+        }
+        String className = classByReference.get(reference);
+        if (className == null) {
+            refuse(requestSeq, "source", "the source reference is not one this debugger gave the editor");
+            return;
+        }
+        String text = sourceText.apply(className).orElse("// No source is available for " + className);
+        respond(requestSeq, "source", JSON.createObjectNode().put("content", text).put("mimeType", "text/x-java"));
     }
 
     /** The frame ids and variable references the editor holds stop standing for anything the moment the program runs on. */
