@@ -113,7 +113,7 @@ class HireToolTest {
         events = new LearnerEventStore(store);
         artifacts = new RuntimeArtifactStore(dir.resolve("artifacts"));
         plans = new PlanLedger();
-        host = HostProcesses.system();
+        host = new StandInOnlyHost(HostProcesses.system());
     }
 
     /** The brief every plain cataloguer hire in this class is given. */

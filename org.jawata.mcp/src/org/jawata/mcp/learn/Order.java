@@ -32,10 +32,12 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
 
     /**
      * What an order is for: a release, or work an agent does for him: the import of the sprints that exist in the plans folder, a start-up
-     * document, or cutting a sprint into phases.
+     * document, cutting a sprint into phases, or cutting a start-up document into sprints again.
      */
     public enum Kind {
-        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH;
+        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH, SETUP,
+        /** Cut the start-up document the subject names into sprints again: enter the sprints the record lacks and touch no other sprint. */
+        CUT_AGAIN;
 
         /**
          * The sentence the agent that works an order of this kind is given. The page shows the same sentence as the mouseover of the entry
@@ -48,10 +50,11 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
             String about = subject == null ? "" : subject;
             return switch (this) {
                 case RELEASE -> about.isEmpty() ? "release" : "release " + about;
-                case IMPORT -> "Import the existing sprints of this project: list every sprint folder in the plans folder"
-                    + (about.isEmpty() ? "" : " " + about) + " that holds a working document, and call the project tool (action sprint_found) once for"
-                    + " each sprint. Pass a sprint's stages, audits and sign-offs when its plan lists them, else its documents only."
-                    + " Name every document you could not read.";
+                case IMPORT -> "Import the existing sprints of this project: list every sprint not marked finished in the plans folder"
+                    + (about.isEmpty() ? "" : " " + about) + " that holds a working document (a sprint whose plan or spec has a status line that"
+                    + " says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once"
+                    + " for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and"
+                    + " sign-offs when its plan lists them, else its documents only. Name every document you could not read.";
                 case STARTUP_DOCUMENT -> "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the"
                     + " document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one"
                     + " call for each sprint it names.";
@@ -68,6 +71,13 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
                     + " other way. A step whose call moves nothing, because you cannot prove its plan is your own chat's, is not moved, and the ledger says nothing of it: ask plan_steps action list again after your call; a step that is still pending after that: name it to me with its plan id"
                     + " and report it as not done. Enter what the plans hold and the record lacks with the project tool (action stage_add, action stage_place and action"
                     + " sprint_deliverables).";
+                case SETUP -> "Set up this project: establish what this project is, its stack, its build, its source folders and the command that says"
+                    + " it is green, and write jawata-project.md at the project's root"
+                    + (about.isEmpty() ? "" : " (the plans folder " + about + ")") + ".";
+                case CUT_AGAIN -> "Cut " + (about.isEmpty() ? "the start-up document" : "the start-up document " + about)
+                    + " into sprints again with me: read the document, list the sprints it names, and compare them with the sprints the record"
+                    + " already holds. Enter each sprint the record lacks with the project tool (action sprint_add, name = the sprint,"
+                    + " startupDocument = the path of the document), one call for each; no sprint the record already holds is touched.";
             };
         }
 

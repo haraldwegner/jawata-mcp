@@ -69,7 +69,7 @@ class ProjectSnapshotFindingTest {
         assertTrue(record.findingSeenLive(Channel.HOST, "28i", "f2", "I saw it work").applied());
 
         JsonNode stage = stageRow("S1");
-        JsonNode findings = stage.path("findings");
+        JsonNode findings = stage.path("recordFindings");
         assertAll(
             () -> assertEquals(2, findings.size()),
             () -> assertEquals("f1", findings.get(0).path("id").asText()),
@@ -92,20 +92,20 @@ class ProjectSnapshotFindingTest {
         JsonNode first = stageRow("S1");
         JsonNode second = stageRow("S2");
         assertAll(
-            () -> assertEquals(0, first.path("findings").size()),
+            () -> assertEquals(0, first.path("recordFindings").size()),
             () -> assertEquals(0, first.path("findingsBar").path("homed").asInt()),
-            () -> assertEquals(1, second.path("findings").size()),
-            () -> assertEquals("belongs to the second", second.path("findings").get(0).path("text").asText()));
+            () -> assertEquals(1, second.path("recordFindings").size()),
+            () -> assertEquals("belongs to the second", second.path("recordFindings").get(0).path("text").asText()));
     }
 
     @Test
-    @DisplayName("a stage with no finding shows an empty findings array and findingsBar done 0 of homed 0")
+    @DisplayName("a stage with no finding shows an empty recordFindings array and findingsBar done 0 of homed 0")
     void aStageWithNoFindingShowsAnEmptyArray() {
         JsonNode stage = stageRow("S1");
 
         assertAll(
-            () -> assertTrue(stage.path("findings").isArray(), String.valueOf(stage.path("findings"))),
-            () -> assertEquals(0, stage.path("findings").size()),
+            () -> assertTrue(stage.path("recordFindings").isArray(), String.valueOf(stage.path("recordFindings"))),
+            () -> assertEquals(0, stage.path("recordFindings").size()),
             () -> assertTrue(stage.path("findingsBar").isObject(), String.valueOf(stage.path("findingsBar"))),
             () -> assertEquals(0, stage.path("findingsBar").path("done").asInt()),
             () -> assertEquals(0, stage.path("findingsBar").path("homed").asInt()));
@@ -150,9 +150,9 @@ class ProjectSnapshotFindingTest {
         assertAll(
             () -> assertTrue(stageAdded),
             () -> assertTrue(findingEntered),
-            () -> assertEquals(1, row.path("findings").size()),
-            () -> assertEquals("the button does nothing", row.path("findings").get(0).path("text").asText()),
-            () -> assertEquals("OPEN", row.path("findings").get(0).path("state").asText()),
+            () -> assertEquals(1, row.path("recordFindings").size()),
+            () -> assertEquals("the button does nothing", row.path("recordFindings").get(0).path("text").asText()),
+            () -> assertEquals("OPEN", row.path("recordFindings").get(0).path("state").asText()),
             () -> assertEquals(1, row.path("findingsBar").path("homed").asInt()));
     }
 }

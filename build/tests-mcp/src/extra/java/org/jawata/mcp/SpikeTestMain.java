@@ -30,6 +30,8 @@ public final class SpikeTestMain {
 
     /** Returns the failed+error count; prints a machine-readable summary line. */
     public static int run(String[] classNames) {
+        // Refuse any real agent program before a test can start one; the test side only, see RealAgentProcessGate.
+        RealAgentProcessGate.install();
         final long t0 = System.currentTimeMillis();
         final AtomicInteger done = new AtomicInteger();
         final long[] lastEvent = { System.currentTimeMillis() };

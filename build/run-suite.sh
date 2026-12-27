@@ -430,10 +430,20 @@ if [ -n "$COMPETITORS" ]; then
     fi
 fi
 
+# Changed (the test JVM's search path): every shard JVM runs as env PATH="$TEST_PATH" "$JAVA_BIN" with a
+# stand-in folder under RUN_TMP plus /usr/bin and /bin, made by build/test-path.sh, so a test cannot find
+# ~/.local/bin or the nvm folders (main's order: "The engine's suite launcher runs every test with a search
+# path of a stand-in folder under /tmp plus the system folders, never the user's local bin folders").
+# RUN_TMP is removed by this script's existing EXIT trap, so the stand-in folder goes with it.
+source "$ROOT/build/test-path.sh"
+JAVA_BIN="$(command -v java)"
+[ -n "$JAVA_BIN" ] || { echo "run-suite.sh: no java on PATH" >&2; exit 2; }
+jawata_test_path "$RUN_TMP"
+
 START=$(date +%s)
 PIDS=()
 for s in $(seq 0 $((SHARDS - 1))); do
-    java $JVM_OPTS \
+    env PATH="$TEST_PATH" "$JAVA_BIN" $TEST_JVM_FLAGS $JVM_OPTS \
          -Djawata.test.fixtures="$FIXTURES" \
          -Djawata.bundle.pools.machine=off \
          -Djawata.test.classlist="$OUT/shard-$s.txt" \

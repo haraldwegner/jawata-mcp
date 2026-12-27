@@ -1,5 +1,6 @@
 package org.jawata.mcp.learn;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -10,7 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.ProjectRecord.Sprint.Standing;
@@ -832,6 +835,12 @@ public final class ProjectRecord {
         private final List<String> deliverables = new ArrayList<>();
         /** The phases the sprint is cut into, in their order; empty for a sprint that is not cut into phases. */
         private final List<Phase> phases = new ArrayList<>();
+        /** The count of the headings of the imported plan that fit nowhere; 0 for a sprint not imported from a plan that had any. */
+        private int otherHeadings;
+        /** The calendar day the spec was signed, as the spec's status line named it when the sprint was found; null until one was entered. */
+        private java.time.LocalDate specSignedOn;
+        /** The count of the raw document's additions after the spec's sign-off, as the record last counted them; 0 until one was written. */
+        private int additions;
 
         Sprint(String name) {
             this.name = name;
@@ -839,6 +848,58 @@ public final class ProjectRecord {
 
         public String name() {
             return name;
+        }
+
+        /**
+         * The document step the sprint waits at: empty when the sprint is CLOSED, when any of its stages has started (see
+         * {@link #anyStageStarted()}: a sprint at work states its progress by its stages, not by its documents), or when every document step is
+         * DONE; else the first step, in the order of {@link DocumentStep}, that is not DONE. The AUDIT step is passed over while it is
+         * NOT_STARTED (no audit exists, so none runs): AUDIT is answered only when an audit exists and does not yet sign off the current spec.
+         * One exception: when the step found is not BRAINSTORM and the sprint holds an open sign-off wait ({@link Wait.Kind#SIGN_OFF}), the
+         * answer is {@link DocumentStep#SIGN_OFF}. Never null.
+         *
+         * @return the step the sprint waits at, or empty when there is none
+         */
+        public Optional<DocumentStep> waitsAt() {
+            if (standing == Standing.CLOSED || anyStageStarted()) {
+                return Optional.empty();
+            }
+            for (DocumentStep step : DocumentStep.values()) {
+                DocumentStepState state = documentStep(step).state();
+                if (state == DocumentStepState.DONE || step == DocumentStep.AUDIT && state == DocumentStepState.NOT_STARTED) {
+                    continue;
+                }
+                if (step != DocumentStep.BRAINSTORM && holdsOpenSignOffWait()) {
+                    return Optional.of(DocumentStep.SIGN_OFF);
+                }
+                return Optional.of(step);
+            }
+            return Optional.empty();
+        }
+
+        /**
+         * Whether any stage of the sprint has started: a plan hangs under it ({@link ProjectRecord#plansUnder}) or it is closed
+         * ({@link ProjectRecord#stageClosed}). A sprint with such a stage is at work and waits at no document step.
+         *
+         * @return true when at least one stage has plans attached or is closed
+         */
+        public boolean anyStageStarted() {
+            for (Stage stage : stages()) {
+                if (!plansUnder(name, stage.id()).isEmpty() || stageClosed(name, stage.id())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Whether the sprint holds an open sign-off wait, that is, its spec is written and waits for his sign-off. */
+        private boolean holdsOpenSignOffWait() {
+            for (Wait wait : waits()) {
+                if (wait.kind() == Wait.Kind.SIGN_OFF) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /** The sprint's own move to IMPORTED: a FOUND sprint becomes IMPORTED, any other is refused with its standing named; changes nothing when refused. */
@@ -1773,6 +1834,35 @@ public final class ProjectRecord {
          * The headings of the sprint's old plan that fit nowhere, listed by name for him to settle, in the order held; a container heading carries
          * its note. Held beside {@link #unread()}.
          */
+        /** The count of the headings of the imported plan that fit no stage, phase or deliverable; 0 for a sprint that holds none. */
+        public int otherHeadings() {
+            return otherHeadings;
+        }
+
+        void holdOtherHeadings(int count) {
+            otherHeadings = count;
+        }
+
+        /** The calendar day the sprint's spec was signed, as the status line of the spec named it when the sprint was found; empty until one was entered. */
+        public Optional<java.time.LocalDate> specSignedOn() {
+            return Optional.ofNullable(specSignedOn);
+        }
+
+        /** Holds the day the spec was signed; null holds none. */
+        void holdSpecSignedOn(java.time.LocalDate day) {
+            specSignedOn = day;
+        }
+
+        /** The count of the raw document's additions after the spec's sign-off, as the record last counted them; 0 until one was written. */
+        public int additions() {
+            return additions;
+        }
+
+        /** Holds the count of the raw document's additions after the spec's sign-off. */
+        void holdAdditions(int count) {
+            additions = count;
+        }
+
         public List<String> unplaced() {
             synchronized (ProjectRecord.this) {
                 return List.copyOf(unplaced);
@@ -2398,7 +2488,9 @@ public final class ProjectRecord {
      * sign-off file does not make a phase done: that is {@link #signImport}. The sprint also holds the phases of its plan (each with the plan document it lives in), what it delivers, and
      * the headings of its old plan that fit nowhere ({@code unplaced}, held beside {@code unread}). A stage that names a phase is entered into it. A
      * phase name that is blank or given twice, or a stage that names a phase not in {@code phases}, is refused with nothing entered. A null list
-     * reads as empty.
+     * reads as empty. Once the checks pass, the call reads the sign-off day from the status line of the spec document once and holds it in the sprint
+     * ({@code specSignedOn}), and counts the additions of the sprint's raw document after that day ({@link #refreshRawAdditions()}), which opens the raw
+     * document for reading; a snapshot reads that count and opens no file.
      */
     public synchronized Answer found(String name, Documents documents, List<FoundStage> stages, List<FoundAudit> audits,
         List<FoundSignOff> signOffs, List<String> unread, List<FoundPhase> phases, List<String> deliverables, List<String> unplaced) {
@@ -2466,8 +2558,44 @@ public final class ProjectRecord {
         sprint.holdImportedSignOffs(held);
         sprint.holdUnread(unread == null ? List.of() : unread);
         sprint.holdUnplaced(unplaced == null ? List.of() : unplaced);
+        sprint.holdSpecSignedOn(specStatusSignOffDay(sprint.documents().spec()).orElse(null));
+        refreshRawAdditions();
         changed();
         return new Answer(true, "");
+    }
+
+    /**
+     * Enters a sprint found as {@link #found(String, Documents, List, List, List, List, List, List, List)} does, and holds the count of the headings
+     * of the plan that fit nowhere ({@code otherHeadings}) and places each stage of {@code stageDeliverables} into its deliverable. A map that names
+     * a stage the sprint would not hold, or a deliverable it would not hold, is refused with nothing entered. A null map reads as empty.
+     */
+    public synchronized Answer found(String name, Documents documents, List<FoundStage> stages, List<FoundAudit> audits,
+        List<FoundSignOff> signOffs, List<String> unread, List<FoundPhase> phases, List<String> deliverables, List<String> unplaced,
+        int otherHeadings, java.util.Map<String, String> stageDeliverables) {
+        java.util.Map<String, String> placements = stageDeliverables == null ? java.util.Map.of() : stageDeliverables;
+        List<String> heldDeliverables = deliverables == null ? List.of() : deliverables;
+        List<FoundStage> foundStages = stages == null ? List.of() : stages;
+        for (java.util.Map.Entry<String, String> place : placements.entrySet()) {
+            if (foundStages.stream().noneMatch(stage -> stage.id().equals(place.getKey()))) {
+                return new Answer(false, "stage " + place.getKey() + " is not among the stages of the sprint");
+            }
+            if (!place.getValue().isEmpty() && !heldDeliverables.contains(place.getValue())) {
+                return new Answer(false, "sprint " + name + " has no deliverable " + place.getValue());
+            }
+        }
+        Answer entered = found(name, documents, stages, audits, signOffs, unread, phases, deliverables, unplaced);
+        if (!entered.applied()) {
+            return entered;
+        }
+        Sprint sprint = sprints.get(name);
+        sprint.holdOtherHeadings(otherHeadings);
+        for (java.util.Map.Entry<String, String> place : placements.entrySet()) {
+            Answer placed = sprint.placeStage(place.getKey(), null, place.getValue(), null);
+            if (!placed.applied()) {
+                return placed;
+            }
+        }
+        return entered;
     }
 
     private static String lower(Sprint.Standing standing) {
@@ -3170,38 +3298,79 @@ public final class ProjectRecord {
         if (run.paused()) {
             return Optional.of("the run is paused");
         }
+        return walkTheRun(run.startedAt()).reason();
+    }
+
+    /**
+     * The answer of one walk of the record: the reason the run stops ({@link #whyTheRunStops}), the stage where it stops and the stage where it
+     * ends. Package-private, read by {@link ProjectSnapshot}.
+     *
+     * @param reason the reason the run stops, or empty when it goes on
+     * @param stopsAt the release stage the run stops at, present only when a walked stage is marked
+     * @param endsAt the last marked stage with work, present only when the run does not stop at a release
+     */
+    record RunWalk(Optional<String> reason, Optional<Attachment> stopsAt, Optional<Attachment> endsAt) {
+    }
+
+    /**
+     * The run stops at the first release row at or after the first marked stage it ships or follows, and where no release lies inside or after the marked range it ends on the last marked stage.
+     * The stop is the first stage that gets a release no bound {@link ReleaseOrder} lets the run past, at the run's start; the end is the last marked
+     * stage that has work. The reason is the first stop met in walk order, the answer of {@link #whyTheRunStops}, and the stop and the end are read by the snapshot's run rows.
+     *
+     * @param start the run's start, or {@link Instant#MAX} when there is no run
+     * @return the walk's reason, stop and end
+     */
+    synchronized RunWalk walkTheRun(Instant start) {
+        Optional<Attachment> firstRelease = Optional.empty();
+        Optional<Attachment> lastWithWork = Optional.empty();
+        boolean anyMarked = false;
+        Optional<String> reason = Optional.empty();
+        boolean reasonFound = false;
         for (Sprint sprint : sprints()) {
             if (sprint.standing != Sprint.Standing.OPEN && sprint.standing != Sprint.Standing.IMPORTED) {
                 continue;
             }
             for (Stage stage : sprint.stages()) {
                 boolean hasWork = !stageClosed(sprint.name(), stage.id());
-                if (stage.toDo().marked() && hasWork) {
-                    Optional<String> waits = sprint.waitsForHim();
-                    if (waits.isPresent()) {
-                        return waits;
+                if (stage.toDo().marked()) {
+                    anyMarked = true;
+                    if (hasWork) {
+                        lastWithWork = Optional.of(new Attachment(sprint.name(), stage.id()));
+                        if (!reasonFound) {
+                            Optional<String> waits = sprint.waitsForHim();
+                            Optional<String> decision = waits.isPresent() ? waits : sprint.showstopperAt(stage);
+                            if (decision.isEmpty()) {
+                                // a spec or plan, the sprint's or a phase's own, that waits for its audit is the workflow's, not his: the run says so before it asks for a plan
+                                Optional<String> inAudit = sprint.inAudit(stage);
+                                // nothing is implemented without a plan: a marked stage that no approved plan holds stops the run, with the sprint's own sentence
+                                decision = inAudit.isPresent() ? inAudit : sprint.whyNoPlan(stage);
+                            }
+                            reason = decision;
+                            reasonFound = true;
+                        }
                     }
-                    Optional<String> decision = sprint.showstopperAt(stage);
-                    if (decision.isPresent()) {
-                        return decision;
-                    }
-                    // a spec or plan, the sprint's or a phase's own, that waits for its audit is the workflow's, not his: the run says so before it asks for a plan
-                    Optional<String> inAudit = sprint.inAudit(stage);
-                    // nothing is implemented without a plan: a marked stage that no approved plan holds stops the run, with the sprint's own sentence
-                    return inAudit.isPresent() ? inAudit : sprint.whyNoPlan(stage);
                 }
-                if (stage.getsRelease()) {
-                    List<ReleaseOrder> bound = releaseOrders().stream()
-                        .filter(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id())).toList();
-                    if (bound.stream().noneMatch(order -> order.letsTheRunPast(run.startedAt()))) {
+                List<ReleaseOrder> bound = releaseOrders().stream()
+                    .filter(order -> order.sprint().equals(sprint.name()) && order.stage().equals(stage.id())).toList();
+                if (stage.getsRelease() && bound.stream().noneMatch(order -> order.letsTheRunPast(start))) {
+                    if (!reasonFound) {
                         boolean published = bound.stream().anyMatch(order -> order.state() == ReleaseOrder.State.USED);
-                        return Optional.of(sprint.name() + " " + stage.id()
+                        reason = Optional.of(sprint.name() + " " + stage.id()
                             + (published ? " is published; it waits for your Run or go on" : " waits for your release"));
+                        reasonFound = true;
+                    }
+                    if (firstRelease.isEmpty()) {
+                        firstRelease = Optional.of(new Attachment(sprint.name(), stage.id()));
                     }
                 }
             }
         }
-        return Optional.of("no marked stage has work left");
+        if (!reasonFound) {
+            reason = Optional.of("no marked stage has work left");
+        }
+        Optional<Attachment> stopsAt = anyMarked ? firstRelease : Optional.empty();
+        Optional<Attachment> endsAt = stopsAt.isEmpty() ? lastWithWork : Optional.empty();
+        return new RunWalk(reason, stopsAt, endsAt);
     }
 
     /**
@@ -3216,6 +3385,34 @@ public final class ProjectRecord {
     synchronized boolean released(String sprint, String stage) {
         return releaseOrders().stream().anyMatch(order -> order.sprint().equals(sprint) && order.stage().equals(stage)
             && order.state() != org.jawata.mcp.learn.ReleaseOrder.State.ENDED);
+    }
+
+    /**
+     * The stages of a sprint that count as done for the snapshot's {@code stagesDone}: a stage closed, and every stage at or before the last
+     * stage that gets a release and is released. The one place that holds that rule.
+     *
+     * @param sprint the name of the sprint
+     * @return the number of its stages that count; 0 when no sprint holds that name
+     */
+    synchronized int stagesDone(String sprint) {
+        Optional<Sprint> held = sprint(sprint);
+        if (held.isEmpty()) {
+            return 0;
+        }
+        List<Stage> stages = held.get().stages();
+        int barrier = -1;
+        for (int at = 0; at < stages.size(); at++) {
+            if (stages.get(at).getsRelease() && released(sprint, stages.get(at).id())) {
+                barrier = at;
+            }
+        }
+        int done = 0;
+        for (int at = 0; at < stages.size(); at++) {
+            if (at <= barrier || stageClosed(sprint, stages.get(at).id())) {
+                done++;
+            }
+        }
+        return done;
     }
 
     /**
@@ -3265,6 +3462,29 @@ public final class ProjectRecord {
             }
         }
         return shipped;
+    }
+
+    /**
+     * The stages a release order ships in the barrier's sprint ({@link #stagesShipped} for that sprint), in stage order; empty when there is no
+     * barrier stage.
+     */
+    List<Attachment> shippedStages() {
+        Optional<Attachment> barrier = barrierStage();
+        if (barrier.isEmpty()) {
+            return List.of();
+        }
+        String barrierSprint = barrier.get().sprint();
+        return stagesShipped().stream().filter(shipped -> shipped.sprint().equals(barrierSprint)).toList();
+    }
+
+    /**
+     * Whether the checkpoint audit lock of a shipped stage is open, read with the stage's checkpoint version: the lock that
+     * {@link StageProgress#ofStage} counts as the stage's extra check. The caller passes only a stage that has a checkpoint.
+     */
+    boolean checkpointPassed(Attachment shipped) {
+        Sprint sprint = sprints.get(shipped.sprint());
+        Stage stage = sprint.stages.stream().filter(candidate -> candidate.id.equals(shipped.stage())).findFirst().orElseThrow();
+        return sprint.lockOn(AuditStep.checkpoint(stage.checkpoint()), checkpointVersion(stage)).isEmpty();
     }
 
     /**
@@ -3412,7 +3632,7 @@ public final class ProjectRecord {
 
     /**
      * His order for work an agent must do (his command {@code give_order}): it is entered waiting, with the next id, saved, recorded in the
-     * history and published; the engine hands it on later ({@link #handOnTheNextOrder}). It starts no run and changes no sprint. An order of
+     * history and published; the engine hands it on later ({@link #handOnTheNextOrder}). It starts no run and changes no sprint's documents, stages or marks; the one write it makes to a sprint is that an order of the kind REFRESH first recounts the raw-document additions of every sprint ({@link #refreshRawAdditions()}), before it checks whether a refresh is already asked, so the recount also runs when no order is entered. An order of
      * the kind RELEASE is his order to release and is opened as his typed word opens it ({@link #openReleaseOrder}). Only HOST.
      *
      * @param from     the channel the command arrived on
@@ -3442,7 +3662,19 @@ public final class ProjectRecord {
         if (kind.get() == Order.Kind.PHASES && !sprints.containsKey(about)) {
             return new Answer(false, "no sprint " + about);
         }
+        if (kind.get() == Order.Kind.CUT_AGAIN) {
+            // the order names the start-up document a sprint is cut from: it must be given, and some sprint of the record must be cut from it
+            if (about.isBlank()) {
+                return new Answer(false, "no document named: a CUT_AGAIN order is about a start-up document, give its path as the subject");
+            }
+            String document = about;
+            if (sprints.values().stream().noneMatch(sprint -> document.equals(sprint.cutFrom()))) {
+                return new Answer(false, "no sprint is cut from the document " + document);
+            }
+        }
         if (kind.get() == Order.Kind.REFRESH) {
+            // the count is written here, by the step that brings the raw documents in; it writes no order and no history
+            refreshRawAdditions();
             // one refresh at a time: while one waits or is in work a second give writes nothing and says which order is there
             Optional<Order> asked = orders.refreshAsked();
             if (asked.isPresent()) {
@@ -3451,6 +3683,9 @@ public final class ProjectRecord {
             if (about.isBlank()) {
                 about = plansFolder().map(Path::toString).orElse("");
             }
+        }
+        if (kind.get() == Order.Kind.SETUP && about.isBlank()) {
+            about = plansFolder().map(Path::toString).orElse("");
         }
         Order given = Order.waiting(orders.nextOrderId(), kind.get(), about, org.jawata.mcp.learn.ReleaseOrder.How.VIEW, clock.instant());
         orders.add(given);
@@ -4405,5 +4640,202 @@ public final class ProjectRecord {
         recorded("decide", PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("showstopper", showstopper).put("choice", choice).put("order", orderId), from);
         publish(published);
         return new Answer(true, "");
+    }
+
+    /**
+     * An agent takes out of the record a sprint that was only entered by {@code found} and whose plan says it is finished (the {@code project}
+     * tool's action {@code sprint_retire}). Refused, with nothing changed and nothing saved, for a sprint the record does not hold, blank
+     * evidence, a sprint that was not only found, a marked stage, a plan hanging under a stage that is not closed, an order that waits or is in
+     * work about the sprint, an imported sign-off or a signed document step. Otherwise the sprint and the plans attached to its stages are taken
+     * out, the record is saved, and one history entry {@code sprint_retire} holds the sprint exactly as the record file stores it, so that one
+     * commit of the file reverts it. {@code verified} in that entry says whether the evidence, whitespace folded, stands in a document of the sprint.
+     *
+     * @param sprintName the sprint to take out
+     * @param evidence   the sprint plan's own finished status line, word for word
+     * @return applied; else refused with the reason
+     */
+    public synchronized Answer retireSprint(String sprintName, String evidence) {
+        Sprint held = sprints.get(sprintName);
+        if (held == null) {
+            return new Answer(false, "the record holds no sprint " + sprintName);
+        }
+        if (evidence == null || evidence.isBlank()) {
+            return new Answer(false, "sprint_retire needs the evidence: the sprint plan's own finished status line, word for word");
+        }
+        Optional<String> notRetirable = whyNotRetirable(held);
+        if (notRetirable.isPresent()) {
+            return new Answer(false, notRetirable.get());
+        }
+        ObjectNode removed = PlanLedger.JSON.createObjectNode();
+        PlanRecordFile.storeSprint(this, held, removed);
+        boolean verified = standsInADocumentOf(held, evidence);
+        sprints.remove(sprintName);
+        attachments.values().removeIf(attached -> attached.sprint().equals(sprintName));
+        save();
+        recorded("sprint_retire", retireArguments(sprintName, evidence, verified, removed), Channel.BRAIN);
+        publish("sprint " + sprintName + " retired");
+        return new Answer(true, "");
+    }
+
+    private static ObjectNode retireArguments(String sprintName, String evidence, boolean verified, ObjectNode removed) {
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprintName).put("evidence", evidence).put("verified", verified);
+        arguments.set("removed", removed);
+        return arguments;
+    }
+
+    /** Why a sprint may not be retired: it was not only found, a stage is marked, a plan under a stage is open, an order is about it, or a sign-off exists. */
+    private Optional<String> whyNotRetirable(Sprint held) {
+        String name = held.name();
+        if (held.standing() != Sprint.Standing.FOUND) {
+            return Optional.of("sprint " + name + " was not only entered by sprint_found (its standing is " + lower(held.standing()) + ")");
+        }
+        for (Stage stage : held.stages()) {
+            if (stage.toDo().marked()) {
+                return Optional.of("stage " + stage.id() + " of sprint " + name + " is marked");
+            }
+        }
+        Set<PlanId> closedPlans = ledger.view().stream().filter(PlanLedger.PlanView::closed).map(PlanLedger.PlanView::id).collect(Collectors.toSet());
+        for (Stage stage : held.stages()) {
+            for (PlanId plan : plansUnder(name, stage.id())) {
+                if (!closedPlans.contains(plan)) {
+                    return Optional.of("an open plan " + plan.value() + " hangs under stage " + stage.id() + " of sprint " + name);
+                }
+            }
+        }
+        for (Order order : orders.all()) {
+            boolean aboutIt = name.equals(order.subject()) || order.release() != null && name.equals(order.release().sprint());
+            if (aboutIt && (order.state() == Order.State.WAITING || order.state() == Order.State.OPEN)) {
+                return Optional.of("order " + order.id() + " about sprint " + name + " waits or is in work");
+            }
+        }
+        if (!held.importedSignOffs().isEmpty()) {
+            return Optional.of("sprint " + name + " holds an imported sign-off");
+        }
+        for (DocumentStep step : DocumentStep.values()) {
+            if (held.documentStep(step).signed() != null) {
+                return Optional.of("sprint " + name + " holds a signed document step (" + step + ") and its sign-off");
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Whether the evidence, with its whitespace folded, stands in a readable document of the sprint (its raw, brainstorm, spec, plan or design file). */
+    private static boolean standsInADocumentOf(Sprint held, String evidence) {
+        String wanted = foldedWhitespace(evidence);
+        Documents documents = held.documents();
+        for (String document : List.of(documents.raw(), documents.brainstorm(), documents.spec(), documents.plan(), documents.design())) {
+            if (!document.isEmpty() && textOf(document).map(text -> foldedWhitespace(text).contains(wanted)).orElse(false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The text of a document, or nothing when it cannot be read: a document that cannot be read cannot vouch for the evidence. */
+    private static Optional<String> textOf(String document) {
+        try {
+            return Optional.of(Files.readString(Path.of(document)));
+        } catch (IOException | RuntimeException unreadable) {
+            return Optional.empty();
+        }
+    }
+
+    private static String foldedWhitespace(String text) {
+        return text.replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * The raw-document additions after the spec's sign-off, as the record holds them (see {@link #refreshRawAdditions()}): the dated headings
+     * {@code ### yyyy-mm-dd, title} under the first {@code ## Appendix B} heading of the raw document, outside fenced code, dated later than the
+     * calendar day the spec was signed (in the record's clock zone). 0 when the sprint has no raw path, the raw file could not be read, the spec is
+     * not signed, there is no Appendix B heading, or the count was never written. The count is written by found and by the REFRESH order, and no reader refreshes it. Opens no file.
+     */
+    public int rawAdditions(Sprint sprint) {
+        return sprint.additions();
+    }
+
+    /**
+     * Counts the additions of one sprint from its raw document: the day is the record's Signed time of the spec step when there is one, else the
+     * day the sprint holds in {@code specSignedOn}. The only code that opens a raw document for additions; it runs only through refreshRawAdditions, which found and the REFRESH order call.
+     */
+    private int countRawAdditions(Sprint sprint) {
+        String raw = sprint.documents().raw();
+        DocumentStepEntry.Signed signed = sprint.documentStep(DocumentStep.SPEC).signed();
+        if (raw == null || raw.isBlank()) {
+            return 0;
+        }
+        Optional<java.time.LocalDate> signDayFound = signed != null
+            ? Optional.of(signed.at().atZone(clock.getZone()).toLocalDate())
+            : sprint.specSignedOn();
+        if (signDayFound.isEmpty()) {
+            return 0;
+        }
+        byte[] bytes = bytesOf(raw);
+        if (bytes == null) {
+            return 0;
+        }
+        java.time.LocalDate signDay = signDayFound.get();
+        int count = 0;
+        boolean inAppendix = false;
+        boolean fenced = false;
+        for (String line : new String(bytes, java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+            if (!inAppendix) {
+                inAppendix = line.startsWith("## Appendix B");
+                continue;
+            }
+            if (line.strip().startsWith("```")) {
+                fenced = !fenced;
+                continue;
+            }
+            if (fenced || !line.matches("### \\d{4}-\\d{2}-\\d{2}, .*")) {
+                continue;
+            }
+            try {
+                if (java.time.LocalDate.parse(line.substring(4, 14)).isAfter(signDay)) {
+                    count++;
+                }
+            } catch (java.time.DateTimeException notADate) {
+                // not a date: not an addition
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Counts the raw-document additions of every sprint of the record and holds each count in the sprint, so that a snapshot reads the count
+     * from the record and opens no document. Called by found and by the REFRESH order only; no reader calls it.
+     */
+    private synchronized void refreshRawAdditions() {
+        for (Sprint sprint : sprints.values()) {
+            sprint.holdAdditions(countRawAdditions(sprint));
+        }
+    }
+
+    /**
+     * The sign-off day the status line of the spec document at {@code spec} names, read once when a sprint is found (the one place the prose of a
+     * spec is read) and held by the sprint as its {@code specSignedOn}; empty when the path is blank, the file cannot be read, or no status line names a day.
+     */
+    private static Optional<java.time.LocalDate> specStatusSignOffDay(String spec) {
+        if (spec == null || spec.isBlank()) {
+            return Optional.empty();
+        }
+        byte[] bytes = bytesOf(spec);
+        if (bytes == null) {
+            return Optional.empty();
+        }
+        // the word "signed" not directly after "not ", and a date inside the 40 characters that follow it (the date takes 10 of them)
+        java.util.regex.Pattern status = java.util.regex.Pattern.compile("(?i)(?<!not )\\bsigned.{0,30}?(\\d{4}-\\d{2}-\\d{2})");
+        String[] lines = new String(bytes, java.nio.charset.StandardCharsets.UTF_8).split("\\R");
+        for (String line : java.util.Arrays.copyOf(lines, Math.min(lines.length, 5))) {
+            java.util.regex.Matcher found = status.matcher(line);
+            if (found.find()) {
+                try {
+                    return Optional.of(java.time.LocalDate.parse(found.group(1)));
+                } catch (java.time.DateTimeException notADate) {
+                    // not a date: not a sign-off day
+                }
+            }
+        }
+        return Optional.empty();
     }
 }

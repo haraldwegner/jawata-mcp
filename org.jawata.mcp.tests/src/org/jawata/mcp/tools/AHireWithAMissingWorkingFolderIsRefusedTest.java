@@ -86,7 +86,7 @@ class AHireWithAMissingWorkingFolderIsRefusedTest {
         events = new LearnerEventStore(store);
         artifacts = new RuntimeArtifactStore(dir.resolve("artifacts"));
         plans = new PlanLedger();
-        host = HostProcesses.system();
+        host = new StandInOnlyHost(HostProcesses.system());
     }
 
     @AfterEach

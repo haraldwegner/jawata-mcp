@@ -1,5 +1,6 @@
 package org.jawata.mcp.learn;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +57,7 @@ public final class ProjectSnapshot {
             row.putNull("stage");
             row.put("documentStep", step.gate() == Audit.Gate.RAW_SPEC ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
         }
+        WaitingWords.putForShowstopper(row, checkpoint ? null : row.path("documentStep").asText(), step.checkpoint());
         ObjectNode shown = row.putObject("step");
         shown.put("gate", step.gate().name()).put("checkpoint", checkpoint ? step.checkpoint() : "");
         shown.put("phase", step.phase().orElse(null));
@@ -76,12 +78,18 @@ public final class ProjectSnapshot {
      * @param paused whether the run is paused
      * @param mode   the mode of the chat as the page shows it, such as {@code "team"} or {@code "single"}
      * @param turnRuns whether a turn of the chat runs now; an order that waits is not handed on while it does
+     * @param open     whether a chat session is open, with or without a run
      */
-    public record RunBlock(String chat, boolean paused, String mode, boolean turnRuns) {
+    public record RunBlock(String chat, boolean paused, String mode, boolean turnRuns, boolean open) {
 
         /** A run block that tells of no turn running. */
         public RunBlock(String chat, boolean paused, String mode) {
             this(chat, paused, mode, false);
+        }
+
+        /** A run block whose chat is open when it names one. */
+        public RunBlock(String chat, boolean paused, String mode, boolean turnRuns) {
+            this(chat, paused, mode, turnRuns, chat != null);
         }
     }
 
@@ -99,6 +107,14 @@ public final class ProjectSnapshot {
     /**
      * The snapshot of the record, as it is now, with the given run block in {@code run}. Apart from {@code run} it equals {@link #of(ProjectRecord)}.
      * The record is read under its own lock, so the snapshot shows one state; nothing is written and no listener is told.
+     * A sprint row carries {@code stateStep}, the name of the document step {@link Sprint#waitsAt()} answers, or JSON null when it answers none (a stage
+     * of the sprint has started, the sprint is CLOSED, or every document step is DONE), and {@code statePhrase}, empty exactly when {@code stateStep} is
+     * null; a sprint whose step is BRAINSTORM also gets a {@code decisions} row in {@code waitingForYou}. A phase's own plan approval row in
+     * {@code waitingForYou} carries {@code phase} and {@code reason}, and its {@code gateWord} names the phase (see {@link WaitingWords#put}). The
+     * release row where the run stops has {@code runStopsHere} true (its copy in {@code waitingForYou} carries the same value): the first release row at or
+     * after the first marked stage, over the OPEN and IMPORTED sprints in the record's order. Every stage row of a sprint that is not FOUND has
+     * {@code runEndsHere}, true only on the last marked stage and only when no release row has {@code runStopsHere}. A sprint's {@code additions} is the
+     * count the record holds ({@link ProjectRecord#rawAdditions}), not recounted here: only found and the REFRESH order count it.
      *
      * @param record the record to project; it is only read
      * @param run    the run block to write into {@code run}
@@ -118,6 +134,10 @@ public final class ProjectSnapshot {
             ArrayNode releases = snapshot.putArray("releases");
             ArrayNode waiting = snapshot.putArray("waitingForYou");
             ArrayNode closed = snapshot.putArray("closed");
+            // where the run stops (the first release row it reaches), or, when no release lies in its range, where it ends (the last marked stage)
+            ProjectRecord.RunWalk walk = record.walkTheRun(Instant.MAX);
+            Optional<ProjectRecord.Attachment> runStop = walk.stopsAt();
+            Optional<ProjectRecord.Attachment> runEnd = walk.endsAt();
             List<Sprint> foundSprints = new ArrayList<>();
             for (Sprint sprint : record.sprints()) {
                 if (sprint.standing() == Sprint.Standing.FOUND) {
@@ -132,6 +152,7 @@ public final class ProjectSnapshot {
                 sprint.unread().forEach(unread::add);
                 ArrayNode unplaced = shown.putArray("unplaced");
                 sprint.unplaced().forEach(unplaced::add);
+                shown.put("otherHeadings", sprint.otherHeadings());
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
                     ArrayNode audits = shown.putArray("audits");
                     sprint.audits().forEach(audit -> auditRow(audits.addObject(), audit));
@@ -155,13 +176,17 @@ public final class ProjectSnapshot {
                 ArrayNode deliverables = shown.putArray("deliverables");
                 sprint.deliverables().forEach(deliverables::add);
                 if (sprint.standing() != Sprint.Standing.CLOSED) {
+                    if (sprint.waitsAt().equals(Optional.of(DocumentStep.BRAINSTORM))) {
+                        WaitingWords.put(waiting.addObject().put("kind", "decisions").put("sprint", sprint.name())
+                            .put("documentStep", DocumentStep.BRAINSTORM.name()), "decisions");
+                    }
                     for (ProjectRecord.Wait wait : sprint.waits()) {
                         if (wait.kind() == ProjectRecord.Wait.Kind.SHOWSTOPPER || wait.kind() == ProjectRecord.Wait.Kind.SEE_LIVE) {
                             continue;
                         }
                         boolean spec = wait.kind() == ProjectRecord.Wait.Kind.SIGN_OFF;
-                        waiting.addObject().put("kind", spec ? "signOff" : "approvePlan").put("sprint", sprint.name())
-                            .put("documentStep", spec ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name());
+                        WaitingWords.put(waiting.addObject().put("kind", spec ? "signOff" : "approvePlan").put("sprint", sprint.name())
+                            .put("documentStep", spec ? DocumentStep.SPEC.name() : DocumentStep.PLAN.name()), spec ? "signOff" : "approvePlan");
                     }
                     sprint.openShowstoppers().forEach(open -> showstopperRow(waiting.addObject(), sprint, open));
                     sprint.findings().stream().filter(built -> built.state() == SprintFinding.State.BUILT).forEach(built -> waiting.addObject()
@@ -171,14 +196,32 @@ public final class ProjectSnapshot {
                     for (ProjectRecord.Phase phase : sprint.phases()) {
                         Optional<String> why = sprint.whyPhasePlanWaits(phase);
                         if (why.isPresent()) {
-                            waiting.addObject().put("kind", "approvePlan").put("sprint", sprint.name()).put("documentStep", DocumentStep.PLAN.name())
-                                .put("phase", phase.name()).put("reason", why.get());
+                            WaitingWords.put(waiting.addObject().put("kind", "approvePlan").put("sprint", sprint.name()).put("documentStep", DocumentStep.PLAN.name())
+                                .put("phase", phase.name()).put("reason", why.get()), "approvePlan");
                         }
                     }
+                }
+                shown.put("stagesDone", record.stagesDone(sprint.name())).put("stagesTotal", sprint.stages().size());
+                shown.put("additions", record.rawAdditions(sprint));
+                shown.put("statePhrase", SprintStatePhrase.of(sprint));
+                shown.put("stateStep", sprint.waitsAt().map(DocumentStep::name).orElse(null));
+                // The sprint's findings ledger, when its file exists: the count of its data rows and the file's absolute path.
+                var ledger = FindingsLedger.fileOf(record, sprint);
+                List<String[]> ledgerRows = ledger.map(FindingsLedger::dataRows).orElse(List.of());
+                if (ledger.isPresent()) {
+                    shown.putObject("findings").put("count", ledgerRows.size()).put("file", ledger.get().toAbsolutePath().toString());
                 }
                 ArrayNode stages = shown.putArray("stages");
                 for (Stage stage : sprint.stages()) {
                     ObjectNode counted = stageOf(record, held, sprint, stage);
+                    // true on the one stage row where the run ends: the last marked stage, when no release row is where the run stops
+                    counted.put("runEndsHere", runEnd.isPresent() && runEnd.get().sprint().equals(sprint.name())
+                        && runEnd.get().stage().equals(stage.id()));
+                    // The findings homed in the stage: a stage with no homed row sends no findings key.
+                    int homed = FindingsLedger.homedIn(ledgerRows, stage.id());
+                    if (homed > 0) {
+                        counted.putObject("findings").put("count", homed).put("file", ledger.get().toAbsolutePath().toString());
+                    }
                     stages.add(counted);
                     boolean stageClosed = record.stageClosed(sprint.name(), stage.id());
                     if (stage.getsRelease()) {
@@ -186,6 +229,8 @@ public final class ProjectSnapshot {
                         boolean ordered = record.released(sprint.name(), stage.id());
                         row.put("state", ordered ? "ordered" : stageClosed ? "ready" : "waiting");
                         row.put("kind", "release");
+                        row.put("runStopsHere", runStop.isPresent() && runStop.get().sprint().equals(sprint.name())
+                            && runStop.get().stage().equals(stage.id()));
                         if (!ordered && stageClosed) {
                             waiting.add(row.deepCopy());
                         }
@@ -195,11 +240,30 @@ public final class ProjectSnapshot {
                     }
                 }
                 progressOf(shown, sprint.progress(held));
+                writeReleaseState(shown, record, sprint);
             }
             // Where his release word binds: the barrier stage the record names, or the json null when every release stage is released.
             Optional<ProjectRecord.Attachment> barrier = record.barrierStage();
             if (barrier.isPresent()) {
-                snapshot.putObject("releaseWordBindsTo").put("sprint", barrier.get().sprint()).put("stage", barrier.get().stage());
+                ObjectNode binding = snapshot.putObject("releaseWordBindsTo").put("sprint", barrier.get().sprint()).put("stage", barrier.get().stage());
+                // What the release order ships, with the checkpoint of each shipped stage and the checks the shipped stages hold: the counting is StageProgress's.
+                ArrayNode ships = binding.putArray("ships");
+                ArrayNode checkpoints = binding.putArray("checkpoints");
+                int checksPassed = 0;
+                int checksEntered = 0;
+                for (ProjectRecord.Attachment shipped : record.shippedStages()) {
+                    Sprint owner = record.sprints().stream().filter(candidate -> candidate.name().equals(shipped.sprint())).findFirst().orElseThrow();
+                    Stage stage = owner.stages().stream().filter(candidate -> candidate.id().equals(shipped.stage())).findFirst().orElseThrow();
+                    ships.add(stage.id());
+                    StageProgress progress = StageProgress.ofStage(record, held, owner, stage);
+                    checksPassed += progress.passed();
+                    checksEntered += progress.entered();
+                    if (stage.checkpoint() != null && !stage.checkpoint().isEmpty()) {
+                        checkpoints.addObject().put("stage", stage.id()).put("checkpoint", stage.checkpoint())
+                            .put("passed", record.checkpointPassed(shipped));
+                    }
+                }
+                binding.put("checksPassed", checksPassed).put("checksEntered", checksEntered);
             } else {
                 snapshot.putNull("releaseWordBindsTo");
             }
@@ -225,6 +289,8 @@ public final class ProjectSnapshot {
             orderWords.put("STARTUP_DOCUMENT", Order.Kind.STARTUP_DOCUMENT.words(""));
             orderWords.put("RELEASE", Order.Kind.RELEASE.words(""));
             orderWords.put("REFRESH", Order.Kind.REFRESH.words(record.plansFolder().map(Object::toString).orElse("")));
+            orderWords.put("SETUP", Order.Kind.SETUP.words(record.plansFolder().map(Object::toString).orElse("")));
+            orderWords.put("CUT_AGAIN", Order.Kind.CUT_AGAIN.words(""));
             // The refresh: the one order that brings the status up to date, as waiting or running (in work), JSON null when none is asked.
             Optional<Order> refreshAsked = record.refreshAsked();
             if (refreshAsked.isPresent()) {
@@ -267,7 +333,7 @@ public final class ProjectSnapshot {
         if (orders.get(at).state() != Order.State.WAITING) {
             return "";
         }
-        if (run.chat() == null) {
+        if (!run.open()) {
             return NO_CHAT_IS_OPEN;
         }
         if (run.turnRuns()) {
@@ -301,6 +367,7 @@ public final class ProjectSnapshot {
         ObjectNode shown = PlanLedger.JSON.createObjectNode();
         shown.put("id", stage.id()).put("order", stage.order()).put("title", stage.title()).put("origin", stage.origin());
         shown.put("checkpoint", stage.checkpoint()).put("mark", stage.toDo().marked()).put("phase", stage.phase());
+        shown.put("checkpointSummary", CheckpointSummary.pathOf(record, sprint, stage).map(path -> path.toAbsolutePath().toString()).orElse(null));
         String served = stage.serves().deliverable();
         shown.putObject("serves").put("deliverable", served.isEmpty() ? null : served).put("fix", stage.serves().fixed());
         ObjectNode release = shown.putObject("release");
@@ -321,8 +388,8 @@ public final class ProjectSnapshot {
         shown.put("running", progress.running());
         shown.put("noPlan", sprint.whyNoPlan(stage).orElse(null));
         shown.set("plans", plans);
-        // 28i S2 2.2: the findings whose home is this stage, in the order entered; their bar is kept apart from the bar of the plans.
-        ArrayNode findings = shown.putArray("findings");
+        // 28i S2 2.2: the findings whose home is this stage, in the order entered, under recordFindings (the key findings is the ledger count of R1.2); their bar is kept apart from the bar of the plans.
+        ArrayNode findings = shown.putArray("recordFindings");
         int seenLive = 0;
         int homed = 0;
         for (SprintFinding finding : sprint.findings()) {
@@ -389,9 +456,13 @@ public final class ProjectSnapshot {
         ProjectRecord.Documents documents = sprint.documents();
         row.putObject("documents").put("raw", documents.raw()).put("brainstorm", documents.brainstorm()).put("spec", documents.spec())
             .put("plan", documents.plan()).put("design", documents.design());
-        SprintProgress.Row whole = sprint.progress(held).whole();
+        SprintProgress progress = sprint.progress(held);
+        SprintProgress.Row whole = progress.whole();
         row.put("stageCount", sprint.stages().size());
         row.putObject("progress").put("entered", whole.total()).put("passed", whole.passed());
+        row.put("otherHeadings", sprint.otherHeadings());
+        rowsOf(row.putArray("rows"), progress);
+        counted(row.putObject("whole"), whole);
         ArrayNode unread = row.putArray("unread");
         sprint.unread().forEach(unread::add);
         ArrayNode unplaced = row.putArray("unplaced");
@@ -402,12 +473,43 @@ public final class ProjectSnapshot {
     }
 
     /**
+     * Writes {@code releaseState} on the sprint's release progress row: "released" when every release stage is published, else
+     * "waits for you" when the first unpublished release stage is closed, else "after &lt;stage&gt;" naming that stage. A stage is published
+     * only when a release order bound to it is USED; an OPEN order does not publish it. The word comes from the record, never from the percent. Only the release row carries the key; a sprint with no release stage gets none.
+     *
+     * @param shown  the sprint's snapshot row, whose {@code progress} array is already written
+     * @param record the record the sprint belongs to; only read
+     * @param sprint the sprint whose release row gets the key
+     */
+    private static void writeReleaseState(ObjectNode shown, ProjectRecord record, Sprint sprint) {
+        if (sprint.stages().stream().noneMatch(Stage::getsRelease)) {
+            return;
+        }
+        Optional<Stage> unpublished = sprint.stages().stream().filter(Stage::getsRelease)
+            .filter(stage -> record.releaseOrders().stream().noneMatch(order -> order.sprint().equals(sprint.name())
+                && order.stage().equals(stage.id()) && order.state() == ReleaseOrder.State.USED))
+            .findFirst();
+        String state = unpublished.isEmpty() ? "released"
+            : record.stageClosed(sprint.name(), unpublished.get().id()) ? "waits for you" : "after " + unpublished.get().id();
+        for (var row : shown.path("progress")) {
+            if (row.path("row").asText().equals("release")) {
+                ((ObjectNode) row).put("releaseState", state);
+            }
+        }
+    }
+
+    /**
      * The progress of a sprint as the project page draws it: {@code progress}, one row per {@link SprintProgress#rows()}, and {@code whole}. The
      * percent is the engine's own, so every host shows the same number, JSON null for a row with no steps; {@code changedAt} and {@code changedBy}
      * are JSON null until the record says when and by whom a row last moved.
      */
     private static void progressOf(ObjectNode into, SprintProgress progress) {
-        ArrayNode rows = into.putArray("progress");
+        rowsOf(into.putArray("progress"), progress);
+        counted(into.putObject("whole"), progress.whole());
+    }
+
+    /** The rows of a sprint's progress written into {@code rows}, one object each: its kind, its name, its counts and the stages it counts. */
+    private static void rowsOf(ArrayNode rows, SprintProgress progress) {
         for (SprintProgress.Row row : progress.rows()) {
             ObjectNode shown = rows.addObject();
             shown.put("row", row.kind()).put("name", row.name());
@@ -415,7 +517,6 @@ public final class ProjectSnapshot {
             ArrayNode stages = shown.putArray("stages");
             row.stages().forEach(stages::add);
         }
-        counted(into.putObject("whole"), progress.whole());
     }
 
     /** The counts of one row, with its percent, its words and the keys of who changed it last, which are null for now. */

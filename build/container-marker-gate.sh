@@ -37,8 +37,18 @@ org.jawata.mcp.ContainerMarkerProbes$Failing
 org.jawata.mcp.ContainerMarkerProbes$Healthy
 EOF
 
+# Changed (the test JVM's search path): the runner no longer inherits the developer's PATH. It runs as
+# env PATH="$TEST_PATH" "$JAVA_BIN" with a stand-in folder under $OUT plus /usr/bin and /bin, made by
+# build/test-path.sh (main's order: "The engine's suite launcher runs every test with a search path of a
+# stand-in folder under /tmp plus the system folders, never the user's local bin folders"). $OUT is removed
+# by this script's existing EXIT trap, so the stand-in folder goes with it.
+source "$ROOT/build/test-path.sh"
+JAVA_BIN="$(command -v java)"
+[ -n "$JAVA_BIN" ] || { echo "container-marker gate: no java on PATH" >&2; exit 2; }
+jawata_test_path "$OUT"
+
 JVM_OPTS="${JVM_OPTS:--XX:ActiveProcessorCount=2 -Xmx1g}"
-java $JVM_OPTS -Djawata.test.classlist="$OUT/classlist.txt" \
+env PATH="$TEST_PATH" "$JAVA_BIN" $TEST_JVM_FLAGS $JVM_OPTS -Djawata.test.classlist="$OUT/classlist.txt" \
      -jar "$DIST/jawata.jar" -runTests > "$OUT/run.log" 2>&1
 RUNNER_EXIT=$?
 

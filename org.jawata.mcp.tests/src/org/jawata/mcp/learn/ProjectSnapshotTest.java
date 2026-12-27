@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.jawata.mcp.agent.Channel;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.DocumentStepState;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
@@ -47,6 +49,7 @@ class ProjectSnapshotTest {
     private ProjectRecord scenario() {
         ProjectRecord record = ProjectRecord.keptInFile(scratch.resolve("project-control.json"), null);
         Sprint sprint = record.addSprint("28j");
+        sprint.setDocumentStep(DocumentStep.BRAINSTORM, scratch.resolve("brainstorm.md").toString(), DocumentStepState.DONE);
         sprint.addStage("1", "", "One", "from the plan", "", false, "");
         sprint.addStage("2", "1", "Two", "from the plan", "", true, "the person sees the page");
         sprint.addStage("3", "2", "Three", "from the plan", "", false, "");

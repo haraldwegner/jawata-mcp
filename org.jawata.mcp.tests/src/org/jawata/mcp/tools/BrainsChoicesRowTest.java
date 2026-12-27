@@ -52,6 +52,15 @@ class BrainsChoicesRowTest {
             (proxy, method, args) -> method.getName().equals("storedSeatChoices") ? rows : method.invoke(real, args));
     }
 
+    /**
+     * The door, with its brain roster replaced by the given list: the roster is never looked up on this machine, so no agent program is
+     * searched for or started. Every other method of the door is the real one.
+     */
+    private static SeatSettings withRoster(SeatSettings real, List<SeatSettings.Brain> brains) {
+        return (SeatSettings) java.lang.reflect.Proxy.newProxyInstance(SeatSettings.class.getClassLoader(), new Class<?>[] {SeatSettings.class},
+            (proxy, method, args) -> method.getName().equals("brains") ? brains : method.invoke(real, args));
+    }
+
     /** One stored choice row, with the model left out so the brain's own default is named. */
     private static Map<String, String> choice(String seat, String brain) {
         return Map.of("seat", seat, "brain", brain, "model", "");
@@ -116,12 +125,15 @@ class BrainsChoicesRowTest {
     void theStatusRowsCarryNeitherKey(@TempDir Path folder) throws IOException {
         Files.writeString(folder.resolve("developer.md"), "---\nname: developer\ntools: [inspect, Edit]\n---\nbody\n");
         stored.put(SettingKeys.SEATS_BRAINS.name(), "developer=codex");
-        BrainsTool tool = new BrainsTool(() -> door(folder));
+        SeatSettings.Brain codex = new SeatSettings.Brain("codex", "Codex", true, "loggedIn", Optional.empty(), "codex login", Optional.empty(),
+            true, true, false);
+        BrainsTool tool = new BrainsTool(() -> withRoster(door(folder), List.of(codex)));
 
         ToolResponse status = tool.execute(JSON.createObjectNode().put("action", "status"));
         assertTrue(status.isSuccess(), () -> String.valueOf(status.getError()));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> statusRows = (List<Map<String, Object>>) ((Map<String, Object>) status.getData()).get("brains");
+        assertEquals(1, statusRows.size(), () -> "the status answer must hold one row so the loop below is not empty: " + statusRows);
         for (Map<String, Object> row : statusRows) {
             assertTrue(!row.containsKey("writeWarning") && !row.containsKey("refusal"), "a status row carries a seat key: " + row);
         }

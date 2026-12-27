@@ -2101,6 +2101,8 @@ s3_end
 # NEEDS: a scratch sprint made through the MCP door in a plans folder of its own, whose spec.md is then written (no longer the template, so the spec phase is in
 # progress and waits for his sign-off); the person's client reads the snapshot, types "/override <sprint> spec" on the HOST's chat (the way stage3-d18 lets the spec
 # through), gives the HOST command sign_off and reads the snapshot again. FINAL CONSUMER: the snapshot's waitingForYou list.
+# The sprint's brainstorm step is never done here, so Sprint#waitsAt answers BRAINSTORM at all three snapshots and the decisions row stands (round 7 F5 part A,
+# kept by round 9b rule A: the decisions row only for BRAINSTORM); the sign-off row joins it while the spec waits.
 s3_begin stage2-d14-waiting-for-you-with-a-sign-off
 S2G_SP="28e2e-s2d14"
 S2G_ADD="$(call project '{"action":"sprint_add","name":"'"$S2G_SP"'"}')"
@@ -2111,10 +2113,10 @@ S2G_BEFORE="$(s3_py "$WS/s2-g.json" '[(w["kind"], w["sprint"], w["documentStep"]
 S2G_MID="$(s3_py "$WS/s2-g.json" '[(w["kind"], w["sprint"], w["documentStep"]) for w in R[2]["result"]["waitingForYou"]]')"
 S2G_OK="$(s3_py "$WS/s2-g.json" 'R[3]["result"].get("ok")')"
 S2G_AFTER="$(s3_py "$WS/s2-g.json" '([(w["kind"], w["sprint"]) for w in R[4]["result"]["waitingForYou"]], [p["state"] for s in R[4]["result"]["sprints"] if s["name"] == A[0] for p in s["documentSteps"] if p["documentStep"] == "SPEC"])' "$S2G_SP")"
-if [ "$S2G_BEFORE" = "[]" ] && [ "$S2G_MID" = "[('signOff', '$S2G_SP', 'SPEC')]" ] && [ "$S2G_OK" = "True" ] && [ "$S2G_AFTER" = "([], ['DONE'])" ]; then
-    pass "stage2-d14-waiting-for-you-with-a-sign-off the snapshot's waitingForYou listed $S2G_BEFORE before his /override (the spec's audit lock is closed) and $S2G_MID after it; after his sign_off (ok $S2G_OK) it reads $S2G_AFTER"
+if [ "$S2G_BEFORE" = "[('decisions', '$S2G_SP', 'BRAINSTORM')]" ] && [ "$S2G_MID" = "[('decisions', '$S2G_SP', 'BRAINSTORM'), ('signOff', '$S2G_SP', 'SPEC')]" ] && [ "$S2G_OK" = "True" ] && [ "$S2G_AFTER" = "([('decisions', '$S2G_SP')], ['DONE'])" ]; then
+    pass "stage2-d14-waiting-for-you-with-a-sign-off the snapshot's waitingForYou listed $S2G_BEFORE before his /override (the sprint's brainstorm step is not done, so its decisions row stands; the spec's audit lock is closed) and $S2G_MID after it; after his sign_off (ok $S2G_OK) it reads $S2G_AFTER"
 else
-    fail "stage2-d14-waiting-for-you-with-a-sign-off wanted waitingForYou [] before his /override, [('signOff', '$S2G_SP', 'SPEC')] after it, an applied sign_off, and ([], ['DONE']) after; got before '$(printf '%s' "$S2G_BEFORE" | head -c 400)' mid '$(printf '%s' "$S2G_MID" | head -c 400)' ok '$S2G_OK' after '$(printf '%s' "$S2G_AFTER" | head -c 400)' sprint_add: $(printf '%s' "$S2G_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-g.json")"
+    fail "stage2-d14-waiting-for-you-with-a-sign-off wanted waitingForYou [('decisions', '$S2G_SP', 'BRAINSTORM')] before his /override, [('decisions', '$S2G_SP', 'BRAINSTORM'), ('signOff', '$S2G_SP', 'SPEC')] after it, an applied sign_off, and ([('decisions', '$S2G_SP')], ['DONE']) after; got before '$(printf '%s' "$S2G_BEFORE" | head -c 400)' mid '$(printf '%s' "$S2G_MID" | head -c 400)' ok '$S2G_OK' after '$(printf '%s' "$S2G_AFTER" | head -c 400)' sprint_add: $(printf '%s' "$S2G_ADD" | head -c 300) answers: $(head -c 1500 "$WS/s2-g.json")"
 fi
 s3_end
 # --- end of stage2-d14-waiting-for-you-with-a-sign-off ---

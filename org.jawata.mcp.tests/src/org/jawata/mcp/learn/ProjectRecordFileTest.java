@@ -520,6 +520,28 @@ class ProjectRecordFileTest {
     }
 
     @Test
+    @DisplayName("arch-2: a found sprint's specSignedOn and additions, entered by found and refreshRawAdditions, are written to the file and read back")
+    void aFoundSprintKeepsItsSpecSignedOnAndItsAdditionsInTheFile() throws IOException {
+        Path file = folder.resolve("project-control.json");
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        String raw = written("raw.md", "# Raw\n## Appendix B\n### 2026-12-09, before\n### 2026-12-11, after one\n### 2026-12-12, after two\n");
+        String spec = written("spec.md", "> **STATUS: signed 2026-12-10 at GATE 1.**\n");
+        ProjectRecord.Answer answer = record.found("28k", new ProjectRecord.Documents(raw, "", spec, "", ""), List.of(), List.of(), List.of(),
+            List.of(), List.of(), List.of(), List.of());
+        assertTrue(answer.applied(), answer.reason());
+        record.giveOrder(Channel.HOST, "REFRESH", "");
+        Sprint held = record.sprint("28k").orElseThrow();
+        assertEquals(java.time.LocalDate.parse("2026-12-10"), held.specSignedOn().orElseThrow(), "specSignedOn before the save");
+        assertEquals(2, held.additions(), "additions before the save");
+
+        Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertEquals(java.time.LocalDate.parse("2026-12-10"), back.specSignedOn().orElseThrow(), "specSignedOn read back"),
+            () -> assertEquals(2, back.additions(), "additions read back"));
+    }
+
+    @Test
     @DisplayName("P5b: an older file whose sprints have neither key reads as OPEN with no unread names, no imported sign-offs and no audits")
     void anOlderFileWithNeitherKeyReadsAsOpenWithNothingHeld() throws IOException {
         Path file = folder.resolve("project-control.json");

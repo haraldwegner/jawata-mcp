@@ -29,11 +29,11 @@ public class ProjectTool implements Tool {
 
     private static final List<String> ACTIONS = java.util.stream.Stream.concat(
         List.of("list", "add", "remove", "sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "status", "sprint_found", "unowned_decisions",
-            "order_done", "showstopper", "finding_enter", "finding_built").stream(),
+            "order_done", "showstopper", "finding_enter", "finding_built", "sprint_retire").stream(),
         HIS_COMMANDS.stream()).toList();
 
     /** The agent-side actions that change the project record; each is refused while the record cannot be written ({@link ProjectRecord#cannotBeWritten}). */
-    private static final List<String> CHANGES_THE_RECORD = List.of("sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "sprint_found", "order_done", "showstopper", "finding_enter", "finding_built");
+    private static final List<String> CHANGES_THE_RECORD = List.of("sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "sprint_found", "order_done", "showstopper", "finding_enter", "finding_built", "sprint_retire");
 
     private final ListProjectsTool list;
     private final AddProjectTool add;
@@ -86,15 +86,14 @@ public class ProjectTool implements Tool {
             Manage projects in the loaded workspace.
 
             USAGE: project(action="<action>", ...)
-            ACTIONS: list, add, remove, sprint_add, stage_add, stage_place, phase_add, sprint_deliverables, status, unowned_decisions, sprint_found, order_done, showstopper, finding_enter, finding_built.
+            ACTIONS: list, add, remove, sprint_add, stage_add, stage_place, phase_add, sprint_deliverables, status, sprint_retire, unowned_decisions, sprint_found, order_done, showstopper, finding_enter, finding_built.
             HIS COMMANDS, given by the person on his channel in the view and refused for agents (a call of one changes nothing):
             %s.
 
             - list   — list loaded projects (projectKey, path, counts). (no params)
             - add    — add a project to the workspace. Needs: projectPath.
             - remove — drop a project from the workspace. Needs: projectKey.
-            - sprint_add — make a sprint's folder in the plans folder (brainstorm.md, spec.md, plan.md, evidence/) and enter the sprint in
-                           the project record. Needs: name. Optional: startupDocument (path of the start-up document the sprint was cut from).
+            - sprint_add — make a sprint's folder in the plans folder and enter the sprint in the project record. Needs: name. Optional: startupDocument (path of the start-up document the sprint was cut from).
             - stage_add  — enter a stage UNMARKED into a sprint. Needs: sprint, id, title, origin (his quoted words, finding ids, or
                            'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason,
                            phase (the phase of the sprint the stage is in; cut it with phase_add first), deliverable, fix.
@@ -103,19 +102,20 @@ public class ProjectTool implements Tool {
             - phase_add  — cut a phase into a sprint: a named slice of several of its stages.
                            Needs: sprint, name. Optional: planDocument (path of the phase's own plan; without it the sprint's plan
                            holds the phase's stages).
-            - sprint_deliverables — hold what a sprint delivers, in the spec's words; it replaces what was held.
-                           Needs: sprint, deliverables (a list of texts).
+            - sprint_deliverables — hold what a sprint delivers, in the spec's words; it replaces what was held. Needs: sprint, deliverables (a list of texts).
             - status     — read the sprints, their stages and plans, the plans not attached, the file and push state. (no params)
             - unowned_decisions — list the decisions of a sprint's spec (paragraphs that open with **D and a number) that no line of
-                           its plan names. Needs: sprint (its spec and plan are the record's), or spec and plan (two file paths).
+                           its plan names. Needs: sprint, or spec and plan (two file paths).
             - sprint_found — enter a found sprint, unsigned. Needs: name. Optional: documents, stages, audits, signOffs, unread, phases, deliverables, unplaced (the last three are read from documents.plan and documents.spec when not given).
-                           An audit's outcome is read from its file.
             - order_done — say that the order for work you were handed is done. Needs: order (its id, as the order's words name it).
-                           Refused for an order to release and for an order that is not in work.
-            - showstopper — raise a showstopper for him to decide on a step whose audits went round and whose lock still holds (main in Single, the pm in Team;
-                           the engine counts the rounds). Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement, watch (path of a readable file),
-                           choices (list of {label, means, kind ORDER or OVERRIDE}; two at least). CHECKPOINT: give checkpoint or stage; SPEC_PLAN: phase for a
-                           phase's own plan. Optional: noErrorFound (true when the rounds found no error; the engine puts Analyse first).
+                           Refused for an order to release or not in work.
+            - showstopper — raise a showstopper on a step whose audits went round and whose lock still holds, for him to decide: whoever holds the run raises it,
+                           main in Single, the pm in Team.
+                           Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement (what must be decided), watch (path of a readable file), choices (a list of
+                           {label, means, kind}, kind ORDER or OVERRIDE; two at least, counted after the engine's own choice). For CHECKPOINT give checkpoint or stage
+                           (the stage whose checkpoint is meant); for SPEC_PLAN give phase to mean a phase's own plan. Optional: noErrorFound (true when the rounds found
+                           no error: the engine puts its own choice Analyse first).
+            - sprint_retire — take a sprint that was only entered by sprint_found, and that its plan marks finished, out of the record, with one history entry that holds its text. Needs: sprint, evidence (the plan's own finished status line, word for word). Refused when a stage is marked, a plan is open, an order about it waits or runs, or a sign-off exists.
             - finding_enter — enter a finding under a stage the sprint holds. Needs: sprint, stage, sourceSeat, sourceKind, findingText. Answers its id.
             - finding_built — BUILT on a check the engine saw: the checkStep-th (from 1) passed gate of plan planId. Needs: sprint, findingId, planId, checkStep.
 
@@ -193,7 +193,8 @@ public class ProjectTool implements Tool {
         properties.put("findingText", Map.of("type", "string", "description", "finding_enter: what was found, in words."));
         properties.put("planId", Map.of("type", "string", "description", "finding_built: the id of the plan in the engine's plan ledger whose passed check closes the finding."));
         properties.put("checkStep", Map.of("type", "integer", "description", "finding_built: which passed gate outcome of that plan, counted from 1, is the check."));
-        properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on. finding_enter and finding_built: the sprint that holds the finding."));
+        properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on. sprint_retire: the sprint taken out of the record."));
+        properties.put("evidence", Map.of("type", "string", "description", "sprint_retire: the sprint plan's own finished status line, word for word."));
         properties.put("spec", Map.of("type", "string", "description", "unowned_decisions: path of the spec, where no sprint is named or its record holds none."));
         properties.put("plan", Map.of("type", "string", "description", "unowned_decisions: path of the plan, where no sprint is named or its record holds none."));
         properties.put("id", Map.of("type", "string", "description", "stage_add: the stage's id; an id is used once."));
@@ -259,6 +260,7 @@ public class ProjectTool implements Tool {
             case "showstopper" -> showstopper(arguments);
             case "finding_enter" -> findingEnter(arguments);
             case "finding_built" -> findingBuilt(arguments);
+            case "sprint_retire" -> sprintRetire(arguments);
             default -> ToolResponse.invalidParameter("action",
                 "Unknown action '" + action + "'. Allowed: " + ACTIONS);
         };
@@ -504,6 +506,30 @@ public class ProjectTool implements Tool {
         return ToolResponse.success(data);
     }
 
+    /**
+     * sprint_retire: takes a sprint that was only entered by sprint_found out of the record, on the sprint plan's own finished status line; the record
+     * decides and refuses, naming the cause, a sprint with a mark, an open plan, an order about it or a sign-off. Not his command: no mark, sign-off or close.
+     */
+    private ToolResponse sprintRetire(JsonNode arguments) {
+        String sprint = text(arguments, "sprint");
+        if (sprint.isEmpty()) {
+            return ToolResponse.invalidParameter("sprint", "sprint is required for sprint_retire: the sprint to take out of the record");
+        }
+        String evidence = text(arguments, "evidence");
+        if (evidence.isEmpty()) {
+            return ToolResponse.invalidParameter("evidence", "evidence is required for sprint_retire: the sprint plan's own finished status line, word for word");
+        }
+        ProjectRecord.Answer answer = record.retireSprint(sprint, evidence);
+        if (!answer.applied()) {
+            return ToolResponse.preconditionNotMet(answer.reason(), "RETIRE_REFUSED");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sprint", sprint);
+        data.put("retired", true);
+        data.put("verified", record.history().get(record.history().size() - 1).arguments().path("verified").asBoolean());
+        return ToolResponse.success(data);
+    }
+
     /** order_done: the agent that was handed an order for work says it is done; the record decides, and refuses an order to release and one not in work. */
     private ToolResponse orderDone(JsonNode arguments) {
         String order = text(arguments, "order");
@@ -717,12 +743,15 @@ public class ProjectTool implements Tool {
         for (JsonNode node : arguments.path("unplaced")) {
             unplaced.add(node.asText());
         }
-        if (!arguments.has("phases") && !text(docs, "plan").isEmpty()) {
-            String planText = readableText(text(docs, "plan"));
-            if (planText != null) {
+        Map<String, String> stageDeliverables = new LinkedHashMap<>();
+        int otherHeadings = 0;
+        boolean deliverablesFromPlan = false;
+        String planText = text(docs, "plan").isEmpty() ? null : readableText(text(docs, "plan"));
+        if (planText != null) {
+            if (!arguments.has("phases")) {
                 org.jawata.mcp.learn.OldPlanReader.Read read = org.jawata.mcp.learn.OldPlanReader.read(planText, text(docs, "plan"));
                 java.util.Set<String> taken = new java.util.HashSet<>();
-                List<String> notPlaced = new ArrayList<>(read.unplaced());
+                List<String> notPlaced = new ArrayList<>();
                 for (org.jawata.mcp.learn.OldPlanReader.Phase phase : read.phases()) {
                     if (taken.add(phase.name())) {
                         phases.add(new ProjectRecord.FoundPhase(phase.name(), phase.plan()));
@@ -734,14 +763,34 @@ public class ProjectTool implements Tool {
                     unplaced = notPlaced;
                 }
             }
+            org.jawata.mcp.learn.OldPlanReader.PlanRead reading = org.jawata.mcp.learn.OldPlanReader.readPlan(planText);
+            otherHeadings = reading.otherHeadings();
+            if (!arguments.has("stages")) {
+                String previous = "";
+                for (org.jawata.mcp.learn.OldPlanReader.PlanStage planStage : reading.stages()) {
+                    stages.add(new ProjectRecord.FoundStage(planStage.id(), previous, planStage.title(), "from the plan",
+                        "checkpoint".equals(planStage.kind()) ? planStage.id() : "", "release".equals(planStage.kind()), "", List.of(), ""));
+                    if (!planStage.deliverable().isEmpty()) {
+                        stageDeliverables.put(planStage.id(), planStage.deliverable());
+                    }
+                    previous = planStage.id();
+                }
+            }
+            if (!arguments.has("deliverables") && !reading.deliverables().isEmpty()) {
+                deliverables = new ArrayList<>(reading.deliverables());
+                deliverablesFromPlan = true;
+            }
         }
-        if (!arguments.has("deliverables") && !text(docs, "spec").isEmpty()) {
+        if (!deliverablesFromPlan && !arguments.has("deliverables") && !text(docs, "spec").isEmpty()) {
             String specText = readableText(text(docs, "spec"));
             if (specText != null) {
                 deliverables = new ArrayList<>(org.jawata.mcp.learn.OldPlanReader.deliverablesOf(specText));
             }
         }
-        ProjectRecord.Answer answer = record.found(name, documents, stages, audits, signOffs, unread, phases, deliverables, unplaced);
+        List<String> heldDeliverables = deliverables;
+        stageDeliverables.values().removeIf(deliverable -> !heldDeliverables.contains(deliverable));
+        ProjectRecord.Answer answer = record.found(name, documents, stages, audits, signOffs, unread, phases, deliverables, unplaced,
+            otherHeadings, stageDeliverables);
         if (!answer.applied()) {
             return ToolResponse.preconditionNotMet(answer.reason(), "FOUND_REFUSED");
         }
@@ -764,6 +813,7 @@ public class ProjectTool implements Tool {
         data.put("phases", phaseRows);
         data.put("deliverables", held.deliverables());
         data.put("unplaced", held.unplaced());
+        data.put("otherHeadings", held.otherHeadings());
         return ToolResponse.success(data);
     }
 

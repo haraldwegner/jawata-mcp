@@ -1,0 +1,725 @@
+{
+  "closed" : [
+    {
+      "sprint" : "28t",
+      "stage" : "2a"
+    },
+    {
+      "sprint" : "28u",
+      "stage" : "2a"
+    }
+  ],
+  "fileNote" : "none",
+  "fileState" : "plans folder",
+  "format" : 2,
+  "history" : [
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "release",
+        "sprint" : "28t",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:01:00Z",
+      "channel" : "engine",
+      "hash" : "bf4a961f7688bf0bbaf58765a52f917ed89c24f434fd4007a829cfb1a39a458d",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "whole",
+        "sprint" : "28t",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:02:00Z",
+      "channel" : "engine",
+      "hash" : "7311741cf891a093f37a7a383b3f85afba47ff84f9b490e1db74c207d8946c89",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "unplaced",
+        "sprint" : "28t",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:03:00Z",
+      "channel" : "engine",
+      "hash" : "6cf114ea4238b98cc25fd943a858857705e6305f2a27b0ced0ced69f96101cca",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 1,
+        "row" : "whole",
+        "sprint" : "28t",
+        "to" : 2
+      },
+      "at" : "2026-12-11T09:04:00Z",
+      "channel" : "engine",
+      "hash" : "4eff1f65e517750ad153c0cb71cbea2c7e6cab1fedc4763d2d966d3206ad99ef",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "release",
+        "sprint" : "28v",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:05:00Z",
+      "channel" : "engine",
+      "hash" : "503f5178674d9f3755aa158340086de7966dee751e2f1c8c929413a298f4a393",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "whole",
+        "sprint" : "28v",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:06:00Z",
+      "channel" : "engine",
+      "hash" : "65d634834de0699fcd2aede412e764faf08714338acf363a5192822c5079badb",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "unplaced",
+        "sprint" : "28v",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:07:00Z",
+      "channel" : "engine",
+      "hash" : "50194a5f71e8d212089c6c5f9d6386ff6893c3eb7be37e6f2344ea385e0a0300",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 1,
+        "row" : "whole",
+        "sprint" : "28v",
+        "to" : 2
+      },
+      "at" : "2026-12-11T09:08:00Z",
+      "channel" : "engine",
+      "hash" : "bc4a9255ec55c06689d6b2fd4ca6433cedeb82e17acabb3a29a91a40eee69365",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "release",
+        "sprint" : "28u",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:09:00Z",
+      "channel" : "engine",
+      "hash" : "c7c4237f54f4a0a89b73662ee5a9e257907de86248d619aa09aa7a1183455d9b",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "whole",
+        "sprint" : "28u",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:10:00Z",
+      "channel" : "engine",
+      "hash" : "72fe154df2d30530964f1670dacbe37ac23d5783a7b9d96e08640efd123d3458",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "unplaced",
+        "sprint" : "28u",
+        "to" : 1
+      },
+      "at" : "2026-12-11T09:11:00Z",
+      "channel" : "engine",
+      "hash" : "4958d4bd38f976f0c3902bce43d9e23005e08690637770563f948939cfeef205",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 1,
+        "row" : "whole",
+        "sprint" : "28u",
+        "to" : 2
+      },
+      "at" : "2026-12-11T09:12:00Z",
+      "channel" : "engine",
+      "hash" : "9e5db8f40b21f87c265166cfaccff8d12c4e9176e8c242d23f16176996a031e7",
+      "name" : "steps_changed"
+    }
+  ],
+  "marks" : [ ],
+  "notInTheRecordYet" : {
+    "count" : 0,
+    "plans" : [ ],
+    "sprints" : [ ]
+  },
+  "orderWords" : {
+    "CUT_AGAIN" : "Cut the start-up document into sprints again with me: read the document, list the sprints it names, and compare them with the sprints the record already holds. Enter each sprint the record lacks with the project tool (action sprint_add, name = the sprint, startupDocument = the path of the document), one call for each; no sprint the record already holds is touched.",
+    "IMPORT" : "Import the existing sprints of this project: list every sprint not marked finished in the plans folder that holds a working document (a sprint whose plan or spec has a status line that says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and sign-offs when its plan lists them, else its documents only. Name every document you could not read.",
+    "PHASES" : [
+      {
+        "sprint" : "28t",
+        "words" : "Cut sprint 28t into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan, propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add, sprint = 28t), and put each stage into its phase with the project tool (action stage_place, sprint = 28t, stage, phase). Enter no stage, mark nothing and start no work."
+      },
+      {
+        "sprint" : "28v",
+        "words" : "Cut sprint 28v into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan, propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add, sprint = 28v), and put each stage into its phase with the project tool (action stage_place, sprint = 28v, stage, phase). Enter no stage, mark nothing and start no work."
+      },
+      {
+        "sprint" : "28u",
+        "words" : "Cut sprint 28u into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan, propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add, sprint = 28u), and put each stage into its phase with the project tool (action stage_place, sprint = 28u, stage, phase). Enter no stage, mark nothing and start no work."
+      }
+    ],
+    "REFRESH" : "Bring the project status up to date. Read the plans folder /home/me/fixture/release-states/plans, the evidence files the open sprints' plans name, and the hires that run (plan_steps action list marks a step inFlight when a hire of its plan runs). For each step whose evidence says it is closed and that the record shows open, make that step's own gate call (plan_steps action list all=true names the tool and its arguments of each pending step). The ledger moves it; never report a step done any other way. A step whose call moves nothing, because you cannot prove its plan is your own chat's, is not moved, and the ledger says nothing of it: ask plan_steps action list again after your call; a step that is still pending after that: name it to me with its plan id and report it as not done. Enter what the plans hold and the record lacks with the project tool (action stage_add, action stage_place and action sprint_deliverables).",
+    "RELEASE" : "release",
+    "SETUP" : "Set up this project: establish what this project is, its stack, its build, its source folders and the command that says it is green, and write jawata-project.md at the project's root (the plans folder /home/me/fixture/release-states/plans).",
+    "STARTUP_DOCUMENT" : "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one call for each sprint it names."
+  },
+  "orders" : [
+    {
+      "id" : "o1",
+      "kind" : "RELEASE",
+      "state" : "USED",
+      "subject" : null,
+      "waits" : "",
+      "withdrawable" : false,
+      "words" : "release"
+    }
+  ],
+  "plansFolder" : "/home/me/fixture/release-states/plans",
+  "pushState" : {
+    "commit" : "",
+    "reason" : "no plans repository handed over",
+    "retry" : false,
+    "state" : "not published"
+  },
+  "refresh" : null,
+  "releaseWordBindsTo" : {
+    "checkpoints" : [ ],
+    "checksEntered" : 1,
+    "checksPassed" : 0,
+    "ships" : [
+      "2a"
+    ],
+    "sprint" : "28v",
+    "stage" : "2a"
+  },
+  "releases" : [
+    {
+      "kind" : "release",
+      "runStopsHere" : false,
+      "sprint" : "28t",
+      "stage" : "2a",
+      "state" : "ordered"
+    },
+    {
+      "kind" : "release",
+      "runStopsHere" : false,
+      "sprint" : "28v",
+      "stage" : "2a",
+      "state" : "waiting"
+    },
+    {
+      "kind" : "release",
+      "runStopsHere" : false,
+      "sprint" : "28u",
+      "stage" : "2a",
+      "state" : "ready"
+    }
+  ],
+  "run" : {
+    "chat" : null,
+    "mode" : "team",
+    "paused" : false
+  },
+  "sprints" : [
+    {
+      "additions" : 0,
+      "audits" : [ ],
+      "cutFrom" : "",
+      "deliverables" : [ ],
+      "documentSteps" : [
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "BRAINSTORM",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SPEC",
+          "lock" : "The spec of 28t waits for its audit: not audited. Type /override 28t spec to let it through.",
+          "lockHire" : {
+            "gate" : "RAW_SPEC",
+            "sprint" : "28t"
+          },
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "AUDIT",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SIGN_OFF",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "DESIGN",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "PLAN",
+          "lock" : "The plan of 28t waits for its audit: not audited. Type /override 28t plan to let it through.",
+          "lockHire" : {
+            "gate" : "SPEC_PLAN",
+            "sprint" : "28t"
+          },
+          "state" : "NOT_STARTED"
+        }
+      ],
+      "name" : "28t",
+      "otherHeadings" : 0,
+      "phases" : [ ],
+      "progress" : [
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Not placed",
+          "passed" : 1,
+          "percent" : 100,
+          "row" : "unplaced",
+          "said" : "1 of 1 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "2a"
+          ],
+          "total" : 1
+        },
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Release",
+          "passed" : 1,
+          "percent" : 100,
+          "releaseState" : "released",
+          "row" : "release",
+          "said" : "1 of 1 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "2a"
+          ],
+          "total" : 1
+        }
+      ],
+      "stages" : [
+        {
+          "bar" : {
+            "entered" : 1,
+            "passed" : 1
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2a",
+          "mark" : false,
+          "noPlan" : "28t 2a has no plan yet",
+          "order" : 0,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 1,
+              "id" : "plan-fixture-01",
+              "name" : "work of 28t",
+              "passed" : 1
+            }
+          ],
+          "release" : {
+            "advice" : true,
+            "choice" : null,
+            "reason" : "",
+            "row" : true
+          },
+          "runEndsHere" : false,
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "title of 2a"
+        }
+      ],
+      "stagesDone" : 1,
+      "stagesTotal" : 1,
+      "standing" : "open",
+      "statePhrase" : "",
+      "stateStep" : null,
+      "unplaced" : [ ],
+      "unread" : [ ],
+      "whole" : {
+        "changedAt" : "2026-12-11T09:30:00Z",
+        "changedBy" : 1,
+        "passed" : 2,
+        "percent" : 100,
+        "said" : "2 of 2 steps; 1 added on 2026-12-11",
+        "total" : 2
+      }
+    },
+    {
+      "additions" : 0,
+      "audits" : [ ],
+      "cutFrom" : "",
+      "deliverables" : [ ],
+      "documentSteps" : [
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "BRAINSTORM",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SPEC",
+          "lock" : "The spec of 28v waits for its audit: not audited. Type /override 28v spec to let it through.",
+          "lockHire" : {
+            "gate" : "RAW_SPEC",
+            "sprint" : "28v"
+          },
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "AUDIT",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SIGN_OFF",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "DESIGN",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "PLAN",
+          "lock" : "The plan of 28v waits for its audit: not audited. Type /override 28v plan to let it through.",
+          "lockHire" : {
+            "gate" : "SPEC_PLAN",
+            "sprint" : "28v"
+          },
+          "state" : "NOT_STARTED"
+        }
+      ],
+      "name" : "28v",
+      "otherHeadings" : 0,
+      "phases" : [ ],
+      "progress" : [
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Not placed",
+          "passed" : 0,
+          "percent" : 0,
+          "row" : "unplaced",
+          "said" : "0 of 1 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "2a"
+          ],
+          "total" : 1
+        },
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Release",
+          "passed" : 0,
+          "percent" : 0,
+          "releaseState" : "after 2a",
+          "row" : "release",
+          "said" : "0 of 1 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "2a"
+          ],
+          "total" : 1
+        }
+      ],
+      "stages" : [
+        {
+          "bar" : {
+            "entered" : 1,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2a",
+          "mark" : false,
+          "noPlan" : "28v 2a has no plan yet",
+          "order" : 0,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 1,
+              "id" : "plan-fixture-02",
+              "name" : "work of 28v",
+              "passed" : 0
+            }
+          ],
+          "release" : {
+            "advice" : true,
+            "choice" : null,
+            "reason" : "",
+            "row" : true
+          },
+          "runEndsHere" : false,
+          "running" : true,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "title of 2a"
+        }
+      ],
+      "stagesDone" : 0,
+      "stagesTotal" : 1,
+      "standing" : "open",
+      "statePhrase" : "",
+      "stateStep" : null,
+      "unplaced" : [ ],
+      "unread" : [ ],
+      "whole" : {
+        "changedAt" : "2026-12-11T09:30:00Z",
+        "changedBy" : 1,
+        "passed" : 0,
+        "percent" : 0,
+        "said" : "0 of 2 steps; 1 added on 2026-12-11",
+        "total" : 2
+      }
+    },
+    {
+      "additions" : 0,
+      "audits" : [ ],
+      "cutFrom" : "",
+      "deliverables" : [ ],
+      "documentSteps" : [
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "BRAINSTORM",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SPEC",
+          "lock" : "The spec of 28u waits for its audit: not audited. Type /override 28u spec to let it through.",
+          "lockHire" : {
+            "gate" : "RAW_SPEC",
+            "sprint" : "28u"
+          },
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "AUDIT",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SIGN_OFF",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "DESIGN",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "PLAN",
+          "lock" : "The plan of 28u waits for its audit: not audited. Type /override 28u plan to let it through.",
+          "lockHire" : {
+            "gate" : "SPEC_PLAN",
+            "sprint" : "28u"
+          },
+          "state" : "NOT_STARTED"
+        }
+      ],
+      "name" : "28u",
+      "otherHeadings" : 0,
+      "phases" : [ ],
+      "progress" : [
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Not placed",
+          "passed" : 1,
+          "percent" : 100,
+          "row" : "unplaced",
+          "said" : "1 of 1 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "2a"
+          ],
+          "total" : 1
+        },
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 1,
+          "name" : "Release",
+          "passed" : 0,
+          "percent" : 0,
+          "releaseState" : "waits for you",
+          "row" : "release",
+          "said" : "0 of 1 steps; 1 added on 2026-12-11",
+          "stages" : [
+            "2a"
+          ],
+          "total" : 1
+        }
+      ],
+      "stages" : [
+        {
+          "bar" : {
+            "entered" : 1,
+            "passed" : 1
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2a",
+          "mark" : false,
+          "noPlan" : "28u 2a has no plan yet",
+          "order" : 0,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 1,
+              "id" : "plan-fixture-03",
+              "name" : "work of 28u",
+              "passed" : 1
+            }
+          ],
+          "release" : {
+            "advice" : true,
+            "choice" : null,
+            "reason" : "",
+            "row" : true
+          },
+          "runEndsHere" : false,
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "title of 2a"
+        }
+      ],
+      "stagesDone" : 1,
+      "stagesTotal" : 1,
+      "standing" : "open",
+      "statePhrase" : "",
+      "stateStep" : null,
+      "unplaced" : [ ],
+      "unread" : [ ],
+      "whole" : {
+        "changedAt" : "2026-12-11T09:30:00Z",
+        "changedBy" : 1,
+        "passed" : 1,
+        "percent" : 50,
+        "said" : "1 of 2 steps; 1 added on 2026-12-11",
+        "total" : 2
+      }
+    }
+  ],
+  "waitingForYou" : [
+    {
+      "kind" : "release",
+      "runStopsHere" : false,
+      "sprint" : "28u",
+      "stage" : "2a",
+      "state" : "ready"
+    }
+  ]
+}

@@ -483,15 +483,19 @@ class PrincipalBrainTest {
         ask(unnamed, "REMEMBER:bluebird", new ArrayList<>());
         assertEquals(Optional.empty(), unnamed.records().get(0).vendor(), "CONTROL: a stand-in that names no vendor was given one");
 
-        // A brain is named by the program's own file name, so the test needs an executable called "agent". On Windows a program is found by its
-        // extension and a link to java.exe cannot run from another place (it looks for its runtime beside itself), so the cell cannot be built.
+        // A brain is named by the program's own file name, so the test needs an executable called "agent". The stand-in is a regular shell script
+        // in the test's own folder that runs the java of java.home with all its arguments: a symbolic link would be followed by the guard to the
+        // real java outside the temporary folder and refused. On Windows a script cannot be run this way, so the cell cannot be built there.
         org.junit.jupiter.api.Assumptions.assumeFalse(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win"),
-            "the fixture is a symbolic link to java named agent, which Windows cannot run");
+            "the fixture is a shell script named agent, which Windows cannot run");
         Path agent = dir.resolve("agent");
+        String javaPath = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         try {
-            Files.createSymbolicLink(agent, Path.of(System.getProperty("java.home"), "bin", "java"));
+            Files.writeString(agent, "#!/bin/sh\nexec \"" + javaPath + "\" \"$@\"\n");
+            org.junit.jupiter.api.Assumptions.assumeTrue(agent.toFile().setExecutable(true),
+                "this machine cannot mark a script executable");
         } catch (IOException | UnsupportedOperationException e) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "this machine cannot make a symbolic link: " + e);
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "this machine cannot make a script: " + e);
         }
         PrincipalBrain named = brain(Optional.of(new AcpBrainSession.Program(List.of(agent.toString(), dir.resolve("FakeAcpAgent.java").toString()),
             fake.environment())));

@@ -48,7 +48,7 @@ public final class AcpServer {
     private static final int NOT_PERMITTED = -32003;
     /** How many sessions {@code session/list} returns at a time, the most recently active first, until the setting says another number. */
     private static final int SESSIONS_LISTED = 10;
-    private static final ObjectMapper JSON = new ObjectMapper();
+    static final ObjectMapper JSON = new ObjectMapper();
 
     private final AgentBrain brain;
     private final Supplier<List<AdvertisedCommand>> commands;
@@ -198,6 +198,8 @@ public final class AcpServer {
             case "session/set_config_option" -> setConfigOption(id, params, from);
             case "session/list" -> listSessions(id, params);
             case "session/load" -> loadSession(id, params);
+            case "_jawata/session/older" -> olderPage(id, params);
+            case "_jawata/session/runs" -> sessionRuns(id, params);
             case "session/prompt" -> prompt(id, params, from);
             case "_jawata/brains" -> JsonRpcMessage.successResponse(id, brainsResult());
             case "_jawata/hire/transcript" -> hireTranscript(id, params);
@@ -580,7 +582,7 @@ public final class AcpServer {
         running.put(session.id(), Thread.currentThread());
         String stopReason = "end_turn";
         try {
-            own.answer(textOf(params.get("prompt")), chunk -> update(session.id(), messageChunk("agent_message_chunk", chunk, messageId)));
+            own.answer(textOf(params.get("prompt")), chunk -> update(session.id(), ReplayPages.messageChunk("agent_message_chunk", chunk, messageId)));
             if (cancelled.contains(session.id())) {
                 stopReason = "cancelled";
             }
@@ -1267,7 +1269,7 @@ public final class AcpServer {
                 }
                 if (opening.standing() == TurnBoundary.Standing.NONE_OPEN) {
                     // the run has no switch to end: the chat is told, nothing is started, and the run stays
-                    update(session.id(), messageChunk("agent_message_chunk", "The run is on, but no step is open, so nothing was started.\n\n", messageId));
+                    update(session.id(), ReplayPages.messageChunk("agent_message_chunk", "The run is on, but no step is open, so nothing was started.\n\n", messageId));
                     return;
                 }
                 if (opening.standing() == TurnBoundary.Standing.WORKING) {
@@ -1276,18 +1278,18 @@ public final class AcpServer {
                     StepLedger.Pending step = opening.step();
                     Optional<HireEntry> hire = hires.entry(step.planId());
                     String who = hire.flatMap(HireEntry::name).orElseGet(() -> hire.map(HireEntry::seat).orElse(step.planId()));
-                    update(session.id(), messageChunk("agent_message_chunk",
+                    update(session.id(), ReplayPages.messageChunk("agent_message_chunk",
                         "The run is on: waiting for " + who + " to finish step " + step.index() + " of plan " + step.planId() + ".\n\n", messageId));
                     return;
                 }
                 if (opening.standing() == TurnBoundary.Standing.YOURS) {
-                    update(session.id(), messageChunk("agent_message_chunk", "The run is on: the next step is yours: "
+                    update(session.id(), ReplayPages.messageChunk("agent_message_chunk", "The run is on: the next step is yours: "
                         + boundary.personStep(session).orElse("a step of yours") + ".\n\n", messageId));
                     return;
                 }
                 if (opening.standing() == TurnBoundary.Standing.NO_PLAN) {
                     // No plan is entered (28h Stage 28 (i), M5): nothing is started, no brain is asked, and the run stays on.
-                    update(session.id(), messageChunk("agent_message_chunk",
+                    update(session.id(), ReplayPages.messageChunk("agent_message_chunk",
                         "The run is on, but no plan is entered, so nothing was started.\n\n", messageId));
                     return;
                 }
@@ -1454,7 +1456,7 @@ public final class AcpServer {
                 if (!releaseAnswer.isEmpty()) {
                     text = releaseAnswer + "\n" + text;
                     // 28i R1.1 pre-J S10: the sentence also goes to the person's chat, whole and once, as a message of its own, before the brain's turn
-                    update(session.id(), messageChunk("agent_message_chunk", releaseAnswer, "msg_" + UUID.randomUUID()));
+                    update(session.id(), ReplayPages.messageChunk("agent_message_chunk", releaseAnswer, "msg_" + UUID.randomUUID()));
                 }
             }
             // 28i R1.1 R-A3(b): his typed /override <sprint> <step> lets the refused step through; the record's answer goes before his message for main
@@ -1503,7 +1505,7 @@ public final class AcpServer {
         // doubled every turn's time and rewrote plain answers into decisions; a lead puts its hires' results into the reader's terms instead.
         Consumer<String> chunks = chunk -> {
             said.append(chunk);
-            update(session.id(), messageChunk("agent_message_chunk", chunk, messageId));
+            update(session.id(), ReplayPages.messageChunk("agent_message_chunk", chunk, messageId));
         };
         Map<String, ObjectNode> toolState = new java.util.LinkedHashMap<>();
         Consumer<JsonNode> toolCalls = call -> {
@@ -1565,7 +1567,7 @@ public final class AcpServer {
             recorder.record(AgentRecorder.Level.PRINCIPAL, session, messageId, typed, said.toString(), toolLines,
                 why -> {
                     if (toldNotSaved.add(session.id())) {
-                        update(session.id(), messageChunk("agent_message_chunk", "\n\n[jawata] This conversation was not saved to History: " + why
+                        update(session.id(), ReplayPages.messageChunk("agent_message_chunk", "\n\n[jawata] This conversation was not saved to History: " + why
                             + "\n\n", messageId));
                     }
                 }, brain.sessionName().orElse(null));
@@ -1796,72 +1798,53 @@ public final class AcpServer {
         // 28h-bugfixes 2a_2 P2: the brain comes into this conversation at its first turn (comeIntoTheConversationOf), where it reloads its
         // program's own session of it or is given its most recent turns; the window is shown the turns here, as before
         // 28h-bugfixes H14: loading a conversation no longer tells the shared brain its grant; its next turn does (conductTurn)
-        int turnNo = 0;
+        // 28i R1.2 8c: only the last page of the conversation is shown here; the turns before it are asked for with _jawata/session/older
+        ReplayPages.Window page = ReplayPages.lastPage(turns.size());
         java.util.Set<String> replayedCards = new java.util.HashSet<>();
-        for (AgentRecorder.Turn turn : turns) {
-            turnNo++;
-            for (String typed : turn.his()) {
-                update(sessionId, messageChunk("user_message_chunk", typed, "replay_" + turnNo + "_u"));
-            }
-            int line = 0;
-            for (String call : turn.tools()) {
-                java.util.Optional<ObjectNode> card = HireEntry.readCardLine(call);
-                if (card.isPresent()) {
-                    replayCard(sessionId, card.get(), replayedCards);
-                    continue;
-                }
-                ObjectNode update = JSON.createObjectNode();
-                update.put("sessionUpdate", "tool_call");
-                update.put("toolCallId", "replay_" + turnNo + "_t" + (++line));
-                update.put("title", call);
-                update.put("status", "completed");
-                update(sessionId, update);
-            }
-            for (String said : turn.agent()) {
-                update(sessionId, messageChunk("agent_message_chunk", said, "replay_" + turnNo + "_a"));
+        for (int turnNo = page.first(); turnNo <= page.last(); turnNo++) {
+            for (ObjectNode entry : ReplayPages.entries(turnNo, turns.get(turnNo - 1), replayedCards)) {
+                update(sessionId, entry);
             }
         }
         ObjectNode result = JSON.createObjectNode();
         result.put("sessionId", session.id());
         result.set("configOptions", configOptions(session));
+        result.putObject("_meta").set("jawata/replay", ReplayPages.replayMeta(page));
         return JsonRpcMessage.successResponse(id, result);
     }
 
     /**
-     * Shows one stored hire card to the host as the tool call it was: the first line of a hire is a {@code tool_call}, a later line of the same
-     * hire (its verdict, for one) an update of it. A hire stored as still running or compacting was cut off with its session, so it is shown
-     * with the time it had, its state failed and the outcome CUT_OFF (FX-E5), and never as running forever. The title and the wire status of a card
-     * that carries an outcome are the outcome's words and the status of its kind. The agent no longer holds the hire, so its stop, transcript and brain
-     * pick answer that it is unknown.
+     * {@code _jawata/session/older} (28i R1.2 step 8c): answers the page of turns just before the cursor the host holds, oldest turn first, each with the
+     * entries a replay would have sent for it, and says whether more turns come before. Nothing is sent as {@code session/update}: the entries are in the
+     * result. A session nobody recorded, and a {@code before} that is not a turn number from 2 to the total, are refused as invalid parameters.
      */
-    private void replayCard(String sessionId, ObjectNode card, java.util.Set<String> shownBefore) {
-        String state = card.path("state").asText("");
-        if (HireEntry.RUNNING.equals(state) || HireEntry.COMPACTING.equals(state) || HireEntry.STALLED.equals(state)) {
-            card.put("state", HireEntry.FAILED);
-            state = HireEntry.FAILED;
-            // FX-E5 b: the state word stays failed as before, and the card says how it ended in the outcome's own words: cut off with its session
-            card.set("outcome", HireEntry.outcomeMeta(org.jawata.mcp.execution.HireOutcome.Kind.CUT_OFF));
+    private JsonRpcMessage olderPage(Object id, JsonNode params) {
+        String sessionId = textField(params, "sessionId");
+        List<AgentRecorder.Turn> turns = sessionId == null ? List.of() : recorder.turns(sessionId);
+        if (turns.isEmpty()) {
+            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "No recorded session: " + sessionId, null);
         }
-        // a card that carries an outcome says it in its title and takes the wire status of its kind; one that carries none keeps the old rule
-        String ended = card.path("outcome").path("words").asText(state);
-        String status = HireEntry.FAILED.equals(state) ? "failed" : "completed";
-        if (card.path("outcome").path("kind").isTextual()) {
-            try {
-                status = org.jawata.mcp.execution.HireOutcome.Kind.valueOf(card.path("outcome").path("kind").asText()).acpStatus();
-            } catch (IllegalArgumentException unknownKind) {
-                // a kind this engine does not know: the card's state decides, as it did before there were outcomes
-            }
+        String before = textField(params, "before");
+        java.util.OptionalInt cursor = ReplayPages.cursor(before, turns.size());
+        if (cursor.isEmpty()) {
+            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "Not a cursor: " + before, null);
         }
-        String planId = card.path("planId").asText();
-        ObjectNode shown = JSON.createObjectNode();
-        shown.put("sessionUpdate", shownBefore.add(planId) ? "tool_call" : "tool_call_update");
-        shown.put("toolCallId", planId);
-        shown.put("kind", "execute");
-        shown.put("title", java.util.stream.Stream.of(card.path("seat").asText(""), card.path("brain").asText(""), card.path("model").asText(""))
-            .filter(part -> !part.isEmpty()).collect(java.util.stream.Collectors.joining(" · ")) + " — " + ended);
-        shown.put("status", status);
-        shown.putObject("_meta").set("jawata/hire", card);
-        update(sessionId, shown);
+        ReplayPages.Window window = ReplayPages.before(turns.size(), cursor.getAsInt(), ReplayPages.sizeOf(params.get("size")));
+        return JsonRpcMessage.successResponse(id, ReplayPages.olderResult(turns, window));
+    }
+
+    /**
+     * {@code _jawata/session/runs} (28i R1.2 step 8c): the hires of the whole recording of a session, one row per hire in the order each first appears, so
+     * Agent Control lists the earlier runs of a conversation without walking it page by page. The recording is read here and no chat entry is sent. A session
+     * nobody recorded is refused as invalid parameters.
+     */
+    private JsonRpcMessage sessionRuns(Object id, JsonNode params) {
+        String sessionId = textField(params, "sessionId");
+        List<AgentRecorder.Turn> turns = sessionId == null ? List.of() : recorder.turns(sessionId);
+        if (turns.isEmpty()) {
+            return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "No recorded session: " + sessionId, null);
+        }
+        return JsonRpcMessage.successResponse(id, ReplayPages.runsResult(turns));
     }
 
     private PrincipalSession sessionOf(JsonNode params) {
@@ -1955,15 +1938,6 @@ public final class AcpServer {
         if (!brainOptionOf(configOptions(session)).equals(brainRowTold.get(session.id()))) {
             update(session.id(), configOptionUpdate(session));
         }
-    }
-
-    /** One piece of a message as an ACP update; {@code kind} says whose it is: {@code user_message_chunk} or {@code agent_message_chunk}. */
-    private static ObjectNode messageChunk(String kind, String text, String messageId) {
-        ObjectNode update = JSON.createObjectNode();
-        update.put("sessionUpdate", kind);
-        update.putObject("content").put("type", "text").put("text", text);
-        update.put("messageId", messageId);
-        return update;
     }
 
     /**
@@ -2123,7 +2097,7 @@ public final class AcpServer {
         // a turn runs while the chat's turn lock is held, the fact inATurnTakenByItself reads; get, not computeIfAbsent: the snapshot adds no state
         java.util.concurrent.locks.ReentrantLock turn = turnLocks.get(chat.id());
         return new org.jawata.mcp.learn.ProjectSnapshot.RunBlock(run == null ? null : chat.id(), run != null && run.paused(),
-            chat.mode() == org.jawata.mcp.execution.Mode.TEAM ? "team" : "single", turn != null && turn.isLocked());
+            chat.mode() == org.jawata.mcp.execution.Mode.TEAM ? "team" : "single", turn != null && turn.isLocked(), true);
     }
 
     private PrincipalSession chatOfTheConnection() {
@@ -2167,7 +2141,11 @@ public final class AcpServer {
         return EngineLine.of(mode, run != null, run != null && run.paused(), current, marked);
     }
 
-    /** The whole snapshot of the project record, format 1; a connection with no record is refused, saying so. */
+    /**
+     * The whole snapshot of the project record, {@code "format": 2} ({@link org.jawata.mcp.learn.ProjectSnapshot#FORMAT}), with the run block of this
+     * connection's chat. The additions of each sprint are the count the record holds, not recounted here: only found and the REFRESH order count them.
+     * A connection with no record is refused, saying so.
+     */
     private JsonRpcMessage projectSnapshot(Object id) {
         org.jawata.mcp.learn.ProjectRecord held = projectRecord.get();
         if (held == null) {
@@ -2198,7 +2176,11 @@ public final class AcpServer {
         }
         if ("give_order".equals(name) && answer.path("ok").asBoolean()) {
             // 28i R1.1 E6: an idle chat is handed the order at once; a chat in a turn gets it at that turn's end, and with no chat open it waits
+            // 28i R1.2-4: a command that names no session is for the chat of the connection, as the page's click names none
             PrincipalSession session = sessionOf(params);
+            if (session == null) {
+                session = chatOfTheConnection();
+            }
             if (session != null) {
                 handOnAnOrderByItself(session);
             }

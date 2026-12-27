@@ -1,0 +1,425 @@
+{
+  "closed" : [
+    {
+      "sprint" : "28m",
+      "stage" : "1"
+    }
+  ],
+  "fileNote" : "none",
+  "fileState" : "plans folder",
+  "format" : 2,
+  "history" : [
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "deliverable:alpha",
+        "sprint" : "28m",
+        "to" : 4
+      },
+      "at" : "2026-12-11T09:01:00Z",
+      "channel" : "engine",
+      "hash" : "bf4a961f7688bf0bbaf58765a52f917ed89c24f434fd4007a829cfb1a39a458d",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "whole",
+        "sprint" : "28m",
+        "to" : 4
+      },
+      "at" : "2026-12-11T09:02:00Z",
+      "channel" : "engine",
+      "hash" : "7311741cf891a093f37a7a383b3f85afba47ff84f9b490e1db74c207d8946c89",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 4,
+        "row" : "deliverable:alpha",
+        "sprint" : "28m",
+        "to" : 8
+      },
+      "at" : "2026-12-11T09:03:00Z",
+      "channel" : "engine",
+      "hash" : "6cf114ea4238b98cc25fd943a858857705e6305f2a27b0ced0ced69f96101cca",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 4,
+        "row" : "whole",
+        "sprint" : "28m",
+        "to" : 8
+      },
+      "at" : "2026-12-11T09:04:00Z",
+      "channel" : "engine",
+      "hash" : "4eff1f65e517750ad153c0cb71cbea2c7e6cab1fedc4763d2d966d3206ad99ef",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "deliverable:beta",
+        "sprint" : "28m",
+        "to" : 6
+      },
+      "at" : "2026-12-11T09:05:00Z",
+      "channel" : "engine",
+      "hash" : "503f5178674d9f3755aa158340086de7966dee751e2f1c8c929413a298f4a393",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 8,
+        "row" : "whole",
+        "sprint" : "28m",
+        "to" : 14
+      },
+      "at" : "2026-12-11T09:06:00Z",
+      "channel" : "engine",
+      "hash" : "65d634834de0699fcd2aede412e764faf08714338acf363a5192822c5079badb",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 0,
+        "row" : "fixes",
+        "sprint" : "28m",
+        "to" : 4
+      },
+      "at" : "2026-12-11T09:07:00Z",
+      "channel" : "engine",
+      "hash" : "50194a5f71e8d212089c6c5f9d6386ff6893c3eb7be37e6f2344ea385e0a0300",
+      "name" : "steps_changed"
+    },
+    {
+      "arguments" : {
+        "from" : 14,
+        "row" : "whole",
+        "sprint" : "28m",
+        "to" : 18
+      },
+      "at" : "2026-12-11T09:08:00Z",
+      "channel" : "engine",
+      "hash" : "bc4a9255ec55c06689d6b2fd4ca6433cedeb82e17acabb3a29a91a40eee69365",
+      "name" : "steps_changed"
+    }
+  ],
+  "marks" : [ ],
+  "notInTheRecordYet" : {
+    "count" : 0,
+    "plans" : [ ],
+    "sprints" : [ ]
+  },
+  "orderWords" : {
+    "CUT_AGAIN" : "Cut the start-up document into sprints again with me: read the document, list the sprints it names, and compare them with the sprints the record already holds. Enter each sprint the record lacks with the project tool (action sprint_add, name = the sprint, startupDocument = the path of the document), one call for each; no sprint the record already holds is touched.",
+    "IMPORT" : "Import the existing sprints of this project: list every sprint not marked finished in the plans folder that holds a working document (a sprint whose plan or spec has a status line that says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and sign-offs when its plan lists them, else its documents only. Name every document you could not read.",
+    "PHASES" : [
+      {
+        "sprint" : "28m",
+        "words" : "Cut sprint 28m into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan, propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add, sprint = 28m), and put each stage into its phase with the project tool (action stage_place, sprint = 28m, stage, phase). Enter no stage, mark nothing and start no work."
+      }
+    ],
+    "REFRESH" : "Bring the project status up to date. Read the plans folder /home/me/fixture/deliverables-fixes-additions/plans, the evidence files the open sprints' plans name, and the hires that run (plan_steps action list marks a step inFlight when a hire of its plan runs). For each step whose evidence says it is closed and that the record shows open, make that step's own gate call (plan_steps action list all=true names the tool and its arguments of each pending step). The ledger moves it; never report a step done any other way. A step whose call moves nothing, because you cannot prove its plan is your own chat's, is not moved, and the ledger says nothing of it: ask plan_steps action list again after your call; a step that is still pending after that: name it to me with its plan id and report it as not done. Enter what the plans hold and the record lacks with the project tool (action stage_add, action stage_place and action sprint_deliverables).",
+    "RELEASE" : "release",
+    "SETUP" : "Set up this project: establish what this project is, its stack, its build, its source folders and the command that says it is green, and write jawata-project.md at the project's root (the plans folder /home/me/fixture/deliverables-fixes-additions/plans).",
+    "STARTUP_DOCUMENT" : "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one call for each sprint it names."
+  },
+  "orders" : [ ],
+  "plansFolder" : "/home/me/fixture/deliverables-fixes-additions/plans",
+  "pushState" : {
+    "commit" : "",
+    "reason" : "no plans repository handed over",
+    "retry" : false,
+    "state" : "not published"
+  },
+  "refresh" : null,
+  "releaseWordBindsTo" : null,
+  "releases" : [ ],
+  "run" : {
+    "chat" : null,
+    "mode" : "team",
+    "paused" : false
+  },
+  "sprints" : [
+    {
+      "additions" : 3,
+      "audits" : [ ],
+      "cutFrom" : "",
+      "deliverables" : [
+        "alpha",
+        "beta"
+      ],
+      "documentSteps" : [
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "BRAINSTORM",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SPEC",
+          "lock" : "The spec of 28m waits for its audit: not audited. Type /override 28m spec to let it through.",
+          "lockHire" : {
+            "gate" : "RAW_SPEC",
+            "sprint" : "28m"
+          },
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "AUDIT",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SIGN_OFF",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "DESIGN",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "PLAN",
+          "lock" : "The plan of 28m waits for its audit: not audited. Type /override 28m plan to let it through.",
+          "lockHire" : {
+            "gate" : "SPEC_PLAN",
+            "sprint" : "28m"
+          },
+          "state" : "NOT_STARTED"
+        }
+      ],
+      "name" : "28m",
+      "otherHeadings" : 0,
+      "phases" : [ ],
+      "progress" : [
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 4,
+          "name" : "alpha",
+          "passed" : 5,
+          "percent" : 62,
+          "row" : "deliverable",
+          "said" : "5 of 8 steps; 4 added on 2026-12-11",
+          "stages" : [
+            "1",
+            "2"
+          ],
+          "total" : 8
+        },
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 6,
+          "name" : "beta",
+          "passed" : 2,
+          "percent" : 33,
+          "row" : "deliverable",
+          "said" : "2 of 6 steps; 6 added on 2026-12-11",
+          "stages" : [
+            "3"
+          ],
+          "total" : 6
+        },
+        {
+          "changedAt" : "2026-12-11T09:30:00Z",
+          "changedBy" : 4,
+          "name" : "Fixes",
+          "passed" : 3,
+          "percent" : 75,
+          "row" : "fixes",
+          "said" : "3 of 4 steps; 4 added on 2026-12-11",
+          "stages" : [
+            "4"
+          ],
+          "total" : 4
+        }
+      ],
+      "stages" : [
+        {
+          "bar" : {
+            "entered" : 4,
+            "passed" : 4
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "1",
+          "mark" : false,
+          "noPlan" : "28m 1 has no plan yet",
+          "order" : 0,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 4,
+              "id" : "plan-fixture-01",
+              "name" : "alpha one",
+              "passed" : 4
+            }
+          ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "runEndsHere" : false,
+          "running" : false,
+          "serves" : {
+            "deliverable" : "alpha",
+            "fix" : false
+          },
+          "title" : "stage one"
+        },
+        {
+          "bar" : {
+            "entered" : 4,
+            "passed" : 1
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "2",
+          "mark" : false,
+          "noPlan" : "28m 2 has no plan yet",
+          "order" : 1,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 4,
+              "id" : "plan-fixture-02",
+              "name" : "alpha two",
+              "passed" : 1
+            }
+          ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "runEndsHere" : false,
+          "running" : true,
+          "serves" : {
+            "deliverable" : "alpha",
+            "fix" : false
+          },
+          "title" : "stage two"
+        },
+        {
+          "bar" : {
+            "entered" : 6,
+            "passed" : 2
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "3",
+          "mark" : false,
+          "noPlan" : "28m 3 has no plan yet",
+          "order" : 2,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 6,
+              "id" : "plan-fixture-03",
+              "name" : "beta one",
+              "passed" : 2
+            }
+          ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "runEndsHere" : false,
+          "running" : true,
+          "serves" : {
+            "deliverable" : "beta",
+            "fix" : false
+          },
+          "title" : "stage three"
+        },
+        {
+          "bar" : {
+            "entered" : 4,
+            "passed" : 3
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "4",
+          "mark" : false,
+          "noPlan" : "28m 4 has no plan yet",
+          "order" : 3,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [
+            {
+              "entered" : 4,
+              "id" : "plan-fixture-04",
+              "name" : "fix one",
+              "passed" : 3
+            }
+          ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "runEndsHere" : false,
+          "running" : true,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : true
+          },
+          "title" : "stage four"
+        }
+      ],
+      "stagesDone" : 1,
+      "stagesTotal" : 4,
+      "standing" : "open",
+      "statePhrase" : "",
+      "stateStep" : null,
+      "unplaced" : [ ],
+      "unread" : [ ],
+      "whole" : {
+        "changedAt" : "2026-12-11T09:30:00Z",
+        "changedBy" : 4,
+        "passed" : 10,
+        "percent" : 55,
+        "said" : "10 of 18 steps; 4 added on 2026-12-11",
+        "total" : 18
+      }
+    }
+  ],
+  "waitingForYou" : [ ]
+}

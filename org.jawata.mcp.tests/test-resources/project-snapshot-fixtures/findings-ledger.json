@@ -1,0 +1,259 @@
+{
+  "closed" : [ ],
+  "fileNote" : "none",
+  "fileState" : "plans folder",
+  "format" : 2,
+  "history" : [ ],
+  "marks" : [ ],
+  "notInTheRecordYet" : {
+    "count" : 0,
+    "plans" : [ ],
+    "sprints" : [ ]
+  },
+  "orderWords" : {
+    "CUT_AGAIN" : "Cut the start-up document into sprints again with me: read the document, list the sprints it names, and compare them with the sprints the record already holds. Enter each sprint the record lacks with the project tool (action sprint_add, name = the sprint, startupDocument = the path of the document), one call for each; no sprint the record already holds is touched.",
+    "IMPORT" : "Import the existing sprints of this project: list every sprint not marked finished in the plans folder that holds a working document (a sprint whose plan or spec has a status line that says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and sign-offs when its plan lists them, else its documents only. Name every document you could not read.",
+    "PHASES" : [
+      {
+        "sprint" : "28s",
+        "words" : "Cut sprint 28s into phases with me. A phase is a slice of several stages of the sprint. Read the sprint's plan, propose the phases and the stages each one holds, and enter each phase I agree to with the project tool (action phase_add, sprint = 28s), and put each stage into its phase with the project tool (action stage_place, sprint = 28s, stage, phase). Enter no stage, mark nothing and start no work."
+      }
+    ],
+    "REFRESH" : "Bring the project status up to date. Read the plans folder /home/me/fixture/findings-ledger/plans, the evidence files the open sprints' plans name, and the hires that run (plan_steps action list marks a step inFlight when a hire of its plan runs). For each step whose evidence says it is closed and that the record shows open, make that step's own gate call (plan_steps action list all=true names the tool and its arguments of each pending step). The ledger moves it; never report a step done any other way. A step whose call moves nothing, because you cannot prove its plan is your own chat's, is not moved, and the ledger says nothing of it: ask plan_steps action list again after your call; a step that is still pending after that: name it to me with its plan id and report it as not done. Enter what the plans hold and the record lacks with the project tool (action stage_add, action stage_place and action sprint_deliverables).",
+    "RELEASE" : "release",
+    "SETUP" : "Set up this project: establish what this project is, its stack, its build, its source folders and the command that says it is green, and write jawata-project.md at the project's root (the plans folder /home/me/fixture/findings-ledger/plans).",
+    "STARTUP_DOCUMENT" : "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one call for each sprint it names."
+  },
+  "orders" : [ ],
+  "plansFolder" : "/home/me/fixture/findings-ledger/plans",
+  "pushState" : {
+    "commit" : "",
+    "reason" : "no plans repository handed over",
+    "retry" : false,
+    "state" : "not published"
+  },
+  "refresh" : null,
+  "releaseWordBindsTo" : null,
+  "releases" : [ ],
+  "run" : {
+    "chat" : null,
+    "mode" : "team",
+    "paused" : false
+  },
+  "sprints" : [
+    {
+      "additions" : 0,
+      "audits" : [ ],
+      "cutFrom" : "",
+      "deliverables" : [ ],
+      "documentSteps" : [
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "BRAINSTORM",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "/home/me/fixture/findings-ledger/spec-28s.md",
+          "documentMissing" : false,
+          "documentStep" : "SPEC",
+          "lock" : "The spec of 28s waits for its audit: not audited. Type /override 28s spec to let it through.",
+          "lockHire" : {
+            "gate" : "RAW_SPEC",
+            "sprint" : "28s"
+          },
+          "state" : "IN_PROGRESS"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "AUDIT",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "SIGN_OFF",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "DESIGN",
+          "state" : "NOT_STARTED"
+        },
+        {
+          "audit" : {
+            "against" : "",
+            "file" : null,
+            "hireId" : null,
+            "overridable" : true,
+            "round" : null,
+            "state" : "missing",
+            "text" : "not audited"
+          },
+          "document" : "",
+          "documentMissing" : false,
+          "documentStep" : "PLAN",
+          "lock" : "The plan of 28s waits for its audit: not audited. Type /override 28s plan to let it through.",
+          "lockHire" : {
+            "gate" : "SPEC_PLAN",
+            "sprint" : "28s"
+          },
+          "state" : "NOT_STARTED"
+        }
+      ],
+      "findings" : {
+        "count" : 6,
+        "file" : "/home/me/fixture/findings-ledger/findings-28s.tsv"
+      },
+      "name" : "28s",
+      "otherHeadings" : 0,
+      "phases" : [ ],
+      "progress" : [
+        {
+          "changedAt" : null,
+          "changedBy" : null,
+          "name" : "Not placed",
+          "passed" : 0,
+          "percent" : null,
+          "row" : "unplaced",
+          "said" : "no steps yet",
+          "stages" : [
+            "1",
+            "2",
+            "3"
+          ],
+          "total" : 0
+        }
+      ],
+      "stages" : [
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "findings" : {
+            "count" : 4,
+            "file" : "/home/me/fixture/findings-ledger/findings-28s.tsv"
+          },
+          "id" : "1",
+          "mark" : false,
+          "noPlan" : "28s 1 has no plan yet",
+          "order" : 0,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "runEndsHere" : false,
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The first stage"
+        },
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "findings" : {
+            "count" : 2,
+            "file" : "/home/me/fixture/findings-ledger/findings-28s.tsv"
+          },
+          "id" : "2",
+          "mark" : false,
+          "noPlan" : "28s 2 has no plan yet",
+          "order" : 1,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "runEndsHere" : false,
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The second stage"
+        },
+        {
+          "bar" : {
+            "entered" : 0,
+            "passed" : 0
+          },
+          "checkpoint" : "",
+          "checkpointSummary" : null,
+          "id" : "3",
+          "mark" : false,
+          "noPlan" : "28s 3 has no plan yet",
+          "order" : 2,
+          "origin" : "from the plan",
+          "phase" : "",
+          "plans" : [ ],
+          "release" : {
+            "advice" : false,
+            "choice" : null,
+            "reason" : "",
+            "row" : false
+          },
+          "runEndsHere" : false,
+          "running" : false,
+          "serves" : {
+            "deliverable" : null,
+            "fix" : false
+          },
+          "title" : "The third stage"
+        }
+      ],
+      "stagesDone" : 0,
+      "stagesTotal" : 3,
+      "standing" : "open",
+      "statePhrase" : "back at its brainstorm",
+      "stateStep" : "BRAINSTORM",
+      "unplaced" : [ ],
+      "unread" : [ ],
+      "whole" : {
+        "changedAt" : null,
+        "changedBy" : null,
+        "passed" : 0,
+        "percent" : null,
+        "said" : "no steps yet",
+        "total" : 0
+      }
+    }
+  ],
+  "waitingForYou" : [
+    {
+      "documentStep" : "BRAINSTORM",
+      "gateWord" : "Brainstorm",
+      "kind" : "decisions",
+      "needWord" : "decisions",
+      "sprint" : "28s"
+    }
+  ]
+}
