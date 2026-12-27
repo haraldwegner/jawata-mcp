@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Writes the `ide` key of a version file (28l S13): the jawata-ide version, its source tag, and for
-# each platform the file address and sha256. The other keys stay as they are, and an existing `ide`
-# key is replaced. Usage: make-ide-block.sh <version file> <jawata-ide version> <source tag address>
-# <platform>=<file address>=<sha256> [...]. Refuses, writing nothing, when an argument is wrong.
-# Uses only bash, sed, grep, printf and tr. The output is written beside the target and moved over it.
+# Writes the jawata-ide block (28l S13) as its own file: the `ide` object alone, with the jawata-ide
+# version, its source tag, and for each platform the file address and sha256. The file is written
+# whole, so an existing one is replaced, and no other file is read or written: build/make-version-file.sh
+# is the only writer of docs/version.json. Usage: make-ide-block.sh <ide file> <jawata-ide version>
+# <source tag address> <platform>=<file address>=<sha256> [...]. Refuses, writing nothing, when an
+# argument is wrong or the folder of the ide file does not exist.
+# Uses only bash, grep and printf. The output is written beside the ide file and moved over it.
 set -uo pipefail
 
 die() {
@@ -12,14 +14,14 @@ die() {
 }
 
 if [ "$#" -lt 4 ]; then
-    die "usage: make-ide-block.sh <version file> <jawata-ide version> <source tag address> <platform>=<file address>=<sha256> [...]"
+    die "usage: make-ide-block.sh <ide file> <jawata-ide version> <source tag address> <platform>=<file address>=<sha256> [...]"
 fi
 TARGET="$1"
 VERSION="$2"
 TAG="$3"
 shift 3
 
-[ -f "$TARGET" ] || die "version file not found: $TARGET"
+[ -d "$(dirname "$TARGET")" ] || die "folder of the ide file does not exist: $(dirname "$TARGET")"
 case "$TAG" in
     https://*) ;;
     *) die "source tag address must start with https://: $TAG" ;;
@@ -47,47 +49,20 @@ for arg in "$@"; do
     shas+=("$sha")
 done
 
-# The lines of the file before its `ide` key, or before its closing brace when it has none.
-head=()
-cut=0
-while IFS= read -r line || [ -n "$line" ]; do
-    if [ "$line" = '  "ide": {' ]; then
-        cut=1
-        break
-    fi
-    head+=("$line")
-done < "$TARGET"
-if [ "$cut" -eq 0 ]; then
-    n=${#head[@]}
-    if [ "$n" -gt 0 ] && [ "${head[n - 1]}" = "}" ]; then
-        head=("${head[@]:0:n-1}")
-    fi
-fi
-n=${#head[@]}
-if [ "$n" -gt 0 ]; then
-    case "${head[n - 1]}" in
-        *,) ;;
-        *) head[n - 1]="${head[n - 1]}," ;;
-    esac
-fi
-
 TMP="$TARGET.tmp.$$"
 last=$((${#platforms[@]} - 1))
 {
-    for l in "${head[@]}"; do
-        printf '%s\n' "$l"
-    done
-    printf '  "ide": {\n'
-    printf '    "version": "%s",\n' "$VERSION"
-    printf '    "sourceTag": "%s",\n' "$TAG"
-    printf '    "files": {\n'
+    printf '{\n'
+    printf '  "version": "%s",\n' "$VERSION"
+    printf '  "sourceTag": "%s",\n' "$TAG"
+    printf '  "files": {\n'
     for i in "${!platforms[@]}"; do
         sep=","
         [ "$i" -eq "$last" ] && sep=""
-        printf '      "%s": {\n        "url": "%s",\n        "sha256": "%s"\n      }%s\n' \
+        printf '    "%s": {\n      "url": "%s",\n      "sha256": "%s"\n    }%s\n' \
             "${platforms[i]}" "${urls[i]}" "${shas[i]}" "$sep"
     done
-    printf '    }\n  }\n}\n'
+    printf '  }\n}\n'
 } > "$TMP" || {
     rm -f "$TMP"
     die "could not write $TMP"

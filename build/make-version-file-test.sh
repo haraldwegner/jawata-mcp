@@ -95,8 +95,10 @@ bash "$SCRIPT" "$SCRATCH/t7/lf.MF" "$SCRATCH/t7/lf.json" >/dev/null 2>&1
 cmp -s "$SCRATCH/t7/crlf.json" "$SCRATCH/t7/lf.json" && [ -s "$SCRATCH/t7/lf.json" ]
 check "T7 CRLF manifest gives the same output as the LF manifest" "$?"
 
-# T8: an existing output file that holds an ide key keeps that key and its whole value verbatim;
-# version and minimumJava come from the manifest (9.8.7 and 25, not the old 1.0.0 and 17).
+# T8: rewritten to the one-writer rule (28l-arch-17). The ide block now comes from the file version-ide.json
+# beside the output, not from an ide key the output file already holds. Same stand-in manifest (9.8.7 and
+# JavaSE-25), same ide block text (version 0.1.0, one linux-x64 file, a sha256 of 64 letters c); the block is
+# delivered as a pretty object in version-ide.json, and the output file does not exist before the run.
 mkdir -p "$SCRATCH/t8"
 printf 'Bundle-Version: 9.8.7\nBundle-RequiredExecutionEnvironment: JavaSE-25\n' > "$SCRATCH/t8/MANIFEST.MF"
 SHA8=$(printf 'c%.0s' $(seq 1 64))
@@ -111,11 +113,17 @@ cat > "$SCRATCH/t8/ide-block.txt" <<EOF
     }
   }
 EOF
+cat > "$SCRATCH/t8/version-ide.json" <<EOF
 {
-    printf '{\n  "version": "1.0.0",\n  "minimumJava": 17,\n'
-    cat "$SCRATCH/t8/ide-block.txt"
-    printf '}\n'
-} > "$SCRATCH/t8/out.json"
+  "version": "0.1.0",
+  "files": {
+    "linux-x64": {
+      "url": "https://example.invalid/ide-linux-x64.tar.gz",
+      "sha256": "$SHA8"
+    }
+  }
+}
+EOF
 bash "$SCRIPT" "$SCRATCH/t8/MANIFEST.MF" "$SCRATCH/t8/out.json" >/dev/null 2>&1
 {
     printf '{\n  "version": "9.8.7",\n  "minimumJava": 25,\n'
@@ -123,7 +131,49 @@ bash "$SCRIPT" "$SCRATCH/t8/MANIFEST.MF" "$SCRATCH/t8/out.json" >/dev/null 2>&1
     printf '}\n'
 } > "$SCRATCH/t8/expected.json"
 cmp -s "$SCRATCH/t8/out.json" "$SCRATCH/t8/expected.json"
-check "T8 existing output keeps its ide key verbatim; version 9.8.7 and minimumJava 25 come from the manifest" "$?"
+check "T8 ide block comes from version-ide.json beside the output; version 9.8.7 and minimumJava 25 from the manifest" "$?"
+
+# T9: a version-ide.json holding one line gives that line as the ide value, after minimumJava.
+mkdir -p "$SCRATCH/t9"
+printf 'Bundle-Version: 9.8.7\nBundle-RequiredExecutionEnvironment: JavaSE-25\n' > "$SCRATCH/t9/MANIFEST.MF"
+printf '%s\n' '{"version": "1.0.0", "sourceTag": "https://example.invalid/t"}' > "$SCRATCH/t9/version-ide.json"
+bash "$SCRIPT" "$SCRATCH/t9/MANIFEST.MF" "$SCRATCH/t9/out.json" >/dev/null 2>&1
+printf '{\n  "version": "9.8.7",\n  "minimumJava": 25,\n  "ide": {"version": "1.0.0", "sourceTag": "https://example.invalid/t"}\n}\n' > "$SCRATCH/t9/expected.json"
+cmp -s "$SCRATCH/t9/out.json" "$SCRATCH/t9/expected.json"
+check "T9 one-line version-ide.json gives the ide line after minimumJava, prefixed with two spaces and \"ide\": " "$?"
+
+# T10: an old output file on one line with an ide key, and no version-ide.json: the output is the plain four lines.
+mkdir -p "$SCRATCH/t10"
+printf 'Bundle-Version: 9.8.7\nBundle-RequiredExecutionEnvironment: JavaSE-25\n' > "$SCRATCH/t10/MANIFEST.MF"
+printf '%s\n' '{"version":"1.0.0","minimumJava":17,"ide":{"version":"0.1.0"}}' > "$SCRATCH/t10/out.json"
+bash "$SCRIPT" "$SCRATCH/t10/MANIFEST.MF" "$SCRATCH/t10/out.json" >/dev/null 2>&1
+printf '{\n  "version": "9.8.7",\n  "minimumJava": 25\n}\n' > "$SCRATCH/t10/expected.json"
+cmp -s "$SCRATCH/t10/out.json" "$SCRATCH/t10/expected.json"
+check "T10 old one-line output with an ide key and no version-ide.json: plain four lines, no ide key" "$?"
+
+# T11: an old output whose ide key is not last, and a version-ide.json on one line: the output has the new ide
+# value as its last key, exactly one ide key, and the old 0.1.0 nowhere.
+mkdir -p "$SCRATCH/t11"
+printf 'Bundle-Version: 9.8.7\nBundle-RequiredExecutionEnvironment: JavaSE-25\n' > "$SCRATCH/t11/MANIFEST.MF"
+printf '{\n  "version": "1.0.0",\n  "ide": {\n    "version": "0.1.0"\n  },\n  "minimumJava": 17\n}\n' > "$SCRATCH/t11/out.json"
+printf '%s\n' '{"version": "2.0.0"}' > "$SCRATCH/t11/version-ide.json"
+bash "$SCRIPT" "$SCRATCH/t11/MANIFEST.MF" "$SCRATCH/t11/out.json" >/dev/null 2>&1
+printf '{\n  "version": "9.8.7",\n  "minimumJava": 25,\n  "ide": {"version": "2.0.0"}\n}\n' > "$SCRATCH/t11/expected.json"
+cmp -s "$SCRATCH/t11/out.json" "$SCRATCH/t11/expected.json"
+check "T11 ide key not last in the old output: one ide key from version-ide.json, last, and no 0.1.0" "$?"
+
+# T12: a version-ide.json that is not an object: exit non-zero, no output file, no temp file, stderr names it.
+mkdir -p "$SCRATCH/t12"
+printf 'Bundle-Version: 9.8.7\nBundle-RequiredExecutionEnvironment: JavaSE-25\n' > "$SCRATCH/t12/MANIFEST.MF"
+printf '%s\n' '[1]' > "$SCRATCH/t12/version-ide.json"
+err=$(bash "$SCRIPT" "$SCRATCH/t12/MANIFEST.MF" "$SCRATCH/t12/out.json" 2>&1 >/dev/null)
+rc=$?
+leftover=$(ls -A "$SCRATCH/t12" | grep -c '\.tmp')
+if [ "$rc" -ne 0 ] && [ ! -e "$SCRATCH/t12/out.json" ] && [ "$leftover" -eq 0 ] && [[ "$err" == *version-ide.json* ]]; then
+    check "T12 unusable version-ide.json: non-zero exit, no output or temp file, stderr names version-ide.json" "0"
+else
+    check "T12 unusable version-ide.json: non-zero exit, no output or temp file, stderr names version-ide.json" "1"
+fi
 
 echo "make-version-file self-test: $ok ok, $failed failed"
 if [ "$failed" -eq 0 ]; then exit 0; else exit 1; fi

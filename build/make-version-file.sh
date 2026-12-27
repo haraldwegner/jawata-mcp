@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # make-version-file.sh <manifest path> <output path>
 #
-# 28l S11. Reads from the manifest of org.jawata.resident (META-INF/MANIFEST.MF):
+# 28l S11, rewritten to the one-writer rule (28l-arch-17). Reads from the manifest of org.jawata.resident
+# (META-INF/MANIFEST.MF):
 #   Bundle-Version: <x.y.z>                        -> "version"
 #   Bundle-RequiredExecutionEnvironment: JavaSE-<n> -> "minimumJava" (the integer n)
-# and writes the output as exactly four lines, each ended by a line feed:
+# and writes the output as these lines, each ended by a line feed:
 #   {
 #     "version": "<x.y.z>",
 #     "minimumJava": <n>
 #   }
+# When the file version-ide.json lies beside the output (<dirname of OUTPUT>/version-ide.json), its lines
+# follow minimumJava as the value of an "ide" key: carriage returns are removed, trailing blank lines are
+# dropped, the first line gets the prefix '  "ide": ' and every later line the prefix of two spaces. The
+# old output file is never read for an ide key. When version-ide.json is absent the output has the four
+# lines only. When it is present but empty, or its first non-blank character is not '{', or its last
+# non-blank character is not '}', nothing is written and the script exits 2 naming version-ide.json.
 # The output is written to a temporary file beside it and moved over it. Nothing is written here by hand:
-# both values come from the manifest. An ide key that the output file already holds is kept after
-# minimumJava, as it was (the block is copied from that file; no ide key in it means none is added).
+# both values come from the manifest; build/make-ide-block.sh writes version-ide.json, not this script.
 # Called by build/bump-version.sh; self-test: build/make-version-file-test.sh.
 set -uo pipefail
 
@@ -50,15 +56,33 @@ if [ -z "$minimum" ]; then
     exit 2
 fi
 
-# An ide key that the output file already holds is kept: its block is taken from that file. The block
-# starts at the line of exactly two spaces and "ide":; when that line opens an object, it runs to the
-# first line of exactly two spaces and a closing brace. A trailing comma is removed from its last line.
+# The ide block comes only from version-ide.json beside the output; the old output is never read for it.
+# Its lines are taken as the header comment says; an unusable file refuses the whole run (exit 2, nothing written).
+ide_file="$(dirname "$OUTPUT")/version-ide.json"
+have_ide=0
 ide_block=""
-if [ -f "$OUTPUT" ] && [ -r "$OUTPUT" ]; then
-    ide_block=$(awk '
-        /^  "ide":/ { print; if ($0 ~ /\{$/) { inblock = 1; next } exit }
-        inblock { print; if ($0 ~ /^  }/) exit }
-    ' "$OUTPUT" | sed '$ s/,$//')
+if [ -e "$ide_file" ]; then
+    if ! ide_block=$(tr -d '\r' < "$ide_file" | awk '
+        { lines[++n] = $0 }
+        END {
+            while (n > 0 && lines[n] ~ /^[ \t]*$/) n--
+            f = 1
+            while (f <= n && lines[f] ~ /^[ \t]*$/) f++
+            if (f > n) exit 3
+            first = lines[f]; sub(/^[ \t]+/, "", first)
+            if (substr(first, 1, 1) != "{") exit 3
+            last = lines[n]; sub(/[ \t]+$/, "", last)
+            if (substr(last, length(last), 1) != "}") exit 3
+            for (i = f; i <= n; i++) {
+                if (i == f) print "  \"ide\": " first
+                else print "  " lines[i]
+            }
+        }
+    '); then
+        echo "make-version-file: $ide_file is not usable: it must hold a JSON object (first character '{', last '}')" >&2
+        exit 2
+    fi
+    have_ide=1
 fi
 
 mkdir -p "$(dirname "$OUTPUT")" || exit 2
@@ -66,7 +90,7 @@ tmp="$OUTPUT.tmp.$$"
 {
     printf '{\n'
     printf '  "version": "%s",\n' "$version"
-    if [ -n "$ide_block" ]; then
+    if [ "$have_ide" -eq 1 ]; then
         printf '  "minimumJava": %s,\n' "$minimum"
         printf '%s\n' "$ide_block"
     else
