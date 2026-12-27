@@ -11,6 +11,8 @@ public final class CompletionModelSlot {
 	private Supplier<AutoCloseable> loader;
 	private AutoCloseable loaded;
 	private int loads;
+	/** The thread of the load in flight, or null; set and cleared under the monitor. */
+	private Thread loading;
 	private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CompletionModelSlot.class);
 
 	public CompletionModelSlot() {
@@ -22,17 +24,56 @@ public final class CompletionModelSlot {
 	}
 
 	/**
-	 * A chat opened: loads once when a loader is installed and nothing is loaded, then warms a loaded completion model with one
-	 * empty request, so a failing warm-up is logged and the model stays loaded.
+	 * A chat opened: starts the load on one daemon thread named {@code jawata-completion-load} and returns at once. The
+	 * thread runs the loader once, warms a loaded completion model with one empty request (a failing warm-up is logged and
+	 * the model stays loaded), then marks the slot loaded and wakes the waiters. Nothing starts when no loader is installed,
+	 * a model is loaded, or a load is already in flight. A loader that throws a RuntimeException is logged and leaves the
+	 * slot not loaded, so a later opening can try again.
 	 */
 	public synchronized void chatOpened() {
-		if (loader == null || loaded != null) {
+		if (loader == null || loaded != null || loading != null) {
 			return;
 		}
-		loaded = loader.get();
-		loads++;
-		if (loaded instanceof org.jawata.mcp.complete.CompletionModel) {
-			warm((org.jawata.mcp.complete.CompletionModel) loaded);
+		Supplier<AutoCloseable> mine = loader;
+		Thread thread = new Thread(() -> load(mine), "jawata-completion-load");
+		thread.setDaemon(true);
+		loading = thread;
+		thread.start();
+	}
+
+	/** The body of the load thread: runs the loader and the warm-up outside the monitor, then publishes the result under it. */
+	private void load(Supplier<AutoCloseable> source) {
+		AutoCloseable made = null;
+		boolean ran = false;
+		try {
+			made = source.get();
+			ran = true;
+			if (made instanceof org.jawata.mcp.complete.CompletionModel) {
+				warm((org.jawata.mcp.complete.CompletionModel) made);
+			}
+		} catch (RuntimeException e) {
+			LOG.warn("completion model load failed", e);
+		} finally {
+			synchronized (this) {
+				if (ran) {
+					loaded = made;
+					loads++;
+				}
+				loading = null;
+				notifyAll();
+			}
+		}
+	}
+
+	/** Waits, inside a synchronized method, until no load is in flight; an interrupt ends the wait and keeps the flag. */
+	private void awaitLoad() {
+		while (loading != null) {
+			try {
+				wait();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return;
+			}
 		}
 	}
 
@@ -45,8 +86,12 @@ public final class CompletionModelSlot {
 		}
 	}
 
-	/** A chat closed: closes what is loaded, swallowing a failing close, and leaves the slot empty. */
+	/**
+	 * A chat closed: waits for a load in flight, then closes what is loaded, swallowing a failing close, and leaves the
+	 * slot empty.
+	 */
 	public synchronized void chatClosed() {
+		awaitLoad();
 		AutoCloseable held = loaded;
 		loaded = null;
 		if (held == null) {
@@ -59,17 +104,24 @@ public final class CompletionModelSlot {
 		}
 	}
 
+	/** Whether a model is loaded; waits for a load in flight first. */
 	public synchronized boolean isLoaded() {
+		awaitLoad();
 		return loaded != null;
 	}
 
-	/** How many times the loader has run. */
+	/** How many times the loader has run to its end; waits for a load in flight first. */
 	public synchronized int loads() {
+		awaitLoad();
 		return loads;
 	}
 
-    /** The loaded object, or null when nothing is loaded. */
+    /**
+     * The loaded object, or null when nothing is loaded. Waits for a load in flight, the warm-up included, because the
+     * model is not safe to use from two threads at once.
+     */
     public synchronized AutoCloseable current() {
+        awaitLoad();
         return loaded;
     }
 }

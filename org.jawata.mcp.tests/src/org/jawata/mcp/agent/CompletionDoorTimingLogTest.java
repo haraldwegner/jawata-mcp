@@ -115,6 +115,7 @@ class CompletionDoorTimingLogTest {
         CompletionDoor door = new CompletionDoor(() -> lane, () -> List.of());
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
         door.chatOpened();
+        door.modelSlot().current(); // waits for the background load and its warm-up, so a request starts after it
         return door;
     }
 

@@ -635,4 +635,34 @@ public final class ModelWords {
         }
         return out;
     }
+
+    /**
+     * Feeds the model at most {@code maxIds} of the ids of a text that it has not seen yet, so a long context can be
+     * fed in small steps between requests. The ids are those {@link #rawLogits} would use; the part of them that
+     * equals the kept ids is not fed again. The fed part is kept, so the next slice or request continues from it and
+     * no id is fed twice. The fed ids count in {@link #fedIds()}.
+     *
+     * @param text the text whose ids are to be fed
+     * @param maxIds the most ids to feed in this call; below 1 feeds nothing
+     * @return the number of ids of the text still unfed after the call, 0 when the text is fully fed
+     */
+    public int feedSlice(String text, int maxIds) {
+        long[] ids = idsOf(text);
+        int common = 0;
+        while (common < ids.length && common < lastIds.length && ids[common] == lastIds[common]) {
+            common++;
+        }
+        if (common >= ids.length) {
+            return 0;
+        }
+        if (maxIds < 1) {
+            return ids.length - common;
+        }
+        int n = Math.min(maxIds, ids.length - common);
+        long[] partial = Arrays.copyOf(ids, common + n);
+        source.feed(partial, common);
+        fedIdCount += n;
+        lastIds = partial;
+        return ids.length - (common + n);
+    }
 }

@@ -141,6 +141,7 @@ class CompletionDoorTypoDelayTest {
     private static void openModel(CompletionDoor door, ModelWords words) {
         door.modelSlot().install(() -> new CompletionModel(words));
         door.chatOpened();
+        door.modelSlot().current(); // waits for the background load and its warm-up, which must not meet the held feed
     }
 
     /**

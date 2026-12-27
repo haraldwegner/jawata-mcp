@@ -65,6 +65,7 @@ class CompletionModelSlotWarmTest {
 		slot.install(() -> model);
 
 		slot.chatOpened();
+		slot.current(); // waits for the background load and its warm-up
 
 		assertEquals(1, source.forwardCalls());
 	}

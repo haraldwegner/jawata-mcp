@@ -93,8 +93,11 @@ class CompletionDoorFirstLettersTest {
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
 		door.chatOpened();
 		try {
+			door.modelSlot().current();
+			long baseline = source.forwardCalls();
 			JsonNode answered = resultFor(door, "");
-			assertEquals(0L, source.forwardCalls(), "an empty field must not ask the model");
+			assertEquals(baseline, source.forwardCalls(),
+					"an empty field must not ask the model (baseline after the warm-up " + baseline + ")");
 			assertFalse(answered.has("phrase"), "an empty field must carry no phrase: " + answered);
 		} finally {
 			door.chatClosed();
@@ -109,8 +112,11 @@ class CompletionDoorFirstLettersTest {
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
 		door.chatOpened();
 		try {
+			door.modelSlot().current();
+			long baseline = source.forwardCalls();
 			JsonNode answered = resultFor(door, " ");
-			assertEquals(0L, source.forwardCalls(), "a field of only a space must not ask the model");
+			assertEquals(baseline, source.forwardCalls(),
+					"a field of only a space must not ask the model (baseline after the warm-up " + baseline + ")");
 			assertFalse(answered.has("phrase"), "a field of only a space must carry no phrase: " + answered);
 		} finally {
 			door.chatClosed();
@@ -125,8 +131,11 @@ class CompletionDoorFirstLettersTest {
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
 		door.chatOpened();
 		try {
+			door.modelSlot().current();
+			long baseline = source.forwardCalls();
 			JsonNode answered = resultFor(door, "\n");
-			assertEquals(0L, source.forwardCalls(), "a field of only a line break must not ask the model");
+			assertEquals(baseline, source.forwardCalls(),
+					"a field of only a line break must not ask the model (baseline after the warm-up " + baseline + ")");
 			assertFalse(answered.has("phrase"), "a field of only a line break must carry no phrase: " + answered);
 		} finally {
 			door.chatClosed();

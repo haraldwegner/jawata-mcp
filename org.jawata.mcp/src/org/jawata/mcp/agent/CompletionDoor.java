@@ -82,7 +82,8 @@ public final class CompletionDoor {
     private final HisWordCounts hisCounts;
     private final ProjectNames knownNames;
     private final CompletionModelSlot modelSlot = new CompletionModelSlot();
-    private int openChats;
+    /** Changed only inside the synchronized chat methods; volatile because the feed thread reads it under the model lock. */
+    private volatile int openChats;
 
     /** Whether the answer at a space after a typed word may correct it; on by default. */
     private volatile boolean typoCorrection = true;
@@ -95,6 +96,30 @@ public final class CompletionDoor {
 
     /** The ticket of the newest request of this door; a request whose ticket is lower is superseded. */
     private final AtomicLong tickets = new AtomicLong();
+
+    /** The most ids the background feed gives the model in one go; the model lock is free between two slices. */
+    static final int FEED_SLICE_IDS = 8;
+
+    /** Guards the kept context, the feed ticket and the feed thread's running flag. */
+    private final Object contextLock = new Object();
+
+    /** The user's last message kept for the background feed; guarded by {@code contextLock}. */
+    private String keptUser = "";
+
+    /** The agent's last answer kept for the background feed; guarded by {@code contextLock}. */
+    private String keptAgent = "";
+
+    /** The newest feed ticket; a feed whose ticket is lower is replaced. Written under {@code contextLock}. */
+    private volatile long feedTicket;
+
+    /** Whether the feed thread is alive and looking for work; guarded by {@code contextLock}. */
+    private boolean feedRunning;
+
+    /** How many requests of this door are inside {@code answer}; the feed gives way to them. */
+    private final java.util.concurrent.atomic.AtomicInteger requestsInFlight = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Woken when a request leaves {@code answer}, so a waiting feed goes on. */
+    private final Object flightLock = new Object();
 
     /** A door with no store and no names installed. */
     public CompletionDoor() {
@@ -214,6 +239,19 @@ public final class CompletionDoor {
      * @return the response
      */
     public JsonRpcMessage answer(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier) {
+        requestsInFlight.incrementAndGet();
+        try {
+            return answerRequest(id, params, from, notifier);
+        } finally {
+            requestsInFlight.decrementAndGet();
+            synchronized (flightLock) {
+                flightLock.notifyAll();
+            }
+        }
+    }
+
+    /** The body of {@link #answer(Object, JsonNode, Channel, java.util.function.Consumer)}, run while the request counts as in flight. */
+    private JsonRpcMessage answerRequest(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier) {
         long arrival = System.nanoTime();
         if (from != Channel.HOST) {
             return JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + METHOD, null);
@@ -587,6 +625,7 @@ public final class CompletionDoor {
             synchronized (modelLock) {
                 modelSlot.chatOpened();
             }
+            resumeFeed();
         }
     }
 
@@ -622,5 +661,162 @@ public final class CompletionDoor {
         timingLines.incrementAndGet();
         lastTiming = line;
         LOG.info(line);
+    }
+
+    /**
+     * His message arrived: its words count at once (no read of the lane), it becomes the kept user text with no agent text,
+     * and the model is fed that context in the background, so the next request does not pay for it. Returns at once; the
+     * feeding runs on the door's own thread {@code jawata-completion-feed}.
+     *
+     * @param message the message he sent
+     */
+    public void hisMessageArrived(String message) {
+        String text = message == null ? "" : message;
+        hisCounts.addMessage(text);
+        synchronized (contextLock) {
+            keptUser = text;
+            keptAgent = "";
+        }
+        startFeed();
+    }
+
+    /**
+     * The agent's answer arrived: it becomes the kept agent text, and the model is fed the context again in the
+     * background. Returns at once.
+     *
+     * @param answer the agent's answer
+     */
+    public void agentAnswerArrived(String answer) {
+        synchronized (contextLock) {
+            keptAgent = answer == null ? "" : answer;
+        }
+        startFeed();
+    }
+
+    /**
+     * A session was resumed: the last user message and the last agent answer become the kept context, and the model is fed
+     * it in the background. Returns at once.
+     *
+     * @param lastUser the user's last message of the session
+     * @param lastAgent the agent's last answer of the session
+     */
+    public void contextResumed(String lastUser, String lastAgent) {
+        synchronized (contextLock) {
+            keptUser = lastUser == null ? "" : lastUser;
+            keptAgent = lastAgent == null ? "" : lastAgent;
+        }
+        startFeed();
+    }
+
+    /**
+     * The text the model reads before the typed text: the kept user and agent texts as a request would join them with an
+     * empty typed text, or null when both are empty. Call with {@code contextLock} held.
+     */
+    private String feedText() {
+        if (keptUser.isEmpty() && keptAgent.isEmpty()) {
+            return null;
+        }
+        ObjectNode context = JSON.createObjectNode();
+        context.put("user", keptUser);
+        context.put("agent", keptAgent);
+        return modelText(context, "");
+    }
+
+    /** Replaces the running feed by a new ticket and starts the feed thread when none is looking for work. */
+    private void startFeed() {
+        synchronized (contextLock) {
+            feedTicket++;
+            if (!feedRunning && feedText() != null) {
+                feedRunning = true;
+                Thread feed = new Thread(this::runFeed, "jawata-completion-feed");
+                feed.setDaemon(true);
+                feed.start();
+            }
+        }
+    }
+
+    /** Starts the feed again when a context is kept, as a chat opens after the context arrived. */
+    private void resumeFeed() {
+        boolean kept;
+        synchronized (contextLock) {
+            kept = feedText() != null;
+        }
+        if (kept) {
+            startFeed();
+        }
+    }
+
+    /**
+     * The feed thread: takes the newest ticket and its text, feeds it, and ends when no newer ticket is waiting. A
+     * RuntimeException ends the feed of that ticket and is logged.
+     */
+    private void runFeed() {
+        long handled = 0L;
+        while (true) {
+            long ticket;
+            String text;
+            synchronized (contextLock) {
+                if (feedTicket == handled) {
+                    feedRunning = false;
+                    return;
+                }
+                ticket = feedTicket;
+                handled = ticket;
+                text = feedText();
+            }
+            if (text != null) {
+                try {
+                    feedInSlices(ticket, text);
+                } catch (RuntimeException e) {
+                    LOG.warn("completion background feed failed", e);
+                }
+            }
+        }
+    }
+
+    /**
+     * Feeds the text to the loaded model {@link #FEED_SLICE_IDS} ids at a time, taking the model lock for one slice only
+     * and never while a request of this door is in flight. Stops when nothing remains unfed, when the ticket was
+     * replaced, when no chat is open, or when the model is gone or another.
+     */
+    private void feedInSlices(long ticket, String text) {
+        if (openChats == 0) {
+            return;
+        }
+        AutoCloseable held = modelSlot.current();
+        if (!(held instanceof CompletionModel model)) {
+            return;
+        }
+        while (true) {
+            if (!awaitNoRequest()) {
+                return;
+            }
+            synchronized (modelLock) {
+                if (requestsInFlight.get() > 0) {
+                    continue;
+                }
+                if (feedTicket != ticket || openChats == 0 || modelSlot.current() != held) {
+                    return;
+                }
+                if (model.words().feedSlice(text, FEED_SLICE_IDS) == 0) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Waits until no request of this door is in flight; false when interrupted. */
+    private boolean awaitNoRequest() {
+        synchronized (flightLock) {
+            while (requestsInFlight.get() > 0) {
+                try {
+                    flightLock.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 }
