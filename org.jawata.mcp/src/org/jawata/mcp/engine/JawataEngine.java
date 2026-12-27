@@ -531,7 +531,9 @@ public class JawataEngine {
 		// Sprint 21d: strict disk sync — every tool call reconciles external edits
 		// before executing; the unchanged-tree fast path is the only skip.
 		// Sprint 28h S14 (D15): the scan's source suffixes are asked of the bound languages on every call, not written in the scan.
-		org.jawata.spi.host.Reconciler reconciler = new LanguageAwareReconciler(this.host().reconciler(), whiteboard::providers);
+		// 35a M4: the reconciler is built before the context the languages are asked under exists, so it reads that context from a holder set below.
+		java.util.concurrent.atomic.AtomicReference<ProviderContext> contextHolder = new java.util.concurrent.atomic.AtomicReference<>();
+		org.jawata.spi.host.Reconciler reconciler = new LanguageAwareReconciler(this.host().reconciler(), whiteboard::providers, contextHolder::get);
 		this.getToolRegistry().setReconciler(reconciler);
 
 		// Sprint 21e (item A): tool-initiated project mutations refresh + backfill the
@@ -565,12 +567,13 @@ public class JawataEngine {
 				return host().writes();
 			}
 		};
+		contextHolder.set(languageContext);
 		// What the tools that name no language hold of the languages, read at call time from whichever has bound.
 		ProviderPorts ports = ProviderPorts.over(whiteboard, languageContext);
 		this.getToolRegistry().setLanguages(() -> BoundLanguages.over(whiteboard, languageContext));
-		this.loadedProjectRoots = () -> ports.workspace().get().projects().stream().map(project -> project.root()).toList();
+		this.loadedProjectRoots = () -> ports.projects().get().projects().stream().map(project -> project.root()).toList();
 		Built neutral = ShippedTools.neutral(new Wiring(this.host().workspace(),
-				() -> !ports.workspace().get().projects().isEmpty(), () -> this.getToolRegistry().getToolCount(),
+				() -> !ports.projects().get().projects().isEmpty(), () -> this.getToolRegistry().getToolCount(),
 				() -> EngineState.current().loading(), () -> EngineState.current().loadingError(),
 				() -> this.host().directories().fieldDir(), () -> this.getToolRegistry().inFlight(),
 				this.getRefactoringChangeCache(), this.getExperienceStore(), () -> this.getExperienceStore(),
@@ -611,7 +614,7 @@ public class JawataEngine {
 			this.windows = new org.jawata.mcp.access.WindowWorkspace(onDisk);
 			this.getToolRegistry().sessionFolders().useLineage(org.jawata.mcp.execution.HireRegistry.shared()::rootOf);
 			java.util.function.Function<String, java.util.List<java.nio.file.Path>> workspaceOf = session -> {
-						java.util.List<java.nio.file.Path> loaded = ports.workspace().get().projects().stream().map(project -> project.root()).toList();
+						java.util.List<java.nio.file.Path> loaded = ports.projects().get().projects().stream().map(project -> project.root()).toList();
 						// Stage 27 (z4): access is the workspace as it stands now, whoever started first: the repositories that enclose the loaded Java
 						// projects, the editor windows' folders and the folders of the VS Code workspace file they belong to. No list fixed at the
 						// engine's start is added: one would keep a folder a window has closed (audit 2026-11-20, bug B).
@@ -632,7 +635,7 @@ public class JawataEngine {
 			// 28h-C27-31: every brain the engine starts is told where to read what this check allows, so the guard in its own client allows the
 			// same; it reads the windows' folders from their lists, never from a picture taken at its start (second audit 2026-11-20, finding 1)
 			org.jawata.mcp.access.BrainAccess.publish(
-					() -> onDisk.withoutEditorWindows(ports.workspace().get().projects().stream().map(project -> project.root()).toList()), editorLists);
+					() -> onDisk.withoutEditorWindows(ports.projects().get().projects().stream().map(project -> project.root()).toList()), editorLists);
 			// 28hb-292 (step E3a): the brains of a declared chat are told that chat's workspace, which is the one decision workspaceOf makes,
 			// and none for a chat nobody declared, whose brains keep the engine's file and the windows' lists
 			org.jawata.mcp.access.BrainAccess.registerSessionWorkspaces(chat -> this.getToolRegistry().sessionFolders().isDeclared(chat)
@@ -648,7 +651,7 @@ public class JawataEngine {
 			setFindQualityIssueTool(published.quality());
 		}, java.util.Set.copyOf(this.host().capabilities().languages()), () -> {
 			boolean declared = this.host().directories().declared().map(workspace -> !workspace.projects().isEmpty()).orElse(false);
-			boolean loaded = !ports.workspace().get().projects().isEmpty();
+			boolean loaded = !ports.projects().get().projects().isEmpty();
 			return declared || loaded ? java.util.Set.copyOf(this.host().capabilities().languages()) : java.util.Set.of();
 		}, EngineState.current(), this::verifyPublishedSurface);
 	}

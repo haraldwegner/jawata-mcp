@@ -18,7 +18,7 @@ import java.util.UUID;
 
 /**
  * Sprint 28h, S5 and S16a (D1, D6): the program a host's setting names ({@code java -jar jawata.jar --acp} for the agent, {@code --lsp} for
- * the Java language server). It carries the host's messages between its stdio and one route of the resident and does nothing else: it
+ * the Java language server, {@code --lsp-cpp} for the C++ language server). It carries the host's messages between its stdio and one route of the resident and does nothing else: it
  * holds no agent logic and no language logic, starts no framework and opens no workspace, so a host spawning it under any environment
  * (an editor's {@code ELECTRON_RUN_AS_NODE}, {@code VSCODE_*}) gets only a pipe.
  *
@@ -423,5 +423,10 @@ final class Bridge {
             builder.header("Authorization", "Bearer " + key);
         }
         return builder;
+    }
+
+    /** Runs the language server's bridge for the C++ engine ({@code --lsp-cpp}) for {@code args} and the process environment; returns the exit status. */
+    static int runLspCpp(String[] args, InputStream in, PrintStream out, PrintStream err) throws IOException {
+        return run("--lsp-cpp", "/lsp-cpp", CONTENT_LENGTH, args, in, out, err);
     }
 }

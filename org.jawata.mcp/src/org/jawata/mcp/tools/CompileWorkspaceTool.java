@@ -55,6 +55,9 @@ public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
     /** The language's compile check, read at call time: the one place the problem and task rows come from (28k E10b). */
     private final Supplier<BuildVerdict> verdict;
 
+    /** The languages whose compile check is bound, read at call time (35a M4). */
+    private final Supplier<List<String>> languages;
+
     /**
      * @param workspace  the language's loaded workspace
      * @param verdict    the language's compile check
@@ -62,9 +65,21 @@ public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
      */
     public CompileWorkspaceTool(Supplier<? extends LoadedWorkspace> workspace, Supplier<BuildVerdict> verdict,
             Supplier<Reconciler> reconciler) {
+        this(workspace, verdict, reconciler, () -> List.of("java"));
+    }
+
+    /**
+     * @param workspace  the language's loaded workspace
+     * @param verdict    the language's compile check
+     * @param reconciler the host's way to refresh and build
+     * @param languages  the names of the bound languages whose compile check is bound, read at each call (35a M4)
+     */
+    public CompileWorkspaceTool(Supplier<? extends LoadedWorkspace> workspace, Supplier<BuildVerdict> verdict,
+            Supplier<Reconciler> reconciler, Supplier<List<String>> languages) {
         super(workspace);
         this.verdict = verdict;
         this.reconciler = reconciler;
+        this.languages = languages;
     }
 
     @Override
@@ -72,10 +87,16 @@ public class CompileWorkspaceTool extends WorkspaceTool<LoadedWorkspace> {
         return "compile_workspace";
     }
 
-    /** It names no language, but the build it runs is of the Java of the loaded projects (28hb-292, E5a). */
+    /** The languages come from the providers whose compile check is bound, read at each call (35a M4, spec D2), not a fixed name. */
     @Override
     public java.util.Set<String> languages() {
-        return java.util.Set.of("java");
+        return new java.util.LinkedHashSet<>(languages.get());
+    }
+
+    /** The languages come from the providers, so a call where none has a compile check is refused as not applicable, not run. */
+    @Override
+    public boolean routedThroughProviders() {
+        return true;
     }
 
     /**

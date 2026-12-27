@@ -54,6 +54,10 @@ public final class JawataBoot {
         if (List.of(args).contains("--lsp")) {
             System.exit(Bridge.runLsp(args, System.in, System.out, System.err));
         }
+        // Sprint 35a, S6: --lsp-cpp is the same pipe for an editor's C++ language client, to the resident's /lsp-cpp route.
+        if (List.of(args).contains("--lsp-cpp")) {
+            System.exit(Bridge.runLspCpp(args, System.in, System.out, System.err));
+        }
         // Sprint 28i, Stage 25, step A1: --dap is the same pipe for an editor's debug adapter client, to the resident's /dap route.
         if (List.of(args).contains("--dap")) {
             System.exit(Bridge.runDap(args, System.in, System.out, System.err));

@@ -137,6 +137,7 @@ public final class TestOnlyCallerDetector implements Detector {
         List<String> unreadable = new ArrayList<>();
         List<String> bindingsDead = new ArrayList<>();
         List<String> unclassified = new ArrayList<>();
+        List<String> unreadableDescriptors = new ArrayList<>();
         int listed = 0;
         int examined = 0;
 
@@ -185,6 +186,14 @@ public final class TestOnlyCallerDetector implements Detector {
                 r.testRefs += tally.testRefs;
                 r.productionRef |= tally.productionRef;
                 r.unknownRef |= tally.unknownRef;
+            }
+            // A member a component descriptor names (its deactivate, a reference's bind or unbind) is wired by the
+            // framework, so it counts as a production caller — for the class the descriptor names only.
+            var namedByDescriptor = ComponentDescriptors.namedBy(service.getProjectRoot(), unreadableDescriptors);
+            for (MemberRecord r : declared.values()) {
+                if (namedByDescriptor.contains(ComponentDescriptors.memberKey(r.symbol))) {
+                    r.productionRef = true;
+                }
             }
         } catch (Exception e) {
             return ToolResponse.internalError(e);
@@ -236,7 +245,11 @@ public final class TestOnlyCallerDetector implements Detector {
         if (withheld > 0) {
             scan.put("findingsWithheld", withheld);
         }
-        boolean incomplete = missed > 0 || !unclassified.isEmpty();
+        // A descriptor that cannot be read might name a wired member: the scan says so, and does not vouch for what it could not read.
+        if (!unreadableDescriptors.isEmpty()) {
+            scan.put("descriptorsUnreadable", unreadableDescriptors.size());
+        }
+        boolean incomplete = missed > 0 || !unclassified.isEmpty() || !unreadableDescriptors.isEmpty();
         if (incomplete) {
             scan.put("scanIncomplete", true);
         }

@@ -1349,7 +1349,7 @@ public final class AcpBrainSession {
                             for (JsonNode shown : update.path("content")) {
                                 // A file the agent CREATES has a diff with no old text (architect watch of C27): it is an edit of that file all the same.
                                 if ("diff".equals(shown.path("type").asText()) && shown.hasNonNull("newText")) {
-                                    String name = java.util.Set.of("Edit", "Write", "MultiEdit").contains(toolNames.get(index)) ? toolNames.get(index) : "Edit";
+                                    String name = RoleTools.mainEditors().contains(toolNames.get(index)) ? toolNames.get(index) : RoleTools.mainEditors().get(0);
                                     toolNames.set(index, name);
                                     com.fasterxml.jackson.databind.node.ObjectNode edit = JSON.createObjectNode().put("file_path", shown.path("path").asText(""));
                                     if (shown.hasNonNull("oldText")) {
@@ -1572,7 +1572,8 @@ public final class AcpBrainSession {
             return Optional.empty();
         }
         List<String> named = new ArrayList<>();
-        TestFirst.writtenFile(new ToolCall("Write", tool.path("rawInput"))).ifPresent(named::add);
+        // any editor's name serves here: writtenFile asks only whether the call is a CLI editor
+        TestFirst.writtenFile(new ToolCall(RoleTools.mainEditors().get(0), tool.path("rawInput"))).ifPresent(named::add);
         for (JsonNode location : tool.path("locations")) {
             if (location.path("path").isTextual()) {
                 named.add(location.path("path").asText());

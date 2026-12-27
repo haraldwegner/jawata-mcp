@@ -43,7 +43,7 @@ class ABuildFileChangedOnDiskIsNamedTest {
     private void wire() throws Exception {
         service = helper.loadProjectCopy("simple-maven");
         registry = new ToolRegistry();
-        registry.register(new SearchSymbolsTool(() -> service));
+        registry.register(org.jawata.mcp.tools.JavaNavigationTools.search(() -> service));
         OwnedReconciler host = new OwnedReconciler(() -> service);
         registry.register(new RefreshWorkspaceTool(() -> service, () -> new JavaBuildVerdict(service), () -> host));
         registry.setReconciler(new LanguageAwareReconciler(host, () -> List.of(new JavaProvider())));

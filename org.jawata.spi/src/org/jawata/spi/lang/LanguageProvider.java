@@ -45,13 +45,39 @@ public interface LanguageProvider {
         return java.util.Set.of();
     }
 
+    /**
+     * The rule for the program's own editors and readers on this language's files; default free. A language that names none keeps
+     * its files open to the program's own editors and readers.
+     */
+    default EditingRule editing() {
+        return EditingRule.FREE;
+    }
+
     /** The errors and warnings it finds in a source file without a build; empty when the language has no such check. */
     default Optional<SourceDiagnostics> diagnostics(ProviderContext context) {
         return Optional.empty();
     }
 
+    /**
+     * Its own build of the projects it owns (35a M4); empty when the language names none, and then the host builds the projects of that
+     * language.
+     */
+    default Optional<LanguageBuild> build(ProviderContext context) {
+        return Optional.empty();
+    }
+
     /** The source files it holds and what they declare, for the experience store to describe; empty when it holds none to describe. */
     default Optional<SourceUnits> sourceUnits(ProviderContext context) {
+        return Optional.empty();
+    }
+
+    /** The read-only symbol search, definition and reference answers this language gives; empty when it gives none. */
+    default Optional<SymbolNavigation> navigation(ProviderContext context) {
+        return Optional.empty();
+    }
+
+    /** The rename this language prepares for a symbol, as the engine applies it through its gate; empty when it gives none. */
+    default Optional<Renaming> renaming(ProviderContext context) {
         return Optional.empty();
     }
 

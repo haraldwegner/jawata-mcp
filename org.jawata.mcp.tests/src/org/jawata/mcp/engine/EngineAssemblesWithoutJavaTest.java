@@ -20,8 +20,8 @@ import org.jawata.mcp.change.ChangeContext;
 import org.jawata.mcp.change.ChangeEngine;
 import org.jawata.mcp.change.GatedApply;
 import org.jawata.mcp.contract.FakeHost;
-import org.jawata.mcp.contract.PlainTextChange;
 import org.jawata.mcp.models.ToolResponse;
+import org.jawata.spi.host.PlainTextChange;
 import org.jawata.spi.lang.ProviderContext;
 import org.jawata.standin.FakeBuildVerdict;
 import org.jawata.standin.FakeLanguageProvider;
@@ -84,7 +84,9 @@ class EngineAssemblesWithoutJavaTest {
 
         assertAll(
             () -> assertTrue(tools.containsAll(List.of("health_check", "experience", "hire", "field", "refactoring")), "got: " + tools),
-            () -> assertFalse(tools.contains("search_symbols"), "a Java tool without Java: " + tools),
+            () -> assertFalse(tools.contains("rename_symbol"), "a Java tool without Java: " + tools),
+            () -> assertTrue(tools.containsAll(List.of("search_symbols", "find_references")),
+                "search_symbols and find_references are neutral since 35a M2, so a host with no language publishes them: " + tools),
             () -> assertFalse(tools.contains("load_project"), "loading a Java project without Java: " + tools),
             () -> assertFalse(String.valueOf(status).contains("Loading"),
                 "a host that serves no Java waits for no language, so the engine is not 'loading': " + status));

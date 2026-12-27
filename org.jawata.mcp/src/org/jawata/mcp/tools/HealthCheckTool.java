@@ -31,20 +31,33 @@ public class HealthCheckTool implements Tool {
     private final Supplier<String> loadingErrorSupplier;
     private final Supplier<? extends LoadedWorkspace> workspaceSupplier;
     private final Supplier<List<String>> languagesSupplier;
+    private final Supplier<String> editingRulesSupplier;
     private final Instant startTime;
 
     public HealthCheckTool(Supplier<Boolean> projectLoadedSupplier,
                            Supplier<Integer> toolCountSupplier,
                            Supplier<ProjectLoadingState> loadingStateSupplier,
                            Supplier<String> loadingErrorSupplier,
-                           Supplier<? extends LoadedWorkspace> workspaceSupplier, Supplier<List<String>> languagesSupplier) {
+                           Supplier<? extends LoadedWorkspace> workspaceSupplier, Supplier<List<String>> languagesSupplier,
+                           Supplier<String> editingRulesSupplier) {
         this.projectLoadedSupplier = projectLoadedSupplier;
         this.toolCountSupplier = toolCountSupplier;
         this.loadingStateSupplier = loadingStateSupplier;
         this.loadingErrorSupplier = loadingErrorSupplier;
         this.workspaceSupplier = workspaceSupplier;
         this.languagesSupplier = languagesSupplier;
+        this.editingRulesSupplier = editingRulesSupplier;
         this.startTime = Instant.now();
+    }
+
+    /** The tool without the editing rules of the bound languages: the rules of no provider, as the render over an empty list. */
+    public HealthCheckTool(Supplier<Boolean> projectLoadedSupplier,
+                           Supplier<Integer> toolCountSupplier,
+                           Supplier<ProjectLoadingState> loadingStateSupplier,
+                           Supplier<String> loadingErrorSupplier,
+                           Supplier<? extends LoadedWorkspace> workspaceSupplier, Supplier<List<String>> languagesSupplier) {
+        this(projectLoadedSupplier, toolCountSupplier, loadingStateSupplier, loadingErrorSupplier, workspaceSupplier, languagesSupplier,
+            () -> new org.jawata.mcp.execution.RoleTools(List.of()).render());
     }
 
     /** Back-compat constructor that omits the multi-project service supplier. */
@@ -309,6 +322,8 @@ public class HealthCheckTool implements Tool {
         // Sprint 28k Stage 8: the languages bound now, so a reader can see that a second language arrived beside Java (and that
         // none has, while the engine is still loading). Empty is the answer 'no language yet', never a missing key.
         status.put("languages", languagesSupplier.get());
+        // The editing rules of the bound providers, rendered by RoleTools at this call; one string, never a nested map.
+        status.put("editingRules", editingRulesSupplier.get());
 
         // Tool count
         status.put("toolCount", toolCountSupplier.get());

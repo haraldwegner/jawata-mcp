@@ -28,7 +28,7 @@ public final class PrincipalGrant {
 
     private static final Map<String, Mode> GRANTS = new ConcurrentHashMap<>();
     /** The brain's own editors, which main keeps while autocontinue is off (Decision F); its own shell is withheld either way. */
-    private static final List<String> EDITORS = List.of("Edit", "Write", "MultiEdit");
+    private static final List<String> EDITORS = RoleTools.mainEditors();
 
     private PrincipalGrant() {
     }

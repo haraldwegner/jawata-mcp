@@ -24,8 +24,8 @@ public final class JavaLifecycle {
     }
 
     /** What a change against this service is applied under. */
-    public static Supplier<ChangeContext> changes(IJdtService service) {
-        return () -> JavaChange.contextFor(service);
+    public static java.util.function.Function<java.util.List<String>, ChangeContext> changes(IJdtService service) {
+        return files -> JavaChange.contextFor(service);
     }
 
     /** The lifecycle door over this service, with no store behind the plan advice. */
@@ -36,6 +36,6 @@ public final class JavaLifecycle {
     /** The lifecycle door over this service, with the plan lifecycle consulting and recording through {@code advisor}. */
     public static RefactoringTool door(IJdtService service, RefactoringChangeCache cache, Advisor advisor) {
         PlanLifecycle plans = new PlanRefactoringTool(() -> service, cache, new PlanStore(), advisor);
-        return new RefactoringTool(() -> service, cache, changes(service), () -> plans);
+        return new RefactoringTool(() -> service, cache, changes(service), () -> plans, () -> java.util.List.of());
     }
 }

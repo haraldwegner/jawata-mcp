@@ -9,9 +9,6 @@ import org.eclipse.core.runtime.IProgressMonitor;
 /** The test runner's question to a language: what does a forked test run of this project need (contract §4.5)? */
 public interface TestRuntime {
 
-    /** The runner's classpath for this project, or the reason it cannot be assembled. */
-    RunnerSpec specFor(String projectName, boolean includeTestNg);
-
     /** Builds the project and the projects it requires; the reason it cannot run tests, or empty when it can. */
     Optional<String> buildAndCheck(String projectName, IProgressMonitor monitor);
 
@@ -51,14 +48,14 @@ public interface TestRuntime {
     Optional<TestTarget> testAt(Path file, int line, int column, boolean wantMethod);
 
     /**
-     * @param projectName the project, by the name the language builds it under
-     * @return where its classes are built and where its sources are
+     * Runs the selected tests of a project and reports one row per test. A language whose runtime does not override this answers a report
+     * that refuses and says so.
+     *
+     * @param selection the project and the tests to run
+     * @param monitor   progress and cancellation
+     * @return the rows, the output tail, the language's own answer fields, or the reason it would not run
      */
-    ProjectRoots rootsOf(String projectName);
-
-    /**
-     * @param projectName the project, by the name the language builds it under
-     * @return everything its own code needs at run time, as paths, without the runner's tools added
-     */
-    List<String> runtimeClasspath(String projectName);
+    default TestReport run(TestSelection selection, IProgressMonitor monitor) {
+        return TestReport.refused("this language's test runtime does not run tests");
+    }
 }

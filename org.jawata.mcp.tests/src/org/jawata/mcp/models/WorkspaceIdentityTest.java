@@ -602,7 +602,7 @@ class WorkspaceIdentityTest {
         args.put("kind", "references");
         args.put("symbol", "com.nowhere.NotHere");
         ToolResponse response =
-            new org.jawata.mcp.tools.FindRefsTool(() -> service).execute(args);
+            org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service).execute(args);
 
         assertFalse(response.isSuccess(), "the symbol really is absent here");
         String hint = response.getError().getHint();

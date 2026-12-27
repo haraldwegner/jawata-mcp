@@ -1175,8 +1175,7 @@ public final class HiredRun {
         + " codex, copilot and cursor, and for claude only where the editors are witnessed absent.";
 
     /** The built-in tools that edit files; a mechanism that says they are absent is checked against them. */
-    private static final java.util.Set<String> EDITORS =
-        java.util.Set.of("Edit", "Write", "NotebookEdit", "MultiEdit");
+    private static final java.util.Set<String> EDITORS = RoleTools.editors();
 
     /**
      * Whether the run applied anything, READ from the changed-file census rather than asserted:

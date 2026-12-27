@@ -45,7 +45,7 @@ class StrictDiskSyncDispatchTest {
     private void wire(JdtServiceImpl loaded) {
         service = loaded;
         registry = new ToolRegistry();
-        registry.register(new SearchSymbolsTool(() -> service));
+        registry.register(org.jawata.mcp.tools.JavaNavigationTools.search(() -> service));
         registry.register(new GetDiagnosticsTool(() -> service, () -> new org.jawata.mcp.java.JavaSourceDiagnostics()));
         registry.register(
             new RenameSymbolTool(() -> service, new RefactoringChangeCache(), () -> null));

@@ -108,6 +108,7 @@ class UnresolvedFileThroughTheToolsTest {
 
     private org.jawata.mcp.tools.Tool doorOf(Class<?> type) throws Exception {
         java.util.function.Supplier<org.jawata.core.IJdtService> supplier = () -> service;
+        if (type == org.jawata.mcp.tools.FindRefsTool.class) { return org.jawata.mcp.tools.JavaNavigationTools.refs(supplier); }
         for (java.lang.reflect.Constructor<?> constructor : type.getConstructors()) {
             Class<?>[] parameters = constructor.getParameterTypes();
             if (parameters.length == 1 && java.util.function.Supplier.class.isAssignableFrom(parameters[0])) {

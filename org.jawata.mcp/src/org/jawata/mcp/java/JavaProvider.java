@@ -19,7 +19,6 @@ import org.jawata.mcp.tools.FindFieldWritesTool;
 import org.jawata.mcp.tools.FindModernizationTool;
 import org.jawata.mcp.tools.FindPatternUsagesTool;
 import org.jawata.mcp.tools.FindQualityIssueTool;
-import org.jawata.mcp.tools.FindRefsTool;
 import org.jawata.mcp.tools.FindStringLiteralsTool;
 import org.jawata.mcp.tools.FindTestsTool;
 import org.jawata.mcp.tools.GetAtPositionTool;
@@ -30,7 +29,6 @@ import org.jawata.mcp.tools.LoadProjectTool;
 import org.jawata.mcp.tools.ProfileTool;
 import org.jawata.mcp.tools.QuickFixTool;
 import org.jawata.mcp.tools.RefactoringDoors;
-import org.jawata.mcp.tools.SearchSymbolsTool;
 import org.jawata.mcp.tools.Tool;
 import org.jawata.mcp.tools.ValidateSyntaxTool;
 import org.jawata.mcp.tools.build.DependencyTool;
@@ -39,6 +37,7 @@ import org.jawata.spi.host.EngineHost;
 import org.jawata.spi.host.HostWorkspace;
 import org.jawata.spi.lang.BuildVerdict;
 import org.jawata.spi.lang.ChangePaths;
+import org.jawata.spi.lang.EditingRule;
 import org.jawata.spi.lang.LanguageProvider;
 import org.jawata.spi.lang.LoadedWorkspace;
 import org.jawata.spi.lang.ProviderContext;
@@ -124,6 +123,12 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
         return java.util.Set.of(".java", "pom.xml", "build.gradle", ".classpath", "MANIFEST.MF");
     }
 
+    /** Java's files are written only by authoring, read through jawata, and a shell write to one is watched. */
+    @Override
+    public EditingRule editing() {
+        return EditingRule.JAVA;
+    }
+
     /**
      * The cure table and the coverage declaration describe Java's refactoring doors, so they are checked here, against what the engine
      * publishes, and not by the engine, which then asks every bound language and knows none of them.
@@ -180,6 +185,18 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
         return Optional.of(new JavaSourceDiagnostics());
     }
 
+    /** Java's navigation, answered whenever Java is bound: the model is read at each ask, so no model loaded is not no language. */
+    @Override
+    public Optional<org.jawata.spi.lang.SymbolNavigation> navigation(ProviderContext context) {
+        return Optional.of(new JavaSymbolNavigation(model));
+    }
+
+    /** Java's rename preparation, answered whenever Java is bound; the model is read at each ask. */
+    @Override
+    public Optional<org.jawata.spi.lang.Renaming> renaming(ProviderContext context) {
+        return Optional.of(new JavaRenaming(model));
+    }
+
     /** The compilation units of whatever model is loaded at the moment of the ask; empty while none is. */
     @Override
     public Optional<org.jawata.spi.lang.SourceUnits> sourceUnits(ProviderContext context) {
@@ -229,9 +246,7 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
         }
 
         // Core navigation, diagnostics-free analysis and call hierarchy.
-        tools.add(new SearchSymbolsTool(jdt));
         tools.add(new GoToDefinitionTool(jdt));
-        tools.add(new FindRefsTool(jdt));
         // The impacted-test selection is on the read-only door too: a hired Claude is refused run_tests in plan mode, and inspect
         // is read-only.
         InspectTool inspect = new InspectTool(jdt);

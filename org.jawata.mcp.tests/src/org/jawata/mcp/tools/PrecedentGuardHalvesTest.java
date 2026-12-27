@@ -134,7 +134,7 @@ class PrecedentGuardHalvesTest {
         List<Tool> shipped = new java.util.ArrayList<>(
             RefactoringDoors.all(() -> null, cache));
         shipped.addAll(RefactoringDoors.standalone(() -> null, cache, () -> null));
-        shipped.add(new RefactoringTool(() -> null, cache, () -> null, () -> null));
+        shipped.add(new RefactoringTool(() -> null, cache, files -> null, () -> null, () -> java.util.List.of()));
 
         assertFalse(shipped.isEmpty(), "proof of life: the derivation yields tools");
         for (Tool tool : shipped) {

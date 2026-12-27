@@ -3,6 +3,7 @@ package org.jawata.mcp.tools;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.jawata.mcp.change.ChangeContext;
@@ -30,6 +31,7 @@ public class RefactoringTool extends WorkspaceTool<LoadedWorkspace> implements F
     private final UndoRefactoringTool undo;
     private final InspectRefactoringTool inspect;
     private final Supplier<PlanLifecycle> plans;
+    private final Supplier<List<String>> stagedChangeLanguages;
 
     /**
      * The lifecycle door over a language's workspace (Sprint 28k, Stage 9): the staged-change actions run under the change context the
@@ -40,14 +42,16 @@ public class RefactoringTool extends WorkspaceTool<LoadedWorkspace> implements F
      * @param cache     the staged changes and undo handles
      * @param changes   what a change is applied under
      * @param plans     the language's plan actions, or null while no language has offered them
+     * @param stagedChangeLanguages the languages whose staged changes the cache holds beyond Java's, asked at each call
      */
     public RefactoringTool(Supplier<? extends LoadedWorkspace> workspace, RefactoringChangeCache cache,
-                           Supplier<ChangeContext> changes, Supplier<PlanLifecycle> plans) {
+                           Function<List<String>, ChangeContext> changes, Supplier<PlanLifecycle> plans, Supplier<List<String>> stagedChangeLanguages) {
         super(workspace);
         this.apply = new ApplyRefactoringTool(workspace, cache, changes);
         this.undo = new UndoRefactoringTool(workspace, cache, changes);
         this.inspect = new InspectRefactoringTool(workspace, cache);
         this.plans = plans;
+        this.stagedChangeLanguages = stagedChangeLanguages;
     }
 
     @Override
@@ -58,7 +62,10 @@ public class RefactoringTool extends WorkspaceTool<LoadedWorkspace> implements F
     /** It names no language, but the plans, applies and undos it serves are of changes to Java code (28hb-292, E5a). */
     @Override
     public java.util.Set<String> languages() {
-        return java.util.Set.of("java");
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        names.add("java");
+        names.addAll(stagedChangeLanguages.get());
+        return java.util.Collections.unmodifiableSet(names);
     }
 
     /**

@@ -273,7 +273,7 @@ class JavaLanguageServerStructureTest {
     private int engineCount(int line, int column) {
         ObjectNode arguments = JSON.createObjectNode().put("kind", "references").put("filePath", file.toString())
             .put("line", line).put("column", column);
-        ToolResponse response = new FindRefsTool(() -> service).execute(arguments);
+        ToolResponse response = org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service).execute(arguments);
         return ((Number) ((Map<String, Object>) response.getData()).get("totalReferences")).intValue();
     }
 

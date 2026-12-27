@@ -73,7 +73,7 @@ public final class InertShippedTools {
     public static List<Tool> tools() {
         ShippedTools.Wiring wiring = wiring(new ToolRegistry());
         JavaProvider javaProvider = javaProvider();
-        ShippedTools.Built neutral = ShippedTools.neutral(wiring, new ProviderPorts(javaProvider.memoryAnchors(), javaProvider::testRuntime, java.util.List::of, () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, () -> null));
+        ShippedTools.Built neutral = ShippedTools.neutral(wiring, PortsForTests.of(javaProvider.memoryAnchors(), javaProvider::testRuntime, java.util.List::of, () -> org.jawata.spi.lang.LoadedWorkspace.NONE, () -> null, () -> null, () -> null, files -> null, () -> javaProvider.navigation(null).stream().toList(), () -> java.util.List.of(javaProvider.language())));
         // The composition LanguagePublisher does when the Java provider binds: the neutral tools, then the language's own.
         List<Tool> all = new java.util.ArrayList<>(neutral.tools());
         all.addAll(javaProvider.tools(neutral.needs()));

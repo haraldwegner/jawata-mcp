@@ -6,16 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import org.eclipse.core.runtime.CoreException;
-import org.eclipse.core.runtime.IPath;
-import org.eclipse.jdt.core.IField;
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jdt.core.search.IJavaSearchConstants;
-import org.eclipse.jdt.core.search.SearchMatch;
-import org.jawata.core.IJdtService;
 import org.jawata.mcp.models.ResponseMeta;
 import org.jawata.mcp.models.ToolResponse;
 import org.slf4j.Logger;
@@ -27,7 +17,7 @@ import com.fasterxml.jackson.databind.JsonNode;
  * Search for types, methods, fields by name pattern.
  * Uses JDT SearchEngine for fast indexed search.
  */
-public class SearchSymbolsTool extends AbstractTool {
+public class SearchSymbolsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedWorkspace> {
 
     /** This tool only searches or reads (28i finding 15): its answer names what it searched. */
     @Override
@@ -37,8 +27,31 @@ public class SearchSymbolsTool extends AbstractTool {
 
     private static final Logger log = LoggerFactory.getLogger(SearchSymbolsTool.class);
 
-    public SearchSymbolsTool(Supplier<IJdtService> serviceSupplier) {
-        super(serviceSupplier);
+    /** The navigations the languages offer now, read at each call. */
+    private final java.util.function.BiFunction<String, String, List<org.jawata.spi.lang.SymbolNavigation>> navigations;
+
+    /**
+     * @param workspace   the neutral workspace, read at call time
+     * @param navigations the answering navigations of the languages, in board order, asked with (file, projectKey) at each call
+     */
+    public SearchSymbolsTool(Supplier<? extends org.jawata.spi.lang.LoadedWorkspace> workspace,
+            java.util.function.BiFunction<String, String, List<org.jawata.spi.lang.SymbolNavigation>> navigations) {
+        super(workspace);
+        this.navigations = navigations;
+    }
+
+    @Override
+    public java.util.Set<String> languages() {
+        java.util.Set<String> languages = new java.util.LinkedHashSet<>();
+        for (org.jawata.spi.lang.SymbolNavigation navigation : navigations.apply(null, null)) {
+            languages.add(navigation.language());
+        }
+        return languages;
+    }
+
+    @Override
+    public boolean routedThroughProviders() {
+        return true;
     }
 
     @Override
@@ -95,7 +108,7 @@ public class SearchSymbolsTool extends AbstractTool {
     }
 
     @Override
-    protected ToolResponse executeWithService(IJdtService service, JsonNode arguments) {
+    protected ToolResponse executeWithWorkspace(org.jawata.spi.lang.LoadedWorkspace workspace, JsonNode arguments) {
         String query = getStringParam(arguments, "query");
         if (query == null || query.isBlank()) {
             return ToolResponse.invalidParameter("query", "Required parameter missing");
@@ -118,40 +131,44 @@ public class SearchSymbolsTool extends AbstractTool {
         offset = Math.max(offset, 0);
 
         try {
-            // Convert kind to search type
-            Integer searchFor = getSearchType(kind);
-
-            // v2.8.1 (dogfood 2026-07-11): query the SOURCE scope first, then top
-            // up from the full scope. A bounded full-scope window on a real
-            // workspace fills with JRE/classpath types ("H*" → 40 binary hits)
-            // and the project's own classes never enter it — ranking after the
-            // fact can't fix what was never fetched.
+            // Each navigation answers its own rows, in its own search order; the rows of all of them join in board order.
+            String rawProjectKey = getStringParam(arguments, "projectKey");
+            final String projectKey = rawProjectKey != null && !rawProjectKey.isBlank() ? rawProjectKey : null;
             int window = offset + maxResults + 10;
-            List<SearchMatch> matches = matching(service, query, searchFor, window);
-
-            // Sprint 22a P2 rider: a bare (no-wildcard) query that finds nothing
-            // retries as a substring match — "Recall" then finds ExperienceRecall,
-            // "idget" finds Widget. Explicit wildcards are respected as given.
-            if (matches.isEmpty() && query.indexOf('*') < 0 && query.indexOf('?') < 0) {
-                matches = matching(service, "*" + query + "*", searchFor, window);
-            }
-
-            // Convert the whole fetched window (bounded above by
-            // offset+maxResults+10) so ranking happens BEFORE pagination.
+            List<org.jawata.spi.lang.SymbolNavigation> answering = navigations.apply(null, projectKey);
+            boolean several = answering.size() > 1;
             List<Map<String, Object>> results = new ArrayList<>();
-            for (SearchMatch match : matches) {
-                Map<String, Object> symbolInfo = createSymbolInfo(match, service);
-                if (symbolInfo != null && (kind == null || matchesKind(symbolInfo, kind))) {
-                    results.add(symbolInfo);
+            org.jawata.spi.lang.NavigationRefused firstRefused = null;
+            int answeredCount = 0;
+            for (org.jawata.spi.lang.SymbolNavigation navigation : answering) {
+                List<Map<String, Object>> rows = new ArrayList<>();
+                try {
+                    for (org.jawata.spi.lang.SymbolNavigation.SymbolHit hit
+                            : navigation.search(new org.jawata.spi.lang.SymbolNavigation.SymbolQuery(query, kind, window, projectKey))) {
+                        rows.add(rowOf(hit));
+                    }
+                } catch (org.jawata.spi.lang.NavigationRefused refused) {
+                    if (firstRefused == null) {
+                        firstRefused = refused;
+                    }
+                    continue;
+                }
+                answeredCount++;
+                for (Map<String, Object> row : dedupeBySymbolIdentity(rows)) {
+                    if (several) {
+                        Map<String, Object> stamped = new LinkedHashMap<>();
+                        stamped.put("language", navigation.language());
+                        stamped.putAll(row);
+                        results.add(stamped);
+                    } else {
+                        results.add(row);
+                    }
                 }
             }
 
-            // v1.7.1 (bug #2): drop cache-path duplicates. JDT SearchEngine returns
-            // the same FQN from a binary classpath hit (no line/column) AND from
-            // source (with line/column) when project B depends on project A's JAR.
-            // Collapse each (kind, identity) group to its coordinate-bearing entry
-            // when one exists.
-            results = dedupeBySymbolIdentity(results);
+            if (firstRefused != null && answeredCount == 0) {
+                return NavigationAnswers.toResponse(firstRefused);
+            }
 
             // v2.8.1 (dogfood 2026-07-11): project-source results rank before
             // binary-classpath results — a Class search for "*Tool" on jawata-mcp
@@ -186,7 +203,7 @@ public class SearchSymbolsTool extends AbstractTool {
                 .returnedCount(page.size())
                 .truncated(page.size() == maxResults)
                 .steering(searchSteering(query, page, total,
-                    address -> resolves(service, address)))
+                    address -> resolvesAnywhere(address, projectKey)))
                 .suggestedNextTools(List.of(
                     "get_at_position(kind=symbol) at a result location for detailed info",
                     "inspect(kind=type_members) for type results",
@@ -311,13 +328,44 @@ public class SearchSymbolsTool extends AbstractTool {
         return null;
     }
 
-    /** Does this address resolve through the very path we are about to tell the agent to use? */
-    private static boolean resolves(IJdtService service, String address) {
-        try {
-            return org.jawata.mcp.tools.fqn.FqnResolver.resolveWorkspace(address, service).isPresent();
-        } catch (Exception e) {
-            log.debug("teach-line check: '{}' does not resolve: {}", address, e.getMessage());
-            return false;
+    /**
+     * Does this address resolve through the very path we are about to tell the agent to use? True when any navigation's
+     * definition answers it; a navigation that throws counts as not resolving.
+     */
+    private boolean resolvesAnywhere(String address, String projectKey) {
+        for (org.jawata.spi.lang.SymbolNavigation navigation : navigations.apply(null, projectKey)) {
+            try {
+                if (navigation.definition(address, projectKey).isPresent()) {
+                    return true;
+                }
+            } catch (RuntimeException e) {
+                log.debug("teach-line check: '{}' does not resolve: {}", address, e.getMessage());
+            }
+        }
+        return false;
+    }
+
+    /** The row of one typed hit. */
+    private static Map<String, Object> rowOf(org.jawata.spi.lang.SymbolNavigation.SymbolHit hit) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        putIfPresent(row, "name", hit.name());
+        putIfPresent(row, "kind", hit.kind());
+        putIfPresent(row, "filePath", hit.filePath());
+        putIfPresent(row, "binary", hit.binary());
+        putIfPresent(row, "line", hit.line());
+        putIfPresent(row, "column", hit.column());
+        putIfPresent(row, "qualifiedName", hit.qualifiedName());
+        putIfPresent(row, "package", hit.packageName());
+        putIfPresent(row, "signature", hit.signature());
+        putIfPresent(row, "type", hit.type());
+        putIfPresent(row, "containingType", hit.containingType());
+        putIfPresent(row, "containingTypeQualified", hit.containingTypeQualified());
+        return row;
+    }
+
+    private static void putIfPresent(Map<String, Object> row, String key, Object value) {
+        if (value != null) {
+            row.put(key, value);
         }
     }
 
@@ -408,152 +456,4 @@ public class SearchSymbolsTool extends AbstractTool {
         return kind + "::" + name + "@" + fp;
     }
 
-    /**
-     * The matches of one kind, the project's own source first. With no kind (28h z152): types as for any kind, then the methods and fields
-     * of the project's source, private ones included; library members are searched only when a member kind is named.
-     */
-    private static List<SearchMatch> matching(IJdtService service, String pattern, Integer searchFor, int window) throws CoreException {
-        Integer kind = searchFor != null ? searchFor : Integer.valueOf(IJavaSearchConstants.TYPE);
-        List<SearchMatch> matches = new ArrayList<>(service.getSearchService().searchSymbolsInSource(pattern, kind, window));
-        if (matches.size() < window) {
-            matches.addAll(service.getSearchService().searchSymbols(pattern, kind, window));
-        }
-        if (searchFor == null) {
-            matches.addAll(service.getSearchService().searchSymbolsInSource(pattern, IJavaSearchConstants.METHOD, window));
-            matches.addAll(service.getSearchService().searchSymbolsInSource(pattern, IJavaSearchConstants.FIELD, window));
-        }
-        return matches;
-    }
-
-    private Integer getSearchType(String kind) {
-        if (kind == null) return null; // Search all types
-
-        return switch (kind.toLowerCase()) {
-            case "class" -> IJavaSearchConstants.CLASS;
-            case "interface" -> IJavaSearchConstants.INTERFACE;
-            case "enum" -> IJavaSearchConstants.ENUM;
-            case "method" -> IJavaSearchConstants.METHOD;
-            case "field" -> IJavaSearchConstants.FIELD;
-            default -> IJavaSearchConstants.TYPE;
-        };
-    }
-
-    private boolean matchesKind(Map<String, Object> symbolInfo, String kind) {
-        String symbolKind = (String) symbolInfo.get("kind");
-        if (symbolKind == null) return true;
-        return symbolKind.equalsIgnoreCase(kind);
-    }
-
-    private Map<String, Object> createSymbolInfo(SearchMatch match, IJdtService service) {
-        Object element = match.getElement();
-        if (!(element instanceof IJavaElement javaElement)) {
-            return null;
-        }
-
-        Map<String, Object> info = new LinkedHashMap<>();
-
-        try {
-            info.put("name", javaElement.getElementName());
-            info.put("kind", getElementKind(javaElement));
-
-            // Location info
-            if (match.getResource() != null) {
-                IPath location = match.getResource().getLocation();
-                if (location != null) {
-                    info.put("filePath", service.getPathUtils().formatPath(location.toOSString()));
-                }
-            }
-
-            // v2.8.1 (dogfood 2026-07-11): binary-classpath hits used to report
-            // an opaque workspace-handle path. Flag them and point at the
-            // readable archive (JAR / JMOD / jrt-fs) instead.
-            IJavaElement rootEl = javaElement.getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT);
-            if (rootEl instanceof org.eclipse.jdt.core.IPackageFragmentRoot root && root.isArchive()) {
-                info.put("binary", true);
-                IPath archive = root.getPath();
-                if (archive != null) {
-                    info.put("filePath", archive.toOSString());
-                }
-            }
-
-            // Add line/column from match offset
-            if (javaElement.getOpenable() != null &&
-                javaElement.getOpenable() instanceof org.eclipse.jdt.core.ICompilationUnit cu) {
-                int line = service.getLineNumber(cu, match.getOffset());
-                int column = service.getColumnNumber(cu, match.getOffset());
-                info.put("line", line);
-                info.put("column", column);
-            }
-
-            // Type-specific info
-            if (javaElement instanceof IType type) {
-                info.put("qualifiedName", type.getFullyQualifiedName());
-                if (type.getPackageFragment() != null) {
-                    info.put("package", type.getPackageFragment().getElementName());
-                }
-            } else if (javaElement instanceof IMethod method) {
-                info.put("signature", getMethodSignature(method));
-                if (method.getDeclaringType() != null) {
-                    // containingType is the SIMPLE name (for reading); containingTypeQualified
-                    // is the one you can actually address the member by. Teaching from the
-                    // former handed out keys that opened nothing — Sprint-24 audit.
-                    info.put("containingType", method.getDeclaringType().getElementName());
-                    info.put("containingTypeQualified",
-                        method.getDeclaringType().getFullyQualifiedName());
-                }
-            } else if (javaElement instanceof IField field) {
-                info.put("type", field.getTypeSignature());
-                if (field.getDeclaringType() != null) {
-                    info.put("containingType", field.getDeclaringType().getElementName());
-                    info.put("containingTypeQualified",
-                        field.getDeclaringType().getFullyQualifiedName());
-                }
-            }
-
-        } catch (JavaModelException e) {
-            log.debug("Error getting symbol info: {}", e.getMessage());
-        }
-
-        return info;
-    }
-
-    private String getElementKind(IJavaElement element) {
-        return switch (element.getElementType()) {
-            case IJavaElement.TYPE -> {
-                if (element instanceof IType type) {
-                    try {
-                        if (type.isInterface()) yield "Interface";
-                        if (type.isEnum()) yield "Enum";
-                        if (type.isAnnotation()) yield "Annotation";
-                    } catch (JavaModelException e) {
-                        // Fall through
-                    }
-                }
-                yield "Class";
-            }
-            case IJavaElement.METHOD -> "Method";
-            case IJavaElement.FIELD -> "Field";
-            case IJavaElement.LOCAL_VARIABLE -> "Variable";
-            default -> "Unknown";
-        };
-    }
-
-    private String getMethodSignature(IMethod method) throws JavaModelException {
-        StringBuilder sig = new StringBuilder();
-        sig.append(method.getElementName()).append("(");
-
-        String[] paramTypes = method.getParameterTypes();
-        String[] paramNames = method.getParameterNames();
-
-        for (int i = 0; i < paramTypes.length; i++) {
-            if (i > 0) sig.append(", ");
-            sig.append(org.eclipse.jdt.core.Signature.toString(paramTypes[i]));
-            if (i < paramNames.length) {
-                sig.append(" ").append(paramNames[i]);
-            }
-        }
-
-        sig.append(")");
-        return sig.toString();
-    }
 }

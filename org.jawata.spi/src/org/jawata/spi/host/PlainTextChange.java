@@ -1,4 +1,4 @@
-package org.jawata.mcp.contract;
+package org.jawata.spi.host;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -53,7 +53,7 @@ public final class PlainTextChange extends Change {
             Files.writeString(file, text);
             return new Restore(file, before);
         } catch (IOException e) {
-            throw new CoreException(new Status(IStatus.ERROR, "org.jawata.mcp.tests", "cannot write " + file, e));
+            throw new CoreException(new Status(IStatus.ERROR, "org.jawata.spi", "cannot write " + file, e));
         }
     }
 
@@ -98,7 +98,7 @@ public final class PlainTextChange extends Change {
                 }
                 return new Restore(file, current);
             } catch (IOException e) {
-                throw new CoreException(new Status(IStatus.ERROR, "org.jawata.mcp.tests", "cannot restore " + file, e));
+                throw new CoreException(new Status(IStatus.ERROR, "org.jawata.spi", "cannot restore " + file, e));
             }
         }
 

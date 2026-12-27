@@ -14,6 +14,9 @@ public final class ProgramOwnTools {
     /** The file editors the program offers: a call to one of these writes a file. */
     public static final Set<String> EDITORS = Set.of("Edit", "Write", "MultiEdit", "NotebookEdit");
 
+    /** The editors main holds in Single mode: a call to one of these writes a file; NotebookEdit is left out as today. */
+    public static final List<String> MAIN_EDITORS = List.of("Edit", "Write", "MultiEdit");
+
     /** The read-only built-in tools, in the order the Claude Code dialect builds its --tools argument. */
     public static final List<String> READERS = List.of("Read", "Glob", "Grep");
 

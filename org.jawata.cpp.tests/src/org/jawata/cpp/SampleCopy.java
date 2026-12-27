@@ -1,0 +1,229 @@
+package org.jawata.cpp;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+
+import org.osgi.framework.Bundle;
+import org.osgi.framework.FrameworkUtil;
+
+/**
+ * A fresh copy of the C++ sample under /tmp. The sample rides in this test bundle under /sample; the copy is configured,
+ * built and tested only in its own folder, never in the checkout.
+ */
+final class SampleCopy {
+
+    /** The time limit of every process the fixture starts. */
+    private static final long LIMIT_SECONDS = 120;
+
+    /** The exit code and the captured output of one process. */
+    static final class Result {
+        final int exit;
+        final String output;
+
+        Result(int exit, String output) {
+            this.exit = exit;
+            this.output = output;
+        }
+    }
+
+    private final Path root;
+
+    private SampleCopy(Path root) {
+        this.root = root;
+    }
+
+    /** Copies every entry of the bundle's /sample folder into a new folder under /tmp, keeping the relative paths. */
+    static SampleCopy fresh() {
+        Bundle bundle = FrameworkUtil.getBundle(SampleCopy.class);
+        if (bundle == null) {
+            throw new IllegalStateException("the sample is read only inside the framework: this class has no bundle");
+        }
+        Enumeration<URL> entries = bundle.findEntries("/sample", "*", true);
+        if (entries == null) {
+            throw new IllegalStateException("the bundle holds no /sample folder");
+        }
+        Path root;
+        try {
+            root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-cppsample-");
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot make a folder under /tmp: " + e.getMessage(), e);
+        }
+        String marker = "/sample/";
+        while (entries.hasMoreElements()) {
+            URL url = entries.nextElement();
+            String path = url.getPath();
+            int at = path.indexOf(marker);
+            if (at < 0) {
+                continue;
+            }
+            String relative = path.substring(at + marker.length());
+            if (relative.isEmpty() || relative.endsWith("/")) {
+                continue;
+            }
+            Path target = root.resolve(relative);
+            try {
+                Files.createDirectories(target.getParent());
+                try (InputStream in = url.openStream()) {
+                    Files.copy(in, target);
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("cannot copy " + relative + ": " + e.getMessage(), e);
+            }
+        }
+        if (!Files.isRegularFile(root.resolve("CMakeLists.txt"))) {
+            throw new IllegalStateException("the bundle holds no /sample/CMakeLists.txt");
+        }
+        return new SampleCopy(root);
+    }
+
+    Path root() {
+        return root;
+    }
+
+    /** Writes the copy's compile database by hand into its build folder, for the five units of the sample. */
+    void writeCompileDatabase() {
+        Path build = root.resolve("build");
+        List<String> sources = List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp", "src/standalone.cpp",
+            "tests/sample_tests.cpp");
+        StringBuilder json = new StringBuilder("[\n");
+        for (int i = 0; i < sources.size(); i++) {
+            String file = root.resolve(sources.get(i)).toString();
+            json.append("  {\"directory\": \"").append(build).append("\", \"file\": \"").append(file)
+                .append("\", \"command\": \"c++ -std=c++20 -I").append(root.resolve("include")).append(" -c ")
+                .append(file).append("\"}");
+            json.append(i < sources.size() - 1 ? ",\n" : "\n");
+        }
+        json.append("]\n");
+        try {
+            Files.createDirectories(build);
+            Files.writeString(build.resolve("compile_commands.json"), json.toString());
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot write the compile database: " + e.getMessage(), e);
+        }
+    }
+
+    /** Configures the copy with the Ninja generator, in the copy's own build folder. */
+    void configure() {
+        configure(true);
+    }
+
+    /**
+     * Configures the copy with the Ninja generator, in the copy's own build folder; the compile database is exported
+     * only when the argument asks for it.
+     */
+    void configure(boolean exportCompileDatabase) {
+        List<String> command = new ArrayList<>(List.of("cmake", "-S", root.toString(), "-B",
+            root.resolve("build").toString(), "-G", "Ninja"));
+        if (exportCompileDatabase) {
+            command.add("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");
+        }
+        Result r = exec(command);
+        if (r.exit != 0) {
+            throw new IllegalStateException("cmake configure failed with exit " + r.exit + ":\n" + r.output);
+        }
+    }
+
+    /** Builds the configured copy. */
+    void build() {
+        Result r = exec(List.of("cmake", "--build", root.resolve("build").toString()));
+        if (r.exit != 0) {
+            throw new IllegalStateException("cmake build failed with exit " + r.exit + ":\n" + r.output);
+        }
+    }
+
+    /** Runs every test case of the copy and answers the exit code and the output. */
+    Result ctest() {
+        return exec(List.of("ctest", "--test-dir", root.resolve("build").toString(), "--output-on-failure"));
+    }
+
+    /** Runs the one test case named, and answers the exit code and the output. */
+    Result ctestCase(String name) {
+        return exec(List.of("ctest", "--test-dir", root.resolve("build").toString(), "--output-on-failure",
+            "-R", "^" + name + "$"));
+    }
+
+    /** Removes the copy's folder. */
+    void delete() {
+        if (!Files.exists(root)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            List<Path> all = new ArrayList<>();
+            walk.forEach(all::add);
+            all.sort(Comparator.reverseOrder());
+            for (Path p : all) {
+                Files.deleteIfExists(p);
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot remove " + root + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * The folder on the given PATH that holds an executable file named ninja. Throws when there is none, with a
+     * sentence that names the build tool.
+     */
+    static String ninjaOnPath(String pathValue) {
+        if (pathValue != null) {
+            for (String entry : pathValue.split(File.pathSeparator)) {
+                if (entry.isEmpty()) {
+                    continue;
+                }
+                Path candidate = Paths.get(entry, "ninja");
+                if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
+                    return entry;
+                }
+            }
+        }
+        throw new IllegalStateException("the build tool ninja is not on the PATH given; the sample needs it for its Ninja generator");
+    }
+
+    /** Runs one process in the copy's folder with the ninja folder first on its PATH, waiting at most the limit. */
+    private Result exec(List<String> command) {
+        String ninjaDir = ninjaOnPath(System.getenv("PATH"));
+        Path output;
+        try {
+            output = Files.createTempFile("jawata-cppsample-out-", ".log");
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot make an output file: " + e.getMessage(), e);
+        }
+        try {
+            ProcessBuilder pb = new ProcessBuilder(command).directory(root.toFile())
+                .redirectErrorStream(true).redirectOutput(output.toFile());
+            pb.environment().put("PATH", ninjaDir + File.pathSeparator + System.getenv("PATH"));
+            Process p = pb.start();
+            boolean done;
+            try {
+                done = p.waitFor(LIMIT_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                p.destroyForcibly();
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted while waiting for " + command.get(0), e);
+            }
+            if (!done) {
+                p.destroyForcibly();
+                throw new IllegalStateException(command.get(0) + " did not finish within " + LIMIT_SECONDS + " seconds");
+            }
+            return new Result(p.exitValue(), Files.readString(output));
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot run " + command.get(0) + ": " + e.getMessage(), e);
+        } finally {
+            try {
+                Files.deleteIfExists(output);
+            } catch (IOException ignored) {
+                // the output file is ours under the temporary folder; a leftover file is harmless
+            }
+        }
+    }
+}

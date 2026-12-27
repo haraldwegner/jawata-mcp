@@ -148,7 +148,7 @@ class FieldsProjectionTest {
     @DisplayName("search_symbols: fields=[name,line] rows carry only those keys; no fields = full rows")
     void searchSymbols() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
-        SearchSymbolsTool tool = new SearchSymbolsTool(() -> service);
+        SearchSymbolsTool tool = org.jawata.mcp.tools.JavaNavigationTools.search(() -> service);
 
         ObjectNode args = om.createObjectNode().put("query", "DocLinked").put("kind", "Class");
         args.putArray("fields").add("name").add("line");
@@ -171,7 +171,7 @@ class FieldsProjectionTest {
     @DisplayName("find_references front door: fields=[filePath,line]; malformed fields = invalid parameter")
     void findReferences() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
-        FindRefsTool tool = new FindRefsTool(() -> service);
+        FindRefsTool tool = org.jawata.mcp.tools.JavaNavigationTools.refs(() -> service);
 
         ObjectNode args = om.createObjectNode()
             .put("kind", "references")

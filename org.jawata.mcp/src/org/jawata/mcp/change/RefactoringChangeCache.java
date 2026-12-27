@@ -1,9 +1,5 @@
 package org.jawata.mcp.change;
 
-import org.eclipse.ltk.core.refactoring.Change;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -11,7 +7,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
+
+import org.eclipse.ltk.core.refactoring.Change;
+import org.jawata.mcp.models.ResponseMeta;
+import org.jawata.mcp.models.ToolResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Sprint 14b — session-scoped cache for refactoring {@link Change} objects.
@@ -123,6 +126,80 @@ public final class RefactoringChangeCache {
         }
         entries.remove(id);
         return Optional.of(entry);
+    }
+
+    /**
+     * Applies the staged change named by changeId and renders the one answer a staged change gets, whichever tool asked for
+     * it. The staged entry is taken (so it is consumed), applied through {@link GatedApply#perform} in its gate mode, and an
+     * UNDO entry is kept only when the change stood: not refused, no validation error and an undo change. A validation error
+     * answers REFACTORING_FAILED, a refused change answers REFACTORING_BROKE_COMPILE, and a change that stands answers the
+     * operation, applied, its modified files, its undoChangeId, its summary and whether it compiles. The applied key is always
+     * true here, because only a standing change reaches the answer; the staged answers of the tools carry applied false.
+     *
+     * @param changeId the staged change's id; no staged entry answers an invalid-parameter response on changeId
+     * @param changes  builds the context the change is applied through from the entry's file paths
+     * @param operation the value of the answer's operation key, the only key that differs between callers
+     * @param caller   the tool call the messages name, for example refactoring(action=apply)
+     * @return the answer of the applied change, or the error the refusal or the validation gave
+     */
+    public ToolResponse apply(String changeId, Function<List<String>, ChangeContext> changes, String operation, String caller) {
+        Optional<Entry> taken = take(changeId, Kind.STAGED);
+        if (taken.isEmpty()) {
+            return ToolResponse.invalidParameter("changeId",
+                "No staged change with id '" + changeId + "'. It may have expired (1 h TTL), "
+                    + "already been applied, or the id belongs to an undo handle. "
+                    + "Re-run the originating refactor tool with auto_apply: false to re-stage.");
+        }
+        Entry entry = taken.get();
+        GatedApply.Result gated = GatedApply.perform(entry.change(), changes.apply(entry.filePaths()), entry.gateMode());
+        ChangeEngine.ApplyOutcome outcome = gated.outcome();
+        if (outcome.validationError() != null) {
+            return ToolResponse.error(
+                "REFACTORING_FAILED",
+                caller + " failed: " + outcome.validationError(),
+                "No files were modified. The staged change has been consumed — re-run the "
+                    + "originating refactor tool to rebuild it.");
+        }
+        if (gated.refused()) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("introducedErrors", gated.introduced());
+            detail.put("undone", gated.undone());
+            return ToolResponse.error(
+                "REFACTORING_BROKE_COMPILE",
+                caller + " " + gated.failure(),
+                "The staged change is wrong for this code shape. It has been consumed; do "
+                    + "not re-stage the identical call. The workspace was "
+                    + (gated.undone() ? "left as it was." : "NOT restored — check git status."),
+                detail);
+        }
+        String undoChangeId = null;
+        if (outcome.undoChange() != null) {
+            undoChangeId = put(Kind.UNDO, outcome.undoChange(), "undo: " + entry.summary(), "", outcome.modifiedFilePaths());
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("operation", operation);
+        data.put("applied", Boolean.TRUE);
+        data.put("filesModified", outcome.modifiedFilePaths());
+        data.put("undoChangeId", undoChangeId);
+        data.put("summary", entry.summary());
+        List<String> introduced = gated.introduced();
+        data.put("compileVerified", introduced.isEmpty());
+        entry.applyEcho().forEach(data::putIfAbsent);
+        if (!introduced.isEmpty()) {
+            data.put("introducedErrors", introduced);
+        }
+        return ToolResponse.success(data, ResponseMeta.builder()
+            .totalCount(outcome.modifiedFilePaths().size())
+            .returnedCount(outcome.modifiedFilePaths().size())
+            .steering(introduced.isEmpty() ? null
+                : "APPLIED, but the change leaves " + introduced.size() + " compiler error(s) "
+                    + "to fix (see introducedErrors) — that is this refactoring's contract "
+                    + "(bodies/call sites adapt AFTER a signature change). Fix them NOW or "
+                    + "refactoring(action=undo); do not leave the workspace red.")
+            .suggestedNextTools(List.of(
+                "compile_workspace to verify the refactoring",
+                "refactoring(action=undo) with the undoChangeId if verification fails"))
+            .build());
     }
 
     public synchronized int size() {

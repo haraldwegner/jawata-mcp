@@ -339,26 +339,8 @@ class AToolsCallDeclaresItsSessionTest {
         Path elsewhere = Files.createDirectories(root.resolve("elsewhere-window"));
         Files.createDirectories(otherWs.resolve("editor-folders"));
         Files.writeString(otherWs.resolve("editor-folders").resolve("win-x.txt"), elsewhere + "\n");
-        // the engine of this class holds no project, so the tool list has no search_symbols yet: a stand-in marked as Java stands for it
-        if (engine.getToolRegistry().getTool("search_symbols").isEmpty()) {
-            engine.getToolRegistry().register(new org.jawata.mcp.tools.Tool() {
-                @Override public String getName() {
-                    return "search_symbols";
-                }
-                @Override public String getDescription() {
-                    return "a stand-in for a tool marked as one that answers about Java";
-                }
-                @Override public java.util.Map<String, Object> getInputSchema() {
-                    return java.util.Map.of();
-                }
-                @Override public java.util.Set<String> languages() {
-                    return java.util.Set.of("java");
-                }
-                @Override public ToolResponse execute(JsonNode arguments) {
-                    return ToolResponse.success(java.util.Map.of("projects", "this engine's"));
-                }
-            });
-        }
+        // the engine of this class holds no project: a Java stand-in bound on its board stands for the Java language whose navigation the neutral search tool renders its languages from
+        engine.whiteboard().bindProvider(new JavaNavigationStandIn(new org.jawata.standin.FakeLanguageProvider()));
         String caller = stranger();
         ObjectNode meta = meta("win-x", elsewhere);
 
@@ -459,25 +441,7 @@ class AToolsCallDeclaresItsSessionTest {
 
     /** The one stand-in Java tool this engine lacks: a tool marked as one that answers about Java, so the Java refusal can be reached. */
     private void registerJavaStandIn() {
-        if (engine.getToolRegistry().getTool("search_symbols").isEmpty()) {
-            engine.getToolRegistry().register(new org.jawata.mcp.tools.Tool() {
-                @Override public String getName() {
-                    return "search_symbols";
-                }
-                @Override public String getDescription() {
-                    return "a stand-in for a tool marked as one that answers about Java";
-                }
-                @Override public java.util.Map<String, Object> getInputSchema() {
-                    return java.util.Map.of();
-                }
-                @Override public java.util.Set<String> languages() {
-                    return java.util.Set.of("java");
-                }
-                @Override public ToolResponse execute(JsonNode arguments) {
-                    return ToolResponse.success(java.util.Map.of("projects", "this engine's"));
-                }
-            });
-        }
+        engine.whiteboard().bindProvider(new JavaNavigationStandIn(new org.jawata.standin.FakeLanguageProvider()));
     }
 
     /** One tools/call as a real HTTP POST to the transport; the client's session id header is sent only when given. Answers the body. */

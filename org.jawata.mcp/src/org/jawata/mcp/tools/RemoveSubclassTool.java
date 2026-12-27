@@ -165,12 +165,12 @@ public class RemoveSubclassTool extends AbstractRefactoringTool
                     subclass.getElementName() + " has " + subtypes.length + " subtype(s) of its"
                         + " own, which folding it into its parent would reparent. That is"
                         + " Collapse Hierarchy, not Remove Subclass.",
-                    "HAS_SUBTYPES")
+                    "HAS_SUBTYPES",
                     // D3a: the sentence named the sibling by its FOWLER name, which a reader
                     // recognises and a caller cannot run. This is the same answer as an
                     // OPERATION, pointed at the class the caller named — and it is spelled
                     // `direction=` because that is what this door selects on (S8b step 6).
-                    .withNextStep(new org.jawata.mcp.models.NextStep(
+                    new org.jawata.mcp.models.NextStep(
                         "hierarchy direction=collapse_hierarchy",
                         new org.jawata.mcp.models.CodeAddress(null, -1, -1,
                             subclass.getFullyQualifiedName('.')), null));
@@ -213,8 +213,8 @@ public class RemoveSubclassTool extends AbstractRefactoringTool
                 subclass.getElementName() + " extends nothing, so there is no parent to fold"
                     + " it into. A class with no superclass is Inline Class's case"
                     + " (inline kind=class), not this one.",
-                "NO_SUPERCLASS")
-                .withNextStep(new org.jawata.mcp.models.NextStep(
+                "NO_SUPERCLASS",
+                new org.jawata.mcp.models.NextStep(
                     "inline kind=class",
                     new org.jawata.mcp.models.CodeAddress(null, -1, -1,
                         subclass.getFullyQualifiedName('.')), null));

@@ -1,0 +1,181 @@
+name: C++
+
+on:
+  # Same triggers as ci.yml, and deliberately NOT workflow_dispatch: ci.yml lines 4-14 say why.
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  cpp-boundary:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        clangd: ['20', 'newest']
+      fail-fast: false
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+
+    # The install and check steps read the cell's clangd value: "20" means LLVM 20, "newest" the newest major the package source offers.
+    env:
+      CLANGD_CELL: ${{ matrix.clangd }}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v5
+
+    # 28h: the engine's seat files are generated from jawata-studio at the commit in build/seats.ref; this repository holds no copy.
+    - name: Read the pinned jawata-studio commit
+      id: seats
+      shell: bash
+      run: echo "ref=$(tr -d '[:space:]' < build/seats.ref)" >> "$GITHUB_OUTPUT"
+
+    - name: Checkout jawata-studio at that commit
+      uses: actions/checkout@v5
+      with:
+        repository: ${{ github.repository_owner }}/jawata-studio
+        ref: ${{ steps.seats.outputs.ref }}
+        path: _studio
+
+    - name: Set up JDK 21
+      uses: actions/setup-java@v5
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+
+    # The Maven cache, as in ci.yml: prefix restore, jawata's own artifacts left out.
+    - name: Maven cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.m2/repository
+          !~/.m2/repository/org/jawata
+        key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          maven-${{ runner.os }}-
+
+    # Linux: LLVM's own apt.llvm.org script installs clang, clangd and lld of one major; "newest" is the highest clangd major in that repository's index.
+    - name: Install the C++ toolchain (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        CODENAME="$(lsb_release -cs)"
+        if [ "$CLANGD_CELL" = "20" ]; then
+          MAJOR=20
+        else
+          MAJOR="$(curl -fsSL "https://apt.llvm.org/$CODENAME/dists/llvm-toolchain-$CODENAME/main/binary-amd64/Packages.gz" | gunzip | sed -n 's/^Package: clangd-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)"
+          if [ -z "$MAJOR" ]; then echo "FAIL: the apt.llvm.org index lists no clangd major"; exit 1; fi
+        fi
+        wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+        chmod +x llvm.sh
+        sudo ./llvm.sh "$MAJOR"
+        sudo ln -sf "/usr/bin/clangd-$MAJOR" /usr/local/bin/clangd
+        sudo ln -sf "/usr/bin/clang++-$MAJOR" /usr/local/bin/clang++
+        # The runner's cmake is kept when it is already 3.21 or newer; apt installs cmake and ninja only when it is not.
+        CMAKE_NOW="$(cmake --version 2>/dev/null | sed -n '1s/^cmake version //p')"
+        if [ "$(printf '%s\n' 3.21 "$CMAKE_NOW" | sort -V | head -1)" != "3.21" ]; then
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+        fi
+        command -v ninja >/dev/null || sudo apt-get install -y ninja-build
+
+    # macOS: Homebrew's llvm@20 for "20" and its llvm formula for "newest"; the formula's bin folder goes first on PATH for the later steps.
+    - name: Install the C++ toolchain (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        if [ "$CLANGD_CELL" = "20" ]; then FORMULA=llvm@20; else FORMULA=llvm; fi
+        brew install "$FORMULA"
+        echo "$(brew --prefix "$FORMULA")/bin" >> "$GITHUB_PATH"
+        CMAKE_NOW="$(cmake --version 2>/dev/null | sed -n '1s/^cmake version //p')"
+        if [ "$(printf '%s\n' 3.21 "$CMAKE_NOW" | sort -V | head -1)" != "3.21" ]; then
+          brew install cmake
+        fi
+        command -v ninja >/dev/null || brew install ninja
+
+    # Windows: Chocolatey's llvm (20.1.8 for "20", the newest for "newest"), ninja and cmake; the LLVM bin folder goes on PATH for the later steps.
+    - name: Install the C++ toolchain (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        if [ "$CLANGD_CELL" = "20" ]; then
+          choco install llvm --version 20.1.8 -y --no-progress
+        else
+          choco install llvm -y --no-progress
+        fi
+        # windows-latest carries cmake and ninja already (from memory, not measured here); these are fallbacks, and the check step below fails the cell when either is missing or too old.
+        command -v ninja >/dev/null || choco install ninja -y --no-progress
+        command -v cmake >/dev/null || choco install cmake --installargs 'ADD_CMAKE_TO_PATH=System' -y --no-progress
+        echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+
+    # Every cell: cmake 3.21 or newer, ninja, and clangd and clang++ of one LLVM major that is 20 or more, and 20 exactly in the "20" cell.
+    - name: Check the toolchain (cmake, ninja, clangd and clang++ from one LLVM major)
+      shell: bash
+      run: |
+        cmake --version
+        ninja --version
+        clangd --version
+        clang++ --version
+        CMAKE_VER="$(cmake --version | sed -n '1s/^cmake version //p')"
+        if [ "$(printf '%s\n' 3.21 "$CMAKE_VER" | sort -V | head -1)" != "3.21" ]; then
+          echo "FAIL: cmake $CMAKE_VER is older than 3.21"; exit 1
+        fi
+        if ! command -v ninja >/dev/null; then echo "FAIL: ninja is not on PATH"; exit 1; fi
+        CLANGD_MAJOR="$(clangd --version | sed -n 's/.*clangd version \([0-9][0-9]*\).*/\1/p' | head -1)"
+        CLANGXX_MAJOR="$(clang++ --version | sed -n 's/.*clang version \([0-9][0-9]*\).*/\1/p' | head -1)"
+        if [ -z "$CLANGD_MAJOR" ] || [ -z "$CLANGXX_MAJOR" ]; then echo "FAIL: could not read the clangd or clang++ major"; exit 1; fi
+        if [ "$CLANGD_MAJOR" != "$CLANGXX_MAJOR" ]; then
+          echo "FAIL: clangd $CLANGD_MAJOR and clang++ $CLANGXX_MAJOR are not the same LLVM major"; exit 1
+        fi
+        if [ "$CLANGD_MAJOR" -lt 20 ]; then echo "FAIL: clangd $CLANGD_MAJOR is below 20"; exit 1; fi
+        if [ "$CLANGD_CELL" = "20" ] && [ "$CLANGD_MAJOR" -ne 20 ]; then
+          echo "FAIL: the cell is clangd 20 but clangd is $CLANGD_MAJOR"; exit 1
+        fi
+        echo "ok: cmake $CMAKE_VER, ninja, clangd and clang++ $CLANGD_MAJOR"
+
+    # 28h: as ci.yml, the same Maven install that the class-list run needs: run-classlist.sh refuses a dist older than the source.
+    - name: Build
+      shell: bash
+      run: mvn -B -f build/pom.xml install -DskipTests "-Djawata.studio=${{ github.workspace }}/_studio"
+
+    # The C++ boundary suite: every C++ test class except the Windows-only one, plus the engine's test classes that name org.jawata.cpp, in one run of the classlist row.
+    - name: Test (C++ boundary class list)
+      timeout-minutes: 45
+      shell: bash
+      run: |
+        LIST="$RUNNER_TEMP/cpp-classlist.txt"
+        LOG="$RUNNER_TEMP/cpp-classlist.log"
+        : > "$LIST"
+        # (a) every C++ test class, from its file name; the Windows-only class is run by its own step below.
+        for f in org.jawata.cpp.tests/src/org/jawata/cpp/*Test.java; do
+          name="$(basename "$f" .java)"
+          if [ "$name" = "CppMicrosoftStyleDiagnosticsTest" ]; then continue; fi
+          echo "org.jawata.cpp.$name" >> "$LIST"
+        done
+        # (b) the engine's test classes (the sources of build/tests-mcp) whose text names org.jawata.cpp.
+        FOUND=0
+        for f in $(grep -rl --include='*Test.java' -E 'org\.jawata\.cpp' org.jawata.mcp.tests/src || true); do
+          pkg="$(sed -n 's/^package \(.*\);/\1/p' "$f" | head -1)"
+          echo "$pkg.$(basename "$f" .java)" >> "$LIST"
+          FOUND=$((FOUND + 1))
+        done
+        if [ "$FOUND" -eq 0 ]; then echo "NOT FOUND: no engine test class names org.jawata.cpp"; fi
+        sort -u -o "$LIST" "$LIST"
+        cat "$LIST"
+        bash build/run-classlist.sh "$LIST" 2>&1 | tee "$LOG"
+        test "${PIPESTATUS[0]}" -eq 0
+
+    # S7: the cl.exe-style compile_commands.json check (/I, /D, /std:c++20) gives the same diagnostics as the GNU style; Windows cells only.
+    - name: cl.exe-style compile database check (S7, Windows only)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: bash build/run-class.sh org.jawata.cpp.CppMicrosoftStyleDiagnosticsTest
+
+    - name: Upload the C++ log
+      uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: cpp-log-${{ matrix.os }}-${{ matrix.clangd }}
+        path: ${{ runner.temp }}/cpp-classlist.log

@@ -20,6 +20,8 @@
         <dependency><groupId>org.jawata</groupId><artifactId>org.jawata.resident</artifactId><version>${project.version}</version></dependency>
         <!-- 28k Stage 8: the stand-in language, whose classes the ring-1 contract tests name -->
         <dependency><groupId>org.jawata</groupId><artifactId>org.jawata.standin</artifactId><version>${project.version}</version></dependency>
+        <!-- 35a M6: the engine's tests of the cpp fence and rendering (M6b) name the C++ language's classes -->
+        <dependency><groupId>org.jawata</groupId><artifactId>org.jawata.cpp</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version></dependency>
         <dependency><groupId>org.junit.platform</groupId><artifactId>junit-platform-launcher</artifactId><version>1.11.4</version></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-engine</artifactId><version>5.11.4</version></dependency>

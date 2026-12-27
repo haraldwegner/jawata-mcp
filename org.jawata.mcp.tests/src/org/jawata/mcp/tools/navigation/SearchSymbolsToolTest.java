@@ -33,7 +33,7 @@ class SearchSymbolsToolTest {
     @BeforeEach
     void setUp() throws Exception {
         JdtServiceImpl service = helper.loadProject("simple-maven");
-        tool = new SearchSymbolsTool(() -> service);
+        tool = org.jawata.mcp.tools.JavaNavigationTools.search(() -> service);
         objectMapper = new ObjectMapper();
         projectPath = helper.getFixturePath("simple-maven");
     }

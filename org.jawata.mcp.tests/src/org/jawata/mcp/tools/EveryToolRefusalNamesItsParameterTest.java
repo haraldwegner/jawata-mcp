@@ -124,9 +124,10 @@ class EveryToolRefusalNamesItsParameterTest {
         // 28hb-20 (K14): the tools that name no language are given the workspace of the language that is bound, as the engine gives it
         // (ProviderPorts#over). They were given the empty workspace here, so refactoring, the one of them that needs a project, answered
         // "No project loaded" over a loaded project and was exempted by name; the product was never at fault.
-        ShippedTools.Built neutral = ShippedTools.neutral(wiring, new ProviderPorts(javaProvider.memoryAnchors(),
+        ShippedTools.Built neutral = ShippedTools.neutral(wiring, org.jawata.mcp.fixtures.PortsForTests.of(javaProvider.memoryAnchors(),
             javaProvider::testRuntime, List::of, () -> javaProvider.workspace(null).orElse(org.jawata.spi.lang.LoadedWorkspace.NONE),
-            () -> null, () -> null, () -> null, () -> null));
+            () -> null, () -> null, () -> null, files -> null, () -> javaProvider.navigation(null).stream().toList(),
+            () -> List.of(javaProvider.language())));
         List<Tool> all = new ArrayList<>(neutral.tools());
         all.addAll(javaProvider.tools(neutral.needs()));
         return ShippedTools.published(neutral, all).tools();

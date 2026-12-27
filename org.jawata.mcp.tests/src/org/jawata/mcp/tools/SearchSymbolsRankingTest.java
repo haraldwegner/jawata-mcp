@@ -37,7 +37,7 @@ class SearchSymbolsRankingTest {
     void setUp() throws Exception {
         service = helper.loadProject("simple-maven");
         mapper = new ObjectMapper();
-        tool = new SearchSymbolsTool(() -> service);
+        tool = JavaNavigationTools.search(() -> service);
     }
 
     @SuppressWarnings("unchecked")

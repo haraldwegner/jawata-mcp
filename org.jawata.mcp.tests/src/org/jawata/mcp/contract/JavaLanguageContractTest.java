@@ -15,9 +15,9 @@ import org.jawata.spi.host.BuildScope;
 import org.jawata.spi.host.Reconciler;
 import org.jawata.spi.host.WorkspaceWrites;
 import org.jawata.spi.lang.BuildVerdict;
+import org.jawata.spi.lang.JvmTestRuntime;
 import org.jawata.spi.lang.ProviderContext;
 import org.jawata.spi.lang.SymbolAnchors;
-import org.jawata.spi.lang.TestRuntime;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -154,9 +154,9 @@ class JavaLanguageContractTest {
         TestProjectHelper helper = project.helper;
 
         @Override
-        protected TestRuntime runtime() throws Exception {
+        protected JvmTestRuntime runtime() throws Exception {
             project.load();
-            return project.provider.tests(NO_HOST).orElseThrow();
+            return (JvmTestRuntime) project.provider.tests(NO_HOST).orElseThrow();
         }
     }
 }

@@ -1,4 +1,4 @@
-package org.jawata.mcp.java.lsp;
+package org.jawata.mcp.lsp;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,16 +27,16 @@ import com.fasterxml.jackson.databind.JsonNode;
  * </ul>
  * Whichever happens first answers; a request is answered exactly once.
  */
-final class LspRequests {
+public final class LspRequests {
 
     private static final Logger log = LoggerFactory.getLogger(LspRequests.class);
 
-    static final int REQUEST_CANCELLED = -32800;
-    static final int CONTENT_MODIFIED = -32801;
+    public static final int REQUEST_CANCELLED = -32800;
+    public static final int CONTENT_MODIFIED = -32801;
 
     /** One kind of request: given its parameters, the result to answer (null is a valid answer). */
     @FunctionalInterface
-    interface Handler {
+    public interface Handler {
         Object handle(JsonNode params) throws Exception;
     }
 
@@ -62,7 +62,7 @@ final class LspRequests {
     private final Map<String, Running> running = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> versions = new ConcurrentHashMap<>();
 
-    LspRequests(Consumer<JsonRpcMessage> out) {
+    public LspRequests(Consumer<JsonRpcMessage> out) {
         this.out = out;
     }
 
@@ -73,24 +73,24 @@ final class LspRequests {
      *                   null for a request the protocol does not know, which an editor's extension asks by name
      * @param value      what that capability holds, such as {@code true} or an options map
      */
-    void register(String method, String capability, Object value, Handler handler) {
+    public void register(String method, String capability, Object value, Handler handler) {
         handlers.put(method, handler);
         if (capability != null) {
             capabilities.put(capability, value);
         }
     }
 
-    boolean handles(String method) {
+    public boolean handles(String method) {
         return handlers.containsKey(method);
     }
 
     /** What the editor is told the server can do, besides what the server itself adds. */
-    Map<String, Object> capabilities() {
+    public Map<String, Object> capabilities() {
         return Map.copyOf(capabilities);
     }
 
     /** Starts answering a request; returns at once. */
-    void dispatch(JsonRpcMessage request) {
+    public void dispatch(JsonRpcMessage request) {
         Object id = request.getId();
         String key = String.valueOf(id);
         Handler handler = handlers.get(request.getMethod());
@@ -120,7 +120,7 @@ final class LspRequests {
     }
 
     /** The editor no longer wants the answer to request {@code id}. */
-    void cancel(JsonNode id) {
+    public void cancel(JsonNode id) {
         Running current = running.get(id.asText());
         if (current != null && current.claimAnswer()) {
             Future<?> work = current.work;
@@ -133,12 +133,12 @@ final class LspRequests {
     }
 
     /** The text of {@code uri} changed (opened, edited, closed): requests about it that are still being worked will not be answered. */
-    void textChanged(String uri) {
+    public void textChanged(String uri) {
         version(uri).incrementAndGet();
     }
 
     /** The conversation is over: nothing still being worked is answered. */
-    void closeAll() {
+    public void closeAll() {
         for (Running current : running.values()) {
             current.claimAnswer();
             Future<?> work = current.work;
