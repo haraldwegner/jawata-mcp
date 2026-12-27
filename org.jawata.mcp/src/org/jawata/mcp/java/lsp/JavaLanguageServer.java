@@ -222,9 +222,25 @@ public final class JavaLanguageServer {
             }
             case "workspace/didChangeWorkspaceFolders" -> loadFolders(addedFolders(params));
             case "workspace/didChangeWatchedFiles" -> openFiles.forEach(this::askForProblems); // a file other than these changed, and may have broken them
+            case "workspace/didChangeConfiguration" -> configurationChanged(params);
             default -> {
                 // $/cancelRequest and other notifications: nothing to do yet, and an unknown notification is not an error
             }
+        }
+    }
+
+    /**
+     * Hands one configuration notification to the engine's settings, the editor's runtimes and the JDT annotation-processing option. A
+     * failure is logged and never reaches the editor.
+     */
+    private void configurationChanged(JsonNode params) {
+        JsonNode settings = params.path("settings");
+        try {
+            org.jawata.mcp.engine.EditorSettings.apply(settings);
+            org.jawata.mcp.runtime.EditorRuntimes.apply(settings);
+            org.jawata.mcp.tools.shared.HeadlessJdtConfig.reapplyAnnotationProcessing();
+        } catch (RuntimeException e) {
+            log.warn("the editor's configuration could not be applied: {}", e.getMessage());
         }
     }
 

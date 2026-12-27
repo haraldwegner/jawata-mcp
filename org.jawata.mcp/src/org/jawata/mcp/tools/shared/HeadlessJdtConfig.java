@@ -257,6 +257,16 @@ public final class HeadlessJdtConfig {
         store.add(new TemplatePersistenceData(template, true, id));
     }
 
+    /**
+     * Puts the current {@link #processAnnotationsOption()} into the workspace JDT options again, so a change the editor made to
+     * {@code jawata.annotation.processing} takes effect without a restart.
+     */
+    public static void reapplyAnnotationProcessing() {
+        java.util.Hashtable<String, String> core = org.eclipse.jdt.core.JavaCore.getOptions();
+        core.put("org.eclipse.jdt.core.compiler.processAnnotations", processAnnotationsOption());
+        org.eclipse.jdt.core.JavaCore.setOptions(core);
+    }
+
     private HeadlessJdtConfig() {}
 
     /**
