@@ -165,7 +165,8 @@ public final class CompletionDoor {
      * <p>Request fields: {@code before} and {@code prefix} (the word candidates of 3.4a); for grey text also
      * {@code requestId} (number), {@code typed} (the whole input up to the caret), {@code context} ({@code user} and
      * {@code agent}, both optional text) and {@code stream} (boolean, default true). The reply holds {@code candidates}, at
-     * most {@link #CANDIDATE_LIMIT}, computed on the typed text alone.</p>
+     * most {@link #CANDIDATE_LIMIT}, computed on the typed text alone. With letters typed the model is asked every time and its candidates
+     * come after the project names and his counts, and before the rest of the word list; without letters the model is asked only when the list shows no candidate.</p>
      *
      * <p>A request without {@code requestId} answers {@code candidates} only: no phrase, no correction, no notification,
      * and it takes no ticket, so it stops no running request. A streaming request (with {@code requestId}, {@code stream}
@@ -224,12 +225,11 @@ public final class CompletionDoor {
         }
         String phrase = null;
         synchronized (modelLock) {
-            boolean listEmpty = shown.isEmpty();
-            boolean asksModel = hasText && (hasLetters ? listEmpty : !showsCandidate(shown, prefix));
+            boolean asksModel = hasText && (hasLetters || !showsCandidate(shown, prefix));
             if (!superseded.getAsBoolean() && asksModel && held instanceof CompletionModel model) {
                 List<String> fromModel = model.words().candidates(text, hasLetters ? prefix : "", CANDIDATE_LIMIT);
                 if (!fromModel.isEmpty()) {
-                    shown = fromModel;
+                    shown = hasLetters ? mergeCandidates(shown, fromModel, prefix) : fromModel;
                 }
             }
             if (wire && hasText && !superseded.getAsBoolean()) {
@@ -345,6 +345,24 @@ public final class CompletionDoor {
             phrase = phrase.substring(1);
         }
         return phrase.isEmpty() ? null : phrase;
+    }
+
+    /**
+     * The candidates for typed letters, in this order: the project's names, his own counts for the prefix, the model's
+     * candidates, then the rest of the word list (the plain English words); no duplicates, at most {@link #CANDIDATE_LIMIT}.
+     *
+     * @param shown the word list's candidates, in the order the word list gives them
+     * @param fromModel the model's candidates for the typed letters
+     * @param prefix the letters typed
+     * @return the merged candidates
+     */
+    private List<String> mergeCandidates(List<String> shown, List<String> fromModel, String prefix) {
+        java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>();
+        shown.stream().filter(knownNames::contains).forEach(merged::add);
+        merged.addAll(hisCounts.candidates(prefix, CANDIDATE_LIMIT));
+        merged.addAll(fromModel);
+        merged.addAll(shown);
+        return merged.stream().limit(CANDIDATE_LIMIT).toList();
     }
 
     /**
