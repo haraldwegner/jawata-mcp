@@ -178,7 +178,7 @@ public final class CompletionDoor {
      * {@code phrase} holds the whole phrase. A request with {@code stream} false sends nothing, makes no correction, takes
      * no ticket, and replies {@code requestId}, {@code done} true and the whole {@code phrase} when it reaches the
      * threshold. A {@code typed} of only blanks asks the model nothing and replies {@code candidates}, {@code requestId} and
-     * {@code done}. The model's text is {@code context.user}, {@code context.agent}, then {@code typed}, a blank line apart.</p>
+     * {@code done}. The model's text is {@code context.user}, {@code context.agent}, then {@code typed}, a blank line apart; a candidate request with {@code context} asks the model with the same text as the phrase request.</p>
      *
      * @param id the request id
      * @param params the request params
@@ -232,7 +232,7 @@ public final class CompletionDoor {
         synchronized (modelLock) {
             boolean asksModel = hasText && (hasLetters || !showsCandidate(shown, prefix));
             if (!superseded.getAsBoolean() && asksModel && held instanceof CompletionModel model) {
-                List<String> fromModel = model.words().candidates(text, hasLetters ? prefix : "", CANDIDATE_LIMIT);
+                List<String> fromModel = model.words().candidates(modelText(params.get("context"), text), hasLetters ? prefix : "", CANDIDATE_LIMIT);
                 if (!fromModel.isEmpty()) {
                     shown = hasLetters ? mergeCandidates(shown, fromModel, prefix) : fromModel;
                 }
