@@ -51,6 +51,7 @@ public final class LanguageAwareReconciler implements Reconciler {
 
     @Override
     public Set<String> rebuild(BuildScope scope, BuildKind kind, IProgressMonitor monitor) throws CoreException {
+        AnnotationProcessingPass.runFor(scope);
         return host.rebuild(scope, kind, monitor);
     }
 }
