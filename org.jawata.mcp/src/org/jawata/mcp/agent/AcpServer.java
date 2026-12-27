@@ -59,6 +59,11 @@ public final class AcpServer {
     private final Supplier<AgentBrain> sideBrains;
     /** The brain of each side thread, made when its first question arrives and kept so the thread has a conversation of its own. */
     private final Map<String, AgentBrain> sideBrainOf = new ConcurrentHashMap<>();
+    /**
+     * Gives the completion door that is handed his message, the agent's answer and a resumed conversation's last turn; the shared
+     * door, unless a test of this package puts another supplier in (W4b A2: a call to the door that throws must not break a turn).
+     */
+    Supplier<CompletionDoor> completionDoor = CompletionDoor::shared;
     /** The seat whose agent answers the consult, picked in the consult's own panel (28h-bugfixes H11 (B)). */
     private static final String CONSULTANT_SEAT = "consultant";
     /** The hires the brain has made through this connection, read from its tool calls as they stream. */
@@ -211,6 +216,7 @@ public final class AcpServer {
             case "_jawata/consult/brief" -> consultBrief(id, params);
             case "_jawata/project/snapshot" -> projectSnapshot(id);
             case "_jawata/project/command" -> projectCommand(id, params, from);
+            case "_jawata/complete" -> CompletionDoor.shared().answer(id, params, from, out);
             default ->JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + request.getMethod(), null);
         };
     }
@@ -1145,7 +1151,7 @@ public final class AcpServer {
                 // empty when an earlier delivery took this one into its turn
                 if (!taken.isEmpty()) {
                     conductTurn(JSON.createObjectNode(), session, "msg_" + UUID.randomUUID(), String.join(" ", taken.stream().map(WaitingTurn::shown).toList()),
-                        textOf(taken), false);
+                        textOf(taken), false, false);
                     taken.forEach(one -> one.given().run());
                 }
             } catch (RuntimeException failed) {
@@ -1263,7 +1269,7 @@ public final class AcpServer {
                     // 28i R1.1 E6: his order is handed on here, where the turn is taken, and main is told it in the order's own words
                     Optional<String> order = boundary.handOnTheNextOrder(session);
                     if (order.isPresent()) {
-                        conductTurn(JSON.createObjectNode(), session, messageId, "[order: handed on]", order.get(), false);
+                        conductTurn(JSON.createObjectNode(), session, messageId, "[order: handed on]", order.get(), false, false);
                     }
                     return;
                 }
@@ -1296,7 +1302,7 @@ public final class AcpServer {
                 String text = "[jawata] run: started\nTake the next open step of the sprint plan: step " + opening.step().index() + " of plan "
                     + opening.step().planId() + " (its gate is " + opening.step().gateTool() + "). Carry on until it passes, and run "
                     + opening.step().gateTool() + " to show that it has.";
-                conductTurn(JSON.createObjectNode(), session, messageId, "[run: started]", text, false);
+                conductTurn(JSON.createObjectNode(), session, messageId, "[run: started]", text, false, false);
         });
     }
 
@@ -1309,7 +1315,7 @@ public final class AcpServer {
      */
     private void handOnAnOrderByItself(PrincipalSession session) {
         inATurnTakenByItself(session, "the turn that hands an order on", messageId -> boundary.handOnTheNextOrder(session)
-            .ifPresent(order -> conductTurn(JSON.createObjectNode(), session, messageId, "[order: handed on]", order, false)));
+            .ifPresent(order -> conductTurn(JSON.createObjectNode(), session, messageId, "[order: handed on]", order, false, false)));
     }
 
     /**
@@ -1445,6 +1451,8 @@ public final class AcpServer {
         if (from == Channel.HOST) {
             // Only the person's message is the person's word: it restarts the tries. The same call from a hired agent does not.
             boundary.personSpoke(session);
+            // W4b A2: his message goes to the completion door at the start of his turn, so the model is fed it while the brain answers
+            handToTheDoor("his message", door -> door.hisMessageArrived(typed));
             // 28hb-227: his message begins the chat's hire names again; a turn the engine starts by itself never comes through here
             HireRegistry.shared().messageBegins(session.id());
             // 28h D57 (j): his message is what a release is checked against; only this path, the host's, writes it.
@@ -1490,7 +1498,7 @@ public final class AcpServer {
             }
         }
         try {
-            stopReason = conductTurn(params, session, messageId, typed, text, pausesTheRun);
+            stopReason = conductTurn(params, session, messageId, typed, text, pausesTheRun, person);
         } finally {
             turn.unlock();
         }
@@ -1499,7 +1507,7 @@ public final class AcpServer {
         return JsonRpcMessage.successResponse(id, result);
     }
 
-    private String conductTurn(JsonNode params, PrincipalSession session, String messageId, String typed, String text, boolean pausesTheRun) {
+    private String conductTurn(JsonNode params, PrincipalSession session, String messageId, String typed, String text, boolean pausesTheRun, boolean hisTurn) {
         StringBuilder said = new StringBuilder();
         // The main seat's text reaches the person as the brain writes it. The review before sending (S11, D25) was removed by D56 (a): it
         // doubled every turn's time and rewrote plain answers into decisions; a lead puts its hires' results into the reader's terms instead.
@@ -1571,6 +1579,11 @@ public final class AcpServer {
                             + "\n\n", messageId));
                     }
                 }, brain.sessionName().orElse(null));
+            // W4b A2: the agent's whole answer goes to the completion door when his turn ends; the engine's own turns hand it nothing
+            if (hisTurn && said.length() > 0) {
+                String answer = said.toString();
+                handToTheDoor("the agent's answer", door -> door.agentAnswerArrived(answer));
+            }
             // 28h-bugfixes 2a_2 P1: which program answered this turn, and its session for the conversation, so a reopen can reload that session
             MainSessions.installed().ifPresent(kept -> brain.currentBrain().ifPresent(program -> brain.programSession()
                 .ifPresent(programSession -> kept.answered(session.id(), messageId, program, programSession))));
@@ -1806,11 +1819,42 @@ public final class AcpServer {
                 update(sessionId, entry);
             }
         }
+        // W4b A2: the last message of his and the last answer of the agent in the loaded turns go to the completion door
+        String lastUser = "";
+        String lastAgent = "";
+        for (AgentRecorder.Turn turn : turns) {
+            for (String typed : turn.his()) {
+                lastUser = typed;
+            }
+            for (String said : turn.agent()) {
+                lastAgent = said;
+            }
+        }
+        String resumedUser = lastUser;
+        String resumedAgent = lastAgent;
+        handToTheDoor("the resumed conversation", door -> door.contextResumed(resumedUser, resumedAgent));
         ObjectNode result = JSON.createObjectNode();
         result.put("sessionId", session.id());
         result.set("configOptions", configOptions(session));
         result.putObject("_meta").set("jawata/replay", ReplayPages.replayMeta(page));
         return JsonRpcMessage.successResponse(id, result);
+    }
+
+    /**
+     * Hands the completion door one piece of the conversation. The door's methods return at once and feed the model on a thread of
+     * the door's own ({@code jawata-completion-feed}), so this never holds the turn's thread nor the load's. A RuntimeException from
+     * the call, or from getting the door, is logged and the turn or the load goes on.
+     *
+     * @param what what is handed, for the log line
+     * @param call the call on the door
+     */
+    private void handToTheDoor(String what, Consumer<CompletionDoor> call) {
+        try {
+            call.accept(completionDoor.get());
+        } catch (RuntimeException failed) {
+            java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING,
+                "the completion door could not be handed " + what, failed);
+        }
     }
 
     /**

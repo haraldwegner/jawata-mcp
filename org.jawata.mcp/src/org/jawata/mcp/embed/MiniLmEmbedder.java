@@ -51,28 +51,16 @@ public final class MiniLmEmbedder {
     private final float[] wordEmbeddings;        // [vocab, 384]
     private final float[] positionEmbeddings;    // [512, 384]
     private final float[] tokenTypeEmbeddings;   // [2, 384]
-    private final float[] embedNormWeight;
-    private final float[] embedNormBias;
+    private final LayerNorm embedNorm;
     private final Layer[] layers = new Layer[LAYERS];
 
-    /** One transformer block's weights, all linears pre-transposed to [in, out]. */
+    /** One transformer block: its attention, its two LayerNorms and its feed-forward linears. */
     private static final class Layer {
-        float[] qw;
-        float[] qb;
-        float[] kw;
-        float[] kb;
-        float[] vw;
-        float[] vb;
-        float[] attnOutW;
-        float[] attnOutB;
-        float[] attnNormW;
-        float[] attnNormB;
-        float[] interW;
-        float[] interB;
-        float[] outW;
-        float[] outB;
-        float[] outNormW;
-        float[] outNormB;
+        SelfAttention attention;
+        LayerNorm attnNorm;
+        Linear inter;
+        Linear out;
+        LayerNorm outNorm;
     }
 
     private MiniLmEmbedder(WordPieceTokenizer tokenizer, SafeTensors w,
@@ -84,28 +72,29 @@ public final class MiniLmEmbedder {
         this.wordEmbeddings = w.tensor("embeddings.word_embeddings.weight");
         this.positionEmbeddings = w.tensor("embeddings.position_embeddings.weight");
         this.tokenTypeEmbeddings = w.tensor("embeddings.token_type_embeddings.weight");
-        this.embedNormWeight = w.tensor("embeddings.LayerNorm.weight");
-        this.embedNormBias = w.tensor("embeddings.LayerNorm.bias");
+        this.embedNorm = new LayerNorm(w.tensor("embeddings.LayerNorm.weight"),
+            w.tensor("embeddings.LayerNorm.bias"), LAYER_NORM_EPS);
 
         for (int i = 0; i < LAYERS; i++) {
             String p = "encoder.layer." + i + ".";
             Layer l = new Layer();
-            l.qw = transpose(w.tensor(p + "attention.self.query.weight"), HIDDEN, HIDDEN);
-            l.qb = w.tensor(p + "attention.self.query.bias");
-            l.kw = transpose(w.tensor(p + "attention.self.key.weight"), HIDDEN, HIDDEN);
-            l.kb = w.tensor(p + "attention.self.key.bias");
-            l.vw = transpose(w.tensor(p + "attention.self.value.weight"), HIDDEN, HIDDEN);
-            l.vb = w.tensor(p + "attention.self.value.bias");
-            l.attnOutW = transpose(w.tensor(p + "attention.output.dense.weight"), HIDDEN, HIDDEN);
-            l.attnOutB = w.tensor(p + "attention.output.dense.bias");
-            l.attnNormW = w.tensor(p + "attention.output.LayerNorm.weight");
-            l.attnNormB = w.tensor(p + "attention.output.LayerNorm.bias");
-            l.interW = transpose(w.tensor(p + "intermediate.dense.weight"), INTERMEDIATE, HIDDEN);
-            l.interB = w.tensor(p + "intermediate.dense.bias");
-            l.outW = transpose(w.tensor(p + "output.dense.weight"), HIDDEN, INTERMEDIATE);
-            l.outB = w.tensor(p + "output.dense.bias");
-            l.outNormW = w.tensor(p + "output.LayerNorm.weight");
-            l.outNormB = w.tensor(p + "output.LayerNorm.bias");
+            Linear query = new Linear(transpose(w.tensor(p + "attention.self.query.weight"), HIDDEN, HIDDEN),
+                w.tensor(p + "attention.self.query.bias"), HIDDEN, HIDDEN, matMul);
+            Linear key = new Linear(transpose(w.tensor(p + "attention.self.key.weight"), HIDDEN, HIDDEN),
+                w.tensor(p + "attention.self.key.bias"), HIDDEN, HIDDEN, matMul);
+            Linear value = new Linear(transpose(w.tensor(p + "attention.self.value.weight"), HIDDEN, HIDDEN),
+                w.tensor(p + "attention.self.value.bias"), HIDDEN, HIDDEN, matMul);
+            Linear attnOut = new Linear(transpose(w.tensor(p + "attention.output.dense.weight"), HIDDEN, HIDDEN),
+                w.tensor(p + "attention.output.dense.bias"), HIDDEN, HIDDEN, matMul);
+            l.attnNorm = new LayerNorm(w.tensor(p + "attention.output.LayerNorm.weight"),
+                w.tensor(p + "attention.output.LayerNorm.bias"), LAYER_NORM_EPS);
+            l.inter = new Linear(transpose(w.tensor(p + "intermediate.dense.weight"), INTERMEDIATE, HIDDEN),
+                w.tensor(p + "intermediate.dense.bias"), HIDDEN, INTERMEDIATE, matMul);
+            l.out = new Linear(transpose(w.tensor(p + "output.dense.weight"), HIDDEN, INTERMEDIATE),
+                w.tensor(p + "output.dense.bias"), INTERMEDIATE, HIDDEN, matMul);
+            l.outNorm = new LayerNorm(w.tensor(p + "output.LayerNorm.weight"),
+                w.tensor(p + "output.LayerNorm.bias"), LAYER_NORM_EPS);
+            l.attention = new SelfAttention(query, key, value, attnOut, HEADS, HEAD_DIM);
             layers[i] = l;
         }
     }
@@ -195,7 +184,7 @@ public final class MiniLmEmbedder {
                     + tokenTypeEmbeddings[h];              // segment 0
             }
         }
-        layerNorm(x, t, embedNormWeight, embedNormBias);
+        embedNorm.applyInPlace(x, t);
 
         for (Layer l : layers) {
             x = block(x, t, l);
@@ -206,81 +195,21 @@ public final class MiniLmEmbedder {
     // --- one transformer block ------------------------------------------------
 
     private float[] block(float[] x, int t, Layer l) {
-        float[] q = linear(x, t, HIDDEN, l.qw, l.qb, HIDDEN);
-        float[] k = linear(x, t, HIDDEN, l.kw, l.kb, HIDDEN);
-        float[] v = linear(x, t, HIDDEN, l.vw, l.vb, HIDDEN);
-
-        float[] ctx = attention(q, k, v, t);
-        float[] attnOut = linear(ctx, t, HIDDEN, l.attnOutW, l.attnOutB, HIDDEN);
+        float[] attnOut = l.attention.apply(x, t, SelfAttention.Mask.BIDIRECTIONAL);
         addInPlace(attnOut, x, t * HIDDEN);                    // residual
-        layerNorm(attnOut, t, l.attnNormW, l.attnNormB);
+        l.attnNorm.applyInPlace(attnOut, t);
 
-        float[] inter = linear(attnOut, t, HIDDEN, l.interW, l.interB, INTERMEDIATE);
-        gelu(inter);
-        float[] out = linear(inter, t, INTERMEDIATE, l.outW, l.outB, HIDDEN);
+        float[] inter = l.inter.apply(attnOut, t);
+        Activation.GELU.applyInPlace(inter);
+        float[] out = l.out.apply(inter, t);
         addInPlace(out, attnOut, t * HIDDEN);                  // residual
-        layerNorm(out, t, l.outNormW, l.outNormB);
+        l.outNorm.applyInPlace(out, t);
         return out;
     }
 
-    /**
-     * Multi-head scaled dot-product attention. No mask: a single sequence is
-     * encoded without padding, so every position attends to every other —
-     * which is also what the reference computes for an all-ones mask.
-     */
-    private float[] attention(float[] q, float[] k, float[] v, int t) {
-        float[] ctx = new float[t * HIDDEN];
-        float scale = (float) (1.0 / Math.sqrt(HEAD_DIM));
-        float[] scores = new float[t];
-        for (int h = 0; h < HEADS; h++) {
-            int base = h * HEAD_DIM;
-            for (int i = 0; i < t; i++) {
-                float max = Float.NEGATIVE_INFINITY;
-                for (int j = 0; j < t; j++) {
-                    float dot = 0f;
-                    for (int d = 0; d < HEAD_DIM; d++) {
-                        dot += q[i * HIDDEN + base + d] * k[j * HIDDEN + base + d];
-                    }
-                    scores[j] = dot * scale;
-                    if (scores[j] > max) {
-                        max = scores[j];
-                    }
-                }
-                // softmax, max-shifted for numerical stability
-                float sum = 0f;
-                for (int j = 0; j < t; j++) {
-                    scores[j] = (float) Math.exp(scores[j] - max);
-                    sum += scores[j];
-                }
-                float inv = 1f / sum;
-                for (int j = 0; j < t; j++) {
-                    float p = scores[j] * inv;
-                    if (p == 0f) {
-                        continue;
-                    }
-                    for (int d = 0; d < HEAD_DIM; d++) {
-                        ctx[i * HIDDEN + base + d] += p * v[j * HIDDEN + base + d];
-                    }
-                }
-            }
-        }
-        return ctx;
-    }
 
     // --- primitives -----------------------------------------------------------
 
-    /** {@code y = x·W + b}, with W already transposed to [in, out]. */
-    private float[] linear(float[] x, int t, int in, float[] w, float[] b, int out) {
-        float[] y = new float[t * out];
-        matMul.multiply(x, w, y, t, in, out);
-        for (int i = 0; i < t; i++) {
-            int row = i * out;
-            for (int o = 0; o < out; o++) {
-                y[row + o] += b[o];
-            }
-        }
-        return y;
-    }
 
     /** [out, in] → [in, out], done once at load so the hot path stays contiguous. */
     private static float[] transpose(float[] m, int rows, int cols) {
@@ -293,51 +222,6 @@ public final class MiniLmEmbedder {
         return out;
     }
 
-    /** Per-token LayerNorm over the hidden dimension, in place. */
-    private static void layerNorm(float[] x, int t, float[] weight, float[] bias) {
-        for (int i = 0; i < t; i++) {
-            int row = i * HIDDEN;
-            float mean = 0f;
-            for (int h = 0; h < HIDDEN; h++) {
-                mean += x[row + h];
-            }
-            mean /= HIDDEN;
-            float var = 0f;
-            for (int h = 0; h < HIDDEN; h++) {
-                float d = x[row + h] - mean;
-                var += d * d;
-            }
-            var /= HIDDEN;                       // biased, as PyTorch computes it
-            float inv = (float) (1.0 / Math.sqrt(var + LAYER_NORM_EPS));
-            for (int h = 0; h < HIDDEN; h++) {
-                x[row + h] = (x[row + h] - mean) * inv * weight[h] + bias[h];
-            }
-        }
-    }
-
-    /**
-     * Exact GELU, in place: {@code x·0.5·(1 + erf(x/√2))}.
-     *
-     * <p>The checkpoint declares {@code hidden_act: "gelu"}, which is the
-     * erf form, NOT the tanh approximation — they differ by up to ~1e-3, which
-     * is far too much for a 0.999 cosine gate.</p>
-     */
-    private static void gelu(float[] x) {
-        for (int i = 0; i < x.length; i++) {
-            double v = x[i];
-            x[i] = (float) (0.5 * v * (1.0 + erf(v / Math.sqrt(2.0))));
-        }
-    }
-
-    /** Abramowitz &amp; Stegun 7.1.26 — max absolute error 1.5e-7, below fp32 epsilon. */
-    private static double erf(double x) {
-        double sign = Math.signum(x);
-        double a = Math.abs(x);
-        double t = 1.0 / (1.0 + 0.3275911 * a);
-        double y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t
-            - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a);
-        return sign * y;
-    }
 
     private static void addInPlace(float[] target, float[] addend, int n) {
         for (int i = 0; i < n; i++) {

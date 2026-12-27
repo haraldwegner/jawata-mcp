@@ -86,6 +86,9 @@ org.jawata.core.tests/test-resources/sample-projects/maven-level-17/target/*
 !org.jawata.core.tests/test-resources/sample-projects/maven-level-17/target/classes-src/
 !org.jawata.core.tests/test-resources/sample-projects/maven-level-17/target/classes-src/**
 
+# 3.6 W3: the fetched distilgpt2 files, a cache outside the build outputs.
+build/weights-cache/
+
 # Working folder - session continuity docs (not tracked)
 working/
 

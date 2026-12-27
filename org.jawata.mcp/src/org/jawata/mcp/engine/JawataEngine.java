@@ -1091,7 +1091,11 @@ public class JawataEngine {
 				// the
 				// tool lane above. A resident without it answers every call that names the lane
 				// with "not installed" and refuses to store a turn: said, never silent.
-				getExperienceTool().setTranscriptStore(new org.jawata.mcp.knowledge.TranscriptStore(h2));
+				org.jawata.mcp.knowledge.TranscriptStore transcripts = new org.jawata.mcp.knowledge.TranscriptStore(h2);
+				getExperienceTool().setTranscriptStore(transcripts);
+				// Sprint 28i 3.1b: the same store gives the completion door the words he typed.
+				org.jawata.mcp.agent.CompletionDoor.installStore(() -> transcripts);
+				org.jawata.mcp.agent.CompletionDoor.installModelLoader();
 			} else {
 				// registerTools() runs above, so this cannot happen today — and if
 				// a reordering ever makes it happen, the symptom would be a quality

@@ -222,6 +222,56 @@ public final class TranscriptAnswer {
         return out;
     }
 
+    /** The rows of one page of what he typed, unless the caller asks for fewer. */
+    public static final int TYPED_PAGE_ROWS = 500;
+
+    /** A page stops after the row that makes its text pass this many characters. */
+    public static final int TYPED_PAGE_CHARS = 400000;
+
+    /**
+     * One page of what he typed, oldest first, at full length, each row with its session, turn and time.
+     *
+     * @param transcript the lane, or {@code null} when it is not installed
+     * @param skip how many of his messages come before the page
+     * @param limit the most rows of the page
+     * @return {@code typed} (the rows), {@code of} (their number), {@code skip} and {@code next}: the {@code skip} of the page after
+     *     this one, {@code null} on the last page; on the page with {@code skip} 0 also {@code leftOut}
+     *     ({@code byClient}, {@code byTitle}): the typed messages the lane holds in sessions an engine started, which no page holds
+     */
+    public static Map<String, Object> typedPage(TranscriptStore transcript, int skip, int limit) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        Integer next = null;
+        if (transcript == null) {
+            out.put("transcript_note", "The transcript lane is NOT INSTALLED on this resident.");
+        } else if (!TranscriptStore.enabled()) {
+            out.put("transcript_note", "The transcript lane is switched OFF on this deployment.");
+        } else {
+            TranscriptStore.TypedPage page = transcript.typedPage(skip, Math.max(1, limit), TYPED_PAGE_CHARS);
+            for (TranscriptStore.TypedMessage m : page.rows()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("session", m.sessionId());
+                row.put("turnNo", m.turnNo());
+                row.put("ts", m.ts().toString());
+                row.put("text", m.text());
+                rows.add(row);
+            }
+            next = page.more() ? skip + rows.size() : null;
+            if (skip == 0) {
+                TranscriptStore.LeftOut left = transcript.leftOutOfHis();
+                Map<String, Object> leftOut = new LinkedHashMap<>();
+                leftOut.put("byClient", left.byClient());
+                leftOut.put("byTitle", left.byTitle());
+                out.put("leftOut", leftOut);
+            }
+        }
+        out.put("typed", rows);
+        out.put("of", rows.size());
+        out.put("skip", skip);
+        out.put("next", next);
+        return out;
+    }
+
     /** One stored turn as a row of an answer: its number, when it ended, and what he, the agent and the tools said in it. */
     private static Map<String, Object> turnRow(TranscriptStore.TurnText t) {
         Map<String, Object> row = new LinkedHashMap<>();
