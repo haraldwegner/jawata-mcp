@@ -45,6 +45,10 @@ public final class CompletionDoor {
 
     /** The notification that carries one grey word to the chat. */
     private static final String WORD_METHOD = "_jawata/complete/word";
+    /** The request field that switches the word list; only a boolean false turns it off. */
+    private static final String USE_LIST = "useList";
+    /** The request field that switches the model; only a boolean false turns it off. */
+    private static final String USE_MODEL = "useModel";
 
     /** The notification that tells the chat a typo of the typed text was corrected. */
     private static final String CORRECTION_METHOD = "_jawata/complete/correction";
@@ -93,6 +97,9 @@ public final class CompletionDoor {
 
     /** Guards the model: one request at a time uses it, and a model is never closed under a running request. */
     private final Object modelLock = new Object();
+
+    /** Whether a request with the model switched off released the model; read and changed only under the model lock. */
+    private boolean modelReleased;
 
     /** The ticket of the newest request of this door; a request whose ticket is lower is superseded. */
     private final AtomicLong tickets = new AtomicLong();
@@ -229,6 +236,8 @@ public final class CompletionDoor {
      * threshold. A {@code typed} of only blanks asks the model nothing and replies {@code candidates}, {@code requestId} and
      * {@code done}. The model's text is {@code context.user}, {@code context.agent}, then {@code typed}, a blank line apart; a candidate request with {@code context} asks the model with the same text as the phrase request.</p>
      *
+     * <p>Two optional boolean fields switch parts of the answer: {@code useList} and {@code useModel}, both on when the field is absent; only a boolean false switches one off, a text, a number or null leaves it on. With {@code useList} off {@code candidates} is the empty array. With {@code useModel} off no {@code phrase} and no word notification is answered, the model is not asked, and the loaded model is released; the next request with {@code useModel} on loads it again while a chat is open.</p>
+     *
      * <p>Each answer that is not an error writes one {@code complete-timing} INFO line with the request, its kind, and the
      * milliseconds of arrival, rule one, the model lock, the first word and the end, and the ids fed under the lock.</p>
      *
@@ -250,6 +259,37 @@ public final class CompletionDoor {
         }
     }
 
+    /** Whether the request switches the field off: only a boolean false does; absent, null, text or a number leaves it on. */
+    private static boolean switchedOff(JsonNode params, String field) {
+        JsonNode node = params.get(field);
+        return node != null && node.isBoolean() && !node.asBoolean();
+    }
+
+    /** The loaded model of the slot; a model released by a request with the model off is loaded again first when a chat is open. */
+    private AutoCloseable heldModel() {
+        boolean chatOpen;
+        synchronized (this) {
+            chatOpen = openChats > 0;
+        }
+        synchronized (modelLock) {
+            if (modelReleased) {
+                modelReleased = false;
+                if (chatOpen) {
+                    modelSlot.chatOpened();
+                }
+            }
+            return modelSlot.current();
+        }
+    }
+
+    /** Releases the memory of the loaded model, as a request with the model switched off asks. */
+    private void releaseModel() {
+        synchronized (modelLock) {
+            modelSlot.chatClosed();
+            modelReleased = true;
+        }
+    }
+
     /** The body of {@link #answer(Object, JsonNode, Channel, java.util.function.Consumer)}, run while the request counts as in flight. */
     private JsonRpcMessage answerRequest(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier) {
         long arrival = System.nanoTime();
@@ -268,6 +308,8 @@ public final class CompletionDoor {
         String typed = wire && typedNode != null && typedNode.isTextual() ? typedNode.asText() : before.asText();
         JsonNode streamNode = params.get("stream");
         boolean streaming = wire && !(streamNode != null && streamNode.isBoolean() && !streamNode.asBoolean());
+        boolean listOn = !switchedOff(params, USE_LIST);
+        boolean modelOn = !switchedOff(params, USE_MODEL);
         final long[] firstWordAt = {-1L};
         if (notifier != null) {
             java.util.function.Consumer<JsonRpcMessage> original = notifier;
@@ -289,21 +331,25 @@ public final class CompletionDoor {
         if (fix != null && notifier != null && !superseded.getAsBoolean()) {
             sendCorrection(requestId, fix, notifier);
         }
-        AutoCloseable held;
-        synchronized (modelLock) {
-            held = modelSlot.current();
+        AutoCloseable held = null;
+        if (modelOn) {
+            held = heldModel();
+        } else {
+            releaseModel();
         }
-        // rule two waits for the model, and runs only when rule one gave no correction
-        if (fix == null && asksTypo) {
+        // rule two waits for the model, and runs only when rule one gave no correction and the model is on
+        if (fix == null && asksTypo && modelOn) {
             fix = correctionOf(typed, held);
             if (fix != null && notifier != null && !superseded.getAsBoolean()) {
                 sendCorrection(requestId, fix, notifier);
             }
         }
         String text = fix == null ? before.asText() : fix.corrected();
-        List<String> shown;
-        synchronized (wordsLock) {
-            shown = words.complete(text, prefix, CANDIDATE_LIMIT);
+        List<String> shown = List.of();
+        if (listOn) {
+            synchronized (wordsLock) {
+                shown = words.complete(text, prefix, CANDIDATE_LIMIT);
+            }
         }
         String phrase = null;
         long lockAcquired = millisSince(arrival);
@@ -312,7 +358,7 @@ public final class CompletionDoor {
         synchronized (modelLock) {
             fedBefore = held instanceof CompletionModel counted ? counted.words().fedIds() : -1L;
             boolean asksModel = hasText && (hasLetters || !showsCandidate(shown, prefix));
-            if (!superseded.getAsBoolean() && asksModel && held instanceof CompletionModel model) {
+            if (listOn && !superseded.getAsBoolean() && asksModel && held instanceof CompletionModel model) {
                 List<String> fromModel = model.words().candidates(modelText(params.get("context"), text), hasLetters ? prefix : "", CANDIDATE_LIMIT);
                 if (!fromModel.isEmpty()) {
                     shown = hasLetters ? mergeCandidates(shown, fromModel, prefix) : fromModel;

@@ -88,7 +88,7 @@ public final class CompletionModelSlot {
 
 	/**
 	 * A chat closed: waits for a load in flight, then closes what is loaded, swallowing a failing close, and leaves the
-	 * slot empty.
+	 * slot empty. The completion door also calls it when a request carries {@code useModel} false, to release the model's memory.
 	 */
 	public synchronized void chatClosed() {
 		awaitLoad();
