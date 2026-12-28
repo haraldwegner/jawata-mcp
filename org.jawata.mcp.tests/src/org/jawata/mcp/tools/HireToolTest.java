@@ -3019,23 +3019,6 @@ class HireToolTest {
     }
 
     @Test
-    @DisplayName("D4: a later hire of the same seat in the same principal session continues the brain's own session and answers what only the first hire saw")
-    void aLaterHireOfTheSameSeatContinuesTheBrainsSession() throws Exception {
-        Map<String, Object> program = theStandInAcpProgram();
-        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
-        org.jawata.mcp.models.CallerIdentity principal = org.jawata.mcp.models.CallerIdentity.supplied("principal-d4-same");
-        Path seat = seatFile(CATALOGUER_SEAT);
-
-        Map<String, Object> first = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIREREMEMBER:bluebird"))));
-        Map<String, Object> second = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
-
-        assertAll(
-            () -> assertEquals("noted", first.get("answer"), String.valueOf(first)),
-            () -> assertEquals(first.get("brainSessionId"), second.get("brainSessionId"), "the second hire did not continue the first's session"),
-            () -> assertEquals("bluebird", second.get("answer"), "the second hire did not answer what only the first saw: " + second));
-    }
-
-    @Test
     @DisplayName("28h-bugfixes H20 (e): a hire's answer names the engine version it ran on, the one health_check reports, so the card can say it")
     void aHiresAnswerNamesTheEngineVersion() throws Exception {
         HireTool hire = toolWith(new StandsIn(host, aBrainThatAnswers()), events, aRegistryWithACleanGate());
@@ -3049,31 +3032,7 @@ class HireToolTest {
     }
 
     @Test
-    @DisplayName("28h-bugfixes H15: the next hire of a seat whose earlier agent reached its compaction size starts from that agent's report, once, and its answer says so")
-    void aHireAfterOnePastItsSizeStartsFromItsReport() throws Exception {
-        Map<String, Object> program = theStandInAcpProgram();
-        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
-        Path seat = seatFile(CATALOGUER_SEAT);
-        Map<String, Object> without = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied("principal-h15-none"),
-            () -> hire.execute(hireWithBrief(seat, "ASKTRANSCRIPT"))));
-        String key = "principal-h15-handed";
-        org.jawata.mcp.execution.SeatBrainSessions.shared().handOver(key, String.valueOf(without.get("hired")), "EARLIERWORD: the slice is half done");
-
-        Map<String, Object> handed = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key),
-            () -> hire.execute(hireWithBrief(seat, "ASKTRANSCRIPT"))));
-        Map<String, Object> after = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key),
-            () -> hire.execute(hireWithBrief(seat, "ASKTRANSCRIPT"))));
-
-        assertAll(
-            () -> assertEquals("does not know", without.get("answer"), "CONTROL: a hire with no handover was told the earlier report: " + without),
-            () -> assertEquals("knows", handed.get("answer"), "the hire after one past its size was not given that one's report: " + handed),
-            () -> assertTrue(String.valueOf(handed.get("startedFrom")).contains("reached its compaction size"), "the answer does not say it started from a handover: " + handed),
-            () -> assertEquals("does not know", after.get("answer"), "the handover was given a second time: " + after),
-            () -> assertFalse(after.containsKey("startedFrom"), "a hire with no handover says it started from one: " + after));
-    }
-
-    @Test
-    @DisplayName("28h-bugfixes H12: a hire that asks for fresh starts a clean session under a new name; a plain later hire continues that one")
+    @DisplayName("28h-bugfixes H12: a hire that asks for fresh starts a clean session under a new name (2f S6 Q2: no later hire continues it unless it names continues)")
     void aFreshHireStartsACleanSession() throws Exception {
         Map<String, Object> program = theStandInAcpProgram();
         HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
@@ -3084,78 +3043,14 @@ class HireToolTest {
         ObjectNode freshArgs = (ObjectNode) hireWithBrief(seat, "HIRERECALL");
         freshArgs.put("fresh", true);
         Map<String, Object> fresh = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(freshArgs)));
-        Map<String, Object> later = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
 
         assertAll(
             () -> assertFalse(java.util.Objects.equals(first.get("brainSessionId"), fresh.get("brainSessionId")), "THE CLAIM: the fresh hire continued the earlier session"),
-            () -> assertFalse("bluebird".equals(fresh.get("answer")), "the fresh hire knew what only the earlier session saw: " + fresh),
-            () -> assertEquals(fresh.get("brainSessionId"), later.get("brainSessionId"), "CONTROL: a plain later hire did not continue the fresh one"));
+            () -> assertFalse("bluebird".equals(fresh.get("answer")), "the fresh hire knew what only the earlier session saw: " + fresh));
     }
 
     @Test
-    @DisplayName("28hb-249 (b): a hire issued with fresh and no fixes is not handed the handover kept for its seat: its brief has no handover paragraph and its answer does not say it started from one")
-    void aFreshHireIsNotHandedTheHandoverOfItsSeat() throws Exception {
-        Map<String, Object> program = theStandInAcpProgram();
-        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
-        Path seat = seatFile(CATALOGUER_SEAT);
-        Map<String, Object> probe = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied("principal-249-probe"),
-            () -> hire.execute(hireWithBrief(seat, "ASKTRANSCRIPT"))));
-        String key = "principal-249-fresh";
-        org.jawata.mcp.execution.SeatBrainSessions.shared().handOver(key, String.valueOf(probe.get("hired")), "EARLIERWORD: the slice is half done");
-        ObjectNode freshArgs = (ObjectNode) hireWithBrief(seat, "ASKTRANSCRIPT");
-        freshArgs.put("fresh", true);
-
-        Map<String, Object> fresh = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key), () -> hire.execute(freshArgs)));
-
-        assertAll(
-            () -> assertEquals("does not know", probe.get("answer"), "CONTROL: a hire with no handover was told an earlier report: " + probe),
-            () -> assertEquals("does not know", fresh.get("answer"), "the brief of a fresh hire carried the handover of the earlier agent of its seat: " + fresh),
-            () -> assertFalse(fresh.containsKey("startedFrom"), "a fresh hire says it started from a handover: " + fresh));
-    }
-
-    @Test
-    @DisplayName("28hb-249 (c): a hire that names fixes still starts from the handover kept for its seat: its brief carries the paragraph and its answer says where it started")
-    void aHireThatFixesAnotherStillGetsTheHandover() throws Exception {
-        Map<String, Object> program = theStandInAcpProgram();
-        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
-        Path seat = seatFile(CATALOGUER_SEAT);
-        String key = "principal-249-fixes";
-        Map<String, Object> first = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key),
-            () -> hire.execute(hireWithBrief(seat, "ASKTRANSCRIPT"))));
-        org.jawata.mcp.execution.SeatBrainSessions.shared().handOver(key, String.valueOf(first.get("hired")), "EARLIERWORD: the slice is half done");
-        ObjectNode successor = (ObjectNode) hireWithBrief(seat, "ASKTRANSCRIPT");
-        successor.put("fixes", String.valueOf(first.get("hireId")));
-
-        Map<String, Object> second = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key), () -> hire.execute(successor)));
-
-        assertAll(
-            () -> assertEquals("does not know", first.get("answer"), "CONTROL: the first hire was told an earlier report: " + first),
-            () -> assertEquals("knows", second.get("answer"), "the hire that fixes another was not given the handover: " + second),
-            () -> assertTrue(String.valueOf(second.get("startedFrom")).contains("reached its compaction size"), "the answer does not say it started from a handover: " + second));
-    }
-
-    @Test
-    @DisplayName("28hb-249 (c): a hire that continues the seat's session keeps its name and its session and is given no handover paragraph")
-    void aContinuingHireKeepsItsNameAndIsGivenNoHandover() throws Exception {
-        Map<String, Object> program = theStandInAcpProgram();
-        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
-        Path seat = seatFile(CATALOGUER_SEAT);
-        String key = "principal-249-continues";
-        Map<String, Object> first = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key),
-            () -> hire.execute(hireWithBrief(seat, "HIREREMEMBER:bluebird"))));
-        org.jawata.mcp.execution.SeatBrainSessions.shared().handOver(key, String.valueOf(first.get("hired")), "EARLIERWORD: the slice is half done");
-
-        Map<String, Object> second = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied(key),
-            () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
-
-        assertAll(
-            () -> assertEquals("bluebird", second.get("answer"), "the continuing hire did not carry on the session: " + second),
-            () -> assertEquals(first.get("name"), second.get("name"), "the continuing hire is not the same agent on its card"),
-            () -> assertFalse(second.containsKey("startedFrom"), "a continuing hire says it started from a handover: " + second));
-    }
-
-    @Test
-    @DisplayName("28h-bugfixes H8 (e), F14: a hire that names fixes is a new agent: it continues neither the session nor the name of the hire it corrects, and a plain later hire continues the successor")
+    @DisplayName("28h-bugfixes H8 (e), F14: a hire that names fixes is a new agent: it continues neither the session nor the name of the hire it corrects")
     void aHireThatFixesAnotherIsANewAgent() throws Exception {
         Map<String, Object> program = theStandInAcpProgram();
         HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
@@ -3166,15 +3061,12 @@ class HireToolTest {
         ObjectNode successor = (ObjectNode) hireWithBrief(seat, "HIRERECALL");
         successor.put("fixes", String.valueOf(first.get("hireId")));
         Map<String, Object> second = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(successor)));
-        Map<String, Object> third = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
 
         assertAll(
             () -> assertFalse(java.util.Objects.equals(first.get("name"), second.get("name")),
                 "the successor carries the name of the agent it replaced: " + first.get("name")),
             () -> assertFalse(java.util.Objects.equals(first.get("brainSessionId"), second.get("brainSessionId")),
-                "the successor continued the replaced agent's session"),
-            () -> assertEquals(second.get("brainSessionId"), third.get("brainSessionId"), "CONTROL: a plain later hire does not continue the successor's session"),
-            () -> assertEquals(second.get("name"), third.get("name"), "CONTROL: a plain later hire is not the successor agent"));
+                "the successor continued the replaced agent's session"));
     }
 
     @Test
@@ -3237,25 +3129,6 @@ class HireToolTest {
         }
 
         assertEquals(List.of(java.util.Optional.of("implementing compaction size")), seen, "the running hire's task was not kept for its card");
-    }
-
-    @Test
-    @DisplayName("28h-bugfixes D4: a hire that continues the same seat's earlier session keeps that hire's name, so its card is one agent with a new task")
-    void aContinuedHireKeepsTheEarlierHiresName() throws Exception {
-        Map<String, Object> program = theStandInAcpProgram();
-        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
-        Path seat = seatFile(CATALOGUER_SEAT);
-        org.jawata.mcp.models.CallerIdentity principal = org.jawata.mcp.models.CallerIdentity.supplied("principal-d4-name");
-
-        Map<String, Object> first = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIREREMEMBER:bluebird"))));
-        Map<String, Object> second = dataOf(asAChiefEngineersSession(principal, () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
-        Map<String, Object> elsewhere = dataOf(asAChiefEngineersSession(org.jawata.mcp.models.CallerIdentity.supplied("principal-d4-name-other"),
-            () -> hire.execute(hireWithBrief(seat, "HIRERECALL"))));
-
-        assertAll(
-            () -> assertEquals(first.get("brainSessionId"), second.get("brainSessionId"), "CONTROL: the second hire did not continue the first"),
-            () -> assertEquals(first.get("name"), second.get("name"), "the continued hire was given a new name, so its card shows a new agent"),
-            () -> assertFalse(first.get("name").equals(elsewhere.get("name")), "a hire that continues nothing took another hire's name"));
     }
 
     @Test

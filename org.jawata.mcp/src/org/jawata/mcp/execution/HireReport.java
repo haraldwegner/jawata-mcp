@@ -306,7 +306,7 @@ public final class HireReport {
     }
 
     /** The summary the brain wrote under its last REPORT line; without one, a line that says so, never the rest of the answer. */
-    private static String summaryOf(JsonNode answer) {
+    static String summaryOf(JsonNode answer) {
         String text = textOf(answer.path("answer"));
         if (text.isBlank()) {
             return "(empty answer)";
@@ -389,7 +389,7 @@ public final class HireReport {
     }
 
     /** The Checks line of a hire and one line for each gate it ran, numbered from 1; no gate lines when the answer has no gates. */
-    private static void appendChecks(StringBuilder text, JsonNode answer) {
+    static void appendChecks(StringBuilder text, JsonNode answer) {
         JsonNode passed = answer.path("stepsPassed");
         JsonNode declared = answer.path("stepsDeclared");
         text.append("Checks: ");

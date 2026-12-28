@@ -91,7 +91,7 @@ class ReadRecordTest {
     @Test
     @DisplayName("2e W19: a hire's record says the totals, the totals per kind, each arrival with its kind and what was read in it, and the items it read more than once; a read whose answer the engine did not see is counted and adds no size")
     void aHiresRecordSaysWhatItReadByKindByArrivalAndWhatItReadTwice() {
-        Map<String, Object> read = oneHireWithTwoArrivals().of("plan-a", ReadRecord.NEW_TASK);
+        Map<String, Object> read = oneHireWithTwoArrivals().of("plan-a", ReadRecord.FIRST);
         Map<String, Object> nothing = new ReadRecord().of("plan-nobody", ReadRecord.FIRST);
 
         assertAll(
@@ -100,7 +100,7 @@ class ReadRecordTest {
             () -> assertEquals(1, read.get("sizeNotSeen"), "the read with the program's own reader is counted as one whose size was not seen"),
             () -> assertEquals("{wholeFile={reads=1, chars=0, sizeNotSeen=1}, lineRange={reads=1, chars=200}, compilerAnswer={reads=1, chars=50}, documentWhole={reads=2, chars=2000}}",
                 String.valueOf(read.get("byKind")), "the totals per kind, each kind that was read and no other"),
-            () -> assertEquals("[{kind=new task, reads=3, chars=2200}, {kind=correction, reads=1, chars=50}]", String.valueOf(read.get("arrivals")),
+            () -> assertEquals("[{kind=first, reads=3, chars=2200}, {kind=correction, reads=1, chars=50}]", String.valueOf(read.get("arrivals")),
                 "the start as the kind it was started as, and what was read after an instruction as a correction; a read the engine did not"
                     + " answer is under no arrival, since when it was read is not known"),
             () -> assertEquals("[{item=/p/plan.md, kinds=[documentWhole], reads=2, chars=2000}]", String.valueOf(read.get("readMoreThanOnce")), "the item read twice"),

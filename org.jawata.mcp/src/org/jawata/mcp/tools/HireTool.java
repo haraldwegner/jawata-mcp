@@ -19,6 +19,8 @@ import org.jawata.mcp.engine.SettingKeys;
 import org.jawata.mcp.execution.AcpBrainSession;
 import org.jawata.mcp.execution.AcpBrainSession.Program;
 import org.jawata.mcp.execution.BrainDialect;
+import org.jawata.mcp.execution.Continuation;
+import org.jawata.mcp.execution.EndedWork;
 import org.jawata.mcp.execution.Hire;
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.execution.HireRegistry.Ended;
@@ -306,12 +308,14 @@ public class HireTool extends NeutralTool {
         properties.put("instructionsFrom", Map.of("type", "string",
             "description", "Plan id of the pm/chief-engineer hire whose instructions this one carries out (scores them)."));
         properties.put("fixes", Map.of("type", "string",
-            "description", "Plan id of an earlier hire this one corrects; this hire is a new agent with a clean session."));
+            "description", "Plan id of an earlier hire this one corrects; this hire is a new agent with a clean session, which starts from that hire's report when it reached its size."));
         properties.put("fresh", Map.of("type", "boolean",
-            "description", "Start a clean session, not the seat's earlier one (default false)."));
+            "description", "Start a clean session (default false; a hire continues no session unless it names continues)."));
         properties.put("continues", Map.of("type", "string",
-            "description", "Plan id of an ended hire of yours: the same worker goes on in its own session with brief as a correction; seat, folder,"
-                + " claims and checks are taken from that hire. team(action=instruct) on an ended worker does this."));
+            "description", "Plan id of an ended hire of yours: the same worker goes on with brief as a correction of its work, which must name a file the"
+                + " worker changed; seat, folder, claims and checks are taken from that hire. Up to 80 % of the seat's size it goes on in the worker's own"
+                + " session, above that in a new session filled from the engine's record of the worker. A hire that names no continues continues no"
+                + " session. team(action=instruct) on an ended worker does this."));
         properties.put("observerSeatFile", Map.of("type", "string",
             "description", "With instructionsFrom: observer seat file that judges steps not run as written."));
         properties.put("boardFile", Map.of("type", "string",
@@ -389,17 +393,28 @@ public class HireTool extends NeutralTool {
             return ToolResponse.error("PRECONDITION_NOT_MET", "refused: hire " + plan + " is still running; its work is corrected when it has reported",
                 "wait for its report, or ask what it is doing with team(action=\"ask\")");
         }
-        Optional<HireRegistry.Continuable> kept = HireRegistry.shared().continuableOf(plan);
+        Optional<EndedWork> kept = HireRegistry.shared().endedWorkOf(plan);
         if (kept.isEmpty()) {
             return ToolResponse.error("PRECONDITION_NOT_MET", "refused: nothing is kept of hire " + plan + " that a correction could continue (this"
-                + " engine did not run it, or it ended at its context limit, was stopped, or did not end clean)", otherWay);
+                + " engine did not run it)", otherWay);
         }
         if (!HireRegistry.shared().leadsOrIsAbove(serving.map(org.jawata.mcp.models.CallerIdentity::id).orElse(""), kept.get().leadId())) {
             return ToolResponse.error("PRECONDITION_NOT_MET", "refused: only the lead of hire " + plan + " or one above it corrects its work",
                 "correct the work of a hire you hired, or one below you");
         }
+        // 2f S6 (b): a correction whose files share none with the files the worker changed is the fresh hire's, and the sentence names it. The seat's
+        // size is not known here, and the refusal does not depend on it: the size is asked again where the seat is read, in hire.
+        List<String> named = new ArrayList<>();
+        arguments.path("claims").forEach(claim -> named.add(claim.asText()));
+        if (kept.get().continuedBy(correction, named, SIZE_NOT_YET_KNOWN, System.currentTimeMillis()) instanceof Continuation.Refused refused) {
+            return ToolResponse.error("PRECONDITION_NOT_MET", "refused: " + refused.sentence(), otherWay);
+        }
         com.fasterxml.jackson.databind.node.ObjectNode call = kept.get().call().deepCopy();
         call.remove(List.of("fixes", "fresh"));
+        if (named.stream().anyMatch(claim -> !claim.isBlank())) {
+            // the claims the correction names replace the worker's for it
+            call.set("claims", arguments.path("claims").deepCopy());
+        }
         call.put("brief", correction);
         call.put("task", arguments.path("task").asText("").isBlank() ? "a correction of " + kept.get().name() + "'s work" : arguments.path("task").asText());
         call.put("continues", plan);
@@ -618,6 +633,12 @@ public class HireTool extends NeutralTool {
 
     /** How long a call waits for a hire to open its plan before it gives up: opening a plan is quick, and nothing in it waits for a brain. */
     private static final long OPENS_WITHIN_SECONDS = 30;
+
+    /**
+     * The seat size handed to {@link EndedWork#continuedBy} where the seat is not read yet, in {@link #theCallContinued}: only its refusal is used
+     * there, which does not depend on the size, and a size this large never counts as past 80 %.
+     */
+    private static final long SIZE_NOT_YET_KNOWN = Long.MAX_VALUE / 8;
 
     /**
      * The engine's own threads that run hires started in the background (28h Stage 27, z28): virtual threads, because a hire spends nearly all its
@@ -1186,31 +1207,30 @@ public class HireTool extends NeutralTool {
             return ToolResponse.invalidParameter("workingDirectory", e.getMessage());
         }
 
-        // D4: a later hire of the same seat in the same principal session continues the brain's own session. Only a caller that sent a session
-        // id of its own has one: callers with none share a transport's anonymous bucket, and continuing one of them for another would hand a
-        // stranger the earlier conversation.
-        // 28h-bugfixes H24, his decision 2026-12-05: a lead's hires continue as main's do, kept under the chain from the principal down to the lead,
-        // since the lead's own id is new each time it is hired
-        Optional<String> principalSession = call.getServing()
-            .filter(caller -> caller.origin() == org.jawata.mcp.models.CallerIdentity.Origin.CLIENT_SUPPLIED)
-            .map(org.jawata.mcp.models.CallerIdentity::id)
-            .map(HireRegistry.shared()::continuationKey);
         // 28h-bugfixes H8 (e), F14: a hire that names `fixes` is a new attempt by a new agent (a successor at the context limit, a retry after a
-        // useless return), so it continues neither the session nor the name of the hire it corrects; its own session is still kept for the next.
+        // useless return), so it continues neither the session nor the name of the hire it corrects.
         // Seen 2026-12-04: a successor pm was shown as "Ines", the pm it replaced, and could not tell whether the label was stale.
         String corrects = getStringParam(call.getArguments(), "fixes");
-        // 28h-bugfixes H12: the hirer may also ask for a clean session outright
-        boolean fresh = call.getArguments() != null && call.getArguments().path("fresh").asBoolean(false);
-        Optional<String> continuable = (corrects == null || corrects.isBlank()) && !fresh ? principalSession : Optional.empty();
-        // 28h-bugfixes 2e W10 (D13 item 6): a hire that continues an ended worker goes on in that worker's own brain session and under its
-        // name, whatever the seat's last session is; any other hire continues the seat's last session as before, or none
+        // 28h-bugfixes 2e W10 (D13 item 6), 2f S6 (a) to (c): a hire continues no session unless its hirer names `continues`, a correction of that
+        // worker's work, and how it goes on is EndedWork#continuedBy's answer, obeyed here: in the worker's own brain session, or in a new session
+        // filled from the engine's record of the worker, both under the worker's name. Any other hire (`fresh` included) starts a new session.
         String continuedPlan = getStringParam(call.getArguments(), "continues");
-        Optional<HireRegistry.Continuable> continued = continuedPlan == null || continuedPlan.isBlank() ? Optional.empty()
-            : HireRegistry.shared().continuableOf(continuedPlan.strip());
-        Optional<String> earlierSession = continued.map(HireRegistry.Continuable::session)
-            .or(() -> continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().recall(principal, hired)));
-        Optional<String> earlierName = continued.map(HireRegistry.Continuable::name)
-            .or(() -> continuable.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().nameOf(principal, hired)));
+        Optional<EndedWork> continued = continuedPlan == null || continuedPlan.isBlank() ? Optional.empty()
+            : HireRegistry.shared().endedWorkOf(continuedPlan.strip());
+        List<String> namedClaims = new ArrayList<>();
+        call.getArguments().path("claims").forEach(claim -> namedClaims.add(claim.asText()));
+        long seatSize = seat.replaceAtTokens();
+        Optional<Continuation> continuation = continued.map(worker -> worker.continuedBy(brief, namedClaims, seatSize, System.currentTimeMillis()));
+        if (continuation.orElse(null) instanceof Continuation.Refused refused) {
+            return ToolResponse.error("PRECONDITION_NOT_MET", "refused: " + refused.sentence(),
+                "to give the correction to a new agent, hire the seat again with fixes=\"" + continuedPlan.strip() + "\"");
+        }
+        Optional<String> earlierSession = continuation.filter(Continuation.InItsSession.class::isInstance)
+            .map(answer -> ((Continuation.InItsSession) answer).session());
+        Optional<String> earlierName = continuation.flatMap(answer -> answer instanceof Continuation.InItsSession inSession ? Optional.of(inSession.name())
+            : answer instanceof Continuation.FromTheRecord fromTheRecord ? Optional.of(fromTheRecord.name()) : Optional.<String>empty());
+        Optional<String> record = continuation.filter(Continuation.FromTheRecord.class::isInstance)
+            .map(answer -> ((Continuation.FromTheRecord) answer).text());
         // 28h Stage 27 (z26): a pm runs one sprint plan, so a pm hire names it. Without a plan file there is nothing to hold a second pm to, and a pm
         // would start for a few fixes outside any sprint, which is the slicing the chief engineer does.
         String namedPlanFile = getStringParam(call.getArguments(), "boardFile");
@@ -1241,11 +1261,10 @@ public class HireTool extends NeutralTool {
         // 28h-bugfixes H24: its facts say whether it carries on the seat's earlier session or starts a new one
         running.continuing(earlierSession.isPresent());
         // 28h-bugfixes 2e W19 (D13 item 9): what kind of arrival of its seat's agent this start is. A hire with fixes, and a run that
-        // continues a worker whose result is corrected, is a correction; one that carries on the seat's session is a new task; any other is
-        // the first. The record of what the hire read carries it.
+        // continues a worker whose result is corrected, is a correction; any other is the first. The record of what the hire read carries it.
         String correctsAHire = getStringParam(call.getArguments(), "fixes");
         running.arrivingAs(continued.isPresent() || correctsAHire != null && !correctsAHire.isBlank() ? org.jawata.mcp.execution.ReadRecord.CORRECTION
-            : earlierSession.isPresent() ? org.jawata.mcp.execution.ReadRecord.NEW_TASK : org.jawata.mcp.execution.ReadRecord.FIRST);
+            : org.jawata.mcp.execution.ReadRecord.FIRST);
         // 28h D58 (c): the context size at which this hire is told to finish and report, from its seat.
         running.replaceAt(seat.replaceAtTokens());
         // 28h-bugfixes: its card names the program and model from the start, not only once it has answered
@@ -1313,17 +1332,20 @@ public class HireTool extends NeutralTool {
         // 28h z130: the tree before the brain runs, so a stopped hire can say what it left behind.
         org.jawata.mcp.execution.TreeAttribution census = base.workingDirectory() == null ? null
             : org.jawata.mcp.execution.TreeAttribution.before(host, base.workingDirectory());
-        // 28h-bugfixes H15: a hire that does not continue its seat's session because the earlier one reached its compaction size is handed that
-        // one's report, so it does not start blank; taken here, after every refusal, so a refused hire does not use it up
-        Optional<String> handover = earlierSession
-            .isPresent() || (fresh && (corrects == null || corrects.isBlank())) ? Optional.empty()
-            : principalSession.flatMap(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().takeHandover(principal, hired));
+        // 28h-bugfixes H15, 2f S6 (d): a hire takes the handover only as the successor of a worker that reached its size: the hire that names the
+        // worker in `fixes`, from the engine's own record of that worker's last report, once; taken here, after every refusal, so a refused hire
+        // does not use it up
+        String fixedPlan = corrects == null ? "" : corrects.strip();
+        Optional<String> handover = fixedPlan.isEmpty() ? Optional.empty()
+            : HireRegistry.shared().endedWorkOf(fixedPlan).filter(EndedWork::reachedItsSize)
+                .filter(worker -> HireRegistry.shared().handsOverOnce(fixedPlan)).map(EndedWork::lastReport);
         running.fromHandover(handover.isPresent());
         // 28i R1.1 P107b: a spec-auditor hire whose order the record composed is told its baseline and its audited version first, by the engine, so
         // whatever main wrote about them follows and cannot replace that line
         String enginesLine = call.getHeldOrder().map(order -> order.briefLines() + "\n\n").orElse("");
-        String briefForTheBrain = enginesLine + handover.map(text -> "HANDOVER: the earlier agent of your seat reached its context size and was closed. Its report:\n"
-            + text + "\n\nYOUR BRIEF:\n" + brief).orElse(brief);
+        // 2f S6 (c): a continuation that starts from the engine's record takes the record and the correction as the first prompt, in a new session
+        String briefForTheBrain = enginesLine + record.orElseGet(() -> handover.map(text -> "HANDOVER: the earlier agent of your seat reached its context size and was closed. Its report:\n"
+            + text + "\n\nYOUR BRIEF:\n" + brief).orElse(brief));
         try {
             brainProgram = acp;
             // 28h-bugfixes H27 (b): its compile check counts only the errors in the files this hire holds
@@ -1369,7 +1391,7 @@ public class HireTool extends NeutralTool {
         }
 
         RanHire ran = new RanHire(call, landsIn, hirer, hired, brief, seat, modelFromRegistry, declaredTree, deciding, steps, endpoint,
-            dialect, containment, base, principalSession, running, proposal, brainProgram, hiresThatEnded);
+            dialect, containment, base, running, proposal, brainProgram, hiresThatEnded);
         ran.startedFromHandover = handover.isPresent();
         return account(ran);
     }
@@ -1387,7 +1409,6 @@ public class HireTool extends NeutralTool {
         public BrainDialect dialect;
         public WriteContainment containment;
         public HireSite base;
-        public Optional<String> principalSession;
         public Hire hire = new Hire();
 		public Optional<Program> brainProgram;
         public List<Event> hiresThatEnded;
@@ -1397,7 +1418,7 @@ public class HireTool extends NeutralTool {
         public RanHire(HireCall call, LearnerEventStore landsIn, String hirer, String hired, String brief,
                 SeatHire seat, boolean modelFromRegistry, Loaded declaredTree, Hirer deciding, List<GatedStep> steps,
                 SelfEndpoint endpoint, BrainDialect dialect, WriteContainment containment, HireSite base,
-                Optional<String> principalSession, Registration running, Proposal proposal,
+                Registration running, Proposal proposal,
                 Optional<Program> brainProgram, List<Event> hiresThatEnded) {
             this.call = call;
             this.landsIn = landsIn;
@@ -1413,7 +1434,6 @@ public class HireTool extends NeutralTool {
             this.dialect = dialect;
             this.containment = containment;
             this.base = base;
-            this.principalSession = principalSession;
             this.hire.setRunning(running);
             this.hire.setProposal(proposal);
             this.brainProgram = brainProgram;
@@ -1587,26 +1607,23 @@ public class HireTool extends NeutralTool {
         data.put("cleanExit", ran.hire.getProposal().outcome().clean());
         // The brain's own session id, when the dialect has one (ACP does): a host's Agent Control can open the hire as the brain's session.
         ran.hire.getProposal().outcome().brainSessionId().ifPresent(id -> data.put("brainSessionId", id));
-        // What the brain answered in is what the next hire of this seat in this principal session continues (D4), when the run ended cleanly.
-        // 28h-bugfixes H12: a session that reached the seat's compaction size, or was cut past it, is not continued: the next hire starts clean
+        // 28h-bugfixes H12, 2f S6: a hire that reached the seat's compaction size, or was cut past it, is kept as such: its successor with fixes starts from its report
         java.util.OptionalLong reachedAt = ran.hire.getRunning().limitReachedAt();
         java.util.OptionalLong cut = ran.hire.getRunning().cutAt();
         boolean pastItsSize = reachedAt.isPresent() || cut.isPresent();
-        ran.principalSession.ifPresent(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().afterAHire(principal, ran.hire.getHired(),
-            ran.hire.getProposal().outcome().brainSessionId(), ran.hire.getRunning().name(), ran.hire.getProposal().outcome().clean(), pastItsSize));
-        // 28h-bugfixes 2e W10 (D13 item 6): what a correction of this hire's work would continue, its own call and the session it ended in,
-        // kept only where that session can take another turn: it ended clean and within its context size
-        if (ran.hire.getProposal().outcome().clean() && !pastItsSize && ran.call.getArguments() != null) {
-            ran.hire.getProposal().outcome().brainSessionId().ifPresent(session -> HireRegistry.shared().keepForACorrection(
-                ran.hire.getProposal().plan().value(), new HireRegistry.Continuable(ran.call.getArguments().deepCopy(), session,
-                    ran.hire.getRunning().name(), ran.hire.getHired(),
-                    ran.call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""))));
+        // 28h-bugfixes 2e W10 (D13 item 6), 2f S6 (c): what a correction of this hire's work goes on from, kept for EVERY ended hire, clean or not
+        // and within its size or not: its own call, the session it ended in, its answer data, the context size it ended at and when. How a
+        // correction goes on is EndedWork#continuedBy's to say, not this keep's.
+        if (ran.call.getArguments() != null) {
+            HireRegistry.shared().keepForACorrection(ran.hire.getProposal().plan().value(), new EndedWork(ran.call.getArguments().deepCopy(),
+                ran.hire.getProposal().outcome().brainSessionId().orElse(""), ran.hire.getRunning().name(), ran.hire.getHired(),
+                ran.call.getServing().map(org.jawata.mcp.models.CallerIdentity::id).orElse(""),
+                answerDataToKeep(data, ran.hire.getProposal().outcome().text()), ran.hire.getRunning().contextTokens(),
+                ran.hire.getProposal().outcome().clean(), pastItsSize, System.currentTimeMillis()));
         }
         if (pastItsSize) {
-            // 28h-bugfixes H15: the next hire of the seat starts clean, from this one's report
-            ran.principalSession.ifPresent(principal -> org.jawata.mcp.execution.SeatBrainSessions.shared().handOver(principal, ran.hire.getHired(),
-                org.jawata.mcp.execution.HireReport.handoverOf(ran.hire.getProposal().outcome().text())));
-            data.put("nextHireOfThisSeat", "starts a clean session from this one's report: this one reached the seat's compaction size at "
+            // 28h-bugfixes H15, 2f S6 (d): the hire that names this one in fixes starts from this one's report, once
+            data.put("nextHireOfThisSeat", "a hire with fixes=" + ran.hire.getProposal().plan().value() + " starts from this one's report: this one reached the seat's compaction size at "
                 + (cut.isPresent() ? cut.getAsLong() : reachedAt.getAsLong()) + " tokens");
         }
         if (ran.startedFromHandover) {
@@ -1824,6 +1841,25 @@ public class HireTool extends NeutralTool {
             data.put("seatFilesNotRead", ran.declaredTree.unreadable());
         }
         return ToolResponse.success(data);
+    }
+
+    /**
+     * The answer data of an ended hire that a later correction reads (2f S6): its plan, changed files, changes, steps, gate rows and, as {@code answer}, what
+     * the brain answered, as JSON text. The keys not listed here stay out, so what is kept is what {@link EndedWork} reads and no more.
+     *
+     * @param data       the answer data built so far for the hire
+     * @param answerText what the brain answered
+     * @return the JSON text of the kept answer data
+     */
+    private static String answerDataToKeep(Map<String, Object> data, String answerText) {
+        com.fasterxml.jackson.databind.node.ObjectNode kept = JSON.createObjectNode();
+        for (String key : List.of("plan", "changedFiles", "changes", "stepsPassed", "stepsDeclared", "gates")) {
+            if (data.containsKey(key)) {
+                kept.set(key, JSON.valueToTree(data.get(key)));
+            }
+        }
+        kept.put("answer", answerText == null ? "" : answerText);
+        return kept.toString();
     }
 
     /** Collects every hire the registry reports finished until the returned action is run (28h Stage 27, z53). */

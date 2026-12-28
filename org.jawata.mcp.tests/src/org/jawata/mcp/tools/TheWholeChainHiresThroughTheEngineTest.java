@@ -131,6 +131,7 @@ class TheWholeChainHiresThroughTheEngineTest {
                 + "| name | where | command | who | what it is for |\n|---|---|---|---|---|\n"
                 + "| one-test | . | `cargo test --lib <test name>` | worker | One test. |\n");
             java.util.concurrent.atomic.AtomicInteger askedOfTheSecond = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicInteger askedOfTheFirst = new java.util.concurrent.atomic.AtomicInteger();
             String choices = "pm=claude-code/claude-sonnet-5;chief-engineer=claude-code/claude-sonnet-5;developer=claude-code/claude-sonnet-5"
                 + ";senior-developer=claude-code/claude-sonnet-5";
             EngineSettings settings = key -> HireTool.BRAINS_SETTING.equals(key) ? Optional.of(brains)
@@ -170,6 +171,14 @@ class TheWholeChainHiresThroughTheEngineTest {
                         }
                         return ToolResponse.success(Map.of("errorCount", Files.exists(dir.resolve("mended.marker")) ? 0 : 1));
                     }
+                    // 2e W20: the first developer changes its own file, developer-own.md, on the first asking of the check for a project other than "second"
+                    if (askedOfTheFirst.incrementAndGet() == 1) {
+                        try {
+                            Files.writeString(dir.resolve("developer-own.md"), "the developer's own change, made in its folder\n");
+                        } catch (IOException failed) {
+                            throw new UncheckedIOException(failed);
+                        }
+                    }
                     return ToolResponse.success(Map.of("errorCount", 0));
                 }
             });
@@ -203,6 +212,12 @@ class TheWholeChainHiresThroughTheEngineTest {
             String main = "chain-main-" + Long.toHexString(System.nanoTime());
             // a pm runs one sprint plan and is refused without one, so the chain has a plan file of its own
             Path sprintPlan = Files.writeString(dir.resolve("chain-plan.md"), "# The chain harness's plan\n\nOne stage: the chain hires down and reports up.\n");
+            // 2e W20: the folder the first developer works in is a repository whose files are committed as the base, so the engine sees the file it changes
+            for (List<String> git : List.of(List.of("git", "init", "-q"),
+                    List.of("git", "add", "FakeAcpAgent.java", "chain-seat.md", "build.gradle", "jawata-commands.md", "chain-plan.md"),
+                    List.of("git", "-c", "user.email=p@p", "-c", "user.name=probe", "commit", "-qm", "base"))) {
+                HostProcesses.system().run(org.jawata.core.host.HostCommand.of(git).in(dir));
+            }
             ObjectNode hire = JSON.createObjectNode().put("hirer", "main").put("seat", "pm").put("seatFile", seat.toString()).put("task", "leading the chain")
                 .put("brief", "CHAINHIRE[chief-engineer,developer|" + seat + "|" + dir + "]").put("workingDirectory", dir.toString())
                 .put("boardFile", sprintPlan.toString());

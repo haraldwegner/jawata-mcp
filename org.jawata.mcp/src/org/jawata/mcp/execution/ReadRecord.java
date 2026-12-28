@@ -26,8 +26,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * own reader does not pass the engine: its call is seen in the hire's stream at its end and counted with no size.</p>
  *
  * <p>An arrival is one time the hire's agent was given work: the hire's start, and each instruction its lead gave it while it ran. The
- * start is {@link #FIRST} for a new session, {@link #NEW_TASK} for a hire that continues its seat's session, and {@link #CORRECTION} for
- * a hire with {@code fixes} or one that continues a worker whose result is corrected; an instruction taken while running is a
+ * start is {@link #FIRST} for a hire that corrects nothing, and {@link #CORRECTION} for a hire with {@code fixes} or one that continues a
+ * worker whose result is corrected; an instruction taken while running is a
  * correction. What was read is counted under the arrival it was read in.</p>
  *
  * <p>Bounded: the latest {@value #HIRES_KEPT} hires are kept, and of one hire the first {@value #ITEMS_PER_HIRE} different items by
@@ -72,8 +72,6 @@ public final class ReadRecord {
 
     /** The arrival of a hire that starts a new session. */
     public static final String FIRST = "first";
-    /** The arrival of a hire that continues its seat's session with a new task. */
-    public static final String NEW_TASK = "new task";
     /** The arrival of a correction: a hire with {@code fixes}, a run that continues a corrected worker, or an instruction taken while running. */
     public static final String CORRECTION = "correction";
 
@@ -236,7 +234,7 @@ public final class ReadRecord {
      * What the hire of this plan read so far, as its record and its row of Ask the team carry it: the totals, the totals per kind, each
      * arrival with its kind, and the items it read more than once.
      *
-     * @param startedAs the kind of the hire's first arrival: {@link #FIRST}, {@link #NEW_TASK} or {@link #CORRECTION}
+     * @param startedAs the kind of the hire's first arrival: {@link #FIRST} or {@link #CORRECTION}
      */
     public synchronized Map<String, Object> of(String planId, String startedAs) {
         OfHire hire = planId == null ? null : byHire.get(planId);

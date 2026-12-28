@@ -257,6 +257,11 @@ public class FakeAcpAgent {
             } else {
                 chunk(session, "saw the end of " + (text.contains("the-command-ended") ? "the command, with its output" : "a command") + "; " + goOn);
             }
+        } else if (recalled.containsKey(session) && !leafAnswers.containsKey(session) && text.startsWith("[jawata] Your hire is not finished")) {
+            // 2f S6 Q2f: a correction that continues a worker in its session gave the word back and changed nothing, so the engine sends it back
+            // for its build; it gives the same whole answer again (the engine takes the last turn's answer as the hire's), and is not told as
+            // sent back in sent-back.txt, which records only the second developer's
+            chunk(session, recalled.get(session));
         } else if ((halfDone || leafAnswers.containsKey(session)) && text.startsWith("[jawata] Your hire is not finished")) {
             // 28h-bugfixes 2e W11: the engine sends a hire back, in its own session, for what its turn left open. Only a brain that was HALFDONE
             // before, or was the last of the chain, answers it this way; any other answers it with nothing, as before. What it was told is
@@ -384,7 +389,9 @@ public class FakeAcpAgent {
             chunk(session, "noted");
         } else if (text.contains("HIRERECALL") && !text.contains("A hire you started has ended")) {
             // (a lead reading the report of a hire whose brief held the word is not asked for its own memory: 2e W10)
-            chunk(session, Files.exists(memory) ? Files.readString(memory) : "nothing");
+            String word = Files.exists(memory) ? Files.readString(memory) : "nothing";
+            recalled.put(session, word);
+            chunk(session, word);
         } else if (text.contains("Summarise this earlier part of a conversation")) {
             // the summary of the left-out turns that the principal asks its program for (28h-bugfixes K3)
             chunk(session, "THE REAL SUMMARY K3");
@@ -865,6 +872,9 @@ public class FakeAcpAgent {
 
     /** The answer each session of this brain gave as the last of the chain (28h-bugfixes 2e W11), which it gives again when it is sent back. */
     static final Map<String, String> leafAnswers = new HashMap<>();
+    // 2f S6 Q2f: what a prompt that asked for the kept word (HIRERECALL) was answered in each session, so that the engine's send-back of a
+    // correction that changed nothing (its tree is unchanged although its brief asks for a build) is answered with that word again
+    static final Map<String, String> recalled = new HashMap<>();
 
     /** What the engine answered a lead's three hires whose brief named what is not there (28h-bugfixes 2e W14), by the lead's session. */
     static final Map<String, String> badBriefs = new HashMap<>();

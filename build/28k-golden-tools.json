@@ -3311,15 +3311,15 @@
      "type": "array"
     },
     "continues": {
-     "description": "Plan id of an ended hire of yours: the same worker goes on in its own session with brief as a correction; seat, folder, claims and checks are taken from that hire. team(action=instruct) on an ended worker does this.",
+     "description": "Plan id of an ended hire of yours: the same worker goes on with brief as a correction of its work, which must name a file the worker changed; seat, folder, claims and checks are taken from that hire. Up to 80 % of the seat's size it goes on in the worker's own session, above that in a new session filled from the engine's record of the worker. A hire that names no continues continues no session. team(action=instruct) on an ended worker does this.",
      "type": "string"
     },
     "fixes": {
-     "description": "Plan id of an earlier hire this one corrects; this hire is a new agent with a clean session.",
+     "description": "Plan id of an earlier hire this one corrects; this hire is a new agent with a clean session, which starts from that hire's report when it reached its size.",
      "type": "string"
     },
     "fresh": {
-     "description": "Start a clean session, not the seat's earlier one (default false).",
+     "description": "Start a clean session (default false; a hire continues no session unless it names continues).",
      "type": "boolean"
     },
     "hirer": {

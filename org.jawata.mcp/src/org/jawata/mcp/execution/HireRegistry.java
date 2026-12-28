@@ -147,6 +147,11 @@ public final class HireRegistry {
             this.leadId = leadId;
             this.thread = thread;
         }
+
+        /** The context size, in tokens, this hire last reported through {@link HireRegistry#noteUsage}; 0 when it has reported none. */
+        public long contextTokens() {
+            return progress.contextTokens().orElse(0L);
+        }
     }
 
     /** A hire registered as running on the current thread; closing it removes the hire. */
@@ -182,9 +187,8 @@ public final class HireRegistry {
         }
 
         /**
-         * Says what kind of arrival this hire's start is (28h-bugfixes 2e W19, D13 item 9): {@link ReadRecord#FIRST} for a new session,
-         * {@link ReadRecord#NEW_TASK} for one that continues its seat's session, {@link ReadRecord#CORRECTION} for a hire that corrects a
-         * result. The record of what the hire read carries it, in its answer and in its row of Ask the team.
+         * Says what kind of arrival this hire's start is (28h-bugfixes 2e W19, D13 item 9): {@link ReadRecord#FIRST} for a hire that corrects
+         * nothing, {@link ReadRecord#CORRECTION} for a hire that corrects a result. The record of what the hire read carries it, in its answer and in its row of Ask the team.
          */
         public void arrivingAs(String kind) {
             hire.arrival = kind;
@@ -209,6 +213,11 @@ public final class HireRegistry {
         public void runsOn(String brain, String model) {
             hire.brain = brain == null ? "" : brain;
             hire.model = model == null ? "" : model;
+        }
+
+        /** The context size, in tokens, this hire last reported; 0 when it has reported none (the figure {@code EndedWork} keeps for the 80 % rule). */
+        public long contextTokens() {
+            return hire.contextTokens();
         }
 
         /** Whether the person stopped this hire; true once, then the mark is gone. */
@@ -3411,32 +3420,19 @@ public final class HireRegistry {
         return waiting == null ? List.of() : List.copyOf(waiting);
     }
 
-    /**
-     * What is kept of an ended hire so that a correction can continue it (28h-bugfixes 2e W10, D13 item 6): the call that hired it, the
-     * brain session it ended in, its name, its seat and its lead. Kept for the engine's run, and only for a hire that ended clean and
-     * within its context size, since only such a session can take another turn.
-     */
-    public record Continuable(com.fasterxml.jackson.databind.JsonNode call, String session, String name, String seat, String leadId) {
-    }
-
     /** How many ended hires are kept for a correction; the oldest goes first. */
     private static final int CONTINUABLES_KEPT = 500;
 
-    private final java.util.Map<String, Continuable> continuables = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
+    private final java.util.Map<String, EndedWork> continuables = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
         @Override
-        protected boolean removeEldestEntry(java.util.Map.Entry<String, Continuable> eldest) {
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, EndedWork> eldest) {
             return size() > CONTINUABLES_KEPT;
         }
     });
 
     /** Keeps what a correction needs to continue the ended hire with this plan id. */
-    public void keepForACorrection(String planId, Continuable kept) {
+    public void keepForACorrection(String planId, EndedWork kept) {
         continuables.put(planId, kept);
-    }
-
-    /** What is kept of the ended hire with this plan id for a correction; empty when nothing is. */
-    public Optional<Continuable> continuableOf(String planId) {
-        return Optional.ofNullable(planId == null ? null : continuables.get(planId));
     }
 
     /**
@@ -3550,5 +3546,27 @@ public final class HireRegistry {
      */
     public boolean ownerHasEnded(String owner) {
         return owner != null && owner.startsWith("plan-") && !isRunningPlan(owner);
+    }
+
+    /**
+     * What is kept of the ended hire with this plan id, whether it ended clean or not and whether it reached its context size or not (28h-bugfixes
+     * 2f S6): the rule that decides how a correction goes on is {@link EndedWork#continuedBy}. Empty when nothing is kept.
+     */
+    public java.util.Optional<EndedWork> endedWorkOf(String planId) {
+        return Optional.ofNullable(planId == null ? null : continuables.get(planId));
+    }
+
+    /** The plan ids of ended hires whose report has been handed to a successor. */
+    private final java.util.Set<String> handoverGiven = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Whether the report of the ended hire with this plan id is still to be handed to its successor (2f S6 (d)): true the first time it is asked
+     * for a plan id and false for every later time, so the handover is given once.
+     *
+     * @param planId the plan id of the hire that reached its size
+     * @return true the first time, false after that
+     */
+    public boolean handsOverOnce(String planId) {
+        return handoverGiven.add(planId);
     }
 }

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.jawata.mcp.execution.EndedWork;
 import org.jawata.mcp.execution.HireRegistry;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
@@ -129,11 +130,11 @@ public final class TeamTool implements Tool {
             return instructTheLead(arguments, callerId);
         }
         String otherWay = "to give the correction to a new agent, hire the seat again with fixes=\"" + hireId + "\"";
-        Optional<HireRegistry.Continuable> kept = HireRegistry.shared().continuableOf(hireId);
+        Optional<EndedWork> kept = HireRegistry.shared().endedWorkOf(hireId);
         ToolRegistry tools = registry.get();
         if (kept.isEmpty() || tools == null) {
             return ToolResponse.error("INSTRUCTION_REFUSED", "refused: hire " + hireId + " is not running, and nothing is kept of it that a correction"
-                + " could continue (this engine did not run it, or it ended at its context limit, was stopped, or did not end clean)", otherWay);
+                + " could continue (this engine did not run it)", otherWay);
         }
         if (!HireRegistry.shared().leadsOrIsAbove(callerId, kept.get().leadId())) {
             return ToolResponse.error("INSTRUCTION_REFUSED", "refused: only the lead of hire " + hireId + " ("

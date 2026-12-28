@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import org.jawata.mcp.execution.EndedWork;
 import org.jawata.mcp.models.ToolResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -459,8 +460,8 @@ class TeamToolTest {
         org.jawata.mcp.execution.HireRegistry hires = org.jawata.mcp.execution.HireRegistry.shared();
         String worker = "w10-worker-" + System.nanoTime();
         String lead = "w10-lead-" + System.nanoTime();
-        hires.keepForACorrection(worker, new org.jawata.mcp.execution.HireRegistry.Continuable(
-            JSON.createObjectNode().put("seat", "developer").put("brief", "the first brief"), "brain-session-1", "Tim", "developer", lead));
+        hires.keepForACorrection(worker, new org.jawata.mcp.execution.EndedWork(
+            JSON.createObjectNode().put("seat", "developer").put("brief", "the first brief"), "brain-session-1", "Tim", "developer", lead, "", 0L, true, false, 0L));
         java.util.List<String> hireCalls = new java.util.concurrent.CopyOnWriteArrayList<>();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new Tool() {
