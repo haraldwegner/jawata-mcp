@@ -228,6 +228,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "1",
           "mark" : false,
           "noPlan" : "28c 1 has no plan yet",
@@ -242,6 +246,7 @@
               "passed" : 2
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -384,6 +389,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "1",
           "mark" : false,
           "noPlan" : "28n 1 has no plan yet",
@@ -398,6 +407,7 @@
               "passed" : 2
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : true,
             "choice" : null,

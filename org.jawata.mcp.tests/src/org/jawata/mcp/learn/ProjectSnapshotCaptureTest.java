@@ -525,17 +525,19 @@ class ProjectSnapshotCaptureTest {
 
         assertEquals(2, snapshot.path("format").asInt());
         JsonNode stage = snapshot.path("sprints").get(0).path("stages").get(0);
-        JsonNode findings = stage.path("findings");
+        // the stage's own list is recordFindings; its key findings is R1.2's ledger count and file
+        JsonNode findings = stage.path("recordFindings");
         assertEquals(3, findings.size(), stage.toString());
         assertEquals("OPEN", findings.get(0).path("state").asText());
         assertEquals("BUILT", findings.get(1).path("state").asText());
         assertEquals("SEEN_LIVE", findings.get(2).path("state").asText());
         assertEquals(1, stage.path("findingsBar").path("done").asInt());
         assertEquals(3, stage.path("findingsBar").path("homed").asInt());
-        JsonNode waiting = snapshot.path("waitingForYou");
-        assertEquals(1, waiting.size(), waiting.toString());
-        assertEquals("seeLive", waiting.get(0).path("kind").asText());
-        assertEquals(findings.get(1).path("id").asText(), waiting.get(0).path("finding").asText());
+        // one seeLive row; R1.2 also lists the sprint's brainstorm as a decisions row, which this fixture does not record
+        List<JsonNode> seeLive = new ArrayList<>();
+        snapshot.path("waitingForYou").forEach(w -> { if ("seeLive".equals(w.path("kind").asText())) { seeLive.add(w); } });
+        assertEquals(1, seeLive.size(), snapshot.path("waitingForYou").toString());
+        assertEquals(findings.get(1).path("id").asText(), seeLive.get(0).path("finding").asText());
     }
 
     @Test

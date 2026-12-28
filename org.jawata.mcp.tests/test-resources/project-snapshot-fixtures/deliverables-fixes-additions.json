@@ -270,6 +270,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "1",
           "mark" : false,
           "noPlan" : "28m 1 has no plan yet",
@@ -284,6 +288,7 @@
               "passed" : 4
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -305,6 +310,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "2",
           "mark" : false,
           "noPlan" : "28m 2 has no plan yet",
@@ -319,6 +328,7 @@
               "passed" : 1
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -340,6 +350,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "3",
           "mark" : false,
           "noPlan" : "28m 3 has no plan yet",
@@ -354,6 +368,7 @@
               "passed" : 2
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -375,6 +390,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "4",
           "mark" : false,
           "noPlan" : "28m 4 has no plan yet",
@@ -389,6 +408,7 @@
               "passed" : 3
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,

@@ -342,6 +342,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "1",
           "mark" : true,
           "noPlan" : "28j 1 has no plan yet",
@@ -356,6 +360,7 @@
               "passed" : 4
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -377,6 +382,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "2",
           "mark" : false,
           "noPlan" : "28j 2 has no plan yet",
@@ -391,6 +400,7 @@
               "passed" : 2
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -421,6 +431,10 @@
           },
           "checkpoint" : "checkpoint 1",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "3",
           "lock" : "Checkpoint checkpoint 1 of 28j waits for its audit: not audited. Type /override 28j checkpoint 3 to let it through.",
           "lockHire" : {
@@ -434,6 +448,7 @@
           "origin" : "from the plan",
           "phase" : "",
           "plans" : [ ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : true,
             "choice" : null,
@@ -455,6 +470,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "4",
           "mark" : true,
           "noPlan" : "28j 4 has no plan yet",
@@ -462,6 +481,7 @@
           "origin" : "finding 28j-007",
           "phase" : "",
           "plans" : [ ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -492,6 +512,10 @@
           },
           "checkpoint" : "checkpoint 2",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "5",
           "lock" : "Checkpoint checkpoint 2 of 28j waits for its audit: not audited. Type /override 28j checkpoint 5 to let it through.",
           "lockHire" : {
@@ -505,6 +529,7 @@
           "origin" : "from the plan",
           "phase" : "",
           "plans" : [ ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : true,
             "choice" : null,

@@ -242,6 +242,10 @@
           },
           "checkpoint" : "C1b2",
           "checkpointSummary" : "/home/me/fixture/checkpoint-summary/plans/28f-evidence/c1b2-checkpoint-summary.md",
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "S1",
           "lock" : null,
           "lockHire" : null,
@@ -258,6 +262,7 @@
               "passed" : 1
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -279,6 +284,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "S2",
           "mark" : false,
           "noPlan" : "28f S2 has no plan yet",
@@ -293,6 +302,7 @@
               "passed" : 1
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,

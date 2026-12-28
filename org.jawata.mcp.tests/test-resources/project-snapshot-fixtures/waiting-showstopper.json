@@ -362,6 +362,10 @@
           },
           "checkpoint" : "C1",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "S1",
           "lock" : "Checkpoint C1 of 28p waits for its audit: REFUSE in round 2. Type /override 28p checkpoint S1 to let it through.",
           "lockHire" : {
@@ -375,6 +379,7 @@
           "origin" : "from the plan",
           "phase" : "",
           "plans" : [ ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : true,
             "choice" : null,
@@ -405,6 +410,10 @@
           },
           "checkpoint" : "C2",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "S2",
           "lock" : "Checkpoint C2 of 28p waits for its audit: not audited. Type /override 28p checkpoint S2 to let it through.",
           "lockHire" : {
@@ -418,6 +427,7 @@
           "origin" : "from the plan",
           "phase" : "",
           "plans" : [ ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,

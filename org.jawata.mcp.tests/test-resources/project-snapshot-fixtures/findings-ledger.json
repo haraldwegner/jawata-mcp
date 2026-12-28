@@ -148,6 +148,10 @@
             "count" : 4,
             "file" : "/home/me/fixture/findings-ledger/findings-28s.tsv"
           },
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "1",
           "mark" : false,
           "noPlan" : "28s 1 has no plan yet",
@@ -155,6 +159,7 @@
           "origin" : "from the plan",
           "phase" : "",
           "plans" : [ ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -180,6 +185,10 @@
             "count" : 2,
             "file" : "/home/me/fixture/findings-ledger/findings-28s.tsv"
           },
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "2",
           "mark" : false,
           "noPlan" : "28s 2 has no plan yet",
@@ -187,6 +196,7 @@
           "origin" : "from the plan",
           "phase" : "",
           "plans" : [ ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,
@@ -208,6 +218,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "3",
           "mark" : false,
           "noPlan" : "28s 3 has no plan yet",
@@ -215,6 +229,7 @@
           "origin" : "from the plan",
           "phase" : "",
           "plans" : [ ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : false,
             "choice" : null,

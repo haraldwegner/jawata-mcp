@@ -355,6 +355,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "2a",
           "mark" : false,
           "noPlan" : "28t 2a has no plan yet",
@@ -369,6 +373,7 @@
               "passed" : 1
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : true,
             "choice" : null,
@@ -511,6 +516,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "2a",
           "mark" : false,
           "noPlan" : "28v 2a has no plan yet",
@@ -525,6 +534,7 @@
               "passed" : 0
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : true,
             "choice" : null,
@@ -667,6 +677,10 @@
           },
           "checkpoint" : "",
           "checkpointSummary" : null,
+          "findingsBar" : {
+            "done" : 0,
+            "homed" : 0
+          },
           "id" : "2a",
           "mark" : false,
           "noPlan" : "28u 2a has no plan yet",
@@ -681,6 +695,7 @@
               "passed" : 1
             }
           ],
+          "recordFindings" : [ ],
           "release" : {
             "advice" : true,
             "choice" : null,
