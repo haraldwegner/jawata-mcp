@@ -97,8 +97,8 @@ public class ProjectTool implements Tool {
             - stage_add  — enter a stage UNMARKED into a sprint. Needs: sprint, id, title, origin (his quoted words, finding ids, or
                            'from the plan'), releaseAdvice (yes or no). Optional: after (stage id to enter it after), releaseReason,
                            phase (the phase of the sprint the stage is in; cut it with phase_add first), deliverable, fix.
-            - stage_place — put a stage the sprint holds into a phase, into a deliverable, or among its fixes, or take it out. It marks nothing and approves no plan.
-                           Needs: sprint, stage, and at least one of: phase ("" takes the stage out of its phase), deliverable ("" takes the stage out of it), fix (true makes it a fix, false takes it out; a stage serves a deliverable or is a fix, not both).
+            - stage_place — put a stage into a phase, a deliverable or the fixes, or take it out ("" or false); it marks nothing and approves no plan.
+                           Needs: sprint, stage, and one or more of phase, deliverable, fix (a stage serves a deliverable or is a fix, not both).
             - phase_add  — cut a phase into a sprint: a named slice of several of its stages.
                            Needs: sprint, name. Optional: planDocument (path of the phase's own plan; without it the sprint's plan
                            holds the phase's stages).
@@ -109,12 +109,10 @@ public class ProjectTool implements Tool {
             - sprint_found — enter a found sprint, unsigned. Needs: name. Optional: documents, stages, audits, signOffs, unread, phases, deliverables, unplaced (the last three are read from documents.plan and documents.spec when not given).
             - order_done — say that the order for work you were handed is done. Needs: order (its id, as the order's words name it).
                            Refused for an order to release or not in work.
-            - showstopper — raise a showstopper on a step whose audits went round and whose lock still holds, for him to decide: whoever holds the run raises it,
-                           main in Single, the pm in Team.
-                           Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement (what must be decided), watch (path of a readable file), choices (a list of
-                           {label, means, kind}, kind ORDER or OVERRIDE; two at least, counted after the engine's own choice). For CHECKPOINT give checkpoint or stage
-                           (the stage whose checkpoint is meant); for SPEC_PLAN give phase to mean a phase's own plan. Optional: noErrorFound (true when the rounds found
-                           no error: the engine puts its own choice Analyse first).
+            - showstopper — raise a showstopper on a step whose audits went round and whose lock holds, for him to decide; the run's holder raises it
+                           (main in Single, the pm in Team). Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement, watch (a readable file),
+                           choices (two or more {label, means, kind}, kind ORDER or OVERRIDE). CHECKPOINT takes checkpoint or stage; SPEC_PLAN takes phase for a
+                           phase's own plan. Optional: noErrorFound.
             - sprint_retire — take a sprint that was only entered by sprint_found, and that its plan marks finished, out of the record, with one history entry that holds its text. Needs: sprint, evidence (the plan's own finished status line, word for word). Refused when a stage is marked, a plan is open, an order about it waits or runs, or a sign-off exists.
             - finding_enter — enter a finding under a stage the sprint holds. Needs: sprint, stage, sourceSeat, sourceKind, findingText. Answers its id.
             - finding_built — BUILT on a check the engine saw: the checkStep-th (from 1) passed gate of plan planId. Needs: sprint, findingId, planId, checkStep.

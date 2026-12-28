@@ -1079,12 +1079,12 @@
      },
      "type": "object"
     },
-    "findingId": {
-     "description": "finding_built: the id the engine gave the finding, for example f1.",
-     "type": "string"
-    },
     "evidence": {
      "description": "sprint_retire: the sprint plan's own finished status line, word for word.",
+     "type": "string"
+    },
+    "findingId": {
+     "description": "finding_built: the id the engine gave the finding, for example f1.",
      "type": "string"
     },
     "findingText": {
@@ -1237,7 +1237,7 @@
      "type": "string"
     },
     "sprint": {
-     "description": "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on. finding_enter and finding_built: the sprint that holds the finding. sprint_retire: the sprint taken out of the record.",
+     "description": "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on. sprint_retire: the sprint taken out of the record.",
      "type": "string"
     },
     "stage": {
