@@ -615,10 +615,12 @@ public final class CompletionDoor {
         this.typoCorrection = on;
     }
 
+    /** Returns the completion model slot this door holds for its model text. */
     public CompletionModelSlot modelSlot() {
         return modelSlot;
     }
 
+    /** Counts an open chat; on the first one it tells the model slot and resumes the feed. */
     public synchronized void chatOpened() {
         openChats++;
         if (openChats == 1) {
@@ -629,6 +631,7 @@ public final class CompletionDoor {
         }
     }
 
+    /** Counts a closed chat; when the last one closes it tells the model slot, and does nothing if none was open. */
     public synchronized void chatClosed() {
         if (openChats == 0) {
             return;

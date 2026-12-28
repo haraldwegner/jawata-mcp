@@ -144,6 +144,7 @@ public interface AgentBrain {
         return java.util.Optional.empty();
     }
 
+    /** Called when the autonomy mode changes; the default does nothing with the mode or the line. */
     default void autonomyChanged(org.jawata.mcp.execution.Mode mode, String line) {
     }
 

@@ -16,12 +16,22 @@ public record Diagnostic(String filePath, int line, String message, Severity sev
 
     /** Ascending: a reader that wants "at least a warning" compares with {@link Enum#compareTo}. */
     public enum Severity {
-        INFO, WARNING, ERROR
+        /** The lowest severity: an informational note. */
+        INFO,
+        /** The middle severity: a warning, above INFO and below ERROR. */
+        WARNING,
+        /** The highest severity: an error. */
+        ERROR
     }
 
     /** Where a problem lies: in main code, in test code, or in neither (a manifest, a build file) — visible to both views. */
     public enum TestScope {
-        MAIN, TEST, CROSS_CUTTING
+        /** A problem that lies in main code. */
+        MAIN,
+        /** A problem that lies in test code. */
+        TEST,
+        /** A problem in neither main nor test code, such as a manifest or a build file. */
+        CROSS_CUTTING
     }
 
     /** The character range of the problem and the language's own id and category numbers for its kind; -1 where absent. */

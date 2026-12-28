@@ -72,33 +72,40 @@ public class ResponseMeta {
         this.searched = searched;
     }
 
+    /** Starts a builder for a new response metadata record with every field still unset. */
     public static Builder builder() {
         return new Builder();
     }
 
+    /** Collects the fields of a ResponseMeta, one setter each, and hands the record back from build(). */
     public static class Builder {
         private final ResponseMeta meta = new ResponseMeta();
 
+        /** Sets the total number of matches, stored as given. */
         public Builder totalCount(Integer totalCount) {
             meta.totalCount = totalCount;
             return this;
         }
 
+        /** Sets the number of matches returned, stored as given. */
         public Builder returnedCount(Integer returnedCount) {
             meta.returnedCount = returnedCount;
             return this;
         }
 
+        /** Sets whether the result was cut short, stored as given. */
         public Builder truncated(Boolean truncated) {
             meta.truncated = truncated;
             return this;
         }
 
+        /** Replaces the suggested next tools with the given list, kept by reference. */
         public Builder suggestedNextTools(List<String> suggestedNextTools) {
             meta.suggestedNextTools = suggestedNextTools;
             return this;
         }
 
+        /** Appends one suggested next tool, creating the list on the first call. */
         public Builder addSuggestedNextTool(String tool) {
             if (meta.suggestedNextTools == null) {
                 meta.suggestedNextTools = new ArrayList<>();
@@ -107,16 +114,19 @@ public class ResponseMeta {
             return this;
         }
 
+        /** Sets the verbosity level, stored as given. */
         public Builder verbosity(String verbosity) {
             meta.verbosity = verbosity;
             return this;
         }
 
+        /** Sets the steering text, stored as given. */
         public Builder steering(String steering) {
             meta.steering = steering;
             return this;
         }
 
+        /** Returns the ResponseMeta assembled so far, the same instance on every call. */
         public ResponseMeta build() {
             return meta;
         }

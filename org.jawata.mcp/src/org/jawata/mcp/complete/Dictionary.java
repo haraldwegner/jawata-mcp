@@ -14,6 +14,7 @@ public final class Dictionary {
 
     private final Set<String> words = new HashSet<>();
 
+    /** Copies the given words into this dictionary, lowercased with the root locale. */
     public Dictionary(Set<String> words) {
         for (String word : words) {
             this.words.add(word.toLowerCase(Locale.ROOT));
@@ -40,6 +41,7 @@ public final class Dictionary {
         }
     }
 
+    /** Tells whether the word, lowercased, is in the dictionary; null and the empty string are never in it. */
     public boolean contains(String word) {
         return word != null && !word.isEmpty() && words.contains(word.toLowerCase(Locale.ROOT));
     }

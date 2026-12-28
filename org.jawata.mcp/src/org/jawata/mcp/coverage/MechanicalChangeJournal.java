@@ -87,6 +87,7 @@ public final class MechanicalChangeJournal {
         return !TOUCHED.isEmpty();
     }
 
+    /** Forgets every file recorded so far, emptying the touched set. */
     public static void clear() {
         TOUCHED.clear();
     }
