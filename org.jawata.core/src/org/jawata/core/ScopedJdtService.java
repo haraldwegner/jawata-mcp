@@ -45,6 +45,13 @@ public class ScopedJdtService implements IJdtService {
     private final IJdtService delegate;
     private final LoadedProject scope;
 
+    /**
+     * Creates a view of the delegate service that is restricted to one loaded project.
+     *
+     * @param delegate the service this view delegates to, not null
+     * @param scope the project the view is scoped to, not null
+     * @throws IllegalArgumentException when delegate or scope is null
+     */
     public ScopedJdtService(IJdtService delegate, LoadedProject scope) {
         if (delegate == null) throw new IllegalArgumentException("delegate must not be null");
         if (scope == null) throw new IllegalArgumentException("scope must not be null");

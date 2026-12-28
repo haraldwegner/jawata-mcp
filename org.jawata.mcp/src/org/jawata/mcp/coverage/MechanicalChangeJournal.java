@@ -46,6 +46,12 @@ public final class MechanicalChangeJournal {
 
     private MechanicalChangeJournal() {}
 
+    /**
+     * Records a file as changed by a mechanical tool: a null or blank path is ignored,
+     * any other path is normalized and added to the touched set.
+     *
+     * @param filePath the path of the changed file; may be null or blank
+     */
     public static void recordMechanical(String filePath) {
         if (filePath == null || filePath.isBlank()) return;
         TOUCHED.add(normalize(filePath));

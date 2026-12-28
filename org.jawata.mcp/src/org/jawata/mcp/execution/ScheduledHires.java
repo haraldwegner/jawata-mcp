@@ -70,6 +70,13 @@ public final class ScheduledHires implements SeatScheduler.Firing {
      */
     public record Reading(List<SeatScheduler.ScheduledSeat> seats, Map<String, Path> files, List<String> unreadable) {
 
+        /**
+         * Keeps an unmodifiable copy of each of the three parts of the reading.
+         *
+         * @param seats      the seats that declare a schedule
+         * @param files      each of those seats' own file, by the seat's name
+         * @param unreadable a line for each seat file that could not be read
+         */
         public Reading {
             seats = List.copyOf(seats);
             files = Map.copyOf(files);

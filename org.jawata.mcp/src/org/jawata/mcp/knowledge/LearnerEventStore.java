@@ -162,6 +162,10 @@ public final class LearnerEventStore {
         }
     }
 
+    /** Total event count: the sum of the per-kind counts from {@link #countByKind()}.
+     *
+     * @return the number of events held, summed over every kind
+     */
     public long totalEvents() {
         return countByKind().values().stream().mapToLong(Long::longValue).sum();
     }

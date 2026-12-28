@@ -26,6 +26,12 @@ public final class PreparedRefactoring extends Refactoring {
     private final Change change;
     private final String label;
 
+    /**
+     * Stores the already-built change and the label this refactoring reports as its name.
+     *
+     * @param change the finished change that {@link #createChange} returns unchanged
+     * @param label  the name {@link #getName} returns
+     */
     public PreparedRefactoring(Change change, String label) {
         this.change = change;
         this.label = label;

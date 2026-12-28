@@ -81,6 +81,11 @@ public final class GatedApply {
     public record Result(ChangeEngine.ApplyOutcome outcome, List<String> introduced,
                          String failure, boolean undone) {
 
+        /**
+         * Tells whether the gate refused the change, by checking whether a failure reason was recorded.
+         *
+         * @return true when {@code failure} is not null
+         */
         public boolean refused() {
             return failure != null;
         }

@@ -30,6 +30,14 @@ public record CatalogueRow(String key, String name) {
     /** The separator between a key's origin and its id within that origin. */
     public static final char SEPARATOR = ':';
 
+    /**
+     * Checks that the key is namespaced as {@code <origin>:<id>} and that the name is not blank,
+     * and throws {@link IllegalArgumentException} for either failure.
+     *
+     * @param key  the origin-namespaced key, rejected when null or without a non-empty origin
+     * @param name the row's name, rejected when null or blank
+     * @throws IllegalArgumentException when the key or the name fails either check
+     */
     public CatalogueRow {
         if (key == null || key.indexOf(SEPARATOR) <= 0) {
             throw new IllegalArgumentException(

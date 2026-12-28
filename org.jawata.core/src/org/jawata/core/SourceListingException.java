@@ -25,6 +25,13 @@ public class SourceListingException extends RuntimeException {
 
     private final String projectName;
 
+    /**
+     * Builds the failure message naming the project whose source listing failed, with the cause's class and message
+     * and the retry instruction, and keeps the cause.
+     *
+     * @param projectName the name of the project whose source files could not be listed
+     * @param cause the failure that the Java model raised while listing
+     */
     public SourceListingException(String projectName, Throwable cause) {
         super("Listing the Java source files of project '" + projectName + "' FAILED ("
             + cause.getClass().getSimpleName()
@@ -36,6 +43,11 @@ public class SourceListingException extends RuntimeException {
         this.projectName = projectName;
     }
 
+    /**
+     * The name of the project whose source listing failed.
+     *
+     * @return the project name given at construction
+     */
     public String projectName() {
         return projectName;
     }

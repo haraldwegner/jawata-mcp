@@ -54,6 +54,15 @@ public record ToolAttachment(Reach reach, String mechanism, String containmentIn
         NONE
     }
 
+    /**
+     * Checks the attachment when it is made: the reach must be stated, a settable reach must name
+     * the mechanism that sets the tools, and a {@code NONE} reach must say what containment the
+     * brain does offer.
+     *
+     * @param reach whether the tools can be set per run, only out of band, or not at all
+     * @param mechanism the flag, file or subcommand that does it, required unless {@code NONE}
+     * @param containmentInstead what containment the brain does offer, required when {@code NONE}
+     */
     public ToolAttachment {
         if (reach == null) {
             throw new IllegalArgumentException("a tool attachment must state its reach");

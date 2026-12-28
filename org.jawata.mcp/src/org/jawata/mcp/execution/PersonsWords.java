@@ -78,6 +78,13 @@ public final class PersonsWords {
         return lastSaid(caller).map(text -> text.strip().equals(exactText)).orElse(false);
     }
 
+    /**
+     * The version tag a release order names, read from the start of the message: the first token after the order that has the shape of a
+     * version tag.
+     *
+     * @param text the message the person typed
+     * @return the tag, or empty when the message names none
+     */
     public static Optional<String> tagIn(String text) {
         var tag = TAG_AFTER_ORDER.matcher(text);
         return tag.find() ? Optional.of(tag.group(1)) : Optional.empty();
@@ -93,6 +100,13 @@ public final class PersonsWords {
 
     /** What his typed /override names: the sprint, the step (spec, plan or checkpoint) and, for a checkpoint, the stage ("" for the other two). */
     public record OverrideWord(String sprint, String step, String stage, String phase) {
+        /**
+         * An override that names no phase; the phase is set to the empty string.
+         *
+         * @param sprint the sprint the override is for
+         * @param step the step: spec, plan or checkpoint
+         * @param stage the stage of a checkpoint, or the empty string for the other two
+         */
         public OverrideWord(String sprint, String step, String stage) {
             this(sprint, step, stage, "");
         }

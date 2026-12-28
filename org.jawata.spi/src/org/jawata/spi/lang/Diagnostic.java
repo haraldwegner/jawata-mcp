@@ -27,6 +27,7 @@ public record Diagnostic(String filePath, int line, String message, Severity sev
     /** The character range of the problem and the language's own id and category numbers for its kind; -1 where absent. */
     public record Detail(int charStart, int charEnd, int problemId, int categoryId) {
 
+        /** The detail of a row that gives none: every number is -1. */
         public static final Detail NONE = new Detail(-1, -1, -1, -1);
     }
 

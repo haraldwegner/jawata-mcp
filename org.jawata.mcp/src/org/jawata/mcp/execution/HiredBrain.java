@@ -80,6 +80,11 @@ public final class HiredBrain {
             return new Ceilings(null, 0, null);
         }
 
+        /**
+         * A wall-clock ceiling only: no tool-step ceiling and no cost ceiling.
+         *
+         * @param wallClock how long the run may take before it is reaped
+         */
         public static Ceilings of(Duration wallClock) {
             return new Ceilings(wallClock, 0, null);
         }
@@ -154,18 +159,80 @@ public final class HiredBrain {
             return text.isEmpty() && clean();
         }
 
+        /**
+         * The shape with the tool names and no tools offered: the offered tools are empty, and the rest is as the fuller shapes.
+         *
+         * @param text everything the brain said, joined
+         * @param costUsd what it reported spending, absent when nothing reported a cost
+         * @param toolSteps tool calls counted across the whole run
+         * @param unreadableLines lines the dialect could not read
+         * @param sawTerminalCost whether a terminal cost event arrived
+         * @param timedOut whether the wall clock reaped it
+         * @param exitCode the child's exit status, absent when reaped before exiting
+         * @param stderrTail the tail of its stderr
+         * @param stoppedBy the ceiling that ended it, or absent
+         * @param toolNames the names of the tools the brain called, in order
+         */
         public Outcome(String text, OptionalDouble costUsd, int toolSteps, int unreadableLines, boolean sawTerminalCost, boolean timedOut, OptionalInt exitCode, String stderrTail, Optional<String> stoppedBy, List<String> toolNames) {
             this(text, costUsd, toolSteps, unreadableLines, sawTerminalCost, timedOut, exitCode, stderrTail, stoppedBy, toolNames, java.util.Optional.empty());
         }
 
+        /**
+         * The shape with the tools offered and no token record: the token usage is empty, and the rest is as the fuller shapes.
+         *
+         * @param text everything the brain said, joined
+         * @param costUsd what it reported spending, absent when nothing reported a cost
+         * @param toolSteps tool calls counted across the whole run
+         * @param unreadableLines lines the dialect could not read
+         * @param sawTerminalCost whether a terminal cost event arrived
+         * @param timedOut whether the wall clock reaped it
+         * @param exitCode the child's exit status, absent when reaped before exiting
+         * @param stderrTail the tail of its stderr
+         * @param stoppedBy the ceiling that ended it, or absent
+         * @param toolNames the names of the tools the brain called, in order
+         * @param toolsOffered the tools the brain was offered, when the dialect reports them
+         */
         public Outcome(String text, OptionalDouble costUsd, int toolSteps, int unreadableLines, boolean sawTerminalCost, boolean timedOut, OptionalInt exitCode, String stderrTail, Optional<String> stoppedBy, List<String> toolNames, java.util.Optional<java.util.List<String>> toolsOffered) {
             this(text, costUsd, toolSteps, unreadableLines, sawTerminalCost, timedOut, exitCode, stderrTail, stoppedBy, toolNames, toolsOffered, java.util.Optional.empty());
         }
 
+        /**
+         * The shape with the token usage and no tool calls recorded: the tool calls are an empty list, and the rest is as the fuller shapes.
+         *
+         * @param text everything the brain said, joined
+         * @param costUsd what it reported spending, absent when nothing reported a cost
+         * @param toolSteps tool calls counted across the whole run
+         * @param unreadableLines lines the dialect could not read
+         * @param sawTerminalCost whether a terminal cost event arrived
+         * @param timedOut whether the wall clock reaped it
+         * @param exitCode the child's exit status, absent when reaped before exiting
+         * @param stderrTail the tail of its stderr
+         * @param stoppedBy the ceiling that ended it, or absent
+         * @param toolNames the names of the tools the brain called, in order
+         * @param toolsOffered the tools the brain was offered, when the dialect reports them
+         * @param tokens the token usage the brain reported, when it reports any
+         */
         public Outcome(String text, OptionalDouble costUsd, int toolSteps, int unreadableLines, boolean sawTerminalCost, boolean timedOut, OptionalInt exitCode, String stderrTail, Optional<String> stoppedBy, List<String> toolNames, java.util.Optional<java.util.List<String>> toolsOffered, java.util.Optional<TokenUsage> tokens) {
             this(text, costUsd, toolSteps, unreadableLines, sawTerminalCost, timedOut, exitCode, stderrTail, stoppedBy, toolNames, toolsOffered, tokens, java.util.List.of());
         }
 
+        /**
+         * The shape with the tool calls and no brain session id: the session id is empty, and the rest is as the fuller shapes.
+         *
+         * @param text everything the brain said, joined
+         * @param costUsd what it reported spending, absent when nothing reported a cost
+         * @param toolSteps tool calls counted across the whole run
+         * @param unreadableLines lines the dialect could not read
+         * @param sawTerminalCost whether a terminal cost event arrived
+         * @param timedOut whether the wall clock reaped it
+         * @param exitCode the child's exit status, absent when reaped before exiting
+         * @param stderrTail the tail of its stderr
+         * @param stoppedBy the ceiling that ended it, or absent
+         * @param toolNames the names of the tools the brain called, in order
+         * @param toolsOffered the tools the brain was offered, when the dialect reports them
+         * @param tokens the token usage the brain reported, when it reports any
+         * @param toolCalls the tool calls the brain made, in order
+         */
         public Outcome(String text, OptionalDouble costUsd, int toolSteps, int unreadableLines, boolean sawTerminalCost, boolean timedOut, OptionalInt exitCode, String stderrTail, Optional<String> stoppedBy, List<String> toolNames, java.util.Optional<java.util.List<String>> toolsOffered, java.util.Optional<TokenUsage> tokens, java.util.List<ToolCall> toolCalls) {
             this(text, costUsd, toolSteps, unreadableLines, sawTerminalCost, timedOut, exitCode, stderrTail, stoppedBy, toolNames, toolsOffered, tokens, toolCalls, java.util.Optional.empty());
         }

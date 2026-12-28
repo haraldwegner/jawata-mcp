@@ -34,6 +34,14 @@ public record WriteContainment(Basis basis, String enforcedBy, String boundedIns
         NONE
     }
 
+    /**
+     * Refuses a containment that names no basis, a mechanism with no refusal point, or a model instruction or no bound with nothing
+     * saying what bounds the run instead.
+     *
+     * @param basis what kind of bound there is
+     * @param enforcedBy the refusal point outside the model, required for a mechanism
+     * @param boundedInstead what bounds the run instead, required for an instruction or no bound
+     */
     public WriteContainment {
         if (basis == null) {
             throw new IllegalArgumentException("a write containment must say what its basis is");

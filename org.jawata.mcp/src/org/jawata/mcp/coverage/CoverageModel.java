@@ -54,44 +54,77 @@ public final class CoverageModel {
 
     private static final Logger log = LoggerFactory.getLogger(CoverageModel.class);
 
+    /**
+     * The coverage verdict of a class or method. analyze() sets STALE_BYTES when the execution data
+     * no longer matches the class bytes, NON_EXECUTABLE when a class has no executable line, and
+     * NOT_INSTRUMENTED when the execution data does not name the class; classState() sets COVERED
+     * or MISSED from the line counts. The eight constants below share two source lines, so one
+     * comment covers all of them; GENERATED_OR_EXCLUDED, INSTRUMENTATION_FAILURE and UNKNOWN_RUN_FAILED
+     * are not set anywhere in this file. TODO: a human must say where those three are set, if anywhere.
+     */
     public enum State {
         COVERED, MISSED, NON_EXECUTABLE, GENERATED_OR_EXCLUDED,
         NOT_INSTRUMENTED, INSTRUMENTATION_FAILURE, STALE_BYTES, UNKNOWN_RUN_FAILED
     }
 
+    /** One method's coverage, filled by fillDetail() from the JaCoCo method counters and line statuses. */
     public static final class MethodCov {
+        /** The method's name, as JaCoCo reports it. */
         public String name;
+        /** The method's JVM descriptor, as JaCoCo reports it. */
         public String desc;
+        /** The first source line of the method, as JaCoCo reports it. */
         public int firstLine;
+        /** The last source line of the method, as JaCoCo reports it. */
         public int lastLine;
+        /** COVERED when a line is covered, MISSED when lines are missed but none covered, NON_EXECUTABLE when neither. */
         public State state;
+        /** The number of covered lines, from the method's line counter. */
         public int linesCovered;
+        /** The number of missed lines, from the method's line counter. */
         public int linesMissed;
+        /** The number of covered branches, from the method's branch counter. */
         public int branchesCovered;
+        /** The number of missed branches, from the method's branch counter. */
         public int branchesMissed;
+        /** The lines whose status is NOT_COVERED, in ascending order. */
         public List<Integer> uncoveredLines = new ArrayList<>();
+        /** The lines whose status is PARTLY_COVERED, in ascending order. */
         public List<Integer> partlyCoveredLines = new ArrayList<>();
+        /** The lines whose status is FULLY_COVERED, in ascending order. */
         public List<Integer> coveredLines = new ArrayList<>();
     }
 
+    /** One class's coverage, built by analyze() from one class root's JaCoCo class counters. */
     public static final class ClassCov {
+        /** The class name in dotted form, with '/' replaced by '.'. */
         public String fqn;               // dotted name
+        /** The class root (output tree) the class was analyzed under, which is the bundle identity. */
         public String classRoot;         // bundle identity: which output tree
+        /** The source file name JaCoCo reports for the class. */
         public String sourceFile;
+        /** The class verdict: set by analyze(), with per-line detail when the class was analyzed. */
         public State state;              // ANALYZED classes carry per-line detail
+        /** The class's methods, filled by fillDetail() in the order JaCoCo lists them. */
         public List<MethodCov> methods = new ArrayList<>();
+        /** The number of covered lines, from the class's line counter. */
         public int linesCovered;
+        /** The number of missed lines, from the class's line counter. */
         public int linesMissed;
+        /** The number of covered branches, from the class's branch counter. */
         public int branchesCovered;
+        /** The number of missed branches, from the class's branch counter. */
         public int branchesMissed;
     }
 
+    /** The manifest this model was analyzed against, holding the class roots it read. */
     public final CoverageManifest manifest;
     /** (classRoot, fqn) → class coverage — bundle identity preserved. */
     public final List<ClassCov> classes = new ArrayList<>();
     /** fqn#method → method coverage (first root wins for duplicate FQNs). */
     private final Map<String, MethodCov> symbolIndex = new HashMap<>();
     private final Map<String, ClassCov> classIndex = new HashMap<>();
+    /** True when the execution-data file was missing or empty, so no class could be checked as run. */
     public boolean instrumentationFailure;
 
     private CoverageModel(CoverageManifest manifest) {
@@ -199,6 +232,7 @@ public final class CoverageModel {
         }
     }
 
+    /** Returns the first class with this fully qualified name, or null when no root holds it. */
     public ClassCov classOf(String fqn) {
         return classIndex.get(fqn);
     }

@@ -87,12 +87,19 @@ public final class ForkedTestRunner {
 
     /** What to run and under which bounds. */
     public static final class Spec {
+        /** The jars and class folders of the project under test, joined in this order into the runner JVM's -cp. */
         public List<Path> classpath = new ArrayList<>();
+        /** Test classes to run, each written to the runner's argument file as select-class. */
         public List<String> selectClasses = new ArrayList<>();
+        /** Test methods to run, each written to the runner's argument file as select-method. */
         public List<String> selectMethods = new ArrayList<>();   // com.example.Foo#bar
+        /** Packages to run, each written to the runner's argument file as select-package. */
         public List<String> selectPackages = new ArrayList<>();
+        /** Extra JVM arguments placed before the runner's own; a caller's -Xmx replaces the default 512m. */
         public List<String> vmArgs = new ArrayList<>();
+        /** How long the runner JVM may run before it is reaped; a value below one is raised to one second. */
         public int timeoutSeconds = 120;
+        /** The directory the runner JVM is started in; when null, the command sets no start directory. */
         public Path workingDirectory;
         /** Progress callback for streaming (Stage 2); may be null. */
         public java.util.function.Consumer<JsonNode> eventConsumer;
@@ -103,29 +110,46 @@ public final class ForkedTestRunner {
     }
 
     public static final class CaseResult {
+        /** The class of the failed or aborted test, read from its test-finish event. */
         public String testClass;
+        /** The method of the failed or aborted test, read from its test-finish event. */
         public String testMethod;
+        /** The outcome as the runner reported it, FAILED or ABORTED. */
         public String status;
+        /** The failure message the runner sent, or null when the event carried none. */
         public String message;
+        /** The stack trace the runner sent, or null when the event carried none. */
         public String stackTrace;
+        /** How long the test ran, as the runner measured it, in milliseconds. */
         public long durationMs;
     }
 
     public static final class Result {
+        /** Tests in the run: the run-finish total, or the sum of the four counts when no run-finish event arrived. */
         public int total;
+        /** Tests that passed: counted from test-finish events, then replaced by the run-finish count. */
         public int passed;
+        /** Tests that failed: counted from test-finish events, then replaced by the run-finish count. */
         public int failed;
+        /** Tests that were aborted: counted from test-finish events, then replaced by the run-finish count. */
         public int aborted;
+        /** Tests that were skipped: counted from test-finish events, then replaced by the run-finish count. */
         public int skipped;
+        /** Wall-clock time from the fork to the end of the run, in milliseconds. */
         public long timeMs;
+        /** True when the process outlived its timeout and was reaped. */
         public boolean timedOut;
         /** True when the caller cancelled the session mid-run (Stage 2). */
         public boolean cancelled;
         /** True iff the runner's run-finish event arrived AND the JVM exited 0. */
         public boolean evidenceFinalized;
+        /** The JVM's exit value, or Integer.MIN_VALUE while the process is still alive. */
         public int exitCode = Integer.MIN_VALUE;
+        /** The failed and aborted tests, one entry each, in the order their events arrived. */
         public List<CaseResult> failures = new ArrayList<>();
+        /** The end of the runner JVM's standard output, as the stream's tail kept it. */
         public String stdoutTail = "";
+        /** The end of the runner JVM's standard error, kept apart from stdout so a crash's own words stay visible. */
         public String stderrTail = "";
         /** Why the run was never started (28h-bugfixes H28): its wait for the machine passed its limit, or it was cancelled while it waited; null for a run that started. */
         public String notStarted;
@@ -158,8 +182,10 @@ public final class ForkedTestRunner {
             this.processRef = processRef;
         }
 
+        /** True once the underlying future has completed, however it completed. */
         public boolean isDone() { return future.isDone(); }
 
+        /** True once cancel() has been called on this session. */
         public boolean isCancelRequested() { return cancelRequested; }
 
         /** Reap the live process tree; the run completes with honest partial evidence. */

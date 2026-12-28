@@ -31,6 +31,12 @@ public final class CreateFileChange extends Change implements CreatesFile {
     private final IFile file;
     private final String contents;
 
+    /**
+     * Holds the file to create and the text it will be created with, and stores both for later use.
+     *
+     * @param file     the file that {@link #perform} will create
+     * @param contents the text written to the file, encoded as UTF-8
+     */
     public CreateFileChange(IFile file, String contents) {
         this.file = file;
         this.contents = contents;

@@ -15,9 +15,13 @@ import java.util.Map;
 public final class ExperienceEntry {
 
     // Curation status.
+    /** The curation status of an entry not yet reviewed ({@code "candidate"}). */
     public static final String CANDIDATE = "candidate";
+    /** The curation status of an entry a review accepted ({@code "accepted"}). */
     public static final String ACCEPTED = "accepted";
+    /** The curation status of an entry a review rejected ({@code "rejected"}). */
     public static final String REJECTED = "rejected";
+    /** The curation status of an entry replaced by a later one ({@code "superseded"}). */
     public static final String SUPERSEDED = "superseded";
 
     private final SymbolFact fact;
@@ -95,6 +99,13 @@ public final class ExperienceEntry {
         return reviewedAt;
     }
 
+    /**
+     * Starts a builder for an entry that wraps the given fact. The builder's status
+     * starts as {@link #CANDIDATE}.
+     *
+     * @param fact the fact the entry wraps; the builder's constructor rejects null
+     * @return a new builder for the entry
+     */
     public static Builder of(SymbolFact fact) {
         return new Builder(fact);
     }
@@ -104,60 +115,131 @@ public final class ExperienceEntry {
         return of(fact).build();
     }
 
+    /**
+     * The shared symbol fact this entry wraps.
+     *
+     * @return the wrapped fact
+     */
     public SymbolFact fact() {
         return fact;
     }
 
+    /**
+     * The curation status of this entry, as set on its builder.
+     *
+     * @return the status, one of the status constants of this class
+     */
     public String status() {
         return status;
     }
 
+    /**
+     * The scope kind this entry applies to.
+     *
+     * @return the scope kind, or null when none was set
+     */
     public String scopeKind() {
         return scopeKind;
     }
 
+    /**
+     * The operation this entry concerns.
+     *
+     * @return the operation, or null when none was set
+     */
     public String operation() {
         return operation;
     }
 
+    /**
+     * The alias-normalized symptoms this entry matches on.
+     *
+     * @return the symptoms, an unmodifiable copy taken at construction
+     */
     public List<String> symptoms() {
         return symptoms;
     }
 
     // Sprint 28c (D3) — the knowledge-spine facets. Null on a legacy row.
 
+    /**
+     * When this entry applies, stated as a condition.
+     *
+     * @return the situation, or null on a legacy row
+     */
     public String situation() {
         return situation;
     }
 
+    /**
+     * The diagnosis: the underlying problem this entry's solution addresses, as distinct
+     * from the symptoms that reveal it.
+     *
+     * @return the cause, or null on a legacy row
+     */
     public String cause() {
         return cause;
     }
 
+    /**
+     * The outcome this entry records: worked, failed_avoid or unproven.
+     *
+     * @return the verdict, or null on a legacy row
+     */
     public String verdict() {
         return verdict;
     }
 
+    /**
+     * Where this entry came from: recorded, ingested, catalog, seat_run or migrated.
+     *
+     * @return the provenance kind, or null on a legacy row
+     */
     public String provenanceKind() {
         return provenanceKind;
     }
 
+    /**
+     * The entry form: null or 0 for a legacy row, 1 for the Sprint 28c form.
+     *
+     * @return the form number, or null when none was set
+     */
     public Integer form() {
         return form;
     }
 
+    /**
+     * The typed graph edges from this entry to other entries.
+     *
+     * @return the links, an unmodifiable copy taken at construction
+     */
     public List<Link> links() {
         return links;
     }
 
+    /**
+     * The party that owns the fault this entry describes.
+     *
+     * @return the fault owner, or null when none was set
+     */
     public String faultOwner() {
         return faultOwner;
     }
 
+    /**
+     * The external system this entry concerns.
+     *
+     * @return the external system, or null when none was set
+     */
     public String externalSystem() {
         return externalSystem;
     }
 
+    /**
+     * The anchor language of this entry; null or blank means Java.
+     *
+     * @return the language, or null when none was set
+     */
     public String language() {
         return language;
     }
@@ -194,6 +276,7 @@ public final class ExperienceEntry {
         return m;
     }
 
+    /** Collects the fields of an entry; {@link #build()} makes the entry from them. */
     public static final class Builder {
         private final SymbolFact fact;
         private String status = CANDIDATE;
@@ -219,6 +302,12 @@ public final class ExperienceEntry {
             this.fact = fact;
         }
 
+        /**
+         * Sets the curation status. A null or blank value leaves the current status unchanged.
+         *
+         * @param status the status to set
+         * @return this builder
+         */
         public Builder status(String status) {
             if (status != null && !status.isBlank()) {
                 this.status = status;
@@ -226,46 +315,101 @@ public final class ExperienceEntry {
             return this;
         }
 
+        /**
+         * Sets the scope kind, stored as given.
+         *
+         * @param scopeKind the scope kind to set, or null
+         * @return this builder
+         */
         public Builder scopeKind(String scopeKind) {
             this.scopeKind = scopeKind;
             return this;
         }
 
+        /**
+         * Sets the operation, stored as given.
+         *
+         * @param operation the operation to set, or null
+         * @return this builder
+         */
         public Builder operation(String operation) {
             this.operation = operation;
             return this;
         }
 
+        /**
+         * Replaces the symptoms with a copy of the given list; null is treated as empty.
+         *
+         * @param symptoms the symptoms to set, or null
+         * @return this builder
+         */
         public Builder symptoms(List<String> symptoms) {
             this.symptoms = symptoms == null ? new ArrayList<>() : new ArrayList<>(symptoms);
             return this;
         }
 
+        /**
+         * Appends one symptom to the list of symptoms.
+         *
+         * @param symptom the symptom to append
+         * @return this builder
+         */
         public Builder addSymptom(String symptom) {
             this.symptoms.add(symptom);
             return this;
         }
 
+        /**
+         * Replaces the links with a copy of the given list; null is treated as empty.
+         *
+         * @param links the links to set, or null
+         * @return this builder
+         */
         public Builder links(List<Link> links) {
             this.links = links == null ? new ArrayList<>() : new ArrayList<>(links);
             return this;
         }
 
+        /**
+         * Appends a typed link to the list of links.
+         *
+         * @param rel the relation of the link, such as {@code fixed_by}
+         * @param target the target of the link
+         * @return this builder
+         */
         public Builder addLink(String rel, String target) {
             this.links.add(new Link(rel, target));
             return this;
         }
 
+        /**
+         * Sets the fault owner, stored as given.
+         *
+         * @param faultOwner the fault owner to set, or null
+         * @return this builder
+         */
         public Builder faultOwner(String faultOwner) {
             this.faultOwner = faultOwner;
             return this;
         }
 
+        /**
+         * Sets the external system, stored as given.
+         *
+         * @param externalSystem the external system to set, or null
+         * @return this builder
+         */
         public Builder externalSystem(String externalSystem) {
             this.externalSystem = externalSystem;
             return this;
         }
 
+        /**
+         * Sets the anchor language, stored as given; null or blank means Java.
+         *
+         * @param language the language to set, or null
+         * @return this builder
+         */
         public Builder language(String language) {
             this.language = language;
             return this;
@@ -276,16 +420,34 @@ public final class ExperienceEntry {
         // because a domain fact has no outcome and demanding one would teach
         // authors to invent verdicts.
 
+        /**
+         * Sets the diagnosis, stored as given.
+         *
+         * @param cause the cause to set, or null
+         * @return this builder
+         */
         public Builder cause(String cause) {
             this.cause = cause;
             return this;
         }
 
+        /**
+         * Sets the situation, stored as given.
+         *
+         * @param situation the situation to set, or null
+         * @return this builder
+         */
         public Builder situation(String situation) {
             this.situation = situation;
             return this;
         }
 
+        /**
+         * Sets the verdict, stored as given.
+         *
+         * @param verdict the verdict to set, or null
+         * @return this builder
+         */
         public Builder verdict(String verdict) {
             this.verdict = verdict;
             return this;
@@ -297,16 +459,33 @@ public final class ExperienceEntry {
             return this;
         }
 
+        /**
+         * Sets the provenance kind, stored as given.
+         *
+         * @param provenanceKind the provenance kind to set, or null
+         * @return this builder
+         */
         public Builder provenanceKind(String provenanceKind) {
             this.provenanceKind = provenanceKind;
             return this;
         }
 
+        /**
+         * Sets the entry form, stored as given.
+         *
+         * @param form the form number to set, or null
+         * @return this builder
+         */
         public Builder form(Integer form) {
             this.form = form;
             return this;
         }
 
+        /**
+         * Creates the entry from the current values of this builder.
+         *
+         * @return the new entry
+         */
         public ExperienceEntry build() {
             return new ExperienceEntry(this);
         }

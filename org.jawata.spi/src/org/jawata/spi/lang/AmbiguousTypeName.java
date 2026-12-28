@@ -19,6 +19,13 @@ public class AmbiguousTypeName extends RuntimeException {
     private final String typeName;
     private final List<Candidate> candidates;
 
+    /**
+     * Builds the refusal, passing its message to {@link RuntimeException} and keeping an
+     * unmodifiable copy of the candidate list.
+     *
+     * @param typeName   the type name that was asked for
+     * @param candidates one declaration per loaded project that holds the type
+     */
     public AmbiguousTypeName(String typeName, List<Candidate> candidates) {
         super(message(typeName, candidates));
         this.typeName = typeName;

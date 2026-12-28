@@ -35,6 +35,12 @@ public final class ScriptDialect implements BrainDialect {
     private final String command;
     private final List<String> args;
 
+    /**
+     * Keeps the executable and a copy of its fixed arguments; null arguments become an empty list.
+     *
+     * @param command the executable to run for each hire
+     * @param args the arguments placed before the prompt, or null for none
+     */
     public ScriptDialect(String command, List<String> args) {
         this.command = command;
         this.args = args == null ? List.of() : List.copyOf(args);

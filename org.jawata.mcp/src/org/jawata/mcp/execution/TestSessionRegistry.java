@@ -26,8 +26,11 @@ public final class TestSessionRegistry {
     private static final int MAX_RECENT_EVENTS = 200;
     private static final int MAX_RETAINED_SESSIONS = 32;
 
+    /** One forked test run: its id, its counters, its recent events and the handle of its runner. */
     public static final class Session {
+        /** The eight-character id the registry gave this run. */
         public final String id;
+        /** The wall-clock millisecond at which this run was created. */
         public final long startedMillis = System.currentTimeMillis();
         /** Attached right after the fork; the event consumer must exist first. */
         volatile ForkedTestRunner.RunningSession handle;
@@ -47,9 +50,13 @@ public final class TestSessionRegistry {
          * impossible.</p>
          */
         public volatile java.util.Map<String, Object> selection;
+        /** Count of class-start events seen so far. */
         public final AtomicInteger classesStarted = new AtomicInteger();
+        /** Count of class-finish events seen so far. */
         public final AtomicInteger classesFinished = new AtomicInteger();
+        /** Count of test-finish events seen so far. */
         public final AtomicInteger testsFinished = new AtomicInteger();
+        /** The planned test total from the run-start event, or -1 before that event arrives. */
         public volatile int plannedTests = -1;
         private final ArrayDeque<Map<String, Object>> recentEvents = new ArrayDeque<>();
 
@@ -57,10 +64,20 @@ public final class TestSessionRegistry {
             this.id = id;
         }
 
+        /**
+         * Stores the runner handle of this run, so that status and cancel reach the runner.
+         *
+         * @param handle the runner handle returned by the fork
+         */
         public void attach(ForkedTestRunner.RunningSession handle) {
             this.handle = handle;
         }
 
+        /**
+         * Counts one runner event by its type and keeps its flattened properties in the bounded recent list.
+         *
+         * @param event the event node as the runner wrote it
+         */
         public void onEvent(JsonNode event) {
             switch (event.path("e").asText()) {
                 case "run-start" -> plannedTests = event.path("plannedTests").asInt(-1);
@@ -78,12 +95,14 @@ public final class TestSessionRegistry {
             }
         }
 
+        /** A copy of the most recent events of this run, oldest first. */
         public List<Map<String, Object>> recentEvents() {
             synchronized (recentEvents) {
                 return new ArrayList<>(recentEvents);
             }
         }
 
+        /** The state of this run: QUEUED, RUNNING, CANCELLED or FINISHED, read from its handle. */
         public String state() {
             ForkedTestRunner.RunningSession h = handle;
             if (h == null || !h.isDone()) {
@@ -99,11 +118,17 @@ public final class TestSessionRegistry {
             return h == null ? null : h.waitingFor();
         }
 
+        /**
+         * The result of this run as it stands now, or null when no runner is attached.
+         *
+         * @return the current result of the handle, or null
+         */
         public ForkedTestRunner.Result resultNow() {
             ForkedTestRunner.RunningSession h = handle;
             return h == null ? null : h.resultNow();
         }
 
+        /** Asks the attached runner to cancel this run; does nothing when no runner is attached. */
         public void cancel() {
             ForkedTestRunner.RunningSession h = handle;
             if (h != null) h.cancel();
@@ -117,6 +142,11 @@ public final class TestSessionRegistry {
 
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
 
+    /**
+     * Creates a new session with a fresh eight-character id, registers it and evicts old ones when crowded.
+     *
+     * @return the new session
+     */
     public Session create() {
         String id = UUID.randomUUID().toString().substring(0, 8);
         Session s = new Session(id);

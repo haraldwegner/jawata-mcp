@@ -80,6 +80,12 @@ public record LoadedProject(
         return best;
     }
 
+    /**
+     * Counts the raw classpath entries of the project's Java model, returning 0 when there is no Java project
+     * or when reading the raw classpath throws.
+     *
+     * @return the number of raw classpath entries, or 0
+     */
     public int classpathEntryCount() {
         try {
             return javaProject != null ? javaProject.getRawClasspath().length : 0;
@@ -88,6 +94,22 @@ public record LoadedProject(
         }
     }
 
+    /**
+     * Builds a project record without resource roots by delegating to the canonical constructor with an empty
+     * resource-root list.
+     *
+     * @param projectKey the project's key
+     * @param projectRoot the project's root folder
+     * @param javaProject the Java project model, or null
+     * @param searchService the search service of the project
+     * @param pathUtils the host path helper
+     * @param loadedAt the instant the project was loaded
+     * @param sourceFileCount the number of Java source files
+     * @param packageCount the number of packages
+     * @param packages the package names
+     * @param buildSystem the build system that laid the project out
+     * @param unresolved the requirements that did not resolve, or null
+     */
     public LoadedProject(String projectKey, Path projectRoot, IJavaProject javaProject, SearchService searchService, HostPaths pathUtils, Instant loadedAt, int sourceFileCount, int packageCount, List<String> packages, BuildSystem buildSystem, List<org.jawata.core.project.UnresolvedRequirement> unresolved) {
         this(projectKey, projectRoot, javaProject, searchService, pathUtils, loadedAt, sourceFileCount, packageCount, packages, buildSystem, unresolved, java.util.List.of());
     }
