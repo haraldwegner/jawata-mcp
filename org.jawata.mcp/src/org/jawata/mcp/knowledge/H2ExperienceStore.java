@@ -561,6 +561,39 @@ public final class H2ExperienceStore implements ExperienceStore {
                                            // place that knows it is
     }
 
+    /**
+     * The store directory of a knowledge store mode.
+     *
+     * @param mode {@code shared}, the empty text, {@code memory}, {@code workspace} or a directory
+     * @param sharedDir the folder of the shared store
+     * @param workspaceRoot the stable workspace folder; may be null
+     * @return the directory, or empty for {@code memory} and {@code workspace}, which have no single store file
+     */
+    public static java.util.Optional<Path> storeDirOf(String mode, Path sharedDir, Path workspaceRoot) {
+        return switch (mode) {
+            case "memory", "workspace" -> java.util.Optional.empty();
+            case "", "shared" -> java.util.Optional.of(sharedDir);
+            default -> java.util.Optional.of(Path.of(mode));
+        };
+    }
+
+    /**
+     * Opens the store file of a directory exclusively: no {@code AUTO_SERVER}, and only when the file exists.
+     *
+     * @param storeDir the directory holding {@code experience.mv.db}
+     * @return the open store
+     * @throws IllegalStateException when another process holds the file or there is no store file
+     */
+    public static H2ExperienceStore openExclusive(Path storeDir) {
+        Path base = storeDir.resolve("experience");
+        String url = "jdbc:h2:file:" + base.toAbsolutePath() + ";IFEXISTS=TRUE;LOCK_TIMEOUT=10000"
+            + ";MAX_LENGTH_INPLACE_LOB=" + MAX_INPLACE_LOB_BYTES;
+        H2ExperienceStore store = openWithRetry(
+            () -> openUrl(url, storeDir, storeDir.resolve("experience.mv.db"), true), 5, 1500);
+        log.info("Experience store opened exclusively (file: {})", storeDir);
+        return store;
+    }
+
     private static H2ExperienceStore openUrl(String url, Path storeDir, Path storeFile,
             boolean fleetShared) {
         Connection conn = null;

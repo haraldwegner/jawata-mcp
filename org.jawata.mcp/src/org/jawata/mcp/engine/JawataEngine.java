@@ -344,8 +344,8 @@ public class JawataEngine {
 		H2ExperienceStore store = switch (mode) {
 		case "memory" -> H2ExperienceStore.openMemory();
 		case "workspace" -> H2ExperienceStore.open(workspaceRoot);
-		case "", "shared" -> H2ExperienceStore.openShared(host().directories().sharedStoreDir());
-		default -> H2ExperienceStore.openAt(Path.of(mode));
+		case "", "shared" -> H2ExperienceStore.openShared(H2ExperienceStore.storeDirOf(mode, host().directories().sharedStoreDir(), workspaceRoot).orElseThrow());
+		default -> H2ExperienceStore.openAt(H2ExperienceStore.storeDirOf(mode, null, workspaceRoot).orElseThrow());
 		};
 		// Stage 8: who the workspace is comes from what the host declares, not from a file this engine knows how to find.
 		host().directories().declared().ifPresent(declared -> store.setProvenance(declared.name(),

@@ -79,6 +79,10 @@ public final class JawataBoot {
             System.err.println("FATAL: no bundles/ directory beside the boot jar: " + bundlesDir);
             System.exit(2);
         }
+        // Sprint 28h, S6: --compact-store is the one-shot compaction of the shared store, its own application, no session isolation.
+        if (List.of(args).contains("--compact-store")) {
+            System.exit(runApplication(home, bundlesDir, applicationIdFor(List.of(args)), List.of(args)));
+        }
 
         boolean runTests = false;
         List<String> passThrough = new ArrayList<>();
@@ -102,22 +106,44 @@ public final class JawataBoot {
             final Path toClean = session.sessionPath;
             Runtime.getRuntime().addShutdownHook(new Thread(() -> cleanupSession(toClean)));
         }
-        List<String> modified = session.rewrittenArgs;
+        return runApplication(home, bundlesDir, "org.jawata.mcp.application", session.rewrittenArgs);
+    }
 
+    /**
+     * Boots the framework and runs one Equinox application in it, with no session isolation of its own.
+     *
+     * @param home the dist root
+     * @param bundlesDir the folder of the bundles
+     * @param applicationId the id of the application to run
+     * @param args the arguments the framework passes on
+     * @return the application's exit code, 0 when it answers none
+     * @throws Exception when the framework cannot start
+     */
+    static int runApplication(Path home, Path bundlesDir, String applicationId, List<String> args) throws Exception {
         // Everything that can refuse the boot (a stale bundle, no bundles) is inside this block, so
         // the folders go on that path too (S19-19); a signal skips the block, the hook covers it.
         try (BootDirs dirs = BootDirs.open(Path.of(System.getProperty("java.io.tmpdir")), false)) {
             Runtime.getRuntime().addShutdownHook(new Thread(dirs::close));
             Map<String, String> props = baseProps(home, bundlesDir, null, dirs);
-            props.put("eclipse.application", "org.jawata.mcp.application");
+            props.put("eclipse.application", applicationId);
             EclipseStarter.setInitialProperties(props);
             try {
-                Object exit = EclipseStarter.run(modified.toArray(new String[0]), null);
+                Object exit = EclipseStarter.run(args.toArray(new String[0]), null);
                 return exit instanceof Integer i ? i : 0;
             } finally {
                 EclipseStarter.shutdown();
             }
         }
+    }
+
+    /**
+     * The id of the Equinox application the arguments ask for.
+     *
+     * @param args the program arguments
+     * @return the application id
+     */
+    static String applicationIdFor(List<String> args) {
+        return args.contains("--compact-store") ? "org.jawata.mcp.compactStore" : "org.jawata.mcp.application";
     }
 
     // -------------------------------------------------------------- run tests

@@ -6,4 +6,9 @@
          <run class="org.jawata.resident.JawataApplication"/>
       </application>
    </extension>
+   <extension id="org.jawata.mcp.compactStore" point="org.eclipse.core.runtime.applications">
+      <application>
+         <run class="org.jawata.resident.CompactStoreApplication"/>
+      </application>
+   </extension>
 </plugin>

@@ -316,6 +316,15 @@ class JawataBootTest {
     }
 
     @Test
+    @DisplayName("E1-e: --compact-store boots application org.jawata.mcp.compactStore, every other call keeps org.jawata.mcp.application")
+    void compactStore_hasItsOwnApplicationId() {
+        assertEquals("org.jawata.mcp.compactStore", JawataBoot.applicationIdFor(List.of("--compact-store")));
+        assertEquals("org.jawata.mcp.compactStore", JawataBoot.applicationIdFor(List.of("-data", "/x", "--compact-store")));
+        assertEquals("org.jawata.mcp.application", JawataBoot.applicationIdFor(List.of()));
+        assertEquals("org.jawata.mcp.application", JawataBoot.applicationIdFor(List.of("-data", "/x")));
+    }
+
+    @Test
     @DisplayName("runTests: a boot that fails before the framework starts removes the folders it made")
     void runTests_failingEarlyLeavesNothing() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("run-home"));
