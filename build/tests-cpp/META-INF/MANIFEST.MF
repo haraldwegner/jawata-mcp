@@ -2,7 +2,7 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: JAWATA C++ Tests (fragment)
 Bundle-SymbolicName: org.jawata.cpp.tests
-Bundle-Version: 4.6.45
+Bundle-Version: 4.6.46
 Fragment-Host: org.jawata.cpp
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Import-Package: org.junit.jupiter.api,

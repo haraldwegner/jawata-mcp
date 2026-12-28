@@ -1742,7 +1742,7 @@ public final class AcpServer {
      * turn is kept in the conversation's history with that answer, and the brain is not called (S2 W5).
      */
     private JsonRpcMessage askForInput(Object id, PrincipalSession session, String messageId, String typed, String question) {
-        update(session.id(), messageChunk("agent_message_chunk", question, messageId));
+        update(session.id(), ReplayPages.messageChunk("agent_message_chunk", question, messageId));
         recorder.record(AgentRecorder.Level.PRINCIPAL, session, messageId, typed, question, List.of());
         return JsonRpcMessage.successResponse(id, JSON.createObjectNode().put("stopReason", "end_turn"));
     }
