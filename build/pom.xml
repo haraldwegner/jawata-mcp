@@ -71,7 +71,7 @@
 
         <!-- third-party (same pins as the Tycho target) -->
         <v.jackson>2.19.0</v.jackson>
-        <v.h2>2.2.224</v.h2>
+        <v.h2>2.6.260</v.h2>
         <v.slf4j>2.0.18</v.slf4j>
 
         <!-- S16-1: where the error-stub guard below looks. Each module's own output by default;

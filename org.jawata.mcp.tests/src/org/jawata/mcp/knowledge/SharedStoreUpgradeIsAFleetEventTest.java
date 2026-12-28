@@ -32,6 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * would stop a clean install from starting at all — so the guard turns on {@code from >= 1},
  * which is the same condition that already governs the pre-migration backup, because the two
  * are about the same event: an EXISTING store being moved forward.</p>
+ *
+ * <p>The same holds for the H2 driver's version: every engine on the store loads that one driver,
+ * so changing the H2 version is a fleet event too, and its release notes must carry the rollback answer.</p>
  */
 class SharedStoreUpgradeIsAFleetEventTest {
 
@@ -130,6 +133,21 @@ class SharedStoreUpgradeIsAFleetEventTest {
                 } else {
                     System.setProperty(SchemaMigrations.ALLOW_UPGRADE, had);
                 }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("the shipped H2 driver is 2.6.260: a change of the H2 version is a fleet event too")
+    void theShippedH2DriverIs2_6_260(@TempDir Path dir) throws Exception {
+        try (Connection c = connect(dir);
+             Statement s = c.createStatement()) {
+            try (var rs = s.executeQuery("SELECT H2VERSION()")) {
+                assertTrue(rs.next(), "H2VERSION() must answer one row");
+                String version = rs.getString(1);
+                assertTrue(version.startsWith("2.6.260"),
+                    "the H2 version is shared by every engine on the store, so a change is a fleet event "
+                        + "and the release notes must carry the rollback answer; got: " + version);
             }
         }
     }
