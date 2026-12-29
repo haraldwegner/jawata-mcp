@@ -52,7 +52,7 @@ class SettingKeyAudienceTest {
                 key.name() + " has words a settings screen labels it with");
         }
         assertEquals(List.of("jawata.transcript.enabled", "jawata.experience.allowSchemaUpgrade", "jawata.absolute.paths", "jawata.embed.disabled",
-            "jawata.embed.symptoms", "jawata.seats.sealed"), SettingKeys.all().stream().filter(SettingKeys::isOnOff).map(SettingKey::name).toList(),
+            "jawata.embed.symptoms", "jawata.seats.sealed", "jawata.annotation.processing"), SettingKeys.all().stream().filter(SettingKeys::isOnOff).map(SettingKey::name).toList(),
             "the on-or-off settings, which a screen shows as checkboxes");
 
         List<String> forThePerson = SettingKeys.all().stream().filter(k -> k.audience() == Audience.PERSON).map(SettingKey::name).toList();
@@ -147,7 +147,14 @@ class SettingKeyAudienceTest {
             "Where each seat sits in the workflow, as seat=parent,role or seat=parent,role,escalates-to, separated by semicolons."),
         Map.entry("jawata.seats.sealed",
             "When true, a hire names its seat and takes it from the seats sealed in the engine; a seat file given by path is refused. "
-                + "Which seats are on, the brain each runs on and the workflow then come from the three seat settings."));
+                + "Which seats are on, the brain each runs on and the workflow then come from the three seat settings."),
+        Map.entry("jawata.formatter.profile",
+            "The path of an Eclipse formatter profile file; the engine formats with the settings of its first profile instead of its built-in "
+                + "formatting. An absolute path, or a path relative to the workspace folder; a path that does not exist or a file with no profile "
+                + "is refused with a message naming the path, and the built-in formatting stays in use."),
+        Map.entry("jawata.annotation.processing",
+            "When true the engine's compilation runs the annotation processors found on a project's classpath and compiles the sources they "
+                + "generate; false leaves annotation processing off."));
 
     @Test
     @DisplayName("the wording for the engine that runs alone is, for every key, exactly what it was before the sentence about the variable moved")

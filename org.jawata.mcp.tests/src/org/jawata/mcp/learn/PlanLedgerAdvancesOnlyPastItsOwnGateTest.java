@@ -290,7 +290,11 @@ class PlanLedgerAdvancesOnlyPastItsOwnGateTest {
                 "standingWhere(Predicate)",
                 // 28h-bugfixes 28hb-13: noteReturn(String) counts a pm's return to its current step (returns, returnsAtStep) and reads the
                 // step only to know where the count belongs; it never moves a step, so the one-member rule for the step still holds.
-                "noteReturn(String)")),
+                "noteReturn(String)",
+                // 28hb-343 (read 2026-12-29): restore(PlanId,List) puts a plan back under the identity it had when the ledger dropped it past
+                // HARD_LIMIT while its hire still runs (HiredRun calls it); the plan starts at step -1 with nothing passed, so it moves no step and
+                // the one-member rule for the step still holds.
+                "restore(PlanId,List)")),
             published,
             "a member ARRIVING here is how an external write gets in, so the set is pinned"
                 + " rather than merely counted — and pinned by SIGNATURE, so an overload"
