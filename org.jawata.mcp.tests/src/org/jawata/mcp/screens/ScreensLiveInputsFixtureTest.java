@@ -1,7 +1,6 @@
 package org.jawata.mcp.screens;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -77,13 +76,13 @@ class ScreensLiveInputsFixtureTest {
 
     @Test
     void theFifteenManagerCallsHaveTheirLiveInputs() {
+        org.junit.jupiter.api.Assertions.assertEquals(15, CALL_AND_KEY.length, "the fifteen manager calls are listed");
         for (String[] callAndKey : CALL_AND_KEY) {
             String call = callAndKey[0];
             String key = callAndKey[1];
             JsonNode inputs = inputsOf(call);
-            if (inputs == null || inputs.path(key).isMissingNode() || inputs.path(key).isNull()) {
-                fail(call + " has no inputs object holding a non-null " + key);
-            }
+            assertTrue(inputs != null && !inputs.path(key).isMissingNode() && !inputs.path(key).isNull(),
+                call + " has no inputs object holding a non-null " + key);
             everyPathIsInTheLiveFolder(call, inputs);
         }
     }

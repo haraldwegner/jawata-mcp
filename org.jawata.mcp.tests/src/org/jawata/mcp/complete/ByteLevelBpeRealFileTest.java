@@ -10,8 +10,8 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 /**
- * ByteLevelBpe on the real GPT-2 tokenizer.json. Gated: the assertions run only when the file exists;
- * otherwise the test prints that it was skipped and passes.
+ * ByteLevelBpe on the real GPT-2 tokenizer.json. Gated by an assumption: the assertions run only when the file exists;
+ * otherwise the test is reported as skipped, never as passed.
  */
 class ByteLevelBpeRealFileTest {
 
@@ -20,10 +20,7 @@ class ByteLevelBpeRealFileTest {
 
     @Test
     void theRealGpt2TokenizerHasItsVocabularyAndRoundTripsTexts() throws IOException {
-        if (!Files.exists(FILE)) {
-            System.out.println("SKIPPED: " + FILE + " does not exist, the real-file assertions did not run");
-            return;
-        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.exists(FILE), FILE + " does not exist, the real-file assertions did not run");
         ByteLevelBpe bpe = ByteLevelBpe.read(FILE);
         assertEquals(50257, bpe.vocabularySize());
         // From memory of GPT-2, not verified against the file: if the file gives other ids, the test reports them.

@@ -169,10 +169,12 @@ class DapServerLivePauseTest {
                 String name = frame.path("name").asText();
                 reachesMain = reachesMain || name.endsWith("main") || name.endsWith("sleep");
             }
+            boolean continued = true;
             if (!reachesMain) {
-                assertTrue(answerTo(send("continue", threadArgs(main))).path("success").asBoolean(), "try " + tries + ": " + said);
+                continued = answerTo(send("continue", threadArgs(main))).path("success").asBoolean();
                 Thread.sleep(50);
             }
+            assertTrue(continued, "try " + tries + ": " + said);
         }
         System.out.println("pauseOfTheThreadMainStopsThatThreadInMainOrSleep: frame of main found on try " + tries + " of 100");
         assertTrue(reachesMain, "after " + tries + " tries no frame of the paused main ends in main or sleep, last frames: " + frames);
