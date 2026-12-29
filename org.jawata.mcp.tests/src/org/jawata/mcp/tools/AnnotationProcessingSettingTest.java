@@ -32,6 +32,7 @@ class AnnotationProcessingSettingTest {
         } else {
             System.setProperty(SETTING, before);
         }
+        HeadlessJdtConfig.reapplyAnnotationProcessing();
     }
 
     /** With the setting true the processor option is enabled. */
@@ -54,13 +55,18 @@ class AnnotationProcessingSettingTest {
         assertEquals("disabled", HeadlessJdtConfig.processAnnotationsOption());
     }
 
-    /** After the configuration has run with the setting true, the workspace JDT option reads enabled. */
+    /**
+     * After the configuration has run with the setting true, the workspace JDT option reads enabled. This covers the engine's
+     * re-apply path (what the editor path does when the setting changes), since the first initialisation of a JVM is a latch
+     * other tests reach first.
+     */
     @Test
     @DisplayName("after configuration with the setting true the workspace option reads enabled")
     void configurationPutsEnabledIntoWorkspaceOptions() {
         System.setProperty(SETTING, "true");
 
         HeadlessJdtConfig.ensureInitialized();
+        HeadlessJdtConfig.reapplyAnnotationProcessing();
 
         assertEquals("enabled", JavaCore.getOption(OPTION));
     }
