@@ -2670,7 +2670,7 @@ public final class ProjectRecord {
      * first and nothing is entered when a check fails, so the record and its file are as they were; nothing is written into the plans folder. A
      * sign-off file does not make a phase done: that is {@link #signImport}. The sprint also holds the phases of its plan (each with the plan document it lives in), what it delivers, and
      * the headings of its old plan that fit nowhere ({@code unplaced}, held beside {@code unread}). A stage that names a phase is entered into it. A
-     * phase name that is blank or given twice, or a stage that names a phase not in {@code phases}, is refused with nothing entered. A null list
+     * phase name that is blank or given twice, a stage that names a phase not in {@code phases}, or an audit of a phase's own plan (gate SPEC_PLAN, checkpoint {@code phase:<name>}) whose phase is not in {@code phases}, is refused with nothing entered. A null list
      * reads as empty. Once the checks pass, the call reads the sign-off day from the status line of the spec document once and holds it in the sprint
      * ({@code specSignedOn}), and counts the additions of the sprint's raw document after that day ({@link #refreshRawAdditions()}), which opens the raw
      * document for reading; a snapshot reads that count and opens no file.
@@ -2700,6 +2700,10 @@ public final class ProjectRecord {
         for (FoundAudit audit : foundAudits) {
             if (audit.gate() == Audit.Gate.CHECKPOINT && (audit.checkpoint() == null || audit.checkpoint().isBlank())) {
                 return new Answer(false, "a checkpoint audit names its checkpoint");
+            }
+            Optional<String> auditPhase = new AuditStep(audit.gate(), audit.checkpoint()).phase();
+            if (auditPhase.isPresent() && !phaseNames.contains(auditPhase.get())) {
+                return new Answer(false, "the audit file " + audit.file() + " names the phase " + auditPhase.get() + ", which sprint " + name + " does not have");
             }
         }
         List<byte[]> auditContents = new ArrayList<>();

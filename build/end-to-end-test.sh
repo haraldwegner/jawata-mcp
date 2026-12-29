@@ -692,9 +692,11 @@ check_b2_box_marks_stages_front_door() {
 }
 
 # E4a: the plan of a phase that has a plan document of its own is not shown as waiting for his approval, and his approve_plan of it is refused, until its spec to plan
-# audit passed (add_audit_from_file with a file whose text carries VERDICT: SIGN-OFF, then his sign_import so that the imported audit counts); after that the
-# snapshot's waitingForYou holds one approvePlan row of the phase with the engine's sentence, and his approve_plan is applied, the phase shows approved, the row is gone
-# and the history holds the approval. FINAL CONSUMER: the snapshot read back through the person's client.
+# audit passed (R1.3 S4b: with his Import order in work, sprint_found of a sprint with phase B takes an audits item {gate SPEC_PLAN, phase B, file with VERDICT: SIGN-OFF}
+# and the audit counts at once for phase B's own plan; sign_import is gone, and without the phase on the item the audit counts for the sprint's plan only). The before
+# state is the sprint b2approve (phase B, no audit), the after state the sprint b2approve-audited (phase B with its audit): its snapshot's waitingForYou holds one approvePlan
+# row of the phase with the engine's sentence, and his approve_plan is applied, the phase shows approved, the row is gone and the history holds the approval.
+# FINAL CONSUMER: the snapshot read back through the person's client.
 check_b2_phase_plan_approval_front_door() {
     local name="b2-phase-plan-approval-front-door" plans="$WS/plans-b2approve" sp="b2approve" sp2="b2approve-audited" plan_b audit_b plan_b2 added phase_b ans order_state
     local approve_why rows_a rows_a2 refused_ok refused_why audit_ok import_ok rows_b approved_b rows_c approved_c approvals approve_ok
@@ -708,12 +710,12 @@ check_b2_phase_plan_approval_front_door() {
     printf '# the plan of phase B\nits own plan\n' > "$plan_b"
     printf '# the plan of phase B\nits own plan\n' > "$plan_b2"
     printf '# the audit of the plan of phase B\nthe plan holds.\nVERDICT: SIGN-OFF\n' > "$audit_b"
-    # R1.3 S4b: the Import order is given and handed on, then sprint_found makes each sprint OPEN in one call: $sp with phase B and no audit, $sp2 with phase B and its audit of the gate SPEC_PLAN
+    # R1.3 S4b: the Import order is given and handed on, then sprint_found makes each sprint OPEN in one call: $sp with phase B and no audit, $sp2 with phase B and its audit of the gate SPEC_PLAN named with "phase":"B", which counts at once for phase B's plan
     s2_chat '[{"op":"command","name":"give_order","arguments":{"kind":"IMPORT","subject":""}},{"op":"snapshot","until":["OPEN"]}]' > "$WS/b2approve-order.json"
     order_state="$(s2_py "$WS/b2approve-order.json" '(R[0]["result"].get("ok"), [o["state"] for o in R[1]["result"]["orders"]])')"
     added="$(call project '{"action":"sprint_found","name":"'"$sp"'","phases":[{"name":"B","plan":"'"$plan_b"'"}]}')"
     answered "$name" "$added" && true
-    phase_b="$(call project '{"action":"sprint_found","name":"'"$sp2"'","phases":[{"name":"B","plan":"'"$plan_b2"'"}],"audits":[{"gate":"SPEC_PLAN","file":"'"$audit_b"'"}]}')"
+    phase_b="$(call project '{"action":"sprint_found","name":"'"$sp2"'","phases":[{"name":"B","plan":"'"$plan_b2"'"}],"audits":[{"gate":"SPEC_PLAN","phase":"B","file":"'"$audit_b"'"}]}')"
     answered "$name" "$phase_b" && true
     s2_drive '[{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp"'","phase":"B"}},{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp2"'","phase":"B"}},{"op":"snapshot"}]' > "$WS/b2approve.json"
     ans="$(head -c 1500 "$WS/b2approve.json")"
@@ -734,9 +736,9 @@ check_b2_phase_plan_approval_front_door() {
     if [ "$rows_a" = "[]" ] && [ "$rows_a2" = "[]" ] && [ "$refused_ok" = "False" ] && printf '%s' "$refused_why" | grep -qF "The plan of phase B of $sp waits for its audit" \
         && [ "$audit_ok" = "(True, ['OPEN'])" ] && [ "$import_ok" = "True" ] && [ "$rows_b" = "['the plan of phase B waits for his approval']" ] && [ "$approved_b" = "[False]" ] \
         && [ "$approve_ok" = "True" ] && [ "$approved_c" = "[True]" ] && [ "$rows_c" = "[]" ] && [ "$approvals" = "['approve_plan']" ]; then
-        pass "$name before any audit phase B's plan was not shown as waiting and approve_plan was refused ('$refused_why'); after add_audit_from_file (SIGN-OFF) and sign_import the snapshot showed one approvePlan row $rows_b with phase B approved $approved_b; approve_plan ok, phase B approved $approved_c, the row gone, the history holds $approvals"
+        pass "$name before any audit phase B's plan was not shown as waiting and approve_plan was refused ('$refused_why'); after sprint_found with the Import order in work ($audit_ok) and an audits item of phase B (SIGN-OFF) the snapshot showed one approvePlan row $rows_b with phase B approved $approved_b; approve_plan ok, phase B approved $approved_c, the row gone, the history holds $approvals"
     else
-        fail "$name wanted no approvePlan row for phase B and a refused approve_plan before an audit, then after a signed SIGN-OFF audit one row 'the plan of phase B waits for his approval' with phase B approved [False], then approve_plan ok, phase B approved [True], no row and one approve_plan in the history; got rows before '$rows_a' '$rows_a2' refused ok '$refused_ok' why '$refused_why' audit ok '$audit_ok' import ok '$import_ok' rows after '$rows_b' approved '$approved_b' approve ok '$approve_ok' ('$approve_why') approved then '$approved_c' rows then '$rows_c' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) answers: $ans"
+        fail "$name wanted no approvePlan row for phase B and a refused approve_plan before an audit, then, with the Import order in work and a SIGN-OFF audit of phase B given to sprint_found, one row 'the plan of phase B waits for his approval' with phase B approved [False], then approve_plan ok, phase B approved [True], no row and one approve_plan in the history; got rows before '$rows_a' '$rows_a2' refused ok '$refused_ok' why '$refused_why' audit ok '$audit_ok' import ok '$import_ok' rows after '$rows_b' approved '$approved_b' approve ok '$approve_ok' ('$approve_why') approved then '$approved_c' rows then '$rows_c' approvals '$approvals' sprint_found b2approve: $(printf '%s' "$added" | head -c 200) sprint_found b2approve-audited: $(printf '%s' "$phase_b" | head -c 200) answers: $ans"
     fi
     stop_resident
     start_resident

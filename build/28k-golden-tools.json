@@ -991,6 +991,10 @@
         ],
         "type": "string"
        },
+       "phase": {
+        "description": "the phase this SPEC_PLAN audit is of; its own plan's audit. Leave out for the sprint's plan.",
+        "type": "string"
+       },
        "round": {
         "description": "the round of the audit (default 0).",
         "type": "integer"

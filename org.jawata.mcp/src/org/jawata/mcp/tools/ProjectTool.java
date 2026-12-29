@@ -171,6 +171,7 @@ public class ProjectTool implements Tool {
             "items", Map.of("type", "object", "properties", Map.of(
                 "gate", Map.of("type", "string", "enum", List.of("RAW_SPEC", "SPEC_PLAN", "CHECKPOINT"), "description", "which gate the audit is of."),
                 "checkpoint", Map.of("type", "string", "description", "the checkpoint of a CHECKPOINT audit."),
+                "phase", Map.of("type", "string", "description", "the phase this SPEC_PLAN audit is of; its own plan's audit. Leave out for the sprint's plan."),
                 "file", Map.of("type", "string", "description", "path of the audit's file."),
                 "round", Map.of("type", "integer", "description", "the round of the audit (default 0).")),
                 "required", List.of("gate", "file"))));
@@ -715,7 +716,8 @@ public class ProjectTool implements Tool {
 
     /**
      * sprint_found: enters a sprint that stands in the plans folder as FOUND, with its stages, unsigned audits and held sign-off files, once and whole.
-     * The outcome of an audit is read from its file by the record; this tool takes no outcome from the call.
+     * The outcome of an audit is read from its file by the record; this tool takes no outcome from the call. An audits item may name a {@code phase}:
+     * with the gate SPEC_PLAN it is that phase's own plan audit (the checkpoint text of {@code AuditStep.plan(phase)}), with another gate the call is refused.
      */
     private ToolResponse sprintFound(JsonNode arguments) {
         String name = text(arguments, "name");
@@ -754,7 +756,15 @@ public class ProjectTool implements Tool {
             if (text(node, "file").isEmpty()) {
                 return ToolResponse.invalidParameter("audits", "file is required for each audit of sprint_found");
             }
-            audits.add(new ProjectRecord.FoundAudit(gate, text(node, "checkpoint"), text(node, "file"), node.path("round").asInt(0)));
+            String checkpoint = text(node, "checkpoint");
+            String phaseOfTheAudit = text(node, "phase");
+            if (!phaseOfTheAudit.isEmpty()) {
+                if (gate != org.jawata.mcp.learn.Audit.Gate.SPEC_PLAN) {
+                    return ToolResponse.invalidParameter("audits", ProjectRecord.AuditStep.phaseWithOtherGateRefusal("sprint_found", phaseOfTheAudit, gate));
+                }
+                checkpoint = ProjectRecord.AuditStep.plan(phaseOfTheAudit).checkpoint();
+            }
+            audits.add(new ProjectRecord.FoundAudit(gate, checkpoint, text(node, "file"), node.path("round").asInt(0)));
         }
         List<ProjectRecord.FoundSignOff> signOffs = new ArrayList<>();
         for (JsonNode node : arguments.path("signOffs")) {
