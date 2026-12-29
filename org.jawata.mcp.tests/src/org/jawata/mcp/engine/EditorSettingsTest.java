@@ -23,6 +23,9 @@ class EditorSettingsTest {
     private static final String PROFILE = "jawata.formatter.profile";
     private static final String PROCESSING = "jawata.annotation.processing";
 
+    @org.junit.jupiter.api.extension.RegisterExtension
+    org.jawata.mcp.fixtures.AnnotationProcessingStateGuard guard = new org.jawata.mcp.fixtures.AnnotationProcessingStateGuard();
+
     private String profileBefore;
     private String processingBefore;
 
@@ -35,7 +38,6 @@ class EditorSettingsTest {
 
     @AfterEach
     void restoreProperties() {
-        EditorSettings.clear();
         restore(PROFILE, profileBefore);
         restore(PROCESSING, processingBefore);
     }

@@ -28,10 +28,8 @@ class JavaProviderBeforeBuildTest {
     @RegisterExtension
     TestProjectHelper helper = new TestProjectHelper();
 
-    @AfterEach
-    void tearDown() {
-        EditorSettings.clear();
-    }
+    @RegisterExtension
+    org.jawata.mcp.fixtures.AnnotationProcessingStateGuard guard = new org.jawata.mcp.fixtures.AnnotationProcessingStateGuard();
 
     @Test
     @DisplayName("the Java provider is a BeforeBuild")

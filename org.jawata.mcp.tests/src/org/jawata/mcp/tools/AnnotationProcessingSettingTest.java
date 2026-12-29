@@ -18,6 +18,9 @@ class AnnotationProcessingSettingTest {
     private static final String SETTING = "jawata.annotation.processing";
     private static final String OPTION = "org.eclipse.jdt.core.compiler.processAnnotations";
 
+    @org.junit.jupiter.api.extension.RegisterExtension
+    org.jawata.mcp.fixtures.AnnotationProcessingStateGuard guard = new org.jawata.mcp.fixtures.AnnotationProcessingStateGuard();
+
     private String before;
 
     @BeforeEach

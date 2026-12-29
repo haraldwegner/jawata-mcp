@@ -39,6 +39,9 @@ class AnnotationProcessingPassTest {
     @RegisterExtension
     TestProjectHelper helper = new TestProjectHelper();
 
+    @RegisterExtension
+    org.jawata.mcp.fixtures.AnnotationProcessingStateGuard guard = new org.jawata.mcp.fixtures.AnnotationProcessingStateGuard();
+
     private Path project;
 
     @BeforeEach
@@ -55,11 +58,6 @@ class AnnotationProcessingPassTest {
             + "    <classpathentry kind=\"lib\" path=\"" + processorJar.toAbsolutePath() + "\"/>\n"
             + "    <classpathentry kind=\"output\" path=\"bin\"/>\n"
             + "</classpath>\n");
-    }
-
-    @AfterEach
-    void tearDown() {
-        EditorSettings.clear();
     }
 
     @Test

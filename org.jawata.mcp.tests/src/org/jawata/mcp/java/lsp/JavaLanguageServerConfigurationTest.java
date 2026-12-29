@@ -46,6 +46,9 @@ class JavaLanguageServerConfigurationTest {
     @RegisterExtension
     TestProjectHelper helper = new TestProjectHelper();
 
+    @RegisterExtension
+    org.jawata.mcp.fixtures.AnnotationProcessingStateGuard guard = new org.jawata.mcp.fixtures.AnnotationProcessingStateGuard();
+
     @TempDir
     Path temp;
 
@@ -81,7 +84,6 @@ class JavaLanguageServerConfigurationTest {
 
     @AfterEach
     void restoreEverything() {
-        EditorSettings.clear();
         EditorRuntimes.apply(null);
         Hashtable<String, String> options = JavaCore.getOptions();
         options.put(OPTION, optionBefore);
