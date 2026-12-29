@@ -74,6 +74,8 @@ step "the samples hold only what git tracks" build/test-resources-clean-gate.sh
 step "skip wording" python3 build/skip-wording-gate.py
 step "skip wording, its own test" bash build/skip-wording-gate-test.sh
 step "clean install of this version" mvn -B -q -f build/pom.xml clean install -DskipTests
+# THE DISTRIBUTION CARRIES H2 2.6.260 (audit F7): read from the built dist, not from the source pom.
+step "the distribution carries H2 2.6.260 (h2-version-gate.sh)" build/h2-version-gate.sh "$DIST"
 step "the distribution ships the Lombok agent, and it works" build/lombok-agent-probe.sh
 # THE PUBLISHED SURFACE OF THE BUILT DISTRIBUTION, through MCP: tools/list against the golden byte for byte, the front door's
 # promises P0 to P8. Stage 11's audit found it run by hand at the checkpoint and by nothing at the release, so a release carried

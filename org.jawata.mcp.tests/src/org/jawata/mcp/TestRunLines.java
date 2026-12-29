@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 final class TestRunLines {
 
     private static final String PREFIX = "        ~~ FAILED ";
+    private static final String SKIPPED_PREFIX = "        ~~ SKIPPED ";
     private static final int MAX_REASON = 300;
     private static final Pattern CLASS_AND_METHOD =
         Pattern.compile("\\[class:([^\\]]+)\\]/\\[method:([^\\]]+)\\]");
@@ -46,6 +47,19 @@ final class TestRunLines {
         String text = String.valueOf(cause);
         int newline = text.indexOf('\n');
         String first = newline >= 0 ? text.substring(0, newline) : text;
+        return first.length() > MAX_REASON ? first.substring(0, MAX_REASON) + "..." : first;
+    }
+
+    static String skipped(String uniqueId, String reason) {
+        return SKIPPED_PREFIX + shortName(uniqueId) + ": " + firstLine(reason);
+    }
+
+    private static String firstLine(String reason) {
+        if (reason == null || reason.isEmpty()) {
+            return "(no reason given)";
+        }
+        int newline = reason.indexOf('\n');
+        String first = newline >= 0 ? reason.substring(0, newline) : reason;
         return first.length() > MAX_REASON ? first.substring(0, MAX_REASON) + "..." : first;
     }
 }

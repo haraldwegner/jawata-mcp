@@ -46,6 +46,39 @@ class TestRunLinesTest {
     }
 
     @Test
+    void aSkippedTestIsNamedWithItsClassMethodAndReasonOnOneLine() {
+        String line = TestRunLines.skipped(ID, "needs the C++ tools folder");
+
+        assertTrue(line.startsWith("        ~~ SKIPPED "), line);
+        assertEquals("        ~~ SKIPPED org.jawata.mcp.knowledge.RetrievalLanesTest"
+            + "#aLessonRankedBehindTheCodeRowsStillArrives(): needs the C++ tools folder", line);
+    }
+
+    @Test
+    void aSkipWithNoReasonSaysSo() {
+        assertEquals("        ~~ SKIPPED some-other-id: (no reason given)",
+            TestRunLines.skipped("some-other-id", null));
+        assertEquals("        ~~ SKIPPED some-other-id: (no reason given)",
+            TestRunLines.skipped("some-other-id", ""));
+    }
+
+    @Test
+    void aMultiLineSkipReasonIsCutToItsFirstLine() {
+        String line = TestRunLines.skipped(ID, "first reason line\nsecond line that must not appear");
+
+        assertFalse(line.contains("second line"), line);
+        assertTrue(line.endsWith("first reason line"), line);
+    }
+
+    @Test
+    void aSkipIsNeverCountedAsAFailureOrAnAbort() {
+        String line = TestRunLines.skipped(ID, "reason");
+
+        assertFalse(line.contains("~~ ABORTED"), line);
+        assertFalse(line.contains("~~ FAILED"), line);
+    }
+
+    @Test
     void aMissingCauseAndAnUnfamiliarIdStillGiveALine() {
         assertEquals("        ~~ FAILED some-other-id: (no reason given)",
             TestRunLines.failed("some-other-id", null));

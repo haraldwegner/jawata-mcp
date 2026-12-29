@@ -507,6 +507,8 @@ done
 # a checkpoint record. A total quoted without it cannot be told from a total
 # that ran a tenth of the suite, and the two must never read the same.
 echo "SHARDED-SUITE shards=$SHARDS wall=${WALL}s total=$TOT succeeded=$PASS failed=$FAIL aborted=$ABORT skipped=$SKIP unloadable=$UNLOAD containersAborted=$CABORT containersFailed=$CFAIL selection=$SELECTION"
+# C2f F12: name the skipped tests of the shard logs under the SHARDED-SUITE line.
+"$ROOT/build/skipped-names.sh" "$OUT/shard-*.log"
 [ "$SUMMARIES" -eq "$SHARDS" ] || { echo "FAILED: $((SHARDS - SUMMARIES)) shard(s) produced no summary"; exit 3; }
 
 # Every PLANNED test must have produced a verdict — the runner's blind spot is a
