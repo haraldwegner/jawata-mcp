@@ -12,6 +12,7 @@ import org.jawata.mcp.engine.ToolCalls;
 import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.protocol.JsonRpcMessage;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +33,15 @@ class ABrainSwitchOfAnUnrecordedConversationTest {
 
     private final List<String> handed = new ArrayList<>();
     private final List<JsonNode> said = new ArrayList<>();
+
+    /**
+     * The servers of this class hand their turns to the shared door, which keeps them as its context; the next class on the same JVM
+     * must not feed them.
+     */
+    @AfterEach
+    void resetTheSharedDoor() {
+        CompletionDoor.shared().contextResumed("", "");
+    }
 
     /** A brain that answers ANSWERWORD and logs each conversation it is handed as {@code conversation | question>answer;...}. */
     private AgentBrain loggingBrain() {
