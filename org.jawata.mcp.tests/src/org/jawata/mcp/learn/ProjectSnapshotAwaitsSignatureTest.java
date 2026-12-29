@@ -77,6 +77,7 @@ class ProjectSnapshotAwaitsSignatureTest {
     @Test
     @DisplayName("(6) the audit rows of a found sprint with three imported audit files await a signature before the import by order and none does after it")
     void theUnsignedRowBecomesFalseAfterTheImportByOrder() throws java.io.IOException {
+        ImportOrderInWork.importOrderInWork(record);
         String audit = java.nio.file.Files.writeString(scratch.resolve("audit.md"), "VERDICT: SIGN-OFF\n").toString();
         assertTrue(record.found("28p", ProjectRecord.Documents.none(), List.of(),
             List.of(new ProjectRecord.FoundAudit(Gate.RAW_SPEC, "", audit, 0), new ProjectRecord.FoundAudit(Gate.SPEC_PLAN, "", audit, 0),
@@ -84,7 +85,6 @@ class ProjectSnapshotAwaitsSignatureTest {
             List.of(), List.of(), null, null, null).applied());
         assertTrue(auditsOfTheRecord().stream().allMatch(Audit::awaitsSignature), "before: every imported audit of the found sprint awaits");
 
-        ImportOrderInWork.importOrderInWork(record);
         assertTrue(record.importedByOrder("28p").applied());
 
         JsonNode rows = auditRowsOfTheSnapshot();

@@ -136,7 +136,7 @@ while True:
     void anIndexingClangdAnswersIndexingWithItsCount() throws Exception {
         ClangdSession session = start(stub("indexing"));
         try {
-            session.awaitProgress(p -> p.indexing(), Duration.ofSeconds(10));
+            session.awaitProgress(p -> p.indexing() && p.done() == 3, Duration.ofSeconds(10));
             ClangdSession.Readiness readiness = session.readiness();
             assertEquals(ClangdSession.Readiness.Phase.INDEXING, readiness.phase());
             assertEquals(3, readiness.done());

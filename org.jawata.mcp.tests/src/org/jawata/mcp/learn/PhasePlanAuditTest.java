@@ -128,6 +128,7 @@ class PhasePlanAuditTest {
     @Test
     @DisplayName("an audit file of a found sprint for a phase is written under that phase and counts once the import by order signed it; then the phase's plan is approved and the sprint's plan stays locked")
     void anAuditFromAFileForAPhaseCountsOnceTheImportByOrderSignedIt() throws IOException {
+        ImportOrderInWork.importOrderInWork(record);
         Path plans = Files.createTempDirectory(folder, "plans");
         String spec = Files.writeString(plans.resolve("28h-spec.md"), "the spec of 28h").toString();
         String plan = Files.writeString(plans.resolve("28h-plan.md"), "the plan of 28h").toString();
@@ -141,7 +142,6 @@ class PhasePlanAuditTest {
         Sprint sprint = record.sprint("28h").orElseThrow();
         String versionOfThePhasesPlan = AuditFixtures.shaOf(sprint.planDocument(AuditStep.plan("2e")));
         boolean lockedBeforeHeSigned = !record.approvePlan(Channel.HOST, "28h", "2e").applied();
-        ImportOrderInWork.importOrderInWork(record);
         Answer signed = record.importedByOrder("28h");
         Answer approved = record.approvePlan(Channel.HOST, "28h", "2e");
         List<Audit> ofThePlanGate = sprint.audits().stream().filter(audit -> audit.gate() == Gate.SPEC_PLAN).toList();

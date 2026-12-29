@@ -103,7 +103,8 @@ class ProjectToolUnwritableRecordTest {
         Files.writeString(file, NEWER);
         ProjectRecord record = ProjectRecord.keptInFile(file, null);
         ProjectTool tool = new ProjectTool(() -> null, null, record);
-        java.util.Set<String> leaveTheRecordAlone = java.util.Set.of("list", "add", "remove", "status", "unowned_decisions");
+        // sign_off_typed is main's own command, not one of his: SignOffChatWayTest proves it.
+        java.util.Set<String> leaveTheRecordAlone = java.util.Set.of("list", "add", "remove", "status", "unowned_decisions", "sign_off_typed");
         java.util.List<String> actions = (java.util.List<String>) ((Map<String, Object>) ((Map<String, Object>) tool.getInputSchema().get("properties")).get("action")).get("enum");
 
         Map<String, String> notAsked = new LinkedHashMap<>();

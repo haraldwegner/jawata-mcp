@@ -189,7 +189,7 @@ class ProjectToolShowstopperTest {
 
         assertAll(
             () -> assertTrue(actions.contains("showstopper"), String.valueOf(actions)),
-            () -> assertTrue(tool.getDescription().contains("unowned_decisions, sprint_found, order_done, showstopper, finding_enter, finding_built."), "the ACTIONS line"),
+            () -> assertTrue(tool.getDescription().contains("unowned_decisions, sprint_found, order_done, showstopper, finding_enter, finding_built, sign_off_typed."), "the ACTIONS line"),
             () -> assertTrue(tool.getDescription().contains("- showstopper"), "a paragraph of the description"),
             () -> assertTrue(properties.keySet().containsAll(List.of("gate", "checkpoint", "requirement", "watch", "noErrorFound", "choices")), String.valueOf(properties.keySet())));
     }

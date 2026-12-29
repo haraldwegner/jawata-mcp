@@ -16,17 +16,16 @@ import java.util.List;
 import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.Audit.Gate;
 import org.jawata.mcp.learn.ProjectRecord.DocumentStep;
+import org.jawata.mcp.learn.ProjectRecord.Documents;
+import org.jawata.mcp.learn.ProjectRecord.FoundSignOff;
 import org.jawata.mcp.learn.ProjectRecord.SignOffEntry;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
-import org.jawata.mcp.models.ToolResponse;
-import org.jawata.mcp.tools.ProjectTool;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * 28i R1.3 S4 group D, D6: the auditors check the central document. A plan or checkpoint audit order is composed once the spec has a sign-off entry,
@@ -90,16 +89,16 @@ class RecordedAuditAcceptedAfterEntryTest {
         sprint.addStage("S1", "", "first", "from the plan", "C1", false, "", List.of(repository.toString()));
     }
 
-    /** A found sprint 28k with a spec and a plan document and one sign-off line of the spec, held: no order is in work, so it makes no entry yet. */
-    private void foundSprintWithASignOffLine() throws Exception {
-        ObjectNode call = JSON.createObjectNode().put("action", "sprint_found").put("name", "28k");
+    /**
+     * A found sprint 28k with a spec document and one sign-off line of the spec, entered through the record's own found call (no tool). The
+     * sign-off line is held, and it becomes an entry only when the Import order takes the sprint open with importedByOrder.
+     */
+    private void foundWithAHeldSignOff() throws Exception {
         Path spec = Files.writeString(scratch.resolve("spec.md"), "the spec of 28k");
         Path plan = Files.writeString(scratch.resolve("plan.md"), "the plan of 28k");
-        call.putObject("documents").put("spec", spec.toString()).put("plan", plan.toString());
-        call.withArray("signOffs").addObject().put("documentStep", "SPEC").put("file", Files.writeString(scratch.resolve("signoff.md"), "signed").toString())
-            .put("date", "2026-12-20").put("words", "Harald: the spec is signed");
-        ToolResponse answer = new ProjectTool(() -> null, null, record).execute(call);
-        assertTrue(answer.isSuccess(), String.valueOf(answer.getError()));
+        Path signoff = Files.writeString(scratch.resolve("signoff.md"), "signed");
+        assertTrue(record.found("28k", new Documents("", "", spec.toString(), plan.toString(), ""), List.of(), List.of(),
+            List.of(new FoundSignOff(DocumentStep.SPEC, signoff.toString())), List.of(), null, null, null).applied(), "CONTROL: the sprint was found");
     }
 
     /** The audit orders of the plan and of the checkpoint C1 are refused before the entry, with the sentence that names the unsigned spec. */
@@ -160,12 +159,12 @@ class RecordedAuditAcceptedAfterEntryTest {
     @Test
     @DisplayName("an entry of the way FILE (an imported sign-off line) lets a plan and a checkpoint audit order be composed, and before it they are refused as audited against an unsigned spec")
     void anEntryImportedFromAFileOpensThePlanAndCheckpointOrders() throws Exception {
-        foundSprintWithASignOffLine();
+        ImportOrderInWork.importOrderInWork(record);
+        foundWithAHeldSignOff();
         Sprint sprint = record.sprint("28k").orElseThrow();
         addTheStageOfC1(sprint);
         assertRefusedAsUnsigned();
 
-        ImportOrderInWork.importOrderInWork(record);
         assertTrue(record.importedByOrder("28k").applied(), "CONTROL: the Import order took the found sprint open");
 
         SignOffEntry entry = sprint.documentStep(DocumentStep.SPEC).entries().get(0);

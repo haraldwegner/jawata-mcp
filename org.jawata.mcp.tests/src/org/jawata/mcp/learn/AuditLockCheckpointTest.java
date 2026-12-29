@@ -122,6 +122,7 @@ class AuditLockCheckpointTest {
     @Test
     @DisplayName("P104 C7: an imported audit of a found sprint, not yet signed, does not close the stage, and the same audit after the import by order does")
     void anImportedAuditClosesOnlyWhenSigned() throws java.io.IOException {
+        ImportOrderInWork.importOrderInWork(record);
         java.nio.file.Path auditFile = java.nio.file.Files.writeString(planFolder.resolve("audit.md"), "VERDICT: SIGN-OFF\n");
         ProjectRecord.Answer found = record.found("28p", ProjectRecord.Documents.none(),
             List.of(new ProjectRecord.FoundStage("S1", "", "first", "from the plan", "C1", false, "", List.of())),
@@ -129,7 +130,6 @@ class AuditLockCheckpointTest {
         ApprovedPlan.heldBy(record.sprint("28p").orElseThrow(), planFolder);
         record.attach(planOf("work", 2), "28p", "S1");
         boolean closedUnsigned = record.stageClosed("28p", "S1");
-        ImportOrderInWork.importOrderInWork(record);
         boolean signed = record.importedByOrder("28p").applied();
         boolean closedSigned = record.stageClosed("28p", "S1");
 

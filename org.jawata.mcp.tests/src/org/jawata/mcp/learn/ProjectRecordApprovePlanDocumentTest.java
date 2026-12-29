@@ -143,12 +143,12 @@ class ProjectRecordApprovePlanDocumentTest {
     @DisplayName("R-E5 T7 (the READ of instruction 4): a SIGN-OFF audit imported from a file over a plan whose document is missing, once his Import order has taken the found sprint open (importedByOrder), opens the plan lock, so the document check is the only guard left")
     void anImportedAuditOfAMissingPlanOpensTheLockAndOnlyTheDocumentCheckRefuses() throws IOException {
         ProjectRecord record = ProjectRecord.inMemory();
+        ImportOrderInWork.importOrderInWork(record);
         Path auditFile = Files.writeString(folder.resolve("audit.md"), "VERDICT: SIGN-OFF\n");
         ProjectRecord.Answer found = record.found("s", new ProjectRecord.Documents("", "", "", folder.resolve("no-such-plan.md").toString(), ""), List.of(),
             List.of(new ProjectRecord.FoundAudit(Gate.SPEC_PLAN, "", auditFile.toString(), 0)), List.of(), List.of(), null, null, null);
         assertTrue(found.applied(), found.reason());
         Sprint sprint = record.sprint("s").orElseThrow();
-        ImportOrderInWork.importOrderInWork(record);
         assertTrue(record.importedByOrder("s").applied());
 
         Answer answer = record.approvePlan(Channel.HOST, "s", "");

@@ -166,6 +166,7 @@ class ProjectRecordStageClosedLandsTest {
     @DisplayName("(2b) the same stage closes when an imported audit of its checkpoint is signed by the import (importedByOrder): the commit appears then, not when the file was found")
     void aStageWithACheckpointLandsWhenItsImportedAuditIsSigned() throws Exception {
         ProjectRecord record = recordOnTheRemote();
+        ImportOrderInWork.importOrderInWork(record);
         Path auditFile = Files.writeString(scratch.resolve("audit.md"), SIGN_OFF);
         ProjectRecord.FoundStage stage = new ProjectRecord.FoundStage("S1", "", "first", "from the plan", "C1", false, "", List.of());
         ProjectRecord.Answer found = record.found("28p", ProjectRecord.Documents.none(), List.of(stage),
@@ -174,7 +175,6 @@ class ProjectRecordStageClosedLandsTest {
         PlanId plan = record.ledger().openSprint("work", "", List.of(checked("A")));
         assertTrue(record.attach(plan, "28p", "S1"));
         passTheCheck(record, plan);
-        ImportOrderInWork.importOrderInWork(record);
         int beforeTheSigning = commitsOnTheRemote();
         assertFalse(record.stageClosed("28p", "S1"), "an unsigned import does not count");
         assertEquals(0, closedSubjects(), "the found file does not close it: " + subjectsOnTheRemote());

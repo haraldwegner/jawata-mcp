@@ -478,6 +478,20 @@ class ProjectRecordFileTest {
         return record;
     }
 
+    /** As keptWithAFoundSprint, but the Import order is handed on first, so the reset does not take the found sprint. */
+    private ProjectRecord keptWithTheImportOrderThenAFoundSprint(Path file) throws IOException {
+        ProjectRecord record = ProjectRecord.keptInFile(file, null);
+        ImportOrderInWork.importOrderInWork(record);
+        String signoff = written("spec-signoff.md", "signed by him");
+        String audit = written("a1.md", "VERDICT: SIGN-OFF");
+        ProjectRecord.Answer answer = record.found("28k", ProjectRecord.Documents.none(),
+            List.of(new ProjectRecord.FoundStage("1.1", "", "title 1.1", "found", "", false, "", List.of())),
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)),
+            List.of(new ProjectRecord.FoundSignOff(DocumentStep.SPEC, signoff)), List.of("notes.txt", "scratch.md"), null, null, null);
+        assertTrue(answer.applied(), answer.reason());
+        return record;
+    }
+
     @Test
     @DisplayName("P5b: a found sprint read back from its file is still FOUND and holds its two unread names in order, its imported sign-off and its unsigned imported audit")
     void aFoundSprintKeepsItsUnreadAndItsImportedSignOffsInTheFile() throws IOException {
@@ -501,9 +515,8 @@ class ProjectRecordFileTest {
     @DisplayName("P5b: after importedByOrder (his Import order in work) and a re-read the sprint is OPEN, its audit counts, SPEC is DONE, and the unread names and imported sign-offs are still held")
     void anImportedAndSignedSprintKeepsItsUnreadAndItsImportedSignOffsInTheFile() throws IOException {
         Path file = folder.resolve("project-control.json");
-        ProjectRecord first = keptWithAFoundSprint(file);
+        ProjectRecord first = keptWithTheImportOrderThenAFoundSprint(file);
         Sprint held = first.sprint("28k").orElseThrow();
-        ImportOrderInWork.importOrderInWork(first);
         assertTrue(first.importedByOrder("28k").applied());
         List<ProjectRecord.ImportedSignOff> signOffs = held.importedSignOffs();
 

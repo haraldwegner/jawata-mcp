@@ -355,11 +355,11 @@ class ProjectSnapshotTest {
     @DisplayName("P6: the import by order opens a found sprint in one step and signs its imported audit row")
     void anImportByOrderOpensTheSprintAndSignsTheRow() throws IOException {
         ProjectRecord record = clockedRecord();
+        ImportOrderInWork.importOrderInWork(record);
         String audit = writtenFile("a1.md", "VERDICT: SIGN-OFF");
         assertTrue(record.found("28k", ProjectRecord.Documents.none(), List.of(foundStage("1.1", false)),
             List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of(), null, null, null).applied());
 
-        ImportOrderInWork.importOrderInWork(record);
         assertTrue(record.importedByOrder("28k").applied());
         JsonNode signed = sprintNamed(ProjectSnapshot.of(record), "28k");
 

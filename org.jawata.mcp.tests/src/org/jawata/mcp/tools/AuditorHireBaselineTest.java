@@ -361,7 +361,9 @@ class AuditorHireBaselineTest {
             () -> assertTrue(hired.answer().isSuccess(), saidBy(hired)),
             () -> assertEquals(signedSha, signed.sha256(), "the fixture signed the version it hashed"),
             () -> assertFalse(sha12(signedSha).equals(sha12(shaOf(held.sprint().documents().spec()))), "the spec file was edited after the signature"),
-            () -> assertEquals(engines, briefGiven(hired).lines().findFirst().orElse("")));
+            () -> assertEquals(engines + " the spec changed after its sign-off of " + signed.at().atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                + " (" + held.sprint().documentStep(DocumentStep.SPEC).entries().get(held.sprint().documentStep(DocumentStep.SPEC).entries().size() - 1).way()
+                + "); the change is part of what is audited.", briefGiven(hired).lines().findFirst().orElse("")));
     }
 
     @Test

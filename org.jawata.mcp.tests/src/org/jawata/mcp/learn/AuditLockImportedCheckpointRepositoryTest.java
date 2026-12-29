@@ -80,10 +80,10 @@ class AuditLockImportedCheckpointRepositoryTest {
 
     @Test
     void anImportedCheckpointAuditOfAStageWithARepositoryCountsOnceHeSignedIt() throws Exception {
+        ImportOrderInWork.importOrderInWork(record);
         boolean imported = foundWithASignOffOfC1(repositoryWithACommit());
         boolean closedUnsigned = record.stageClosed("28p", "S1");
         AuditDisplay.State rowUnsigned = rowOfTheCheckpointAudit();
-        ImportOrderInWork.importOrderInWork(record);
         boolean signed = record.importedByOrder("28p").applied();
         boolean closedSigned = record.stageClosed("28p", "S1");
         AuditDisplay.State rowSigned = rowOfTheCheckpointAudit();
@@ -100,8 +100,8 @@ class AuditLockImportedCheckpointRepositoryTest {
     @Test
     void anotherCommitAfterTheSignedImportMakesItAnAuditOfAnotherVersion() throws Exception {
         Path repository = repositoryWithACommit();
-        foundWithASignOffOfC1(repository);
         ImportOrderInWork.importOrderInWork(record);
+        foundWithASignOffOfC1(repository);
         record.importedByOrder("28p");
         boolean closedBefore = record.stageClosed("28p", "S1");
         AuditFixtures.git(repository, "commit", "--allow-empty", "-m", "y");

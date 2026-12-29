@@ -163,11 +163,11 @@ class TurnBoundaryOrderHandOnTest {
     @DisplayName("an order in work that he withdraws is ended with its reason and lets the next one through: the way out of an order nobody works any more (28i-R11pm-11)")
     void withdrawingAnOrderInWorkLetsTheNextThrough() {
         ProjectRecord record = ProjectRecord.inMemory();
-        record.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
         record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
         TurnBoundary boundary = idleOver(record);
         PrincipalSession session = inSingle("hand-9");
         boundary.atTurnEnd(session);
+        record.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
         TurnBoundary.Verdict held = boundary.atTurnEnd(session);
 
         boolean withdrawn = record.command(Channel.HOST, "withdraw_order", JSON.createObjectNode().put("order", "o1")).path("ok").asBoolean();

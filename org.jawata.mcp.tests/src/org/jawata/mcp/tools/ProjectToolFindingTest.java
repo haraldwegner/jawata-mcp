@@ -205,7 +205,7 @@ class ProjectToolFindingTest {
 
         assertAll(
             () -> assertTrue(actions.containsAll(List.of("finding_enter", "finding_built", "finding_seen_live", "finding_close")), String.valueOf(actions)),
-            () -> assertTrue(tool.getDescription().contains("order_done, showstopper, finding_enter, finding_built."), "the ACTIONS line"),
+            () -> assertTrue(tool.getDescription().contains("order_done, showstopper, finding_enter, finding_built, sign_off_typed."), "the ACTIONS line"),
             () -> assertTrue(tool.getDescription().contains("- finding_enter"), "a paragraph of the description"),
             () -> assertTrue(tool.getDescription().contains("- finding_built"), "a paragraph of the description"),
             () -> assertTrue(properties.keySet().containsAll(List.of("findingId", "sourceSeat", "sourceKind", "findingText", "planId", "checkStep")),

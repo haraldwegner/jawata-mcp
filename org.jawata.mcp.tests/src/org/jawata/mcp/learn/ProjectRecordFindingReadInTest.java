@@ -250,12 +250,12 @@ class ProjectRecordFindingReadInTest {
     }
 
     @Test
-    @DisplayName("HIS_COMMANDS holds 23 names and the last is finding_read_in")
+    @DisplayName("HIS_COMMANDS holds 22 names and the last is finding_read_in")
     void theCommandIsHis() {
         List<String> names = ProjectRecord.HIS_COMMANDS;
 
         assertAll(
-            () -> assertEquals(23, names.size()),
+            () -> assertEquals(22, names.size()),
             () -> assertEquals("finding_read_in", names.get(names.size() - 1)));
     }
 }

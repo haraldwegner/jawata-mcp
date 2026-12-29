@@ -57,6 +57,7 @@ class AConversationComesBackOnItsOwnModelTest {
 
     private Path dir;
     private H2ExperienceStore store;
+    private final List<AcpServer> opened = new ArrayList<>();
 
     @BeforeEach
     void openTheLaneAndTheSessionFiles() throws IOException {
@@ -71,6 +72,8 @@ class AConversationComesBackOnItsOwnModelTest {
 
     @AfterEach
     void removeWhatWasCreated() throws IOException {
+        opened.forEach(AcpServer::closed);
+        opened.clear();
         MainSessions.uninstall();
         store.close();
         try (var walk = Files.walk(dir)) {
@@ -120,6 +123,7 @@ class AConversationComesBackOnItsOwnModelTest {
         List<JsonNode> said = new ArrayList<>();
         AcpServer first = new AcpServer(claudeOnHaiku, List::of, message -> said.add(JSON.valueToTree(message)), TurnBoundary.open(),
             new AgentRecorder(lane, AgentRecorder.Depth.ALL), null);
+        opened.add(first);
         first.receive(JsonRpcMessage.request(1, "session/new", JSON.createObjectNode().put("cwd", "/w")));
         String session = said.stream().filter(message -> message.path("id").asInt() == 1 && message.has("result")).findFirst().orElseThrow()
             .path("result").path("sessionId").asText();
@@ -153,6 +157,7 @@ class AConversationComesBackOnItsOwnModelTest {
             }
         };
         AcpServer later = new AcpServer(onCodex, List::of, message -> { }, TurnBoundary.open(), new AgentRecorder(lane, AgentRecorder.Depth.ALL), null);
+        opened.add(later);
         later.offerBrains(() -> REGISTRY);
 
         later.receive(JsonRpcMessage.request(3, "session/load", JSON.createObjectNode().put("sessionId", session).put("cwd", "/w")));
