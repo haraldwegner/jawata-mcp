@@ -383,6 +383,7 @@ bash "$ROOT/build/28k-e2e-deaf.sh" "$DIST" || P5_FAILED=1
 # runtime binds it. A dist copy whose engine bundle has that descriptor removed is an engine whose language never arrives: it must say
 # it is loading and publish only the tools that name no language (health_check, the project tools, memory, the hire path ...), and must
 # not publish a Java tool. The dist as shipped (P0, above) is the other half: all 44, once the provider has bound.
+# The C++ provider (org.jawata.cpp, OSGI-INF/org.jawata.cpp.CppProvider.xml) is a language too, so its bundle loses its descriptor in the copy as well.
 # (Removing the component runtime itself would prove nothing: the application's own bundles need it and the process would not start.)
 P6_FAILED=0
 P6_PORT=$((PORT + 1))
@@ -397,13 +398,13 @@ for entry in "$DIST"/*; do
 done
 for bundle in "$DIST"/bundles/*; do
     case "$(basename "$bundle")" in
-        org.jawata.mcp-[0-9]*.jar)
+        org.jawata.mcp-[0-9]*.jar|org.jawata.cpp-[0-9]*.jar)
             python3 - "$bundle" "$P6_DIST/bundles/$(basename "$bundle")" << 'ZIP'
 import sys, zipfile
 src, dst = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
     for item in zin.infolist():
-        if item.filename == "OSGI-INF/org.jawata.mcp.java.JavaProvider.xml":
+        if item.filename in ("OSGI-INF/org.jawata.mcp.java.JavaProvider.xml", "OSGI-INF/org.jawata.cpp.CppProvider.xml"):
             continue
         zout.writestr(item, zin.read(item.filename))
 ZIP
@@ -447,11 +448,11 @@ if "Loading" in str(data.get("status")):
     print("  ok    P6 with no language bound the engine says it is loading: status %r" % data.get("status"))
 else:
     print("  FAIL  P6 with no language bound health_check answers status %r, not loading" % data.get("status")); failed = True
-if "health_check" in names and "search_symbols" not in names and 0 < len(names) < expected and data.get("toolCount") == len(names):
-    print("  ok    P6 only the tools that name no language are published: %d of %d, no search_symbols" % (len(names), expected))
+if "health_check" in names and "analyze" not in names and 0 < len(names) < expected and data.get("toolCount") == len(names):
+    print("  ok    P6 only the tools that name no language are published: %d of %d, no analyze" % (len(names), expected))
 else:
-    print("  FAIL  P6 published %d tools (%d expected with a language), toolCount %s, search_symbols present: %s"
-          % (len(names), expected, data.get("toolCount"), "search_symbols" in names)); failed = True
+    print("  FAIL  P6 published %d tools (%d expected with a language), toolCount %s, analyze present: %s"
+          % (len(names), expected, data.get("toolCount"), "analyze" in names)); failed = True
 raise SystemExit(1 if failed else 0)
 PY
 fi
