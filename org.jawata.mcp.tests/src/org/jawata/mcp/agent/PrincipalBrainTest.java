@@ -487,13 +487,13 @@ class PrincipalBrainTest {
         // in the test's own folder that runs the java of java.home with all its arguments: a symbolic link would be followed by the guard to the
         // real java outside the temporary folder and refused. On Windows a script cannot be run this way, so the cell cannot be built there.
         org.junit.jupiter.api.Assumptions.assumeFalse(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win"),
-            "the fixture is a shell script named agent, which Windows cannot run");
+            "the brain fixture is a POSIX shell script named agent, which Windows cannot run");
         Path agent = dir.resolve("agent");
         String javaPath = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         try {
             Files.writeString(agent, "#!/bin/sh\nexec \"" + javaPath + "\" \"$@\"\n");
             org.junit.jupiter.api.Assumptions.assumeTrue(agent.toFile().setExecutable(true),
-                "this machine cannot mark a script executable");
+                "no POSIX permissions here: this machine cannot mark a script executable");
         } catch (IOException | UnsupportedOperationException e) {
             org.junit.jupiter.api.Assumptions.assumeTrue(false, "this machine cannot make a script: " + e);
         }
