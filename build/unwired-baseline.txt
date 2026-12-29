@@ -34,8 +34,8 @@ org.jawata.mcp.agent.CompletionDoor#answer(Object,JsonNode,Channel)
 org.jawata.mcp.agent.CompletionDoor#lastTimingLine()
 org.jawata.mcp.agent.CompletionDoor#setTypoCorrection(boolean)
 org.jawata.mcp.agent.CompletionDoor#timingLineCount()
-org.jawata.mcp.agent.CompletionModelSlot#isLoaded()
-org.jawata.mcp.agent.CompletionModelSlot#loads()
+org.jawata.mcp.complete.CompletionModelSlot#isLoaded()
+org.jawata.mcp.complete.CompletionModelSlot#loads()
 # 28h-bugfixes 2a_2, 2026-12-06. MainSessions#uninstall is a test-only helper by design, as SeatBrains#uninstall below: the record is installed once per process, and a test class that installed one in its temp folder must not leave it to the next, which would write into a folder already deleted (three test callers).
 org.jawata.mcp.agent.MainSessions#uninstall()
 # Sprint 28h S7a: the hire records the principal brain keeps. The recorder that writes them to the transcript lane is S9, which is their first production reader.
