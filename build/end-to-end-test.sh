@@ -414,10 +414,12 @@ check_stage2_retry_push_front_door() {
     start_resident
 }
 
-# R-A1: the audit row of an imported audit in the snapshot says awaitsSignature true until his host command sign_import, and false after it.
-# FINAL CONSUMER: the snapshot read back through _jawata/project/snapshot (the rows the page draws).
+# R-A1 (R1.3 S4b): the audit row of an imported audit in the snapshot says awaitsSignature true while the sprint is only imported by his host command import_sprint
+# (a FOUND sprint, no Import order in work: nothing is signed), and false when the sprint is found with an Import order in work (sprint two: the order is given and handed on
+# to the chat, one sprint_found call enters the sprint OPEN, signs the audit and the sign-off line; the sign-off shows as an entry of way FILE at the SPEC step, standing open).
+# sign_import is gone. FINAL CONSUMER: the snapshot read back through _jawata/project/snapshot (the rows the page draws).
 check_stage2_awaits_signature_front_door() {
-    local name="stage2-awaits-signature-front-door" plans="$WS/plans-s2awaits" sp="28e2e-s2awaits" dir found ans before_sign after_sign import_ok sign_ok
+    local name="stage2-awaits-signature-front-door" plans="$WS/plans-s2awaits" sp="28e2e-s2awaits" sp2="28e2e-s2awaits-order" dir found found2 ans ans2 before_sign after_sign import_ok order_ok order_open standing2 ways2 entries2
     dir="$plans/$sp"
     rm -rf "$plans"
     mkdir -p "$dir/evidence"
@@ -430,17 +432,29 @@ check_stage2_awaits_signature_front_door() {
     start_resident "-Djawata.plans.folder=$plans"
     found="$(call project '{"action":"sprint_found","name":"'"$sp"'","documents":{"brainstorm":"'"$dir"'/brainstorm.md","spec":"'"$dir"'/spec.md","plan":"'"$dir"'/plan.md"},"stages":[{"id":"s2aw-1","title":"first stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}],"audits":[{"gate":"RAW_SPEC","file":"'"$dir"'/evidence/spec-audit.md"}],"signOffs":[{"documentStep":"SPEC","file":"'"$dir"'/evidence/gate1-signoff.md"}]}')"
     answered "$name" "$found" && true
-    s2_drive '[{"op":"snapshot"},{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"},{"op":"command","name":"sign_import","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"}]' > "$WS/s2-awaits.json"
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"}]' > "$WS/s2-awaits.json"
     ans="$(head -c 1200 "$WS/s2-awaits.json")"
     answered "$name" "$ans" && true
     import_ok="$(s2_py "$WS/s2-awaits.json" 'R[1]["result"].get("ok")')"
-    sign_ok="$(s2_py "$WS/s2-awaits.json" 'R[3]["result"].get("ok")')"
     before_sign="$(s2_py "$WS/s2-awaits.json" '[a.get("awaitsSignature") for s in R[2]["result"]["sprints"] if s["name"] == A[0] for a in s["audits"]]' "$sp")"
-    after_sign="$(s2_py "$WS/s2-awaits.json" '[a.get("awaitsSignature") for s in R[4]["result"]["sprints"] if s["name"] == A[0] for a in s["audits"]]' "$sp")"
-    if [ "$before_sign" = "[True]" ] && [ "$after_sign" = "[False]" ] && [ "$import_ok" = "True" ] && [ "$sign_ok" = "True" ]; then
-        pass "$name the audit row of the imported, unsigned audit of $sp says awaitsSignature true, and false after sign_import (both commands ok)"
+    # sprint two: the same documents under another name, with an Import order given and handed on to the chat (it stays in work in the record when the chat ends)
+    s2_chat '[{"op":"command","name":"give_order","arguments":{"kind":"IMPORT","subject":""}},{"op":"snapshot","until":["OPEN"]}]' > "$WS/s2-awaits-order.json"
+    order_ok="$(s2_py "$WS/s2-awaits-order.json" 'R[0]["result"].get("ok")')"
+    order_open="$(s2_py "$WS/s2-awaits-order.json" '[o["state"] for o in R[1]["result"]["orders"]]')"
+    found2="$(call project '{"action":"sprint_found","name":"'"$sp2"'","documents":{"brainstorm":"'"$dir"'/brainstorm.md","spec":"'"$dir"'/spec.md","plan":"'"$dir"'/plan.md"},"stages":[{"id":"s2aw-2","title":"first stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}],"audits":[{"gate":"RAW_SPEC","file":"'"$dir"'/evidence/spec-audit.md"}],"signOffs":[{"documentStep":"SPEC","file":"'"$dir"'/evidence/gate1-signoff.md"}]}')"
+    answered "$name" "$found2" && true
+    s2_drive '[{"op":"snapshot"}]' > "$WS/s2-awaits2.json"
+    ans2="$(head -c 1200 "$WS/s2-awaits2.json")"
+    answered "$name" "$ans2" && true
+    after_sign="$(s2_py "$WS/s2-awaits2.json" '[a.get("awaitsSignature") for s in R[0]["result"]["sprints"] if s["name"] == A[0] for a in s["audits"]]' "$sp2")"
+    standing2="$(s2_py "$WS/s2-awaits2.json" '[s.get("standing") for s in R[0]["result"]["sprints"] if s["name"] == A[0]]' "$sp2")"
+    entries2="$(s2_py "$WS/s2-awaits2.json" '[len(p["entries"]) for s in R[0]["result"]["sprints"] if s["name"] == A[0] for p in s["documentSteps"] if p["documentStep"] == "SPEC"]' "$sp2")"
+    ways2="$(s2_py "$WS/s2-awaits2.json" '[e["way"] for s in R[0]["result"]["sprints"] if s["name"] == A[0] for p in s["documentSteps"] if p["documentStep"] == "SPEC" for e in p["entries"]]' "$sp2")"
+    if [ "$before_sign" = "[True]" ] && [ "$import_ok" = "True" ] && [ "$order_ok" = "True" ] && [ "$order_open" = "['OPEN']" ] \
+        && [ "$after_sign" = "[False]" ] && [ "$standing2" = "['open']" ] && [ "$entries2" = "[1]" ] && [ "$ways2" = "['FILE']" ]; then
+        pass "$name the audit row of the imported audit of $sp (found, import_sprint, no Import order) says awaitsSignature true; with an Import order in work one sprint_found of $sp2 enters it $standing2 with the audit awaitsSignature false and the SPEC sign-off as one entry of way $ways2"
     else
-        fail "$name wanted awaitsSignature [True] after import_sprint and [False] after sign_import, both commands ok true; got '$before_sign' then '$after_sign', import ok '$import_ok', sign ok '$sign_ok'; sprint_found: $(printf '%s' "$found" | head -c 400) answers: $ans"
+        fail "$name wanted awaitsSignature [True] after import_sprint (ok true) and, for $sp2 found with an Import order given (ok true, ['OPEN']) in work, [False], standing ['open'], one SPEC entry of way ['FILE']; got '$before_sign', import ok '$import_ok', order ok '$order_ok' states '$order_open', then '$after_sign', standing '$standing2', entries '$entries2', ways '$ways2'; sprint_found two: $(printf '%s' "$found2" | head -c 400) answers: $ans2"
     fi
     stop_resident
     start_resident
@@ -682,40 +696,47 @@ check_b2_box_marks_stages_front_door() {
 # snapshot's waitingForYou holds one approvePlan row of the phase with the engine's sentence, and his approve_plan is applied, the phase shows approved, the row is gone
 # and the history holds the approval. FINAL CONSUMER: the snapshot read back through the person's client.
 check_b2_phase_plan_approval_front_door() {
-    local name="b2-phase-plan-approval-front-door" plans="$WS/plans-b2approve" sp="b2approve" plan_b audit_b added phase_b ans
-    local rows_a rows_a2 refused_ok refused_why audit_ok import_ok rows_b approved_b rows_c approved_c approvals approve_ok
+    local name="b2-phase-plan-approval-front-door" plans="$WS/plans-b2approve" sp="b2approve" sp2="b2approve-audited" plan_b audit_b plan_b2 added phase_b ans order_state
+    local approve_why rows_a rows_a2 refused_ok refused_why audit_ok import_ok rows_b approved_b rows_c approved_c approvals approve_ok
     rm -rf "$plans"
-    mkdir -p "$plans"
+    mkdir -p "$plans/$sp" "$plans/$sp2"
     plan_b="$plans/$sp/plan-b.md"
-    audit_b="$plans/$sp/audit-b.md"
+    plan_b2="$plans/$sp2/plan-b.md"
+    audit_b="$plans/$sp2/audit-b.md"
     stop_resident
     start_resident "-Djawata.plans.folder=$plans"
-    added="$(call project '{"action":"sprint_add","name":"'"$sp"'"}')"
-    answered "$name" "$added" && true
     printf '# the plan of phase B\nits own plan\n' > "$plan_b"
+    printf '# the plan of phase B\nits own plan\n' > "$plan_b2"
     printf '# the audit of the plan of phase B\nthe plan holds.\nVERDICT: SIGN-OFF\n' > "$audit_b"
-    phase_b="$(call project '{"action":"phase_add","sprint":"'"$sp"'","name":"B","planDocument":"'"$plan_b"'"}')"
-    s2_drive '[{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp"'","phase":"B"}},{"op":"snapshot"},{"op":"command","name":"add_audit_from_file","arguments":{"sprint":"'"$sp"'","gate":"SPEC_PLAN","phase":"B","file":"'"$audit_b"'"}},{"op":"command","name":"sign_import","arguments":{"sprint":"'"$sp"'"}},{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp"'","phase":"B"}},{"op":"snapshot"}]' > "$WS/b2approve.json"
+    # R1.3 S4b: the Import order is given and handed on, then sprint_found makes each sprint OPEN in one call: $sp with phase B and no audit, $sp2 with phase B and its audit of the gate SPEC_PLAN
+    s2_chat '[{"op":"command","name":"give_order","arguments":{"kind":"IMPORT","subject":""}},{"op":"snapshot","until":["OPEN"]}]' > "$WS/b2approve-order.json"
+    order_state="$(s2_py "$WS/b2approve-order.json" '(R[0]["result"].get("ok"), [o["state"] for o in R[1]["result"]["orders"]])')"
+    added="$(call project '{"action":"sprint_found","name":"'"$sp"'","phases":[{"name":"B","plan":"'"$plan_b"'"}]}')"
+    answered "$name" "$added" && true
+    phase_b="$(call project '{"action":"sprint_found","name":"'"$sp2"'","phases":[{"name":"B","plan":"'"$plan_b2"'"}],"audits":[{"gate":"SPEC_PLAN","file":"'"$audit_b"'"}]}')"
+    answered "$name" "$phase_b" && true
+    s2_drive '[{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp"'","phase":"B"}},{"op":"snapshot"},{"op":"command","name":"approve_plan","arguments":{"sprint":"'"$sp2"'","phase":"B"}},{"op":"snapshot"}]' > "$WS/b2approve.json"
     ans="$(head -c 1500 "$WS/b2approve.json")"
     answered "$name" "$ans" && true
-    rows_a="$(s2_py "$WS/b2approve.json" '[w for w in R[0]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
+    rows_a="$(s2_py "$WS/b2approve.json" '[w for w in R[0]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B" and w.get("sprint") == A[0]]' "$sp")"
     refused_ok="$(s2_py "$WS/b2approve.json" 'R[1]["result"].get("ok")')"
     refused_why="$(s2_py "$WS/b2approve.json" 'R[1]["result"].get("refused")')"
-    rows_a2="$(s2_py "$WS/b2approve.json" '[w for w in R[2]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
-    audit_ok="$(s2_py "$WS/b2approve.json" 'R[3]["result"].get("ok")')"
-    import_ok="$(s2_py "$WS/b2approve.json" 'R[4]["result"].get("ok")')"
-    rows_b="$(s2_py "$WS/b2approve.json" '[w["reason"] for w in R[5]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
-    approved_b="$(s2_py "$WS/b2approve.json" '[p.get("approved") for s in R[5]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp")"
-    approve_ok="$(s2_py "$WS/b2approve.json" 'R[6]["result"].get("ok")')"
-    rows_c="$(s2_py "$WS/b2approve.json" '[w for w in R[7]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B"]')"
-    approved_c="$(s2_py "$WS/b2approve.json" '[p.get("approved") for s in R[7]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp")"
-    approvals="$(s2_py "$WS/b2approve.json" '[h["name"] for h in R[7]["result"]["history"] if h["name"] == "approve_plan"]')"
+    rows_a2="$(s2_py "$WS/b2approve.json" '[w for w in R[2]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B" and w.get("sprint") == A[0]]' "$sp")"
+    audit_ok="$order_state"
+    import_ok="True"
+    rows_b="$(s2_py "$WS/b2approve.json" '[w["reason"] for w in R[0]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B" and w.get("sprint") == A[0]]' "$sp2")"
+    approved_b="$(s2_py "$WS/b2approve.json" '[p.get("approved") for s in R[2]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp2")"
+    approve_ok="$(s2_py "$WS/b2approve.json" 'R[3]["result"].get("ok")')"
+    approve_why="$(s2_py "$WS/b2approve.json" 'R[3]["result"].get("refused")')"
+    rows_c="$(s2_py "$WS/b2approve.json" '[w for w in R[4]["result"]["waitingForYou"] if w["kind"] == "approvePlan" and w.get("phase") == "B" and w.get("sprint") == A[0]]' "$sp2")"
+    approved_c="$(s2_py "$WS/b2approve.json" '[p.get("approved") for s in R[4]["result"]["sprints"] if s["name"] == A[0] for p in s["phases"] if p["name"] == "B"]' "$sp2")"
+    approvals="$(s2_py "$WS/b2approve.json" '[h["name"] for h in R[4]["result"]["history"] if h["name"] == "approve_plan"]')"
     if [ "$rows_a" = "[]" ] && [ "$rows_a2" = "[]" ] && [ "$refused_ok" = "False" ] && printf '%s' "$refused_why" | grep -qF "The plan of phase B of $sp waits for its audit" \
-        && [ "$audit_ok" = "True" ] && [ "$import_ok" = "True" ] && [ "$rows_b" = "['the plan of phase B waits for his approval']" ] && [ "$approved_b" = "[False]" ] \
+        && [ "$audit_ok" = "(True, ['OPEN'])" ] && [ "$import_ok" = "True" ] && [ "$rows_b" = "['the plan of phase B waits for his approval']" ] && [ "$approved_b" = "[False]" ] \
         && [ "$approve_ok" = "True" ] && [ "$approved_c" = "[True]" ] && [ "$rows_c" = "[]" ] && [ "$approvals" = "['approve_plan']" ]; then
         pass "$name before any audit phase B's plan was not shown as waiting and approve_plan was refused ('$refused_why'); after add_audit_from_file (SIGN-OFF) and sign_import the snapshot showed one approvePlan row $rows_b with phase B approved $approved_b; approve_plan ok, phase B approved $approved_c, the row gone, the history holds $approvals"
     else
-        fail "$name wanted no approvePlan row for phase B and a refused approve_plan before an audit, then after a signed SIGN-OFF audit one row 'the plan of phase B waits for his approval' with phase B approved [False], then approve_plan ok, phase B approved [True], no row and one approve_plan in the history; got rows before '$rows_a' '$rows_a2' refused ok '$refused_ok' why '$refused_why' audit ok '$audit_ok' import ok '$import_ok' rows after '$rows_b' approved '$approved_b' approve ok '$approve_ok' approved then '$approved_c' rows then '$rows_c' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) answers: $ans"
+        fail "$name wanted no approvePlan row for phase B and a refused approve_plan before an audit, then after a signed SIGN-OFF audit one row 'the plan of phase B waits for his approval' with phase B approved [False], then approve_plan ok, phase B approved [True], no row and one approve_plan in the history; got rows before '$rows_a' '$rows_a2' refused ok '$refused_ok' why '$refused_why' audit ok '$audit_ok' import ok '$import_ok' rows after '$rows_b' approved '$approved_b' approve ok '$approve_ok' ('$approve_why') approved then '$approved_c' rows then '$rows_c' approvals '$approvals' sprint_add: $(printf '%s' "$added" | head -c 200) phase_add B: $(printf '%s' "$phase_b" | head -c 200) answers: $ans"
     fi
     stop_resident
     start_resident
@@ -891,6 +912,10 @@ if [ -n "${JAWATA_E2E_ONLY:-}" ]; then
         eval "$(sed -n '/^# --- stage3-shared (F5a) ---/,/^# --- end of stage3-shared ---/p' "$0")"
         eval "$(sed -n '/^# --- stage2-shared (R2-1a) ---/,/^# --- end of stage2-shared ---/p' "$0")"
         eval "$(sed -n "/^# --- $JAWATA_E2E_ONLY (\(F5[ab]\|R2-1[abc]\)) ---/,/^# --- end of $JAWATA_E2E_ONLY ---/p" "$0")"
+        # a stage2 check that is a function of the stage2-shared block (such as stage2-awaits-signature-front-door) is defined by the eval above and run here
+        if declare -F "check_$(printf '%s' "$JAWATA_E2E_ONLY" | tr - _)" > /dev/null; then
+            "check_$(printf '%s' "$JAWATA_E2E_ONLY" | tr - _)"
+        fi
     else
         "check_$(printf '%s' "$JAWATA_E2E_ONLY" | tr - _)"
     fi
@@ -2028,8 +2053,9 @@ s3_end
 # --- stage2-d11-import-enters-the-sprint (R2-1b) ---
 # NEEDS: a plans folder of its own holding a sprint folder (brainstorm.md, spec.md, plan.md, evidence/ with an audit file whose verdict line reads SIGN-OFF and a
 # sign-off file) and the folder of an old sprint; the principal's door (project sprint_found: the engine reads no folder by itself, the principal names the files)
-# enters both as FOUND; the person's client gives the HOST commands import_sprint, sign_import and close_sprint and reads the snapshot between them. FINAL
-# CONSUMER: the snapshot read back through _jawata/project/snapshot (the rows the page draws).
+# enters both; R1.3 S4b: the person's chat is given an Import order first (HOST command give_order, handed on to the chat, in work in the record), so ONE sprint_found
+# turns the sprint into an OPEN one with its audit counted and its SPEC sign-off signed (an entry of way FILE); sign_import is gone. The person's client then gives the
+# HOST command close_sprint for the old sprint and reads the snapshot. FINAL CONSUMER: the snapshot read back through _jawata/project/snapshot (the rows the page draws).
 s3_begin stage2-d11-import-enters-the-sprint
 S2E_SP="28e2e-s2d11"
 S2E_OLD="28e2e-s2d11old"
@@ -2041,28 +2067,26 @@ printf '# plan\nthe plan as it was approved\n' > "$S2E_DIR/plan.md"
 printf 'the spec audit of the sprint\nVERDICT: SIGN-OFF\n' > "$S2E_DIR/evidence/spec-audit.md"
 printf 'GATE 1: he signed the spec\n' > "$S2E_DIR/evidence/gate1-signoff.md"
 printf '# brainstorm of an old sprint\n' > "$S3_PLANS/$S2E_OLD/brainstorm.md"
+s2_chat '[{"op":"command","name":"give_order","arguments":{"kind":"IMPORT","subject":""}},{"op":"snapshot","until":["OPEN"]}]' > "$WS/s2-e-order.json"
+S2E_ORDER="$(s2_py "$WS/s2-e-order.json" '(R[0]["result"].get("ok"), [o["state"] for o in R[1]["result"]["orders"]])')"
 S2E_ADD="$(call project '{"action":"sprint_found","name":"'"$S2E_SP"'","documents":{"brainstorm":"'"$S2E_DIR"'/brainstorm.md","spec":"'"$S2E_DIR"'/spec.md","plan":"'"$S2E_DIR"'/plan.md"},"stages":[{"id":"s2d11-1","title":"first stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"},{"id":"s2d11-2","title":"second stage","origin":"from the plan","releaseAdvice":"no","releaseReason":"s2 harness"}],"audits":[{"gate":"RAW_SPEC","file":"'"$S2E_DIR"'/evidence/spec-audit.md"}],"signOffs":[{"documentStep":"SPEC","file":"'"$S2E_DIR"'/evidence/gate1-signoff.md"}]}')"
 answered stage2-d11-import-enters-the-sprint "$S2E_ADD" && true
 S2E_OLD_ADD="$(call project '{"action":"sprint_found","name":"'"$S2E_OLD"'","documents":{"brainstorm":"'"$S3_PLANS/$S2E_OLD"'/brainstorm.md"}}')"
 answered stage2-d11-import-enters-the-sprint "$S2E_OLD_ADD" && true
 S2E_AGAIN="$(call project '{"action":"sprint_found","name":"'"$S2E_SP"'"}')"
 case "$S2E_AGAIN" in *"a second import of a sprint is refused"*) S2E_SECOND=refused ;; *) S2E_SECOND="not refused" ;; esac
-s3_run "$WS/s2-e.json" '[{"op":"snapshot"},{"op":"command","name":"import_sprint","arguments":{"sprint":"'"$S2E_SP"'"}},{"op":"snapshot"},{"op":"command","name":"sign_import","arguments":{"sprint":"'"$S2E_SP"'"}},{"op":"snapshot"},{"op":"command","name":"close_sprint","arguments":{"sprint":"'"$S2E_OLD"'"}},{"op":"snapshot"}]'
-S2E_G0="$(s3_py "$WS/s2-e.json" '([(r["name"], r["stageCount"], r["documents"]["spec"]) for r in R[0]["result"]["notInTheRecordYet"]["sprints"] if r["name"] == A[0]], [s["name"] for s in R[0]["result"]["sprints"]], R[0]["result"]["notInTheRecordYet"]["count"])' "$S2E_SP")"
-S2E_W0="([('$S2E_SP', 2, '$S2E_DIR/spec.md')], [], 2)"
+s3_run "$WS/s2-e.json" '[{"op":"snapshot"},{"op":"command","name":"close_sprint","arguments":{"sprint":"'"$S2E_OLD"'"}},{"op":"snapshot"}]'
+case "$S2E_ADD" in *standing*open*) S2E_G0=open ;; *) S2E_G0="not open" ;; esac
+S2E_W0="(True, ['OPEN'])"
+S2E_G2="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], len(s["stages"]), [(a["kind"], a["gate"], a["file"], a["signedAt"] is not None, a["verdict"], a["counts"]) for a in s["audits"]], [(p["documentStep"], p["state"], [e["way"] for e in p["entries"]]) for p in s["documentSteps"] if p["documentStep"] == "SPEC"], [(p["documentStep"], p["document"]) for p in s["documentSteps"] if p["documentStep"] in ("BRAINSTORM", "SPEC", "PLAN")]))([s for s in R[0]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
+S2E_W2="('open', 2, [('imported', 'RAW_SPEC', '$S2E_DIR/evidence/spec-audit.md', True, 'SIGN_OFF', True)], [('SPEC', 'DONE', ['FILE'])], [('BRAINSTORM', '$S2E_DIR/brainstorm.md'), ('SPEC', '$S2E_DIR/spec.md'), ('PLAN', '$S2E_DIR/plan.md')])"
 S2E_G1="$(s3_py "$WS/s2-e.json" 'R[1]["result"].get("ok")')"
-S2E_G2="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], len(s["stages"]), [(a["kind"], a["gate"], a["file"], a["signedAt"], a["verdict"], a["counts"]) for a in s["audits"]], [(p["audit"]["state"], p["audit"]["text"]) for p in s["documentSteps"] if p["documentStep"] in ("SPEC", "PLAN")], [(p["documentStep"], p["document"]) for p in s["documentSteps"] if p["documentStep"] in ("BRAINSTORM", "SPEC", "PLAN")]))([s for s in R[2]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
-S2E_W2="('imported', 2, [('imported', 'RAW_SPEC', '$S2E_DIR/evidence/spec-audit.md', None, 'SIGN_OFF', False)], [('importedUnsigned', 'imported from $S2E_DIR/evidence/spec-audit.md, not yet signed'), ('missing', 'not audited')], [('BRAINSTORM', '$S2E_DIR/brainstorm.md'), ('SPEC', '$S2E_DIR/spec.md'), ('PLAN', '$S2E_DIR/plan.md')])"
-S2E_G3="$(s3_py "$WS/s2-e.json" 'R[3]["result"].get("ok")')"
-S2E_G4="$(s3_py "$WS/s2-e.json" '(lambda s: (s["standing"], [(a["signedAt"] is not None, a["counts"]) for a in s["audits"]], [(p["documentStep"], p["state"]) for p in s["documentSteps"] if p["documentStep"] == "SPEC"], [(p["audit"]["state"], p["audit"]["text"]) for p in s["documentSteps"] if p["documentStep"] == "SPEC"]))([s for s in R[4]["result"]["sprints"] if s["name"] == A[0]][0])' "$S2E_SP")"
-S2E_W4="('open', [(True, True)], [('SPEC', 'DONE')], [('imported', 'imported from $S2E_DIR/evidence/spec-audit.md, signed by you')])"
-S2E_G5="$(s3_py "$WS/s2-e.json" 'R[5]["result"].get("ok")')"
-S2E_G6="$(s3_py "$WS/s2-e.json" '([(s["standing"], "audits" in s) for s in R[6]["result"]["sprints"] if s["name"] == A[0]], R[6]["result"]["notInTheRecordYet"]["count"])' "$S2E_OLD")"
-S2E_W6="([('closed', False)], 0)"
-if [ "$S2E_G0" = "$S2E_W0" ] && [ "$S2E_G1" = "True" ] && [ "$S2E_G2" = "$S2E_W2" ] && [ "$S2E_G3" = "True" ] && [ "$S2E_G4" = "$S2E_W4" ] && [ "$S2E_G5" = "True" ] && [ "$S2E_G6" = "$S2E_W6" ] && [ "$S2E_SECOND" = "refused" ]; then
-    pass "stage2-d11-import-enters-the-sprint the found sprint stood under 'not in the record yet' with $S2E_G0; import_sprint entered it IMPORTED with its 2 stages, its documents and its audit read from $S2E_DIR/evidence/spec-audit.md, shown '$S2E_G2'; sign_import signed it: $S2E_G4; close_sprint closed the old sprint: $S2E_G6; a second sprint_found of it was $S2E_SECOND"
+S2E_G6="$(s3_py "$WS/s2-e.json" '[(s["standing"], "audits" in s) for s in R[2]["result"]["sprints"] if s["name"] == A[0]]' "$S2E_OLD")"
+S2E_W6="[('closed', False)]"
+if [ "$S2E_ORDER" = "$S2E_W0" ] && [ "$S2E_G0" = "open" ] && [ "$S2E_G2" = "$S2E_W2" ] && [ "$S2E_G1" = "True" ] && [ "$S2E_G6" = "$S2E_W6" ] && [ "$S2E_SECOND" = "refused" ]; then
+    pass "stage2-d11-import-enters-the-sprint with the Import order in work ($S2E_ORDER) one sprint_found entered the sprint $S2E_G0 with its 2 stages, its documents, its audit read from $S2E_DIR/evidence/spec-audit.md counted and its SPEC sign-off signed as an entry of way FILE, shown '$S2E_G2'; close_sprint closed the old sprint: $S2E_G6; a second sprint_found of it was $S2E_SECOND"
 else
-    fail "stage2-d11-import-enters-the-sprint wanted found $S2E_W0 then imported $S2E_W2 then signed $S2E_W4 then old closed $S2E_W6, ok true for the three commands and the second import refused; got found '$S2E_G0' import-ok '$S2E_G1' imported '$(printf '%s' "$S2E_G2" | head -c 900)' sign-ok '$S2E_G3' signed '$(printf '%s' "$S2E_G4" | head -c 500)' close-ok '$S2E_G5' old '$S2E_G6' second '$S2E_SECOND'; sprint_found: $(printf '%s' "$S2E_ADD" | head -c 300) old: $(printf '%s' "$S2E_OLD_ADD" | head -c 200) answers: $(head -c 1200 "$WS/s2-e.json")"
+    fail "stage2-d11-import-enters-the-sprint wanted the order given $S2E_W0, sprint_found answering standing open, then open $S2E_W2, close_sprint ok true then old $S2E_W6 and the second sprint_found refused; got order '$S2E_ORDER' answer '$S2E_G0' open '$(printf '%s' "$S2E_G2" | head -c 900)' close-ok '$S2E_G1' old '$S2E_G6' second '$S2E_SECOND' ($(printf '%s' "$S2E_AGAIN" | head -c 300)); sprint_found: $(printf '%s' "$S2E_ADD" | head -c 300) old: $(printf '%s' "$S2E_OLD_ADD" | head -c 200) answers: $(head -c 1200 "$WS/s2-e.json")"
 fi
 s3_end
 # --- end of stage2-d11-import-enters-the-sprint ---

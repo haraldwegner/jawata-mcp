@@ -682,13 +682,14 @@ public class PlanRecordFile {
 
     /**
      * The sign-off entries of a stored step, in order. A row whose {@code at} or {@code way} cannot be read fails the read strictly, as an unknown
-     * audit gate does: the caller's catch moves the file aside. A row missing its words, document, commit or sha reads that text as empty.
+     * audit gate does: the caller's catch moves the file aside. A row missing its words, document, commit or sha reads that text as empty; a row with
+     * no way, or an empty one, is a line taken from a file and reads as the way FILE.
      */
     private static List<ProjectRecord.SignOffEntry> signOffEntriesOf(JsonNode array) {
         List<ProjectRecord.SignOffEntry> entries = new ArrayList<>();
         for (JsonNode row : array) {
             entries.add(new ProjectRecord.SignOffEntry(Instant.parse(row.path("at").asText()), row.path("words").asText(""),
-                ProjectRecord.SignOffEntry.Way.valueOf(row.path("way").asText()), row.path("document").asText(""), row.path("commit").asText(""),
+                ProjectRecord.SignOffEntry.Way.valueOf(row.path("way").asText("").isEmpty() ? "FILE" : row.path("way").asText()), row.path("document").asText(""), row.path("commit").asText(""),
                 row.path("sha256").asText("")));
         }
         return entries;
