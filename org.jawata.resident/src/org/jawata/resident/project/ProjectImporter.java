@@ -977,6 +977,17 @@ public class ProjectImporter {
      *       test framework ({@code org.junit}, {@code org.testng}).</li>
      * </ol>
      *
+     * <p>Rule 1b has one refinement (R1.3, workspace classpath): a root that
+     * the pom adds as main with build-helper {@code add-source} takes the
+     * verdict of the pom's {@code <sourceDirectory>} when that folder exists
+     * and lies OUTSIDE the module's own folder, because Maven compiles the
+     * two as one unit and the workspace model lets a main root see no
+     * test-attributed root. Without it the runner folder of
+     * {@code build/tests-mcp} (main) could not see the package-private
+     * {@code TestRunLines} of the test bundle it compiles with (test). A pom
+     * with no {@code <sourceDirectory>}, or one inside the module, keeps the
+     * root main as before.</p>
+     *
      * <p>Classification happens HERE, at emission, through one pure function —
      * not by re-plumbing the six collectors' {@code List<Path>} into a tagged
      * type. This checkpoint's own record shows a measured
@@ -1006,6 +1017,16 @@ public class ProjectImporter {
                 return true;
             }
             if (pomDirs.extraMain().contains(srcPath)) {
+                // A root the pom ADDS beside a <sourceDirectory> that lies in
+                // another module's folder is compiled by Maven together with
+                // that folder, so it has that folder's verdict: a main root
+                // cannot see a test-attributed one in the workspace model.
+                java.nio.file.Path srcMain = pomDirs.srcMain().orElse(null);
+                if (srcMain != null && !srcMain.equals(srcPath)
+                        && !srcMain.startsWith(owner)
+                        && java.nio.file.Files.isDirectory(srcMain)) {
+                    return isTestSourceRoot(srcMain, projectPath);
+                }
                 return false;
             }
             // Rule 1c — the .classpath test flag; an entry WITHOUT it is

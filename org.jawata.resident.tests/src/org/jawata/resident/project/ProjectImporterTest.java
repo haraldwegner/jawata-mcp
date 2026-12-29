@@ -504,6 +504,59 @@ class ProjectImporterTest {
         assertTrue(importer.isTestSourceRoot(addTestSource, tempDir), "an add-test-source folder is test, though its name says main");
     }
 
+    /** A pom of the given packaging whose {@code <build>} holds {@code buildBody}. */
+    private static String pomOfPackaging(String packaging, String buildBody) {
+        return "<?xml version=\"1.0\"?>\n<project><modelVersion>4.0.0</modelVersion>"
+            + "<groupId>g</groupId><artifactId>a</artifactId><version>1</version><packaging>" + packaging + "</packaging>"
+            + "<build>" + buildBody + "</build></project>\n";
+    }
+
+    /**
+     * A project of two modules: {@code sibling} holds the folder {@code sibling/src} and declares {@code siblingPackaging}; {@code runner}
+     * names {@code sibling/src} as its {@code <sourceDirectory>} (outside the runner's own folder) and adds {@code runner/extra/java} with
+     * build-helper {@code add-source}. Answers the added folder.
+     */
+    private static Path runnerOfASibling(Path tempDir, String siblingPackaging) throws IOException {
+        Files.createDirectories(tempDir.resolve("sibling/src"));
+        Files.writeString(tempDir.resolve("sibling/pom.xml"), pomOfPackaging(siblingPackaging, ""));
+        Path added = Files.createDirectories(tempDir.resolve("runner/extra/java"));
+        Files.writeString(tempDir.resolve("runner/pom.xml"), pomOfPackaging("jar",
+            "<sourceDirectory>${project.basedir}/../sibling/src</sourceDirectory>"
+            + "<plugins>" + buildHelperPlugin(buildHelperExecution("add-source", "extra/java")) + "</plugins>"));
+        return added;
+    }
+
+    @Test
+    @DisplayName("(i) an add-source folder of a module whose <sourceDirectory> is a folder of a sibling test bundle takes the sibling folder's verdict: test")
+    void isTestSourceRoot_anAddSourceFolderTakesTheVerdictOfAnOutsideSourceDirectory(@TempDir Path tempDir) throws IOException {
+        Path added = runnerOfASibling(tempDir, "eclipse-test-plugin");
+
+        assertTrue(importer.isTestSourceRoot(tempDir.resolve("sibling/src"), tempDir), "the sibling's folder is test code (its packaging says so)");
+        assertTrue(importer.isTestSourceRoot(added, tempDir), "the runner's add-source folder compiles with that folder, so it is test too");
+        assertEquals(importer.isTestSourceRoot(tempDir.resolve("sibling/src"), tempDir), importer.isTestSourceRoot(added, tempDir));
+    }
+
+    @Test
+    @DisplayName("(ii) the same pom with an ordinary main sibling: the add-source folder stays main")
+    void isTestSourceRoot_anAddSourceFolderStaysMainWhenTheOutsideSourceDirectoryIsMain(@TempDir Path tempDir) throws IOException {
+        Path added = runnerOfASibling(tempDir, "jar");
+
+        assertFalse(importer.isTestSourceRoot(tempDir.resolve("sibling/src"), tempDir), "the sibling's folder is main code");
+        assertFalse(importer.isTestSourceRoot(added, tempDir), "so the add-source folder that compiles with it stays main");
+    }
+
+    @Test
+    @DisplayName("(iii) a module whose <sourceDirectory> is inside the module: its add-source folder stays main, unchanged")
+    void isTestSourceRoot_anAddSourceFolderStaysMainWhenTheSourceDirectoryIsInsideTheModule(@TempDir Path tempDir) throws IOException {
+        Files.createDirectories(tempDir.resolve("src/test/shared"));
+        Files.createDirectories(tempDir.resolve("code"));
+        Files.writeString(tempDir.resolve("pom.xml"), pomOfPackaging("jar",
+            "<sourceDirectory>${project.basedir}/code</sourceDirectory>"
+            + "<plugins>" + buildHelperPlugin(buildHelperExecution("add-source", "src/test/shared")) + "</plugins>"));
+
+        assertFalse(importer.isTestSourceRoot(tempDir.resolve("src/test/shared"), tempDir), "an add-source folder is main, though its name says test");
+    }
+
     @Test
     @DisplayName("a build-helper plugin declared only under <pluginManagement>, and an execution of another goal, add no folder")
     void readPomSourceDirs_ignoresPluginManagementAndOtherGoals(@TempDir Path tempDir) throws IOException {
