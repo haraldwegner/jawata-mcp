@@ -64,11 +64,9 @@ org.jawata.mcp.embed.MatMuls#scalar()
 org.jawata.mcp.embed.MiniLmEmbedder#identity()
 org.jawata.mcp.embed.WordPieceTokenizer#vocabSize()
 org.jawata.mcp.engine.EditorSettings#clear()
-org.jawata.mcp.execution.HireRegistry#continuationKey(String)
 # v4.6.39, same reading: R1.1 R-A5b's fixes link in the registry, kept; its notice reader moved to R-A5c's rule. Queued: 28i-R11-TB1 follow-up.
 org.jawata.mcp.execution.HireRegistry#fixedBy(String)
 org.jawata.mcp.execution.HireRegistry#plansHeldBy(String)
-org.jawata.mcp.execution.HireReport#handoverOf(String)
 # Sprint 28g S9a, C9a 2026-10-05 — THE DRIVER'S ENTRY POINTS AND THE LEDGER'S READ SURFACE.
 # These are an ABSENCE this gate is reporting correctly, not a defect: the thing that would
 # call and read them is the /main seat's ledger wiring (plan step M7), which is named and

@@ -1349,35 +1349,6 @@ public final class HireRegistry {
     }
 
     /**
-     * What the continuation of a seat's session is kept under for this caller (28h-bugfixes H24, his decision 2026-12-05: leads reuse their hires):
-     * a principal's own id, and for a running hire its principal followed by the seats from the top down to it, such as {@code main>pm}. A lead
-     * hired again under its earlier name gets a new plan id each time; keyed by that id, its own hires never continued and came with new names
-     * each time (seen 2026-12-04 with the pm's chief engineers and developers). Keyed by the chain, they continue as main's hires do.
-     */
-    public String continuationKey(String callerId) {
-        if (callerId == null || callerId.isEmpty()) {
-            return "";
-        }
-        java.util.LinkedList<String> seats = new java.util.LinkedList<>();
-        String at = callerId;
-        for (int steps = 0; steps < 16 && !at.isEmpty(); steps++) {
-            Running hire = null;
-            for (Running candidate : running) {
-                if (at.equals(candidate.planId)) {
-                    hire = candidate;
-                }
-            }
-            if (hire == null) {
-                break;
-            }
-            seats.addFirst(hire.seat);
-            at = hire.leadId;
-        }
-        // only a chain that reaches a principal is shared: a hire nobody issued keeps its own id, so unrelated hires never share a session
-        return seats.isEmpty() || at.isEmpty() ? callerId : at + ">" + String.join(">", seats);
-    }
-
-    /**
      * The running hire outside this plan's chain that claims this file (28h-bugfixes H13 (b), F28): a file the tree shows changed and no call
      * recorded is committed with the plan, except one another running hire holds, which stays in that hire's lane. A hire issued under the plan,
      * and a lead above it, are in its chain and never count. None when nobody else holds the file.

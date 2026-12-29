@@ -128,16 +128,6 @@ class HireReportSurvivorsTest {
     }
 
     @Test
-    @DisplayName("M5a, no coverage in HireReport#handoverOf (line 212, answerText == null ? \"\" : answerText): the summary under the last REPORT line is handed over, and a null or empty answer is named empty")
-    void handoverOfGivesTheSummaryUnderTheLastReportLine() {
-        assertAll(
-            () -> assertEquals("all done", HireReport.handoverOf("working\nREPORT: first\nmore\nREPORT: all done")),
-            () -> assertEquals("(empty answer)", HireReport.handoverOf(null)),
-            () -> assertEquals("(empty answer)", HireReport.handoverOf("")),
-            () -> assertEquals("no REPORT section was written; the whole answer is in the record", HireReport.handoverOf("just working")));
-    }
-
-    @Test
     @DisplayName("Q2, lines 78, 91, 94-96, 107, 111 (HireReport#ofAll): each optional line is written when its field is set, with its own words")
     void ofAllWritesEachOptionalLineWhenItsFieldIsSet() throws Exception {
         String report = HireReport.ofAll(List.of(eventOf(
