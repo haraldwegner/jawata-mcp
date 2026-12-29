@@ -255,4 +255,56 @@ class LanguageAwareReconcilerTest {
         org.junit.jupiter.api.Assertions.assertNull(host.scopes.get(1), "a null scope is forwarded as null");
         assertEquals(List.of(org.jawata.spi.host.BuildKind.FULL, org.jawata.spi.host.BuildKind.FULL), host.kinds);
     }
+
+    /**
+     * A language that is also a {@link BeforeBuild}: each call of beforeBuild appends "name:scope:hostRebuildsSoFar" to the shared log,
+     * and any other question of the provider is one nobody asks of it in these tests.
+     */
+    private static LanguageProvider preparing(String name, List<String> log, RecordingHost host) {
+        return (LanguageProvider) Proxy.newProxyInstance(BeforeBuild.class.getClassLoader(),
+            new Class<?>[] {LanguageProvider.class, BeforeBuild.class}, (proxy, method, args) -> {
+                if (method.getName().equals("beforeBuild")) {
+                    log.add(name + ":" + args[0] + ":" + host.scopes.size());
+                    return null;
+                }
+                throw new UnsupportedOperationException(method.getName());
+            });
+    }
+
+    @Test
+    @DisplayName("a provider that is a BeforeBuild is called once with the rebuild's scope, before the host's rebuild")
+    void aBeforeBuildProviderIsCalledOnceWithTheScopeAheadOfTheHost() throws Exception {
+        RecordingHost host = new RecordingHost();
+        List<String> log = new CopyOnWriteArrayList<>();
+        org.jawata.spi.host.BuildScope scope = org.jawata.spi.host.BuildScope.of("java1");
+
+        new LanguageAwareReconciler(host, () -> List.of(preparing("a", log, host))).rebuild(scope, org.jawata.spi.host.BuildKind.FULL, null);
+
+        assertEquals(List.of("a:" + scope + ":0"), log, "called once, with the scope given, when the host had been asked for no rebuild");
+        assertEquals(1, host.scopes.size(), "the rebuild still reached the host");
+    }
+
+    @Test
+    @DisplayName("a provider that is not a BeforeBuild is not asked, and the rebuild still reaches the host")
+    void aProviderThatIsNoBeforeBuildIsNotAskedAndTheHostRebuilds() throws Exception {
+        RecordingHost host = new RecordingHost();
+        org.jawata.spi.host.BuildScope scope = org.jawata.spi.host.BuildScope.of("java1");
+
+        new LanguageAwareReconciler(host, () -> List.of(declaring(".x"))).rebuild(scope, org.jawata.spi.host.BuildKind.FULL, null);
+
+        assertEquals(List.of(scope), host.scopes, "the host received the rebuild; the provider answered nothing, or it would have thrown");
+    }
+
+    @Test
+    @DisplayName("two BeforeBuild providers are both called, in the order they are listed")
+    void twoBeforeBuildProvidersAreCalledInListOrder() throws Exception {
+        RecordingHost host = new RecordingHost();
+        List<String> log = new CopyOnWriteArrayList<>();
+        org.jawata.spi.host.BuildScope scope = org.jawata.spi.host.BuildScope.of("java1");
+
+        new LanguageAwareReconciler(host, () -> List.of(preparing("first", log, host), declaring(".x"), preparing("second", log, host)))
+            .rebuild(scope, org.jawata.spi.host.BuildKind.FULL, null);
+
+        assertEquals(List.of("first:" + scope + ":0", "second:" + scope + ":0"), log);
+    }
 }

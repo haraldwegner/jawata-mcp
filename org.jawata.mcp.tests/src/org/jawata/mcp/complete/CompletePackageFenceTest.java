@@ -43,7 +43,8 @@ class CompletePackageFenceTest {
         "org.jawata.mcp.complete.ModelWords",
         "org.jawata.mcp.complete.ModelWords$1",
         "org.jawata.mcp.complete.ModelWords$Phrase",
-        "org.jawata.mcp.complete.ModelWords$Scored");
+        "org.jawata.mcp.complete.ModelWords$Scored",
+        "org.jawata.mcp.complete.CompletionModelSlot");
 
     private static PackageFence fence() {
         return new PackageFence("org/jawata/", List.of(PACKAGE,
@@ -57,7 +58,7 @@ class CompletePackageFenceTest {
 
     @Test
     void theClassListHoldsEveryClassOfThePackage() {
-        assertEquals(18, CLASSES.size());
+        assertEquals(19, CLASSES.size());
     }
 
     /**

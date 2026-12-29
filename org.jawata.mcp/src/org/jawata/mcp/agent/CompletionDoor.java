@@ -1,17 +1,12 @@
 package org.jawata.mcp.agent;
 
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.search.IJavaSearchConstants;
-import org.eclipse.jdt.core.search.SearchMatch;
-import org.jawata.core.IJdtService;
 import org.jawata.mcp.complete.CompletionModel;
+import org.jawata.mcp.complete.CompletionModelSlot;
 import org.jawata.mcp.complete.Dictionary;
 import org.jawata.mcp.complete.HisMessages;
 import org.jawata.mcp.complete.HisWordCounts;
@@ -59,9 +54,6 @@ public final class CompletionDoor {
     private static final int METHOD_NOT_FOUND = -32601;
 
     private static final int INVALID_PARAMS = -32602;
-
-    /** The most matches of one kind that the model is asked for when the project names are read. */
-    private static final int NAME_WINDOW = 5000;
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -162,32 +154,6 @@ public final class CompletionDoor {
         CompletionDoor door = shared();
         door.names = names;
         door.connectionOpened();
-    }
-
-    /**
-     * The names of the loaded project's own source (its types, methods and fields, and no library name), asked of the model at each
-     * call. A model that is not there, or a search that fails, gives no names.
-     */
-    public static Supplier<Iterable<String>> namesOf(Supplier<IJdtService> model) {
-        return () -> {
-            try {
-                IJdtService service = model.get();
-                if (service == null) {
-                    return List.of();
-                }
-                Set<String> found = new LinkedHashSet<>();
-                for (int kind : new int[] {IJavaSearchConstants.TYPE, IJavaSearchConstants.METHOD, IJavaSearchConstants.FIELD}) {
-                    for (SearchMatch match : service.getSearchService().searchSymbolsInSource("*", kind, NAME_WINDOW)) {
-                        if (match.getElement() instanceof IJavaElement element && !element.getElementName().isEmpty()) {
-                            found.add(element.getElementName());
-                        }
-                    }
-                }
-                return found;
-            } catch (Exception e) {
-                return List.of();
-            }
-        };
     }
 
     /** The logger of the completion door: the background build of the word counts and names logs its failures here. */

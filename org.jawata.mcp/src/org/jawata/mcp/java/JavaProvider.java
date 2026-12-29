@@ -1,13 +1,20 @@
 package org.jawata.mcp.java;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.search.IJavaSearchConstants;
+import org.eclipse.jdt.core.search.SearchMatch;
 import org.jawata.core.IJdtService;
 import org.jawata.core.JavaBinding;
 import org.jawata.core.ModelSource;
+import org.jawata.mcp.engine.BeforeBuild;
 import org.jawata.mcp.engine.ToolNeeds;
 import org.jawata.mcp.engine.ToolSource;
 import org.jawata.mcp.knowledge.ExperienceRetrieval;
@@ -33,6 +40,7 @@ import org.jawata.mcp.tools.Tool;
 import org.jawata.mcp.tools.ValidateSyntaxTool;
 import org.jawata.mcp.tools.build.DependencyTool;
 import org.jawata.mcp.tools.workflow.FormatTool;
+import org.jawata.spi.host.BuildScope;
 import org.jawata.spi.host.EngineHost;
 import org.jawata.spi.host.HostWorkspace;
 import org.jawata.spi.lang.BuildVerdict;
@@ -50,7 +58,7 @@ import org.jawata.spi.lang.TestRuntime;
  * only make sense over a Java model. {@code JawataApplication} assembles it directly until E19 registers it as a service. The model
  * is asked for at each call, not held, because a workspace may load or replace it after the provider exists.
  */
-public final class JavaProvider implements LanguageProvider, ToolSource {
+public final class JavaProvider implements LanguageProvider, ToolSource, BeforeBuild {
 
     private final Supplier<IJdtService> model;
 
@@ -62,6 +70,9 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
 
     /** The host the component runtime hands this provider before it is published as a service; null for a provider built directly. */
     private volatile EngineHost host;
+
+    /** The most matches of one kind that the model is asked for when the project names are read. */
+    private static final int NAME_WINDOW = 5000;
 
     public JavaProvider(Supplier<IJdtService> model) {
         this.model = model;
@@ -106,7 +117,13 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
         org.jawata.mcp.runtime.ChildJvm.hostedBy(
             org.jawata.mcp.runtime.EditorRuntimes.over(host.binding(JavaBinding.class).orElseThrow().runtimes()), model);
         // 28i 3.1b: the completion door offers the names of the loaded project's own source, read from the same model at each request
-        org.jawata.mcp.agent.CompletionDoor.installNames(org.jawata.mcp.agent.CompletionDoor.namesOf(model));
+        org.jawata.mcp.agent.CompletionDoor.installNames(org.jawata.mcp.java.JavaProvider.namesOf(model));
+    }
+
+    /** Runs the annotation processors of the projects the build is about to compile, so the sources they generate are there to be compiled. */
+    @Override
+    public void beforeBuild(BuildScope scope) throws CoreException {
+        AnnotationProcessingPass.runFor(scope);
     }
 
     @Override
@@ -286,5 +303,31 @@ public final class JavaProvider implements LanguageProvider, ToolSource {
         tools.add(new QuickFixTool(jdt));
 
         return List.copyOf(tools);
+    }
+
+    /**
+     * The names of the loaded project's own source (its types, methods and fields, and no library name), asked of the model at each
+     * call. A model that is not there, or a search that fails, gives no names.
+     */
+    public static Supplier<Iterable<String>> namesOf(Supplier<IJdtService> model) {
+        return () -> {
+            try {
+                IJdtService service = model.get();
+                if (service == null) {
+                    return List.of();
+                }
+                Set<String> found = new LinkedHashSet<>();
+                for (int kind : new int[] {IJavaSearchConstants.TYPE, IJavaSearchConstants.METHOD, IJavaSearchConstants.FIELD}) {
+                    for (SearchMatch match : service.getSearchService().searchSymbolsInSource("*", kind, NAME_WINDOW)) {
+                        if (match.getElement() instanceof IJavaElement element && !element.getElementName().isEmpty()) {
+                            found.add(element.getElementName());
+                        }
+                    }
+                }
+                return found;
+            } catch (Exception e) {
+                return List.of();
+            }
+        };
     }
 }

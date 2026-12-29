@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jawata.mcp.complete.CompletionModel;
+import org.jawata.mcp.complete.CompletionModelSlot;
 import org.jawata.mcp.complete.LogitSource;
 import org.jawata.mcp.complete.ModelWords;
 import org.junit.jupiter.api.AfterEach;

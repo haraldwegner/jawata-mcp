@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.jawata.mcp.complete.CompletionModel;
+import org.jawata.mcp.complete.CompletionModelSlot;
 import org.jawata.mcp.complete.LogitSource;
 import org.jawata.mcp.complete.ModelWords;
 import org.junit.jupiter.api.Test;

@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
+import org.jawata.mcp.complete.CompletionModelSlot;
 import org.jawata.mcp.engine.EngineApi;
 import org.jawata.mcp.fixtures.TransportFixtures;
 import org.jawata.mcp.protocol.MessageRoute;

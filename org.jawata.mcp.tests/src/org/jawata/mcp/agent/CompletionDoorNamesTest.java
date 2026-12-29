@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 
 import org.jawata.core.IJdtService;
 import org.jawata.mcp.fixtures.TestProjectHelper;
+import org.jawata.mcp.java.JavaProvider;
 import org.jawata.resident.workspace.JdtServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,7 @@ class CompletionDoorNamesTest {
     void ownSourceNamesWithoutLibraryNames() throws Exception {
         JdtServiceImpl service = helper.loadProjectCopy("simple-maven");
 
-        List<String> names = listed(CompletionDoor.namesOf(() -> service));
+        List<String> names = listed(JavaProvider.namesOf(() -> service));
 
         assertTrue(names.contains("RefactoringTarget"), "the project's own type is among the names: " + names);
         assertFalse(names.contains("String"), "a library name was offered");
@@ -64,7 +65,7 @@ class CompletionDoorNamesTest {
     @Test
     @DisplayName("a model supplier that answers null gives an empty list")
     void aMissingModelGivesNoNames() {
-        assertEquals(List.of(), listed(CompletionDoor.namesOf(() -> null)));
+        assertEquals(List.of(), listed(JavaProvider.namesOf(() -> null)));
     }
 
     @Test
@@ -75,6 +76,6 @@ class CompletionDoorNamesTest {
                 throw new IllegalStateException("the search is down");
             });
 
-        assertEquals(List.of(), listed(CompletionDoor.namesOf(() -> broken)));
+        assertEquals(List.of(), listed(JavaProvider.namesOf(() -> broken)));
     }
 }
