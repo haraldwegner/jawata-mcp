@@ -88,7 +88,10 @@ class FormatterProfileTest {
         service = helper.loadProjectCopy("simple-maven");
     }
 
-    /** With a profile that sets two-space indents, editFor lays the class out with two-space indents; with no profile it keeps tabs. */
+    /**
+     * With a profile that sets two-space indents, editFor lays the class out with two-space indents; with no profile it keeps tabs. The
+     * control states the tab character it relies on, because the engine's first Java tool call in a JVM sets the workspace to spaces.
+     */
     @Test
     @DisplayName("a formatter profile sets two-space indents in editFor, and the unit with no profile keeps tabs")
     void aProfileSetsTheIndentEditForUses() throws Exception {
@@ -100,6 +103,10 @@ class FormatterProfileTest {
             + "</profile></profiles>");
         org.eclipse.jdt.core.ICompilationUnit unit = messyUnit(source);
         String before = System.getProperty("jawata.formatter.profile");
+        java.util.Hashtable<String, String> optionsBefore = org.eclipse.jdt.core.JavaCore.getOptions();
+        java.util.Hashtable<String, String> tabOptions = new java.util.Hashtable<>(optionsBefore);
+        tabOptions.put(org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants.FORMATTER_TAB_CHAR, org.eclipse.jdt.core.JavaCore.TAB);
+        org.eclipse.jdt.core.JavaCore.setOptions(tabOptions);
         try {
             System.clearProperty("jawata.formatter.profile");
             String plain = formatWithEditFor(unit, source);
@@ -110,6 +117,7 @@ class FormatterProfileTest {
             assertTrue(profiled.contains("\n  public int add"), "the profile gives two-space indents: " + profiled);
         } finally {
             restoreProfileSetting(before);
+            org.eclipse.jdt.core.JavaCore.setOptions(optionsBefore);
         }
     }
 
