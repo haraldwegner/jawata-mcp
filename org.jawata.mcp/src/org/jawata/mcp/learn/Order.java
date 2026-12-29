@@ -54,7 +54,8 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
                     + (about.isEmpty() ? "" : " " + about) + " that holds a working document (a sprint whose plan or spec has a status line that"
                     + " says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once"
                     + " for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and"
-                    + " sign-offs when its plan lists them, else its documents only. Name every document you could not read.";
+                    + " sign-offs when its plan lists them, else its documents only: pass the sign-off lines (documentStep, file, date, words) and the audit"
+                    + " files in that same call, and the sprint then stands OPEN. Name every document you could not read.";
                 case STARTUP_DOCUMENT -> "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the"
                     + " document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one"
                     + " call for each sprint it names.";
@@ -217,11 +218,11 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
         return kind == Kind.RELEASE ? sentence : sentence + " When this is done, call the project tool (action order_done, order = " + id + ").";
     }
 
-    /** What the agent is told for this order, up to the sentence of its words: an order to release says it was given with Release, any other kind says it was given in the Project Manager. */
+    /** What the agent is told for this order, up to the sentence of its words: an order to release says it was given with Release, any other kind says it was given in the Jawata Sprint Dashboard. */
     public String handOnText() {
         return kind == Kind.RELEASE
-            ? "[jawata] order " + id + ", given by him with Release… in the Project Manager:\n" + words()
-            : "[jawata] order " + id + ", given by him in the Project Manager:\n" + words();
+            ? "[jawata] order " + id + ", given by him with Release… in the Jawata Sprint Dashboard:\n" + words()
+            : "[jawata] order " + id + ", given by him in the Jawata Sprint Dashboard:\n" + words();
     }
 
     /**

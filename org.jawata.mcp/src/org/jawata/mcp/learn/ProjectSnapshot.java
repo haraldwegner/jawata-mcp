@@ -163,9 +163,17 @@ public final class ProjectSnapshot {
                     ObjectNode stepRow = documentSteps.addObject();
                     stepRow.put("documentStep", step.name()).put("state", entry.state().name()).put("document", entry.document());
                     stepRow.put("documentMissing", documentMissing(entry.document()));
+                    // each sign-off of the step, oldest first; the last governs the step's signed version
+                    ArrayNode signOffs = stepRow.putArray("entries");
+                    for (ProjectRecord.SignOffEntry signOff : entry.entries()) {
+                        signOffs.addObject().put("at", signOff.at().toString()).put("words", signOff.words()).put("way", signOff.way().name())
+                            .put("document", signOff.document()).put("commit", signOff.commit()).put("sha256", signOff.sha256());
+                    }
                     Optional<AuditDisplay> audit = record.documentStepAudit(sprint.name(), step);
                     if (audit.isPresent()) {
-                        writeAudit(stepRow.putObject("audit"), audit.get());
+                        ObjectNode auditRow = stepRow.putObject("audit");
+                        writeAudit(auditRow, audit.get());
+                        writeSkipped(auditRow, record.documentStepSkip(sprint.name(), step));
                         Optional<ProjectRecord.Lock> lock = record.documentStepLockOf(sprint.name(), step);
                         stepRow.put("lock", lock.map(ProjectRecord.Lock::sentence).orElse(null));
                         // the agents' exact hire call for the locked step: the person's sentence names no argument, this field does
@@ -404,7 +412,9 @@ public final class ProjectSnapshot {
         shown.putObject("findingsBar").put("done", seenLive).put("homed", homed);
         Optional<AuditDisplay> checkpointAudit = record.stageAudit(sprint.name(), stage.id());
         if (checkpointAudit.isPresent()) {
-            writeAudit(shown.putObject("audit"), checkpointAudit.get());
+            ObjectNode auditRow = shown.putObject("audit");
+            writeAudit(auditRow, checkpointAudit.get());
+            writeSkipped(auditRow, record.stageSkip(sprint.name(), stage.id()));
             Optional<ProjectRecord.Lock> lock = record.stageLockOf(sprint.name(), stage.id());
             shown.put("lock", lock.map(ProjectRecord.Lock::sentence).orElse(null));
             shown.set("lockHire", lock.isPresent() ? lock.get().hireCall() : shown.nullNode());
@@ -423,6 +433,16 @@ public final class ProjectSnapshot {
             node.put("round", audit.round().intValue());
         }
         node.put("overridable", audit.overridable());
+    }
+
+    /**
+     * The audit drawn as skipped (28i R1.3 S4 group B): under {@code skipped} his words, the date and the how of the override that skipped it
+     * ({@code VIEW} for his right-click, {@code TYPED_WORD} for a typed override, {@code CHAT} for his sign-off typed in the chat). The key is absent
+     * where the audit is not skipped.
+     */
+    private static void writeSkipped(ObjectNode audit, Optional<ProjectRecord.Override> skipped) {
+        skipped.ifPresent(override -> audit.putObject("skipped").put("words", override.words()).put("at", override.at().toString())
+            .put("how", override.how().name()));
     }
 
     /** One audit: its identity, its verdict, the shas it saw, whether it counts, and where it comes from (a hire, or a file and when he signed it). */

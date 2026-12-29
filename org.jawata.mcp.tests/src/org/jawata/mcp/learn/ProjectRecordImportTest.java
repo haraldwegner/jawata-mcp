@@ -42,8 +42,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * 28i R1.1 stage 2, P5, the record side: a sprint found in the plans folder is entered whole or not at all, and his four commands
- * (import_sprint, close_sprint, sign_import, add_audit_from_file) move it through its standing, each refused from any channel but HOST.
+ * 28i R1.1 stage 2, P5, the record side: a sprint found in the plans folder is entered whole or not at all, and his three commands
+ * (import_sprint, close_sprint, add_audit_from_file) move it through its standing, each refused from any channel but HOST; his Import order
+ * takes a found sprint open in one step (importedByOrder), which replaced his sign_import.
  */
 class ProjectRecordImportTest {
 
@@ -372,10 +373,10 @@ class ProjectRecordImportTest {
         assertEquals("no sprint x", record.closeSprint(Channel.HOST, "x").reason());
     }
 
-    // ---- sign_import
+    // ---- importedByOrder (it replaced his sign_import)
 
     @Test
-    void signImportSignsEveryUnsignedImportedAuditMarksTheSignOffDocumentStepsDoneAndOpensTheSprint() throws IOException {
+    void importedByOrderSignsEveryUnsignedImportedAuditMarksTheSignOffDocumentStepsDoneAndOpensTheSprint() throws IOException {
         String spec = written("spec.md", "the spec");
         String signoff = written("spec-signoff.md", "signed");
         String signOffAudit = written("a1.md", "VERDICT: SIGN-OFF");
@@ -388,12 +389,12 @@ class ProjectRecordImportTest {
         Sprint sprint = record.sprint("28k").orElseThrow();
         Audit hired = new Audit("CHECKPOINT:C1#1", Gate.CHECKPOINT, "C1", 1, Verdict.SIGN_OFF, "", "", AT.minusSeconds(60), new Hired("h1"));
         sprint.recordAudit(hired);
-        record.importSprint(Channel.HOST, "28k");
+        ImportOrderInWork.importOrderInWork(record);
         List<Audit> before = sprint.audits();
         assertTrue(before.stream().limit(3).noneMatch(Audit::counts));
         assertTrue(before.stream().limit(3).allMatch(audit -> ((Imported) audit.source()).signedAt() == null));
 
-        Answer answer = record.signImport(Channel.HOST, "28k");
+        Answer answer = record.importedByOrder("28k");
 
         assertTrue(answer.applied(), answer.reason());
         List<Audit> after = sprint.audits();
@@ -415,54 +416,61 @@ class ProjectRecordImportTest {
     }
 
     @Test
-    void signImportIsRefusedForFoundAndClosedAndForAnOpenSprintWithNothingImported() {
+    void importedByOrderIsRefusedWithoutAnImportOrderInWorkAndForASprintThatIsNotFound() {
         foundPlain("found-one");
         foundPlain("closed-one");
         record.closeSprint(Channel.HOST, "closed-one");
         record.addSprint("open-one");
         String before = stateOf();
 
-        assertEquals("sign_import: sprint found-one is found, not imported; import it first", record.signImport(Channel.HOST, "found-one").reason());
-        assertEquals("sign_import: sprint closed-one is closed", record.signImport(Channel.HOST, "closed-one").reason());
-        assertEquals("sign_import: sprint open-one has nothing imported to sign", record.signImport(Channel.HOST, "open-one").reason());
-        assertEquals("no sprint x", record.signImport(Channel.HOST, "x").reason());
+        assertEquals("import_by_order: no Import order is in work; a found sprint is taken open only while the Import order he gave "
+            + "is in work, otherwise it stays found until his import_sprint", record.importedByOrder("found-one").reason());
         assertEquals(before, stateOf());
+        assertEquals(Standing.FOUND, record.sprint("found-one").orElseThrow().standing());
+
+        ImportOrderInWork.importOrderInWork(record);
+        String withTheOrder = stateOf();
+
+        assertEquals("import_by_order: sprint closed-one is closed; only a FOUND sprint is imported by the order", record.importedByOrder("closed-one").reason());
+        assertEquals("import_by_order: sprint open-one is open; only a FOUND sprint is imported by the order", record.importedByOrder("open-one").reason());
+        assertEquals("no sprint x", record.importedByOrder("x").reason());
+        assertEquals(withTheOrder, stateOf());
     }
 
     @Test
-    void aSecondSignImportOnTheSprintTheFirstOneOpenedIsRefusedAndChangesNothing() throws IOException {
+    void aSecondImportedByOrderOnTheSprintTheFirstOneOpenedIsRefusedAndChangesNothing() throws IOException {
         String spec = written("spec.md", "the spec");
         String signoff = written("spec-signoff.md", "signed");
         String audit = written("a1.md", "VERDICT: SIGN-OFF");
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
             List.of(new FoundAudit(Gate.RAW_SPEC, "", audit, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of(), null, null, null);
-        record.importSprint(Channel.HOST, "28k");
-        assertTrue(record.signImport(Channel.HOST, "28k").applied());
+        ImportOrderInWork.importOrderInWork(record);
+        assertTrue(record.importedByOrder("28k").applied());
         Sprint sprint = record.sprint("28k").orElseThrow();
         assertEquals(Standing.OPEN, sprint.standing());
         assertEquals(1, sprint.importedSignOffs().size(), "the sign-off stays held after signing");
         List<Audit> signedOnce = sprint.audits();
         String before = stateOf();
 
-        Answer second = record.signImport(Channel.HOST, "28k");
+        Answer second = record.importedByOrder("28k");
 
         assertFalse(second.applied());
-        assertEquals("sign_import: sprint 28k has nothing imported to sign", second.reason());
+        assertEquals("import_by_order: sprint 28k is open; only a FOUND sprint is imported by the order", second.reason());
         assertEquals(before, stateOf(), "no history entry, nothing moved");
         assertEquals(signedOnce, sprint.audits(), "signedAt stays as the first call set it");
         assertEquals(AT, ((Imported) sprint.audits().get(0).source()).signedAt());
     }
 
     @Test
-    void anAuditAddedToTheOpenSprintAfterTheFirstSignImportIsSignedByAFurtherSignImport() throws IOException {
+    void anAuditAddedToTheOpenSprintAfterTheOrderOpenedItStaysUnsignedAndASecondImportedByOrderDoesNotSignIt() throws IOException {
         String spec = written("spec.md", "the spec");
         String signoff = written("spec-signoff.md", "signed");
         String first = written("a1.md", "VERDICT: SIGN-OFF");
         String later = written("a2.md", "VERDICT: SIGN-OFF");
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
             List.of(new FoundAudit(Gate.RAW_SPEC, "", first, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of(), null, null, null);
-        record.importSprint(Channel.HOST, "28k");
-        assertTrue(record.signImport(Channel.HOST, "28k").applied());
+        ImportOrderInWork.importOrderInWork(record);
+        assertTrue(record.importedByOrder("28k").applied());
         Sprint sprint = record.sprint("28k").orElseThrow();
         Answer added = record.addAuditFromFile(Channel.HOST, "28k", Gate.SPEC_PLAN, "", later, 0);
         assertTrue(added.applied(), added.reason());
@@ -470,30 +478,13 @@ class ProjectRecordImportTest {
         assertEquals(2, beforeFurther.size());
         assertTrue(((Imported) beforeFurther.get(1).source()).signedAt() == null, "the added audit is unsigned");
 
-        Answer further = record.signImport(Channel.HOST, "28k");
+        Answer further = record.importedByOrder("28k");
 
-        assertTrue(further.applied(), further.reason());
+        assertFalse(further.applied(), "the sprint is open: the order takes only a found sprint, and no later call signs an added audit");
         List<Audit> after = sprint.audits();
-        assertEquals(beforeFurther.get(0), after.get(0), "the audit signed before is untouched");
-        assertEquals(AT, ((Imported) after.get(1).source()).signedAt(), "exactly the added audit is signed now");
+        assertEquals(beforeFurther, after, "the audit signed by the order is untouched and the added audit stays unsigned");
+        assertTrue(((Imported) after.get(1).source()).signedAt() == null, "the added audit is still unsigned");
         assertEquals(Standing.OPEN, sprint.standing());
-    }
-
-    @Test
-    void signImportIsRefusedFromEveryOtherChannelAndSignsNothing() throws IOException {
-        String audit = written("a.md", "VERDICT: SIGN-OFF");
-        foundWith("28k", List.of(new FoundAudit(Gate.RAW_SPEC, "", audit, 0)), List.of());
-        record.importSprint(Channel.HOST, "28k");
-        String before = stateOf();
-
-        for (Channel channel : otherChannels()) {
-            Answer answer = record.signImport(channel, "28k");
-            assertFalse(answer.applied());
-            assertEquals("sign_import is his command, given on his channel; the " + channel + " channel changes nothing", answer.reason());
-        }
-
-        assertEquals(before, stateOf());
-        assertEquals(Standing.IMPORTED, record.sprint("28k").orElseThrow().standing());
     }
 
     // ---- add_audit_from_file
@@ -555,27 +546,28 @@ class ProjectRecordImportTest {
     }
 
     @Test
-    void aSignImportAfterAnAddedAuditSignsExactlyThatAudit() throws IOException {
+    void importedByOrderSignsExactlyTheImportedAuditAndLeavesAHiredOneAlone() throws IOException {
         String file = written("a.md", "VERDICT: SIGN-OFF");
-        Sprint sprint = record.addSprint("open-one");
-        Audit hired = new Audit("RAW_SPEC#1", Gate.RAW_SPEC, "", 1, Verdict.REFUSE, "", "", AT.minusSeconds(60), new Hired("h1"));
+        foundWith("open-one", List.of(new FoundAudit(Gate.RAW_SPEC, "", file, 0)), List.of());
+        Sprint sprint = record.sprint("open-one").orElseThrow();
+        Audit hired = new Audit("CHECKPOINT:C1#1", Gate.CHECKPOINT, "C1", 1, Verdict.REFUSE, "", "", AT.minusSeconds(60), new Hired("h1"));
         sprint.recordAudit(hired);
-        record.addAuditFromFile(Channel.HOST, "open-one", Gate.RAW_SPEC, "", file, 0);
-        assertFalse(sprint.audits().get(1).counts());
+        assertFalse(sprint.audits().get(0).counts());
+        ImportOrderInWork.importOrderInWork(record);
 
-        Answer answer = record.signImport(Channel.HOST, "open-one");
+        Answer answer = record.importedByOrder("open-one");
 
         assertTrue(answer.applied(), answer.reason());
-        assertEquals(hired, sprint.audits().get(0));
-        assertEquals(new Imported(file, sha256(file), AT), sprint.audits().get(1).source());
-        assertTrue(sprint.audits().get(1).counts());
+        assertEquals(new Imported(file, sha256(file), AT), sprint.audits().get(0).source());
+        assertTrue(sprint.audits().get(0).counts());
+        assertEquals(hired, sprint.audits().get(1));
         assertEquals(Standing.OPEN, sprint.standing());
     }
 
     // ---- history, the list of his commands, the router
 
     @Test
-    void eachOfTheFourCommandsAppliedFromHostAddsOneHistoryEntryNamedAfterItAndARefusedOneAddsNone() throws IOException {
+    void eachOfTheThreeCommandsAppliedFromHostAddsOneHistoryEntryNamedAfterItAndARefusedOneAddsNone() throws IOException {
         String file = written("a.md", "VERDICT: SIGN-OFF");
         foundPlain("28k");
         assertEquals(0, record.history().size());
@@ -583,11 +575,10 @@ class ProjectRecordImportTest {
         record.importSprint(Channel.HOST, "28k");
         assertEquals(List.of("import_sprint"), record.history().stream().map(ProjectRecord.CommandEntry::name).toList());
         record.addAuditFromFile(Channel.HOST, "28k", Gate.CHECKPOINT, "C1", file, 2);
-        record.signImport(Channel.HOST, "28k");
         record.closeSprint(Channel.HOST, "28k");
         List<ProjectRecord.CommandEntry> history = record.history();
 
-        assertEquals(List.of("import_sprint", "add_audit_from_file", "sign_import", "close_sprint"),
+        assertEquals(List.of("import_sprint", "add_audit_from_file", "close_sprint"),
             history.stream().map(ProjectRecord.CommandEntry::name).toList());
         assertEquals("28k", history.get(0).arguments().path("sprint").asText());
         ObjectNode added = history.get(1).arguments();
@@ -597,27 +588,27 @@ class ProjectRecordImportTest {
         assertEquals(file, added.path("file").asText());
         assertEquals(2, added.path("round").asInt());
         assertEquals("28k", history.get(2).arguments().path("sprint").asText());
-        assertEquals("28k", history.get(3).arguments().path("sprint").asText());
         assertEquals(Channel.HOST.name(), history.get(0).channel());
 
         record.closeSprint(Channel.HOST, "28k");
         record.importSprint(Channel.BRAIN, "28k");
-        record.signImport(Channel.HOST, "x");
-        assertEquals(4, record.history().size(), "a refused command adds no entry");
+        record.closeSprint(Channel.HOST, "x");
+        assertEquals(3, record.history().size(), "a refused command adds no entry");
     }
 
     @Test
-    void hisCommandsEndWithTheFourNewNamesInOrder() {
+    void hisCommandsEndWithTheThreeNewNamesInOrder() {
         List<String> all = ProjectRecord.HIS_COMMANDS;
 
-        assertEquals(23, all.size(), "the fourteen up to override, since 28i R1.1 E5b give_order and withdraw_order, since E7 use_plans_folder, since E9 start_sprint, since R-A9 retry_push, since C2c H4 decide, since 28i S2 finding_seen_live and finding_close, and since 2.3 finding_read_in");
-        assertEquals(List.of("import_sprint", "close_sprint", "sign_import", "add_audit_from_file"), all.subList(9, 13));
-        assertEquals("override", all.get(13));
+        assertEquals(22, all.size(), "the thirteen up to override (sign_import was dropped by 28i R1.3 S4 C1b), since 28i R1.1 E5b give_order and withdraw_order, since E7 use_plans_folder, since E9 start_sprint, since R-A9 retry_push, since C2c H4 decide, since 28i S2 finding_seen_live and finding_close, and since 2.3 finding_read_in");
+        assertEquals(List.of("import_sprint", "close_sprint", "add_audit_from_file"), all.subList(9, 12));
+        assertEquals("override", all.get(12));
+        assertFalse(all.contains("sign_import"), "sign_import is no command of his any more");
         assertEquals("run", all.get(8));
     }
 
     @Test
-    void theRouterAppliesTheFourCommandsFromHostAndRefusesThemFromAnotherChannel() throws IOException {
+    void theRouterAppliesTheThreeCommandsFromHostAndRefusesThemFromAnotherChannel() throws IOException {
         String file = written("a.md", "VERDICT: SIGN-OFF");
         foundPlain("28k");
 
@@ -629,12 +620,11 @@ class ProjectRecordImportTest {
         ObjectNode withRound = arguments("28k").put("gate", "CHECKPOINT").put("checkpoint", "C2").put("file", file).put("round", 4);
         assertTrue(record.command(Channel.HOST, "add_audit_from_file", withRound).path("ok").asBoolean());
         assertEquals("CHECKPOINT:C2#4", record.sprint("28k").orElseThrow().audits().get(1).id());
-        assertTrue(record.command(Channel.HOST, "sign_import", arguments("28k")).path("ok").asBoolean());
         assertTrue(record.command(Channel.HOST, "close_sprint", arguments("28k")).path("ok").asBoolean());
         assertEquals(Standing.CLOSED, record.sprint("28k").orElseThrow().standing());
 
         for (Channel channel : otherChannels()) {
-            for (String name : List.of("import_sprint", "close_sprint", "sign_import", "add_audit_from_file")) {
+            for (String name : List.of("import_sprint", "close_sprint", "add_audit_from_file")) {
                 ObjectNode answer = record.command(channel, name, add);
                 assertFalse(answer.path("ok").asBoolean(), name);
                 assertTrue(answer.path("refused").asText().contains("his command"), name);

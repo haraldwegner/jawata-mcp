@@ -212,12 +212,12 @@ class ProjectRecordRetryPushTest {
     }
 
     @Test
-    @DisplayName("the nineteen names of HIS_COMMANDS keep the order of the eighteen before it")
-    void theFirstEighteenNamesKeepTheirPlaces() {
-        List<String> eighteen = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off", "close_plan", "remove_stage",
-            "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override", "give_order", "withdraw_order",
+    @DisplayName("the names of HIS_COMMANDS keep the order of the seventeen before retry_push")
+    void theFirstSeventeenNamesKeepTheirPlaces() {
+        List<String> seventeen = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off", "close_plan", "remove_stage",
+            "run", "import_sprint", "close_sprint", "add_audit_from_file", "override", "give_order", "withdraw_order",
             "use_plans_folder", "start_sprint");
 
-        assertEquals(eighteen, ProjectRecord.HIS_COMMANDS.subList(0, 18));
+        assertEquals(seventeen, ProjectRecord.HIS_COMMANDS.subList(0, 17));
     }
 }

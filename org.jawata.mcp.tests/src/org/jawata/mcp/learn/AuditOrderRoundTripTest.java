@@ -51,6 +51,18 @@ class AuditOrderRoundTripTest {
     }
 
     @Test
+    @DisplayName("R1.3 S4 D6: an order read back from a step's argument is not composed and names no sign-off entry and no change of the spec")
+    void anOrderReadBackNamesNoEntryAndNoChange() {
+        for (AuditStep step : List.of(AuditStep.spec(), AuditStep.plan(), AuditStep.checkpoint("C1"))) {
+            AuditOrder order = AuditOrder.from(step.asArgument("s"));
+            assertAll(step.toString(),
+                () -> assertEquals("", order.entryWay()),
+                () -> assertEquals("", order.entryCommit()),
+                () -> assertEquals("", order.specChangeNote()));
+        }
+    }
+
+    @Test
     @DisplayName("F2 T2: asArgument writes the sprint and the gate, then the checkpoint of a checkpoint step and the phase of a phase's plan, nothing else")
     void asArgumentHasTheShapeOfTheFourKinds() throws Exception {
         assertAll(

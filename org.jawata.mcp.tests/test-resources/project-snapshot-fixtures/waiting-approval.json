@@ -44,7 +44,7 @@
   },
   "orderWords" : {
     "CUT_AGAIN" : "Cut the start-up document into sprints again with me: read the document, list the sprints it names, and compare them with the sprints the record already holds. Enter each sprint the record lacks with the project tool (action sprint_add, name = the sprint, startupDocument = the path of the document), one call for each; no sprint the record already holds is touched.",
-    "IMPORT" : "Import the existing sprints of this project: list every sprint not marked finished in the plans folder that holds a working document (a sprint whose plan or spec has a status line that says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and sign-offs when its plan lists them, else its documents only. Name every document you could not read.",
+    "IMPORT" : "Import the existing sprints of this project: list every sprint not marked finished in the plans folder that holds a working document (a sprint whose plan or spec has a status line that says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and sign-offs when its plan lists them, else its documents only: pass the sign-off lines (documentStep, file, date, words) and the audit files in that same call, and the sprint then stands OPEN. Name every document you could not read.",
     "PHASES" : [
       {
         "sprint" : "28k",
@@ -114,6 +114,7 @@
           "document" : "/home/me/fixture/waiting-approval/brainstorm-28k.md",
           "documentMissing" : false,
           "documentStep" : "BRAINSTORM",
+          "entries" : [ ],
           "state" : "DONE"
         },
         {
@@ -129,6 +130,7 @@
           "document" : "/home/me/fixture/waiting-approval/spec-28k.md",
           "documentMissing" : false,
           "documentStep" : "SPEC",
+          "entries" : [ ],
           "lock" : "The spec of 28k waits for its audit: not audited. Type /override 28k spec to let it through.",
           "lockHire" : {
             "gate" : "RAW_SPEC",
@@ -140,18 +142,21 @@
           "document" : "",
           "documentMissing" : false,
           "documentStep" : "AUDIT",
+          "entries" : [ ],
           "state" : "NOT_STARTED"
         },
         {
           "document" : "",
           "documentMissing" : false,
           "documentStep" : "SIGN_OFF",
+          "entries" : [ ],
           "state" : "NOT_STARTED"
         },
         {
           "document" : "",
           "documentMissing" : false,
           "documentStep" : "DESIGN",
+          "entries" : [ ],
           "state" : "NOT_STARTED"
         },
         {
@@ -167,6 +172,7 @@
           "document" : "/home/me/fixture/waiting-approval/plan-28k.md",
           "documentMissing" : false,
           "documentStep" : "PLAN",
+          "entries" : [ ],
           "lock" : null,
           "lockHire" : null,
           "state" : "IN_PROGRESS"

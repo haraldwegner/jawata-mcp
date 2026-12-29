@@ -105,8 +105,20 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
         return shipped.size() > 1;
     }
 
-    /** How the person gave the order. */
-    public enum How { VIEW, TYPED_WORD }
+    /**
+     * How the person gave the order, or the override of an audit. {@link #CHAT} is his sign-off typed in the chat, entered by main; it belongs to
+     * a sign-off and the override it brings with it, and an order to release never takes it.
+     */
+    public enum How {
+        /** His click in the dashboard. */
+        VIEW,
+        /** The word he typed. */
+        TYPED_WORD,
+        /** His sign-off typed in the chat, entered by main. */
+        CHAT,
+        /** His sign-off as imported from a document by the Import order; an order never takes it, like {@link #CHAT}. */
+        IMPORT
+    }
 
     /**
      * How far the order has got: open while it can be used, used once the release has been published in every repository it ships, ended when

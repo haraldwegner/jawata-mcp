@@ -16,13 +16,23 @@ import java.time.Instant;
  * @param auditedPath      the path of the document the audit audits, or for a checkpoint the stage's repositories joined with ", "
  * @param auditedSha       the version of what is audited: a document's SHA-256 now, or for a checkpoint the version of the stage's commits
  * @param composed         whether the record composed these values; the writer of the audit takes the shas from a composed order only
+ * @param entryWay         the way of the sign-off entry that governs the spec (VIEW, CHAT or FILE; the name of {@link ProjectRecord.SignOffEntry.Way}), or the
+ *                         empty string when the order names no entry (the raw to spec gate, whose spec is not signed yet)
+ * @param entryCommit      the commit of the plans repository the governing entry holds, or the empty string when none
+ * @param specChangeNote   the sentence that says the spec changed after its sign-off, or the empty string when it did not (or when the order has no entry)
  */
 public record AuditOrder(String sprint, Audit.Gate gate, String checkpoint, String baselinePath, String baselineSha, Instant baselineSignedAt,
-    String auditedPath, String auditedSha, boolean composed) {
+    String auditedPath, String auditedSha, boolean composed, String entryWay, String entryCommit, String specChangeNote) {
 
     /** An order that only asks: the sprint, the gate and the checkpoint, with no baseline, no audited version and not composed. */
     public AuditOrder(String sprint, Audit.Gate gate, String checkpoint) {
         this(sprint, gate, checkpoint, "", "", null, "", "", false);
+    }
+
+    /** An order that names no sign-off entry and no change of the spec: the nine values the order held before the entry was named. */
+    public AuditOrder(String sprint, Audit.Gate gate, String checkpoint, String baselinePath, String baselineSha, Instant baselineSignedAt,
+        String auditedPath, String auditedSha, boolean composed) {
+        this(sprint, gate, checkpoint, baselinePath, baselineSha, baselineSignedAt, auditedPath, auditedSha, composed, "", "", "");
     }
 
     /**
@@ -86,7 +96,8 @@ public record AuditOrder(String sprint, Audit.Gate gate, String checkpoint, Stri
     public String briefLines() {
         return "Baseline: " + (baselinePath == null || baselinePath.isEmpty() ? "none" : baselinePath) + " at " + sha12(baselineSha)
             + (baselineSignedAt == null ? "" : ", signed " + baselineSignedAt) + ". Audit: "
-            + (auditedPath == null || auditedPath.isEmpty() ? "none" : auditedPath) + " at " + sha12(auditedSha) + ".";
+            + (auditedPath == null || auditedPath.isEmpty() ? "none" : auditedPath) + " at " + sha12(auditedSha) + "."
+            + (specChangeNote == null || specChangeNote.isEmpty() ? "" : " " + specChangeNote + ".");
     }
 
     /** The first 12 characters of a SHA-256, or the word none when there is none. */

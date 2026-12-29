@@ -120,17 +120,23 @@ class AuditLockCheckpointTest {
     }
 
     @Test
-    @DisplayName("P104 C7: an imported audit he has not signed does not close the stage, and the same audit after sign_import does")
-    void anImportedAuditClosesOnlyWhenSigned() {
-        Sprint sprint = sprintWithStage("C1", 2);
-        AuditFixtures.record(sprint, Gate.CHECKPOINT, "C1", Verdict.SIGN_OFF, "", new Audit.Imported("audit.md", "filesha", null));
+    @DisplayName("P104 C7: an imported audit of a found sprint, not yet signed, does not close the stage, and the same audit after the import by order does")
+    void anImportedAuditClosesOnlyWhenSigned() throws java.io.IOException {
+        java.nio.file.Path auditFile = java.nio.file.Files.writeString(planFolder.resolve("audit.md"), "VERDICT: SIGN-OFF\n");
+        ProjectRecord.Answer found = record.found("28p", ProjectRecord.Documents.none(),
+            List.of(new ProjectRecord.FoundStage("S1", "", "first", "from the plan", "C1", false, "", List.of())),
+            List.of(new ProjectRecord.FoundAudit(Gate.CHECKPOINT, "C1", auditFile.toString(), 0)), List.of(), List.of(), null, null, null);
+        ApprovedPlan.heldBy(record.sprint("28p").orElseThrow(), planFolder);
+        record.attach(planOf("work", 2), "28p", "S1");
         boolean closedUnsigned = record.stageClosed("28p", "S1");
-        boolean signed = record.signImport(Channel.HOST, "28p").applied();
+        ImportOrderInWork.importOrderInWork(record);
+        boolean signed = record.importedByOrder("28p").applied();
         boolean closedSigned = record.stageClosed("28p", "S1");
 
         assertAll(
+            () -> assertTrue(found.applied(), "the sprint was found with the audit file"),
             () -> assertFalse(closedUnsigned, "unsigned import"),
-            () -> assertTrue(signed, "sign_import applied"),
+            () -> assertTrue(signed, "import by order applied"),
             () -> assertTrue(closedSigned, "signed import"));
     }
 

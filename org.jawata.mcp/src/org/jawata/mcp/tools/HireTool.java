@@ -1299,6 +1299,8 @@ public class HireTool extends NeutralTool {
             .resuming(earlierSession)
             // The plan this hire opens belongs to the session that issued it, whoever it is: only that session's turn waits on its step (S10).
             .ownedBy(call.getServing().map(org.jawata.mcp.models.CallerIdentity::id))
+            // 28i R1.3 S2 (c): the plan of this hire hangs under the sprint and stage its lead entered its own plan under, when that is one pair.
+            .attachingUnder(recordOfTheChat(call))
             .labelled(hired, hirer, running.name())
             // Sprint 28h-bugfixes D1: the role file's origin, so a refused tool names it; a sealed seat names no file.
             .readingRoleFrom(roleTextOfTheCall(call))
@@ -2132,7 +2134,9 @@ public class HireTool extends NeutralTool {
                 // the agent protocol, like any hire, and no session is recalled from an earlier batch or kept for a later one.
                 String observerBrain = observerSeat.brain().label();
                 Optional<AcpBrainSession.Program> acp = settings.get().get(BRAINS_SETTING).flatMap(text -> AcpBrainSession.programFor(text, observerBrain));
-                HiredRun judging = new HiredRun(host, artifacts, plans, landsIn, endpoint, rules).ownedBy(issuer);
+                HiredRun judging = new HiredRun(host, artifacts, plans, landsIn, endpoint, rules).ownedBy(issuer)
+                    // 28i R1.3 S2 (c): the record of the chat the observed worker's issuer belongs to, the same record recordOfTheChat answers from.
+                    .attachingUnder(issuer.map(id -> recordOfChat.apply(HireRegistry.shared().rootOf(id))).orElse(null));
                 // 28hb-136: the observer is a hire of its own under the worker it checks. Run on the worker's thread, while the worker is still
                 // registered there, its plan became the worker's and its card showed the worker's name, ending as a failed hire.
                 String brief = Observer.briefFor(flags, issued, window);

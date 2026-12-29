@@ -149,7 +149,7 @@ class AcpServerOrderHandOnTest {
         String told = wire.brain.prompts.get(0);
         assertAll(
             () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
-            () -> assertTrue(told.startsWith("[jawata] order o1, given by him in the Project Manager:\nImport the existing sprints of this project"), told),
+            () -> assertTrue(told.startsWith("[jawata] order o1, given by him in the Jawata Sprint Dashboard:\nImport the existing sprints of this project"), told),
             () -> assertTrue(told.endsWith("The mode is Single: work this yourself, and hire only reviewers."), told),
             () -> assertEquals(1, wire.brain.prompts.size(), "the order is told once: " + wire.brain.prompts),
             () -> assertEquals(Order.State.OPEN, wire.record.orders().get(0).state()));
@@ -177,7 +177,7 @@ class AcpServerOrderHandOnTest {
             () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
             () -> assertEquals(List.of("hold"), whileItRuns, "no second turn beside the running one"),
             () -> assertEquals(Order.State.WAITING, stateWhileItRuns, "the order waits while the turn runs"),
-            () -> assertTrue(wire.brain.prompts.get(1).startsWith("[jawata] order o1, given by him in the Project Manager:\nWrite a start-up document with me"),
+            () -> assertTrue(wire.brain.prompts.get(1).startsWith("[jawata] order o1, given by him in the Jawata Sprint Dashboard:\nWrite a start-up document with me"),
                 wire.brain.prompts.get(1)),
             () -> assertEquals(2, wire.brain.prompts.size(), "his message, then the order, once: " + wire.brain.prompts),
             () -> assertEquals(Order.State.OPEN, wire.record.orders().get(0).state()));
@@ -201,7 +201,7 @@ class AcpServerOrderHandOnTest {
             () -> assertEquals(Order.State.WAITING, stateWithNoChat),
             () -> assertEquals(2, wire.brain.prompts.size(), "his message, then the order: " + wire.brain.prompts),
             () -> assertEquals("hello", wire.brain.prompts.get(0)),
-            () -> assertTrue(wire.brain.prompts.get(1).startsWith("[jawata] order o1, given by him in the Project Manager:"), wire.brain.prompts.get(1)),
+            () -> assertTrue(wire.brain.prompts.get(1).startsWith("[jawata] order o1, given by him in the Jawata Sprint Dashboard:"), wire.brain.prompts.get(1)),
             () -> assertEquals(Order.State.OPEN, wire.record.orders().get(0).state()));
     }
 
@@ -254,7 +254,7 @@ class AcpServerOrderHandOnTest {
         ReleaseOrder release = wire.record.releaseOrder().orElseThrow();
         assertAll(
             () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
-            () -> assertEquals(List.of("[jawata] order o1, given by him with Release… in the Project Manager:\nrelease v9.9.9"), wire.brain.prompts),
+            () -> assertEquals(List.of("[jawata] order o1, given by him with Release… in the Jawata Sprint Dashboard:\nrelease v9.9.9"), wire.brain.prompts),
             () -> assertEquals(ReleaseOrder.State.OPEN, release.state()),
             () -> assertEquals("v9.9.9", release.releaseStage()),
             () -> assertEquals(ReleaseOrder.How.VIEW, release.how()));

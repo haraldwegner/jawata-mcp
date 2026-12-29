@@ -22,6 +22,8 @@ import org.jawata.mcp.knowledge.SeatRules;
 import org.jawata.mcp.learn.GatedStep;
 import org.jawata.mcp.learn.LearnerEvent;
 import org.jawata.mcp.learn.PlanLedger;
+import org.jawata.mcp.learn.PlannedStep;
+import org.jawata.mcp.learn.ProjectRecord;
 import org.jawata.mcp.runtime.RuntimeArtifactStore;
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
@@ -289,7 +291,7 @@ public final class HiredRun {
     }
 
     private PlanId openPlan(SeatHire seat, List<GatedStep> planned) {
-        PlanId plan = plans.open(planned);
+        PlanId plan = openUnderTheLeadsStage(planned);
         owner.ifPresent(opener -> plans.ownedBy(plan, opener));
         // Asked as the plan opens, while the issuer's own hire is certainly running: it may have ended by the time this one's row is written.
         issuingLead = owner.filter(id -> HireRegistry.shared().seatOfCaller(id).isPresent());
@@ -362,7 +364,7 @@ public final class HiredRun {
         // They are planned here, before the brain runs, because the plan is opened once; what they
         // check is read off the outcome when they come up.
         List<GatedStep> planned = withAnswerGates(steps, answerGates);
-        PlanId plan = plans.open(planned);
+        PlanId plan = openUnderTheLeadsStage(planned);
 
         // THE BRIEF IS ISSUED. Everything after this happened without supervision,
         // which is why every part of it is written down.
@@ -441,6 +443,9 @@ public final class HiredRun {
 
     /** The session that issued this hire, recorded on the plan it opens so the plan's pending step is that session's to answer for (S10). */
     private Optional<String> owner = Optional.empty();
+
+    /** The record the lead's plans hang in, set by {@link #attachingUnder}; null leaves the hire's plan unattached. */
+    private ProjectRecord project;
 
     /** The seat this run is for and the seat that hired it, written to the journal row so cost and time can be read per seat (28h item c). */
     private String seatName = "";
@@ -615,6 +620,20 @@ public final class HiredRun {
     }
 
     /**
+     * Gives this run the project record its lead's plans hang in, so the hire's plan takes the lead's sprint and stage: the pair of the plans the
+     * lead entered with plan_steps (the attached plans {@link #ownedBy} names as owner). With exactly one distinct pair among them the hire's plan is
+     * opened with marks, under a name no other plan holds, and attached under that pair; with two or more pairs, or none, it is opened as it was
+     * and hangs under no stage. A hire has no argument that names its own stage, so the lead's is the only one there is. A run on which this was
+     * never called opens its plan as it was.
+     *
+     * @param project the record that holds the lead's plans and the attachments, or null for none
+     */
+    public HiredRun attachingUnder(ProjectRecord project) {
+        this.project = project;
+        return this;
+    }
+
+    /**
      * Makes this run continue {@code brainSession}, the session the same seat's earlier hire answered in, when the brain is started over ACP.
      * A run is built for one hire, so the session belongs to that hire alone.
      */
@@ -709,6 +728,33 @@ public final class HiredRun {
     }
 
     /** How a hire that is no lead is told to end the turn it is sent back for (2e W11): its last turn's answer is its report, so it gives it whole. */
+    /** Makes the names of the plans hires open different within the JVM, so two hires of one lead never meet {@link PlanLedger.PlanExists}. */
+    private static final java.util.concurrent.atomic.AtomicLong HIRE_PLANS = new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * Opens the hire's plan. When this run was given the project record ({@link #attachingUnder}) and the plans the lead entered hang under exactly
+     * one sprint and stage, the plan is opened with marks (so it is among the record's sprint plans and its steps count in the stage's progress),
+     * under the name seat, counter and lead's id, and attached under that pair. With two or more pairs, with none, with no lead or with no record the
+     * plan is opened as it was and hangs under no stage.
+     */
+    private PlanId openUnderTheLeadsStage(List<GatedStep> planned) {
+        if (project == null || owner.isEmpty()) {
+            return plans.open(planned);
+        }
+        List<ProjectRecord.Attachment> pairs = project.stagesOfPlansOwnedBy(owner.get());
+        if (pairs.size() != 1) {
+            return plans.open(planned);
+        }
+        List<PlannedStep> steps = new ArrayList<>();
+        for (GatedStep step : planned) {
+            steps.add(new PlannedStep("step " + (step.index() + 1) + ": " + step.tool(), step.tool(), step.gateArguments(), step.expect(), false, false));
+        }
+        String name = (seatName.isBlank() ? "hire" : seatName) + "-" + HIRE_PLANS.incrementAndGet() + "-" + owner.get();
+        PlanId plan = plans.openSprint(name, "", steps);
+        project.attach(plan, pairs.get(0).sprint(), pairs.get(0).stage());
+        return plan;
+    }
+
     private static final String ANSWER_AGAIN = ", then give your whole answer again: it replaces the one before.";
 
     /**

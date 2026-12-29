@@ -196,6 +196,24 @@ class AuditOrderComposeTest {
     }
 
     @Test
+    void theOrderNamesTheEntryThatGovernsTheSpecAndTheBriefLineCarriesTheNoteOfAChange() throws Exception {
+        Sprint sprint = cutSprint(record);
+        signTheSpec(record, sprint);
+        ProjectRecord.SignOffEntry entry = sprint.documentStep(DocumentStep.SPEC).entries().get(0);
+
+        AuditOrder order = record.auditOrder(asked(Gate.SPEC_PLAN, "")).order();
+        AuditOrder noted = new AuditOrder("28k", Gate.SPEC_PLAN, "", "docs/spec.md", "abcdef0123456789", Instant.parse("2026-12-13T09:00:00Z"),
+            "docs/plan.md", "123456789abcdef0", true, "CHAT", "c0ffee", "the spec changed after its sign-off of 2026-12-13 (CHAT); the change is part of what is audited");
+
+        assertAll(
+            () -> assertEquals(entry.way().name(), order.entryWay()),
+            () -> assertEquals(entry.commit(), order.entryCommit()),
+            () -> assertEquals("", order.specChangeNote()),
+            () -> assertEquals("Baseline: docs/spec.md at abcdef012345, signed 2026-12-13T09:00:00Z. Audit: docs/plan.md at 123456789abc."
+                + " the spec changed after its sign-off of 2026-12-13 (CHAT); the change is part of what is audited.", noted.briefLines()));
+    }
+
+    @Test
     void theWrittenAuditTakesTheShasOfAComposedOrderAndOtherwiseTheShasOfTheDocumentsNow() throws Exception {
         Sprint sprint = cutSprint(record);
         AuditOrder composed = new AuditOrder("28k", Gate.SPEC_PLAN, "", "", "BBB", null, "", "AAA", true);

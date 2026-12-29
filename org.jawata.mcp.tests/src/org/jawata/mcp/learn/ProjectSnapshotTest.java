@@ -329,7 +329,7 @@ class ProjectSnapshotTest {
     }
 
     @Test
-    @DisplayName("P6: import_sprint moves the sprint into sprints[] as imported with an unsigned imported audit row; sign_import opens it and signs the row")
+    @DisplayName("P6: import_sprint moves the sprint into sprints[] as imported with an unsigned imported audit row")
     void anImportedSprintShowsItsImportedAuditUntilItIsSigned() throws IOException {
         ProjectRecord record = clockedRecord();
         String audit = writtenFile("a1.md", "VERDICT: SIGN-OFF");
@@ -349,8 +349,18 @@ class ProjectSnapshotTest {
         assertTrue(row.has("hireId") && row.path("hireId").isNull(), row.toString());
         assertTrue(row.has("counts") && !row.path("counts").asBoolean(true), row.toString());
         assertTrue(row.has("signedAt") && row.path("signedAt").isNull(), row.toString());
+    }
 
-        assertTrue(record.signImport(Channel.HOST, "28k").applied());
+    @Test
+    @DisplayName("P6: the import by order opens a found sprint in one step and signs its imported audit row")
+    void anImportByOrderOpensTheSprintAndSignsTheRow() throws IOException {
+        ProjectRecord record = clockedRecord();
+        String audit = writtenFile("a1.md", "VERDICT: SIGN-OFF");
+        assertTrue(record.found("28k", ProjectRecord.Documents.none(), List.of(foundStage("1.1", false)),
+            List.of(new ProjectRecord.FoundAudit(Audit.Gate.RAW_SPEC, "", audit, 0)), List.of(), List.of(), null, null, null).applied());
+
+        ImportOrderInWork.importOrderInWork(record);
+        assertTrue(record.importedByOrder("28k").applied());
         JsonNode signed = sprintNamed(ProjectSnapshot.of(record), "28k");
 
         assertEquals("open", signed.path("standing").asText());

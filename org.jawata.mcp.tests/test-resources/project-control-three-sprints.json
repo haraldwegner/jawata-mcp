@@ -1,0 +1,1307 @@
+{
+  "format": 2,
+  "history": [
+    {
+      "arguments": {
+        "given": "2026-12-18T15:43:26.098056708Z",
+        "how": "TYPED_WORD",
+        "releaseStage": ""
+      },
+      "at": "2026-12-18T15:43:26.121050073Z",
+      "channel": "HOST",
+      "hash": "e5959572aa7a13d05406ba8241cfe9ea7cc8e226d021e8288172e73c78fc4e36",
+      "name": "release order given"
+    },
+    {
+      "arguments": {
+        "commit": "d76cf1686a12da8b5a70224498d2f14ad2c640f8",
+        "reason": "the release gate went red: bash build/release-gate.sh ended finished with exit code 1; its output is in /tmp/jawata-job-15340131186990592454.log",
+        "repository": "/tmp/r11-j-engine"
+      },
+      "at": "2026-12-21T22:56:21.643380436Z",
+      "channel": "HOST",
+      "hash": "8229cf6ea82ffd84924928cd22dd15ff247293ac1417c775db12046a1d61b5f3",
+      "name": "release gate red"
+    },
+    {
+      "arguments": {
+        "commit": "d76cf1686a12da8b5a70224498d2f14ad2c640f8",
+        "reason": "the release gate went red: bash build/release-gate.sh ended finished with exit code 1; its output is in /tmp/jawata-job-5016199273567381092.log",
+        "repository": "/tmp/r11-j-engine"
+      },
+      "at": "2026-12-21T23:04:44.143832745Z",
+      "channel": "HOST",
+      "hash": "8229cf6ea82ffd84924928cd22dd15ff247293ac1417c775db12046a1d61b5f3",
+      "name": "release gate red"
+    },
+    {
+      "arguments": {
+        "commit": "86f16a7acf0724ba42bc516461a8fd83ee79dfd9",
+        "reason": "the release gate went red: bash build/release-gate.sh ended finished with exit code 2; its output is in /tmp/jawata-job-5528402077044818598.log",
+        "repository": "/tmp/r11-j-engine"
+      },
+      "at": "2026-12-21T23:28:53.134010304Z",
+      "channel": "HOST",
+      "hash": "4a9f9d2dd1c6d56c667812575131592ed6fbeb98579cf5c5928e64626d8c9ee4",
+      "name": "release gate red"
+    },
+    {
+      "arguments": {
+        "commit": "86f16a7acf0724ba42bc516461a8fd83ee79dfd9",
+        "reason": "the release gate went red: bash build/release-gate.sh ended finished with exit code 1; its output is in /tmp/jawata-job-11766324332353245327.log",
+        "repository": "/tmp/r11-j-engine"
+      },
+      "at": "2026-12-22T00:22:39.685680303Z",
+      "channel": "HOST",
+      "hash": "045f7d49ade0650cdb8e2876c2a9659192e5eb56c1ce3f5a79878549dbec43b2",
+      "name": "release gate red"
+    },
+    {
+      "arguments": {
+        "commit": "ca7e6ffde3f1bbaf47570068203bd45d57199ff9",
+        "repository": "/tmp/r11-j-engine"
+      },
+      "at": "2026-12-22T01:56:30.727962170Z",
+      "channel": "HOST",
+      "hash": "6b88862b31299e359c696e93af261d28f768debec6a1172cf813b0fb0a80c8a0",
+      "name": "release gate green"
+    },
+    {
+      "arguments": {},
+      "at": "2026-12-22T01:56:45.129473333Z",
+      "channel": "HOST",
+      "hash": "ef2c71e610cf389de6ebcb1dd9eeb1f9e1af0517214c0cf450e150d8bb1c685b",
+      "name": "release order used"
+    },
+    {
+      "arguments": {
+        "given": "2026-12-22T08:01:39.862722964Z",
+        "how": "TYPED_WORD",
+        "releaseStage": ""
+      },
+      "at": "2026-12-22T08:01:39.896020864Z",
+      "channel": "HOST",
+      "hash": "7e54b25cd5620fbc4794101cc740a41117ff6cf12e7e8eddafec3a3215b9e048",
+      "name": "release order given"
+    },
+    {
+      "arguments": {
+        "commit": "5a4a5135b9605956f2d5a400521a655b7c2e0611",
+        "repository": "/tmp/r11-j-engine"
+      },
+      "at": "2026-12-22T14:27:28.047949590Z",
+      "channel": "HOST",
+      "hash": "e7aff5727a22a8c31c0da2f8995f3de5b774c15d13296f913905c94aef255f0c",
+      "name": "release gate green"
+    },
+    {
+      "arguments": {},
+      "at": "2026-12-22T14:43:23.478434905Z",
+      "channel": "HOST",
+      "hash": "4aa775c27bd495b1fbda29b613a5b0be7508ee87b13553e30dfb4189afd6a3e6",
+      "name": "release order used"
+    },
+    {
+      "arguments": {
+        "given": "2026-12-22T16:39:48.722868563Z",
+        "how": "TYPED_WORD",
+        "releaseStage": ""
+      },
+      "at": "2026-12-22T16:39:48.733163130Z",
+      "channel": "HOST",
+      "hash": "2c1a8b154fa2d4206c70947ae3e224c37471c0c80077931b505b76e0e443150d",
+      "name": "release order given"
+    },
+    {
+      "arguments": {
+        "commit": "58a74c86f9c78971af826a61732670de002f1871",
+        "reason": "the release gate went red: bash build/release-gate.sh ended stopped with exit code 137; its output is in /tmp/jawata-job-7100065193414844349.log",
+        "repository": "/tmp/r46-fix-engine"
+      },
+      "at": "2026-12-22T17:34:40.893044372Z",
+      "channel": "HOST",
+      "hash": "f114fa69ad9fbe259d44c4b6914d71a14b695e9d57bc7920cbe11b8aad1361e9",
+      "name": "release gate red"
+    },
+    {
+      "arguments": {
+        "commit": "efec9e108591d175ea737394cd9263f1a16d8ab2",
+        "repository": "/tmp/r11-j-chat"
+      },
+      "at": "2026-12-22T18:38:49.822650831Z",
+      "channel": "HOST",
+      "hash": "4b30f7506611bd68f338939f5aaa4c80e6d92954484bbc0b6683c14857beb1c2",
+      "name": "release gate green"
+    },
+    {
+      "arguments": {
+        "from": 0,
+        "row": "release",
+        "sprint": "35a",
+        "to": 2
+      },
+      "at": "2026-12-24T09:17:19.159881736Z",
+      "channel": "engine",
+      "hash": "",
+      "name": "steps_changed"
+    },
+    {
+      "arguments": {
+        "from": 0,
+        "row": "whole",
+        "sprint": "35a",
+        "to": 2
+      },
+      "at": "2026-12-24T09:17:19.159881736Z",
+      "channel": "engine",
+      "hash": "",
+      "name": "steps_changed"
+    },
+    {
+      "arguments": {
+        "commit": "b4883049ffe5fce514a7922ad833f4488970d003",
+        "reason": "the release gate went red: bash build/release-gate.sh ended finished with exit code 1; its output is in /tmp/jawata-job-1197356101708034152.log",
+        "repository": "/tmp/rel-4646-engine"
+      },
+      "at": "2026-12-24T09:17:19.175436451Z",
+      "channel": "HOST",
+      "hash": "a1f49732f4aea9db395bcbfaf4449dd127cd1163bbd28231cce72951e6869e9a",
+      "name": "release gate red"
+    },
+    {
+      "arguments": {
+        "commit": "80b9f0d5a362011e9a29cfafd04ba25a4bbaacde",
+        "repository": "/tmp/rel-4646-engine"
+      },
+      "at": "2026-12-24T10:58:25.671694612Z",
+      "channel": "HOST",
+      "hash": "fe8edcc72447a25587330733893f33594182ec775b948b3841fe0a1d75049a7c",
+      "name": "release gate green"
+    },
+    {
+      "arguments": {},
+      "at": "2026-12-24T10:58:36.810557761Z",
+      "channel": "HOST",
+      "hash": "cbe066ef15e7c8c91cc7190b87927beac10dd8f17f05c7d68affc5a833e8ce55",
+      "name": "release order used"
+    },
+    {
+      "arguments": {
+        "given": "2026-12-24T11:01:11.179694092Z",
+        "how": "TYPED_WORD",
+        "releaseStage": ""
+      },
+      "at": "2026-12-24T11:01:11.188132895Z",
+      "channel": "HOST",
+      "hash": "a1bdd1c08c1a855ee1a2ea0881c12a80336ec082f1d368b45dd8186dceed1e7b",
+      "name": "release order given"
+    },
+    {
+      "arguments": {
+        "commit": "bf378384d9a1aba7bb01de01e7f4ca01f5fc42d1",
+        "repository": "/tmp/rel-030-chat"
+      },
+      "at": "2026-12-24T11:05:53.384140729Z",
+      "channel": "HOST",
+      "hash": "aa89e3e771c705d8037d993a3a1d3ec6bc79449534344520d60bab7efa331b77",
+      "name": "release gate green"
+    },
+    {
+      "arguments": {
+        "code": "ENGINE_DOWNLOAD",
+        "message": "the engine release v4.6.46 carries no linux-x64 download: wait until the engine's Release run attached it (`git ci_runs` on the engine's release commit), then release again"
+      },
+      "at": "2026-12-24T11:06:00.550134181Z",
+      "channel": "HOST",
+      "hash": "aa89e3e771c705d8037d993a3a1d3ec6bc79449534344520d60bab7efa331b77",
+      "name": "release refused"
+    },
+    {
+      "arguments": {
+        "code": "ENGINE_DOWNLOAD",
+        "message": "the engine release v4.6.46 carries no linux-x64 download: wait until the engine's Release run attached it (`git ci_runs` on the engine's release commit), then release again"
+      },
+      "at": "2026-12-24T12:25:01.408356972Z",
+      "channel": "HOST",
+      "hash": "aa89e3e771c705d8037d993a3a1d3ec6bc79449534344520d60bab7efa331b77",
+      "name": "release refused"
+    },
+    {
+      "arguments": {
+        "code": "ENGINE_DOWNLOAD",
+        "message": "the engine release v4.6.46 carries no linux-x64 download: wait until the engine's Release run attached it (`git ci_runs` on the engine's release commit), then release again"
+      },
+      "at": "2026-12-24T12:30:56.985613660Z",
+      "channel": "HOST",
+      "hash": "fe6ea3d13dbf7afd6130d93b6248793188eade3f0c66673d054b9bc4db3d546b",
+      "name": "release refused"
+    },
+    {
+      "arguments": {
+        "commit": "9e2b967da21be97a08eab22c84bd6d657325a56a",
+        "reason": "the release gate went red: bash build/release-gate.sh ended finished with exit code 2; its output is in /tmp/jawata-job-12380496840168723530.log",
+        "repository": "/tmp/7e-studio"
+      },
+      "at": "2026-12-24T12:40:10.548481403Z",
+      "channel": "HOST",
+      "hash": "f6cf2a0f707fc6812358ae27c3e8af2a5ec1662380021afbc0734b216ff4f04a",
+      "name": "release gate red"
+    },
+    {
+      "arguments": {
+        "commit": "9e2b967da21be97a08eab22c84bd6d657325a56a",
+        "reason": "the release gate went red: bash build/release-gate.sh ended finished with exit code 2; its output is in /tmp/jawata-job-5160432647361265770.log",
+        "repository": "/tmp/7e-studio"
+      },
+      "at": "2026-12-24T12:44:27.703476450Z",
+      "channel": "HOST",
+      "hash": "86c743b410cdfad2be90e549087a3c3e2ab3f2c0753db5cb41fafff5f0b91b6f",
+      "name": "release gate red"
+    },
+    {
+      "arguments": {
+        "commit": "9e2b967da21be97a08eab22c84bd6d657325a56a",
+        "repository": "/tmp/7e-studio"
+      },
+      "at": "2026-12-24T12:51:07.299345729Z",
+      "channel": "HOST",
+      "hash": "7b3bd591847bb4c172fe88ca6c036de2a0c4214be8c26e6e65c32a028dab25c7",
+      "name": "release gate green"
+    },
+    {
+      "arguments": {
+        "kind": "IMPORT",
+        "order": "o5",
+        "subject": "/home/harald/CursorProjects/jawata-plans"
+      },
+      "at": "2026-12-24T14:32:55.682940246Z",
+      "channel": "HOST",
+      "hash": "373cef265b0bcc5c485ae0ba62f5187554e600ab1532403950c672609c49090d",
+      "name": "give_order"
+    },
+    {
+      "arguments": {
+        "kind": "REFRESH",
+        "order": "o6",
+        "subject": "/home/harald/CursorProjects/jawata-plans"
+      },
+      "at": "2026-12-24T14:33:55.215197674Z",
+      "channel": "HOST",
+      "hash": "bdd9e8ca8f9a7c3aa38f89441808cc9649938d0e53d5ddce4c1ff8d56b873600",
+      "name": "give_order"
+    },
+    {
+      "arguments": {
+        "order": "o5"
+      },
+      "at": "2026-12-24T14:35:21.775872958Z",
+      "channel": "HOST",
+      "hash": "aca6d74a6673b7c81b059acd59178368bb1853f46d72ad4377bba561d7a811fb",
+      "name": "order handed on"
+    },
+    {
+      "arguments": {
+        "from": 0,
+        "row": "release",
+        "sprint": "28h",
+        "to": 1
+      },
+      "at": "2026-12-24T14:39:08.172397003Z",
+      "channel": "engine",
+      "hash": "",
+      "name": "steps_changed"
+    },
+    {
+      "arguments": {
+        "from": 0,
+        "row": "whole",
+        "sprint": "28h",
+        "to": 1
+      },
+      "at": "2026-12-24T14:39:08.172397003Z",
+      "channel": "engine",
+      "hash": "",
+      "name": "steps_changed"
+    },
+    {
+      "arguments": {
+        "order": "o5"
+      },
+      "at": "2026-12-24T14:40:46.766963529Z",
+      "channel": "BRAIN",
+      "hash": "556ffc61d95e10ea4970cffd6a253a55d4463c2e04e6c01d8a43f30b390152ae",
+      "name": "order_done"
+    },
+    {
+      "arguments": {
+        "order": "o6"
+      },
+      "at": "2026-12-24T14:41:16.389328493Z",
+      "channel": "HOST",
+      "hash": "40291e91a9842a07b98275cbbe891bdb8c08834450b6f1f4cb081c03fe9e2c72",
+      "name": "order handed on"
+    }
+  ],
+  "orders": [
+    {
+      "given": "2026-12-18T15:43:26.098056708Z",
+      "handedAt": "2026-12-18T15:43:26.098056708Z",
+      "how": "TYPED_WORD",
+      "id": "o1",
+      "kind": "RELEASE",
+      "release": {
+        "gateGreen": {
+          "/tmp/r11-j-engine": "ca7e6ffde3f1bbaf47570068203bd45d57199ff9"
+        },
+        "gateGreenAt": "ca7e6ffde3f1bbaf47570068203bd45d57199ff9",
+        "sprint": "",
+        "stage": "",
+        "usedAt": "2026-12-22T01:56:45.121897980Z"
+      },
+      "state": "USED",
+      "subject": ""
+    },
+    {
+      "given": "2026-12-22T08:01:39.862722964Z",
+      "handedAt": "2026-12-22T08:01:39.862722964Z",
+      "how": "TYPED_WORD",
+      "id": "o2",
+      "kind": "RELEASE",
+      "release": {
+        "gateGreen": {
+          "/tmp/r11-j-engine": "5a4a5135b9605956f2d5a400521a655b7c2e0611"
+        },
+        "gateGreenAt": "5a4a5135b9605956f2d5a400521a655b7c2e0611",
+        "sprint": "",
+        "stage": "",
+        "usedAt": "2026-12-22T14:43:23.472681483Z"
+      },
+      "state": "USED",
+      "subject": ""
+    },
+    {
+      "given": "2026-12-22T16:39:48.722868563Z",
+      "handedAt": "2026-12-22T16:39:48.722868563Z",
+      "how": "TYPED_WORD",
+      "id": "o3",
+      "kind": "RELEASE",
+      "release": {
+        "gateGreen": {
+          "/tmp/r11-j-chat": "efec9e108591d175ea737394cd9263f1a16d8ab2",
+          "/tmp/rel-4646-engine": "80b9f0d5a362011e9a29cfafd04ba25a4bbaacde"
+        },
+        "gateGreenAt": "80b9f0d5a362011e9a29cfafd04ba25a4bbaacde",
+        "sprint": "35a",
+        "stage": "S8",
+        "usedAt": "2026-12-24T10:58:36.795562062Z"
+      },
+      "state": "USED",
+      "subject": ""
+    },
+    {
+      "given": "2026-12-24T11:01:11.179694092Z",
+      "handedAt": "2026-12-24T11:01:11.179694092Z",
+      "how": "TYPED_WORD",
+      "id": "o4",
+      "kind": "RELEASE",
+      "release": {
+        "gateGreen": {
+          "/tmp/7e-studio": "9e2b967da21be97a08eab22c84bd6d657325a56a",
+          "/tmp/rel-030-chat": "bf378384d9a1aba7bb01de01e7f4ca01f5fc42d1"
+        },
+        "gateGreenAt": "9e2b967da21be97a08eab22c84bd6d657325a56a",
+        "sprint": "",
+        "stage": ""
+      },
+      "state": "OPEN",
+      "subject": ""
+    },
+    {
+      "endedAt": "2026-12-24T14:40:46.756125112Z",
+      "given": "2026-12-24T14:32:55.667946828Z",
+      "handedAt": "2026-12-24T14:35:21.766574962Z",
+      "how": "VIEW",
+      "id": "o5",
+      "kind": "IMPORT",
+      "state": "USED",
+      "subject": "/home/harald/CursorProjects/jawata-plans"
+    },
+    {
+      "endedAt": "2026-12-24T18:45:59.603340141Z",
+      "given": "2026-12-24T14:33:55.203001575Z",
+      "handedAt": "2026-12-24T14:41:16.378205972Z",
+      "how": "VIEW",
+      "id": "o6",
+      "kind": "REFRESH",
+      "reason": "the engine restarted while it was in work; give it again",
+      "state": "ENDED",
+      "subject": "/home/harald/CursorProjects/jawata-plans"
+    }
+  ],
+  "plans": [],
+  "sprints": [
+    {
+      "audits": [
+        {
+          "at": "2026-12-22T15:36:52.328782095Z",
+          "auditedSha": "eeec8cf11875797e17ddcd542ceb9a25c57df5a692652105cb0c6b3524406bd4",
+          "baselineSha": "5708b3f4096b22d65ef83071c3a93d32be76abedd109d1b713d13472d2c44abb",
+          "checkpoint": "",
+          "gate": "RAW_SPEC",
+          "id": "RAW_SPEC#1",
+          "round": 1,
+          "source": {
+            "file": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/35a-audit-r1.md",
+            "fileSha": "f322580c9f32c08ec2b31337a6b17a262dff13fbb9dbbcf2e22e2343ec714436",
+            "kind": "imported",
+            "signedAt": null
+          },
+          "verdict": "REFUSE"
+        }
+      ],
+      "cutFrom": "",
+      "documentSteps": {
+        "AUDIT": {
+          "document": "",
+          "state": "IN_PROGRESS"
+        },
+        "BRAINSTORM": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "DESIGN": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "PLAN": {
+          "document": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/sprint-35a-plan.md",
+          "state": "IN_PROGRESS"
+        },
+        "SIGN_OFF": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "SPEC": {
+          "document": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/sprint-35a.md",
+          "state": "IN_PROGRESS"
+        }
+      },
+      "documents": {
+        "brainstorm": "",
+        "design": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/ARCHITECTURE-35a.md",
+        "plan": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/sprint-35a-plan.md",
+        "raw": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/sprint-35-language-neutral-moat.md",
+        "spec": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/sprint-35a.md"
+      },
+      "importedSignOffs": [],
+      "name": "35a",
+      "releaseStages": [
+        "S8",
+        "S9"
+      ],
+      "removed": [],
+      "stages": [
+        {
+          "checkpoint": "",
+          "id": "S1",
+          "order": 0,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "no product code",
+          "title": "Spike: clangd and CTest behaviour confirmed (M0)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S2",
+          "order": 1,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "no behaviour change a user sees",
+          "title": "The engine reaches languages by ownership, Java first (M1-M5)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S3",
+          "order": 2,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "an empty provider",
+          "title": "The org.jawata.cpp bundle and the C++ sample (M6, M7)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S4",
+          "order": 3,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "C++ incomplete until S7",
+          "title": "clangd owned per project, the version check, C++ symbols and references (M8, M9)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S5",
+          "order": 4,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "C++ incomplete until S7",
+          "title": "Compiling, the change check, what a change affects, C++ tests (M10, M11)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S6",
+          "order": 5,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "C++ incomplete until S7",
+          "title": "The C++ editor side on /lsp-cpp (M12)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S7",
+          "order": 6,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "proven at C2 first",
+          "title": "CI: Linux, macOS, Windows x clangd 20 and newest (M13)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S8",
+          "order": 7,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": true,
+          "releaseReason": "the sprint ends in a release",
+          "repositories": [
+            "/home/harald/CursorProjects/jawata-mcp"
+          ],
+          "title": "Release of the engine",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S9",
+          "order": 8,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": true,
+          "releaseReason": "a patch release only if a defect is found",
+          "repositories": [
+            "/home/harald/CursorProjects/jawata-mcp"
+          ],
+          "title": "Dogfood on a real C++ project and the implementation audit",
+          "toDo": {
+            "marked": false
+          }
+        }
+      ],
+      "standing": "FOUND",
+      "totals": {
+        "release": {
+          "by": 2,
+          "changedAt": "2026-12-24T09:17:19.159881736Z",
+          "total": 2
+        },
+        "whole": {
+          "by": 2,
+          "changedAt": "2026-12-24T09:17:19.159881736Z",
+          "total": 2
+        }
+      },
+      "unread": []
+    },
+    {
+      "audits": [],
+      "cutFrom": "",
+      "documentSteps": {
+        "AUDIT": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "BRAINSTORM": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "DESIGN": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "PLAN": {
+          "document": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent-plan.md",
+          "state": "IN_PROGRESS"
+        },
+        "SIGN_OFF": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "SPEC": {
+          "document": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent.md",
+          "state": "IN_PROGRESS"
+        }
+      },
+      "documents": {
+        "brainstorm": "",
+        "design": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/ARCHITECTURE-28h.md",
+        "plan": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent-plan.md",
+        "raw": "",
+        "spec": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent.md"
+      },
+      "importedSignOffs": [],
+      "name": "28h",
+      "phases": [
+        {
+          "name": "22",
+          "planDocument": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent-plan.md"
+        },
+        {
+          "name": "23",
+          "planDocument": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent-plan.md"
+        },
+        {
+          "name": "25",
+          "planDocument": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent-plan.md"
+        },
+        {
+          "name": "26",
+          "planDocument": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent-plan.md"
+        },
+        {
+          "name": "27",
+          "planDocument": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent-plan.md"
+        },
+        {
+          "name": "28",
+          "planDocument": "/home/harald/CursorProjects/jawata-plans/sprint-28/mcp/sprint-28h-jawata-is-the-agent-plan.md"
+        }
+      ],
+      "releaseStages": [
+        "2a"
+      ],
+      "removed": [],
+      "stages": [
+        {
+          "checkpoint": "",
+          "id": "0",
+          "order": 0,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "baseline and defect filing",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "1",
+          "order": 1,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "spike: the Java language server, route A",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "2",
+          "order": 2,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "measurements, the recall-guard decision",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "2a",
+          "order": 3,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": true,
+          "releaseReason": "the heading names an early release",
+          "title": "studio engine update, an early release",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "3",
+          "order": 4,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "the choke, the step types, session isolation",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "4",
+          "order": 5,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "agent face skeleton, contract checker, headless run",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "5",
+          "order": 6,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "launcher --acp",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "6",
+          "order": 7,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "AcpBrainSession, resume, allowlist, mcp#81",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "7",
+          "order": 8,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "seat tree, edit rights, measures, consultant rule",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "7a",
+          "order": 9,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "the live path",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "8",
+          "order": 10,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "turn boundary, autonomy, attempt ledger, bounded judge",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "9",
+          "order": 11,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "recording, hire views, Agent Control data, side session",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "10",
+          "order": 12,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "plan_board, the pm duty, test discipline",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "11",
+          "order": 13,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "observer, review before send, consultant journal",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "12",
+          "order": 14,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "one start path, the hosted-runner decision, cheap-worker case",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "13",
+          "order": 15,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "access policy ACL1 to ACL9",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "14",
+          "order": 16,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "seats as prompts, tool drivers, rules lane, generators, knowledge in prompt",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "15",
+          "order": 17,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "studio",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "16",
+          "order": 18,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "the Java language server and its editor package (his ruling 2026-10-31, R26: build the full scope in 28h)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "17",
+          "order": 19,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "integration phase with 28i",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "18",
+          "order": 20,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "integration phase with 28k",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "18a",
+          "order": 21,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "the configurable workflow, change request D51",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "19",
+          "order": 22,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "the 28h dogfood, probe, release host, the two-door switch",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "20",
+          "order": 23,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "clean-up after the switch, and close",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "21",
+          "order": 24,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "the studio delivers the editor, and the open work is finished, change request D52",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "22",
+          "order": 25,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "the first real use: chat, panels and deploy in VS Code and Eclipse, change request D53",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "23",
+          "order": 26,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "what his first use of 4.6.0 found, change request D54",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "24",
+          "order": 27,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "every lead keeps working while its hires run, change request D55",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "25",
+          "order": 28,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "what his use of 4.6.2 found, change request D56",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "26",
+          "order": 29,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "what his use of studio 4.6.7 found, change request D57",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "27",
+          "order": 30,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "what C26 left open",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "28",
+          "order": 31,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "title": "lean context, change request D58",
+          "toDo": {
+            "marked": false
+          }
+        }
+      ],
+      "standing": "FOUND",
+      "totals": {
+        "release": {
+          "by": 1,
+          "changedAt": "2026-12-24T14:39:08.172397003Z",
+          "total": 1
+        },
+        "whole": {
+          "by": 1,
+          "changedAt": "2026-12-24T14:39:08.172397003Z",
+          "total": 1
+        }
+      },
+      "unplaced": [
+        "0. Executive one-pager",
+        "1. Goals and deliverables",
+        "2. Stage \u22121 \u2014 cold start (0.25 d)",
+        "3. Meta-prompt",
+        "4. Stages",
+        "Stage 0 \u2014 baseline and defect filing (0.5 d)",
+        "Stage 1 \u2014 spike: the Java language server, route A (2 d; independent of S2 to S15)",
+        "Stage 2 \u2014 measurements, the recall-guard decision (1.5 d)",
+        "Stage 2a \u2014 studio engine update, an early release (1.5 d; independent)",
+        "Stage 3 \u2014 the choke, the step types, session isolation (2 d)",
+        "Stage 4 \u2014 agent face skeleton, contract checker, headless run (3 d)",
+        "Stage 5 \u2014 launcher `--acp` (1.5 d)",
+        "Stage 6 \u2014 `AcpBrainSession`, resume, allowlist, mcp#81 (3.5 d)",
+        "Stage 7 \u2014 seat tree, edit rights, measures, consultant rule (2.5 d)",
+        "Stage 7a \u2014 the live path (2 d)",
+        "Stage 8 \u2014 turn boundary, autonomy, attempt ledger, bounded judge (3 d)",
+        "Stage 9 \u2014 recording, hire views, Agent Control data, side session (3.5 d)",
+        "Stage 10 \u2014 `plan_board`, the pm duty, test discipline (2 d)",
+        "Stage 11 \u2014 observer, review before send, consultant journal (3.5 d)",
+        "Stage 12 \u2014 one start path, the hosted-runner decision, cheap-worker case (3.5 d)",
+        "Stage 13 \u2014 access policy ACL1 to ACL9 (2 d)",
+        "Stage 14 \u2014 seats as prompts, tool drivers, rules lane, generators, knowledge in prompt (4 d)",
+        "Stage 15 \u2014 studio (3.5 d)",
+        "Stage 16 \u2014 the Java language server and its editor package (57 d in four sub-stages; his ruling 2026-10-31, R26: build the full scope in 28h)",
+        "Stage 17 \u2014 integration phase with 28i (3 d, plus the OS round)",
+        "Stage 18 \u2014 integration phase with 28k (2 d, plus the OS round)",
+        "Stage 18a \u2014 the configurable workflow, change request D51 (4 d, an estimate; his word 2026-11-06)",
+        "Stage 19 \u2014 the 28h dogfood, probe, release host, the two-door switch (3 d)",
+        "Stage 20 \u2014 clean-up after the switch, and close (2 d)",
+        "Stage 21 \u2014 the studio delivers the editor, and the open work is finished, change request D52 (about 8 d, an estimate; his word 2026-11-07)",
+        "Stage 24 \u2014 every lead keeps working while its hires run, change request D55 (about 8 d, an estimate that the design may change)",
+        "Design for closing the gaps, 2026-11-26",
+        "The ordered steps",
+        "Gap audit, 2026-11-26",
+        "Counts",
+        "1. Ordered, never started",
+        "2. Started and dropped, half built, or never committed",
+        "3. Built but not released, or never seen running",
+        "4. Marked finished or accepted, evidence does not support it",
+        "5. Weaker or different than your words",
+        "6. Said by you, never put in the plan",
+        "7. Spec deliverables and stages with nothing or only part",
+        "8. Open findings-ledger rows",
+        "5. Deliverable \u2192 stage \u2192 exit clause (the auditor's finding 1)",
+        "6. Critical path",
+        "7. Checkpoint summary format",
+        "8. Quality gates",
+        "9. Final sign-off"
+      ],
+      "unread": []
+    },
+    {
+      "audits": [],
+      "cutFrom": "",
+      "deliverables": [
+        "D1 \u2014 The source list",
+        "D2 \u2014 The licence check",
+        "D3 \u2014 The cpp: rows",
+        "D4 \u2014 What carries over",
+        "D6 \u2014 The books as knowledge"
+      ],
+      "documentSteps": {
+        "AUDIT": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "BRAINSTORM": {
+          "document": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/sprint-35b-brainstorm.md",
+          "state": "IN_PROGRESS"
+        },
+        "DESIGN": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "PLAN": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "SIGN_OFF": {
+          "document": "",
+          "state": "NOT_STARTED"
+        },
+        "SPEC": {
+          "document": "",
+          "state": "NOT_STARTED"
+        }
+      },
+      "documents": {
+        "brainstorm": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/sprint-35b-brainstorm.md",
+        "design": "",
+        "plan": "",
+        "raw": "/home/harald/CursorProjects/jawata-plans/sprint-35/mcp/sprint-35-language-neutral-moat.md",
+        "spec": ""
+      },
+      "importedSignOffs": [],
+      "name": "35b",
+      "releaseStages": [],
+      "removed": [],
+      "stages": [
+        {
+          "checkpoint": "",
+          "id": "S1",
+          "order": 0,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "research, nothing ships",
+          "title": "Source search (D1)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S2",
+          "order": 1,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "research, nothing ships",
+          "title": "Licence check (D2)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S3",
+          "order": 2,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "research, nothing ships",
+          "title": "Carry-over table: GoF, Fowler, Kerievsky (D4)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S4",
+          "order": 3,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "research, nothing ships",
+          "title": "The cpp: rows (D3, D6)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S5",
+          "order": 4,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "research, nothing ships",
+          "title": "Examples and the observable (D5)",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S6",
+          "order": 5,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "research, nothing ships",
+          "title": "Recompile against 35a's sample",
+          "toDo": {
+            "marked": false
+          }
+        },
+        {
+          "checkpoint": "",
+          "id": "S7",
+          "order": 6,
+          "origin": "from the plan",
+          "plans": [],
+          "releaseAdvice": false,
+          "releaseReason": "research, nothing ships to users",
+          "title": "Hand-over to 35c (after checkpoint C1)",
+          "toDo": {
+            "marked": false
+          }
+        }
+      ],
+      "standing": "FOUND",
+      "unread": []
+    }
+  ]
+}

@@ -498,13 +498,13 @@ class ProjectRecordFileTest {
     }
 
     @Test
-    @DisplayName("P5b: after import_sprint and sign_import and a re-read the sprint is OPEN, its audit counts, SPEC is DONE, and the unread names and imported sign-offs are still held")
+    @DisplayName("P5b: after importedByOrder (his Import order in work) and a re-read the sprint is OPEN, its audit counts, SPEC is DONE, and the unread names and imported sign-offs are still held")
     void anImportedAndSignedSprintKeepsItsUnreadAndItsImportedSignOffsInTheFile() throws IOException {
         Path file = folder.resolve("project-control.json");
         ProjectRecord first = keptWithAFoundSprint(file);
         Sprint held = first.sprint("28k").orElseThrow();
-        assertTrue(first.importSprint(Channel.HOST, "28k").applied());
-        assertTrue(first.signImport(Channel.HOST, "28k").applied());
+        ImportOrderInWork.importOrderInWork(first);
+        assertTrue(first.importedByOrder("28k").applied());
         List<ProjectRecord.ImportedSignOff> signOffs = held.importedSignOffs();
 
         Sprint back = ProjectRecord.keptInFile(file, null).sprint("28k").orElseThrow();

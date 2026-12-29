@@ -32,11 +32,11 @@ public class ProjectTool implements Tool {
 
     private static final List<String> ACTIONS = java.util.stream.Stream.concat(
         List.of("list", "add", "remove", "sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "status", "sprint_found", "unowned_decisions",
-            "order_done", "showstopper", "finding_enter", "finding_built", "sprint_retire").stream(),
+            "order_done", "showstopper", "finding_enter", "finding_built", "sprint_retire", "sign_off_typed").stream(),
         HIS_COMMANDS.stream()).toList();
 
     /** The agent-side actions that change the project record; each is refused while the record cannot be written ({@link ProjectRecord#cannotBeWritten}). */
-    private static final List<String> CHANGES_THE_RECORD = List.of("sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "sprint_found", "order_done", "showstopper", "finding_enter", "finding_built", "sprint_retire");
+    private static final List<String> CHANGES_THE_RECORD = List.of("sprint_add", "stage_add", "stage_place", "phase_add", "sprint_deliverables", "sprint_found", "order_done", "showstopper", "finding_enter", "finding_built", "sprint_retire", "sign_off_typed");
 
     private final ListProjectsTool list;
     private final AddProjectTool add;
@@ -89,7 +89,7 @@ public class ProjectTool implements Tool {
             Manage projects in the loaded workspace.
 
             USAGE: project(action="<action>", ...)
-            ACTIONS: list, add, remove, sprint_add, stage_add, stage_place, phase_add, sprint_deliverables, status, sprint_retire, unowned_decisions, sprint_found, order_done, showstopper, finding_enter, finding_built.
+            ACTIONS: list, add, remove, sprint_add, stage_add, stage_place, phase_add, sprint_deliverables, status, sprint_retire, unowned_decisions, sprint_found, order_done, showstopper, finding_enter, finding_built, sign_off_typed.
             HIS COMMANDS, given by the person on his channel in the view and refused for agents (a call of one changes nothing):
             %s.
 
@@ -109,16 +109,16 @@ public class ProjectTool implements Tool {
             - status     — read the sprints, their stages and plans, the plans not attached, the file and push state. (no params)
             - unowned_decisions — list the decisions of a sprint's spec (paragraphs that open with **D and a number) that no line of
                            its plan names. Needs: sprint, or spec and plan (two file paths).
-            - sprint_found — enter a found sprint, unsigned. Needs: name. Optional: documents, stages, audits, signOffs, unread, phases, deliverables, unplaced (the last three are read from documents.plan and documents.spec when not given).
+            - sprint_found — enter a found sprint: OPEN, its sign-offs signed, while his Import order is in work; else FOUND. Needs: name. Optional: documents, stages, audits, signOffs, unread, phases, deliverables, unplaced (the last three are read from the plan and spec when absent).
             - order_done — say that the order for work you were handed is done. Needs: order (its id, as the order's words name it).
                            Refused for an order to release or not in work.
-            - showstopper — raise a showstopper on a step whose audits went round and whose lock holds, for him to decide; the run's holder raises it
-                           (main in Single, the pm in Team). Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement, watch (a readable file),
+            - showstopper — raise a showstopper on a step whose audits went round and whose lock holds, for him to decide; the run's holder raises it. Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement, watch (a readable file),
                            choices (two or more {label, means, kind}, kind ORDER or OVERRIDE). CHECKPOINT takes checkpoint or stage; SPEC_PLAN takes phase for a
                            phase's own plan. Optional: noErrorFound.
-            - sprint_retire — take a sprint that was only entered by sprint_found, and that its plan marks finished, out of the record, with one history entry that holds its text. Needs: sprint, evidence (the plan's own finished status line, word for word). Refused when a stage is marked, a plan is open, an order about it waits or runs, or a sign-off exists.
+            - sprint_retire — take a sprint that was only entered by sprint_found, and that its plan marks finished, out of the record. Needs: sprint, evidence (the plan's own finished status line, word for word). Refused on a mark, an open plan, an order or a sign-off.
             - finding_enter — enter a finding under a stage the sprint holds. Needs: sprint, stage, sourceSeat, sourceKind, findingText. Answers its id.
             - finding_built — BUILT on a check the engine saw: the checkStep-th (from 1) passed gate of plan planId. Needs: sprint, findingId, planId, checkStep.
+            - sign_off_typed — main only: his chat sign-off. Needs: sprint, documentStep, words. Skips an unsigned audit.
 
             (Use load_project to (re)install the workspace.) Requires a loaded workspace.
             """.formatted(String.join(", ", HIS_COMMANDS));
@@ -174,10 +174,12 @@ public class ProjectTool implements Tool {
                 "file", Map.of("type", "string", "description", "path of the audit's file."),
                 "round", Map.of("type", "integer", "description", "the round of the audit (default 0).")),
                 "required", List.of("gate", "file"))));
-        properties.put("signOffs", Map.of("type", "array", "description", "sprint_found: the sign-off files found; held until his sign_import.",
+        properties.put("signOffs", Map.of("type", "array", "description", "sprint_found: the sign-off lines found; with his Import order in work they are signed at once, else they are held and the sprint stays found.",
             "items", Map.of("type", "object", "properties", Map.of(
                 "documentStep", Map.of("type", "string", "enum", java.util.stream.Stream.of(ProjectRecord.DocumentStep.values()).map(Enum::name).toList(), "description", "the document step the file signs off."),
-                "file", Map.of("type", "string", "description", "path of the sign-off file.")),
+                "file", Map.of("type", "string", "description", "path of the sign-off file."),
+                "date", Map.of("type", "string", "description", "ISO date of the sign-off line; the day of the call when absent."),
+                "words", Map.of("type", "string", "description", "his words as the line quotes them; the line's own text stands when absent.")),
                 "required", List.of("documentStep", "file"))));
         properties.put("unread", Map.of("type", "array", "items", Map.of("type", "string"), "description", "sprint_found: names of files in the sprint's folder that could not be read."));
         properties.put("phases", Map.of("type", "array", "description", "sprint_found: his phases of the sprint, each with the plan document that holds its stages. When absent and documents.plan names a file that can be read, they are read from that old plan.",
@@ -195,6 +197,8 @@ public class ProjectTool implements Tool {
         properties.put("planId", Map.of("type", "string", "description", "finding_built: the id of the plan in the engine's plan ledger whose passed check closes the finding."));
         properties.put("checkStep", Map.of("type", "integer", "description", "finding_built: which passed gate outcome of that plan, counted from 1, is the check."));
         properties.put("sprint", Map.of("type", "string", "description", "stage_add: the sprint the stage enters. stage_place: the sprint that holds the stage. unowned_decisions: the sprint whose spec and plan are read. showstopper: the sprint whose step the showstopper is raised on. sprint_retire: the sprint taken out of the record."));
+        properties.put("documentStep", Map.of("type", "string", "description", "sign_off_typed: the document step he signed off, as sign_off takes it (SPEC, PLAN, ...)."));
+        properties.put("words", Map.of("type", "string", "description", "sign_off_typed: his words, verbatim; blank words are refused."));
         properties.put("evidence", Map.of("type", "string", "description", "sprint_retire: the sprint plan's own finished status line, word for word."));
         properties.put("spec", Map.of("type", "string", "description", "unowned_decisions: path of the spec, where no sprint is named or its record holds none."));
         properties.put("plan", Map.of("type", "string", "description", "unowned_decisions: path of the plan, where no sprint is named or its record holds none."));
@@ -236,6 +240,16 @@ public class ProjectTool implements Tool {
             return ToolResponse.preconditionNotMet(action + " is his command, given by the person on his channel in the view; "
                 + "an agent's call of it through this tool changes nothing", "HIS_COMMAND");
         }
+        // 28i R1.3 S4 D5 (c): his sign-off typed in the chat is entered by main, the seat that talks to him; the engine knows the seat of a caller
+        // (the hire's plan id, the principal brain's key), so a hire, a caller no seat and a call with no identity are refused before the record is reached.
+        if (action.equals("sign_off_typed")) {
+            java.util.Optional<String> seat = org.jawata.mcp.models.CallerIdentity.serving()
+                .flatMap(caller -> org.jawata.mcp.execution.HireRegistry.shared().seatOfCaller(caller.id()));
+            if (!seat.equals(java.util.Optional.of(org.jawata.mcp.execution.SeatTree.TOP))) {
+                return ToolResponse.preconditionNotMet("sign_off_typed is main's command: it enters his sign-off typed in the chat, and only main, the seat that talks to him, "
+                    + "may give it; this call is made by " + seat.orElse("a caller that is no seat") + " and changes nothing", "MAIN_ONLY");
+            }
+        }
         // 28i-R11pm-6: an action that changes the record first asks the record whether it can be written at all. A record whose file a newer
         // jawata wrote takes no change, and the agent is told so, never answered a success that is gone at the engine's next start.
         if (CHANGES_THE_RECORD.contains(action)) {
@@ -262,6 +276,7 @@ public class ProjectTool implements Tool {
             case "finding_enter" -> findingEnter(arguments);
             case "finding_built" -> findingBuilt(arguments);
             case "sprint_retire" -> sprintRetire(arguments);
+            case "sign_off_typed" -> signOffTyped(arguments);
             default -> ToolResponse.invalidParameter("action",
                 "Unknown action '" + action + "'. Allowed: " + ACTIONS);
         };
@@ -508,6 +523,33 @@ public class ProjectTool implements Tool {
     }
 
     /**
+     * sign_off_typed: enters his sign-off of a document step typed in the chat, with his words verbatim; the caller was judged to be main by
+     * {@link #execute}. The record decides and refuses, naming the cause; where the step's audit has not signed off it is marked skipped.
+     */
+    private ToolResponse signOffTyped(JsonNode arguments) {
+        String sprint = text(arguments, "sprint");
+        if (sprint.isEmpty()) {
+            return ToolResponse.invalidParameter("sprint", "sprint is required for sign_off_typed: the sprint whose step he signed off");
+        }
+        ProjectRecord.DocumentStep step;
+        try {
+            step = ProjectRecord.DocumentStep.valueOf(text(arguments, "documentStep"));
+        } catch (IllegalArgumentException unknown) {
+            return ToolResponse.invalidParameter("documentStep", "documentStep is required for sign_off_typed, one of "
+                + java.util.Arrays.toString(ProjectRecord.DocumentStep.values()));
+        }
+        ProjectRecord.Answer answer = record.signOffTyped(sprint, step, arguments.path("words").asText(""));
+        if (!answer.applied()) {
+            return ToolResponse.preconditionNotMet(answer.reason(), "SIGN_OFF_TYPED_REFUSED");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sprint", sprint);
+        data.put("documentStep", step.name());
+        data.put("signedOff", true);
+        return ToolResponse.success(data);
+    }
+
+    /**
      * sprint_retire: takes a sprint that was only entered by sprint_found out of the record, on the sprint plan's own finished status line; the record
      * decides and refuses, naming the cause, a sprint with a mark, an open plan, an order about it or a sign-off. Not his command: no mark, sign-off or close.
      */
@@ -726,7 +768,7 @@ public class ProjectTool implements Tool {
             if (text(node, "file").isEmpty()) {
                 return ToolResponse.invalidParameter("signOffs", "file is required for each sign-off of sprint_found");
             }
-            signOffs.add(new ProjectRecord.FoundSignOff(phase, text(node, "file")));
+            signOffs.add(new ProjectRecord.FoundSignOff(phase, text(node, "file"), text(node, "date"), text(node, "words")));
         }
         List<String> unread = new ArrayList<>();
         for (JsonNode node : arguments.path("unread")) {
@@ -794,6 +836,13 @@ public class ProjectTool implements Tool {
             otherHeadings, stageDeliverables);
         if (!answer.applied()) {
             return ToolResponse.preconditionNotMet(answer.reason(), "FOUND_REFUSED");
+        }
+        // while his Import order is in work the found sprint is taken open in this one call; with no such order it stays found, as before
+        if (record.orders().stream().anyMatch(order -> order.kind() == org.jawata.mcp.learn.Order.Kind.IMPORT && order.inWork())) {
+            ProjectRecord.Answer imported = record.importedByOrder(name);
+            if (!imported.applied()) {
+                return ToolResponse.preconditionNotMet(imported.reason(), "IMPORT_BY_ORDER_REFUSED");
+            }
         }
         ProjectRecord.Sprint held = record.sprint(name).orElseThrow();
         Map<String, Object> data = new LinkedHashMap<>();

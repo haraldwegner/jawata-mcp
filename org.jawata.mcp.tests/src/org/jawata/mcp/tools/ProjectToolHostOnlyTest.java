@@ -28,7 +28,7 @@ class ProjectToolHostOnlyTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override");
+        "close_plan", "remove_stage", "import_sprint", "close_sprint", "add_audit_from_file", "override");
 
     @TempDir
     Path scratch;

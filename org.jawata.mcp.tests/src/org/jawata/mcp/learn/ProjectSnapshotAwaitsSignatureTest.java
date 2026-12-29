@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Instant;
 import java.util.List;
 
-import org.jawata.mcp.agent.Channel;
 import org.jawata.mcp.learn.Audit.Gate;
 import org.jawata.mcp.learn.Audit.Verdict;
 import org.jawata.mcp.learn.ProjectRecord.Sprint;
@@ -25,6 +24,9 @@ class ProjectSnapshotAwaitsSignatureTest {
     private static final Audit.Source HIRED = new Audit.Hired("hire-7");
 
     private final ProjectRecord record = ProjectRecord.inMemory();
+
+    @org.junit.jupiter.api.io.TempDir
+    java.nio.file.Path scratch;
 
     /** Sprint 28p holding a hired audit (spec), an imported unsigned audit (plan) and an imported signed audit (checkpoint C1), in that order. */
     private Sprint sprintWithThreeAudits() {
@@ -73,12 +75,17 @@ class ProjectSnapshotAwaitsSignatureTest {
     }
 
     @Test
-    @DisplayName("(6) the unsigned row becomes false after the record's sign_import command")
-    void theUnsignedRowBecomesFalseAfterSignImport() {
-        sprintWithThreeAudits();
-        assertTrue(auditRowsOfTheSnapshot().get(1).path("awaitsSignature").asBoolean(), "before: the unsigned row awaits");
+    @DisplayName("(6) the audit rows of a found sprint with three imported audit files await a signature before the import by order and none does after it")
+    void theUnsignedRowBecomesFalseAfterTheImportByOrder() throws java.io.IOException {
+        String audit = java.nio.file.Files.writeString(scratch.resolve("audit.md"), "VERDICT: SIGN-OFF\n").toString();
+        assertTrue(record.found("28p", ProjectRecord.Documents.none(), List.of(),
+            List.of(new ProjectRecord.FoundAudit(Gate.RAW_SPEC, "", audit, 0), new ProjectRecord.FoundAudit(Gate.SPEC_PLAN, "", audit, 0),
+                new ProjectRecord.FoundAudit(Gate.CHECKPOINT, "C1", audit, 0)),
+            List.of(), List.of(), null, null, null).applied());
+        assertTrue(auditsOfTheRecord().stream().allMatch(Audit::awaitsSignature), "before: every imported audit of the found sprint awaits");
 
-        assertTrue(record.signImport(Channel.HOST, "28p").applied());
+        ImportOrderInWork.importOrderInWork(record);
+        assertTrue(record.importedByOrder("28p").applied());
 
         JsonNode rows = auditRowsOfTheSnapshot();
         List<Audit> audits = auditsOfTheRecord();

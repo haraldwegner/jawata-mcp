@@ -158,13 +158,13 @@ class ProjectToolImportTest {
     }
 
     @Test
-    @DisplayName("each of import_sprint, close_sprint, sign_import and add_audit_from_file called through the tool is refused naming it as his command, and the record is equal")
+    @DisplayName("each of import_sprint, close_sprint and add_audit_from_file called through the tool is refused naming it as his command, and the record is equal")
     void hisFourImportCommandsAreRefusedAndTheRecordIsUnchanged() throws IOException {
         ProjectRecord record = ProjectRecord.inMemory();
         assertTrue(call(record, foundCall("28k")).isSuccess());
         String before = record.sprints() + " " + record.sprint("28k").orElseThrow().standing() + " history=" + record.history().size();
 
-        for (String name : List.of("import_sprint", "close_sprint", "sign_import", "add_audit_from_file")) {
+        for (String name : List.of("import_sprint", "close_sprint", "add_audit_from_file")) {
             ToolResponse answer = call(record, JSON.createObjectNode().put("action", name).put("sprint", "28k").put("name", "28k")
                 .put("gate", "RAW_SPEC").put("file", file("a.md", "VERDICT: SIGN-OFF")));
 

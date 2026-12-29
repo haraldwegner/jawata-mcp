@@ -103,14 +103,14 @@ class ProjectToolDocumentStepsTest {
     }
 
     @Test
-    @DisplayName("(h) the published schema of signOffs has the item properties documentStep and file, not phase, required documentStep and file")
+    @DisplayName("(h) the published schema of signOffs has the item properties documentStep, file, date and words, not phase, required documentStep and file")
     @SuppressWarnings("unchecked")
     void theSchemaNamesDocumentStep() {
         Map<String, Object> items = signOffItems();
         Map<String, Object> itemProperties = (Map<String, Object>) items.get("properties");
 
         assertAll(
-            () -> assertEquals(Set.of("documentStep", "file"), itemProperties.keySet()),
+            () -> assertEquals(Set.of("documentStep", "file", "date", "words"), itemProperties.keySet()),
             () -> assertEquals(List.of("documentStep", "file"), items.get("required")),
             () -> assertEquals(STEPS, Set.copyOf((List<String>) ((Map<String, Object>) itemProperties.get("documentStep")).get("enum"))));
     }

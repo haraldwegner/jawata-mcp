@@ -27,6 +27,6 @@ class ImportOrderWordsTest {
             () -> assertTrue(words.contains("its stage table is read from it"), words),
             () -> assertTrue(words.contains("documents.plan"), words),
             () -> assertFalse(words.contains("sprint folder in the plans folder"), words),
-            () -> assertTrue(order.handOnText().startsWith("[jawata] order o3, given by him in the Project Manager:\n" + words), order.handOnText()));
+            () -> assertTrue(order.handOnText().startsWith("[jawata] order o3, given by him in the Jawata Sprint Dashboard:\n" + words), order.handOnText()));
     }
 }

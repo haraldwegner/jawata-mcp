@@ -126,21 +126,28 @@ class PhasePlanAuditTest {
     }
 
     @Test
-    @DisplayName("an audit he adds from a file with a phase is written under that phase and counts once he signed the import; then the phase's plan is approved and the sprint's plan stays locked")
-    void anAuditFromAFileForAPhaseCountsOnceHeSignedTheImport() throws IOException {
-        Sprint sprint = sprintWithPhases();
-        String versionOfThePhasesPlan = AuditFixtures.shaOf(sprint.planDocument(AuditStep.plan("2e")));
+    @DisplayName("an audit file of a found sprint for a phase is written under that phase and counts once the import by order signed it; then the phase's plan is approved and the sprint's plan stays locked")
+    void anAuditFromAFileForAPhaseCountsOnceTheImportByOrderSignedIt() throws IOException {
+        Path plans = Files.createTempDirectory(folder, "plans");
+        String spec = Files.writeString(plans.resolve("28h-spec.md"), "the spec of 28h").toString();
+        String plan = Files.writeString(plans.resolve("28h-plan.md"), "the plan of 28h").toString();
+        String phasePlan = Files.writeString(plans.resolve("plan-2e.md"), "the plan of phase 2e").toString();
+        String specSignOff = Files.writeString(plans.resolve("spec-signoff.md"), "signed").toString();
         String file = Files.writeString(folder.resolve("audit-2e.md"), SIGN_OFF).toString();
-        ObjectNode add = JSON.createObjectNode().put("sprint", "28h").put("gate", "SPEC_PLAN").put("phase", "2e").put("file", file);
-
-        JsonNode added = record.command(Channel.HOST, "add_audit_from_file", add);
+        Answer added = record.found("28h", new ProjectRecord.Documents("", "", spec, plan, ""), List.of(),
+            List.of(new ProjectRecord.FoundAudit(Gate.SPEC_PLAN, PHASE_2E, file, 0)),
+            List.of(new ProjectRecord.FoundSignOff(DocumentStep.SPEC, specSignOff)), List.of(),
+            List.of(new ProjectRecord.FoundPhase("2e", phasePlan), new ProjectRecord.FoundPhase("2f", "")), List.of(), List.of());
+        Sprint sprint = record.sprint("28h").orElseThrow();
+        String versionOfThePhasesPlan = AuditFixtures.shaOf(sprint.planDocument(AuditStep.plan("2e")));
         boolean lockedBeforeHeSigned = !record.approvePlan(Channel.HOST, "28h", "2e").applied();
-        Answer signed = record.signImport(Channel.HOST, "28h");
+        ImportOrderInWork.importOrderInWork(record);
+        Answer signed = record.importedByOrder("28h");
         Answer approved = record.approvePlan(Channel.HOST, "28h", "2e");
         List<Audit> ofThePlanGate = sprint.audits().stream().filter(audit -> audit.gate() == Gate.SPEC_PLAN).toList();
 
         assertAll(
-            () -> assertTrue(added.path("ok").asBoolean(), added.toString()),
+            () -> assertTrue(added.applied(), added.reason()),
             () -> assertEquals(List.of("SPEC_PLAN:phase:2e#1"), ofThePlanGate.stream().map(Audit::id).toList()),
             () -> assertEquals(PHASE_2E, ofThePlanGate.get(0).checkpoint()),
             () -> assertEquals(versionOfThePhasesPlan, ofThePlanGate.get(0).auditedSha(), "stamped with the phase's plan, not the sprint's"),

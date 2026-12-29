@@ -119,7 +119,7 @@ class AcpServerOrderWithoutSessionTest {
         assertAll(
             () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
             () -> assertTrue(told, "the chat was not handed the order"),
-            () -> assertTrue(words.startsWith("[jawata] order o1, given by him in the Project Manager:\n" + Order.Kind.IMPORT.words("/plans")), words),
+            () -> assertTrue(words.startsWith("[jawata] order o1, given by him in the Jawata Sprint Dashboard:\n" + Order.Kind.IMPORT.words("/plans")), words),
             () -> assertEquals(1, open.brain.prompts.size(), "the order is told once: " + open.brain.prompts),
             () -> assertEquals(Order.State.OPEN, open.record.orders().get(0).state(), "the order is in work"),
             () -> assertTrue(answerOfNone.path("ok").asBoolean(), answerOfNone.toString()),

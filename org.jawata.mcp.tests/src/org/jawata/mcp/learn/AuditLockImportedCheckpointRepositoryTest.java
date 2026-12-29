@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * 28i R1.1 Stage 2 repair R-E2 (finding F7): an imported checkpoint audit of a stage that names a repository counts after his {@code sign_import}
+ * 28i R1.1 Stage 2 repair R-E2 (finding F7): an imported checkpoint audit of a stage that names a repository counts after the import by order signed it
  * for the commits it was imported on, and for no other commits.
  */
 class AuditLockImportedCheckpointRepositoryTest {
@@ -41,13 +41,15 @@ class AuditLockImportedCheckpointRepositoryTest {
         return folder;
     }
 
-    /** Sprint 28p with stage S1 of checkpoint C1 that names the repository, its two plan checks passed. */
-    private Sprint sprintWhoseStageNames(Path repository) {
-        return stageNamingTheRepository(record.addSprint("28p"), repository);
-    }
-
     /** The given sprint, 28p, with stage S1 of checkpoint C1 that names the repository, its two plan checks passed. */
     private Sprint stageNamingTheRepository(Sprint sprint, Path repository) {
+        sprint.addStage("S1", "", "first", "from the plan", "C1", false, "", List.of(repository.toString()));
+        record.attach(passedPlan(), "28p", "S1");
+        return sprint;
+    }
+
+    /** A plan of two checked steps entered into the ledger of the record, both passed. */
+    private PlanId passedPlan() {
         List<PlannedStep> chain = new ArrayList<>();
         for (int step = 0; step < 2; step++) {
             chain.add(new PlannedStep("step " + step, "compile_workspace", JSON.createObjectNode(), null, false, false));
@@ -56,15 +58,20 @@ class AuditLockImportedCheckpointRepositoryTest {
         for (int step = 0; step < 2; step++) {
             record.ledger().advanceIfGatePassed(plan, new GateOutcome("compile_workspace", JSON.createObjectNode(), 0, true));
         }
-        sprint.addStage("S1", "", "first", "from the plan", "C1", false, "", List.of(repository.toString()));
-        record.attach(plan, "28p", "S1");
-        return sprint;
+        return plan;
     }
 
-    /** His command add_audit_from_file: imports a SIGN-OFF audit file of checkpoint C1 into sprint 28p. */
-    private boolean importASignOffOfC1() throws Exception {
+    /**
+     * Sprint 28p is found (the sprint_found call) with stage S1 of checkpoint C1 that names the repository, its two plan checks passed, and one
+     * SIGN-OFF audit file of checkpoint C1, which stays unsigned until the import by order. Answers whether the sprint was found.
+     */
+    private boolean foundWithASignOffOfC1(Path repository) throws Exception {
         Path file = Files.writeString(scratch.resolve("checkpoint-audit.md"), "VERDICT: SIGN-OFF\n");
-        return record.addAuditFromFile(Channel.HOST, "28p", Gate.CHECKPOINT, "C1", file.toString(), 0).applied();
+        boolean found = record.found("28p", ProjectRecord.Documents.none(),
+            List.of(new ProjectRecord.FoundStage("S1", "", "first", "from the plan", "C1", false, "", List.of(repository.toString()))),
+            List.of(new ProjectRecord.FoundAudit(Gate.CHECKPOINT, "C1", file.toString(), 0)), List.of(), List.of(), null, null, null).applied();
+        record.attach(passedPlan(), "28p", "S1");
+        return found;
     }
 
     private AuditDisplay.State rowOfTheCheckpointAudit() {
@@ -73,11 +80,11 @@ class AuditLockImportedCheckpointRepositoryTest {
 
     @Test
     void anImportedCheckpointAuditOfAStageWithARepositoryCountsOnceHeSignedIt() throws Exception {
-        sprintWhoseStageNames(repositoryWithACommit());
-        boolean imported = importASignOffOfC1();
+        boolean imported = foundWithASignOffOfC1(repositoryWithACommit());
         boolean closedUnsigned = record.stageClosed("28p", "S1");
         AuditDisplay.State rowUnsigned = rowOfTheCheckpointAudit();
-        boolean signed = record.signImport(Channel.HOST, "28p").applied();
+        ImportOrderInWork.importOrderInWork(record);
+        boolean signed = record.importedByOrder("28p").applied();
         boolean closedSigned = record.stageClosed("28p", "S1");
         AuditDisplay.State rowSigned = rowOfTheCheckpointAudit();
 
@@ -85,7 +92,7 @@ class AuditLockImportedCheckpointRepositoryTest {
             () -> assertTrue(imported, "the audit file is imported"),
             () -> assertFalse(closedUnsigned, "unsigned import: not closed"),
             () -> assertEquals(AuditDisplay.State.importedUnsigned, rowUnsigned, "unsigned import: row"),
-            () -> assertTrue(signed, "sign_import applied"),
+            () -> assertTrue(signed, "import by order applied"),
             () -> assertTrue(closedSigned, "signed import: closed"),
             () -> assertEquals(AuditDisplay.State.imported, rowSigned, "signed import: row"));
     }
@@ -93,9 +100,9 @@ class AuditLockImportedCheckpointRepositoryTest {
     @Test
     void anotherCommitAfterTheSignedImportMakesItAnAuditOfAnotherVersion() throws Exception {
         Path repository = repositoryWithACommit();
-        sprintWhoseStageNames(repository);
-        importASignOffOfC1();
-        record.signImport(Channel.HOST, "28p");
+        foundWithASignOffOfC1(repository);
+        ImportOrderInWork.importOrderInWork(record);
+        record.importedByOrder("28p");
         boolean closedBefore = record.stageClosed("28p", "S1");
         AuditFixtures.git(repository, "commit", "--allow-empty", "-m", "y");
         boolean closedAfter = record.stageClosed("28p", "S1");

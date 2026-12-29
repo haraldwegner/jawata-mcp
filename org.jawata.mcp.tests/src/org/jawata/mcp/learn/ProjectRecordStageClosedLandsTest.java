@@ -163,19 +163,23 @@ class ProjectRecordStageClosedLandsTest {
     }
 
     @Test
-    @DisplayName("(2b) the same stage closes when an imported audit of its checkpoint is signed by sign_import: the commit appears then, not when the file was added")
+    @DisplayName("(2b) the same stage closes when an imported audit of its checkpoint is signed by the import (importedByOrder): the commit appears then, not when the file was found")
     void aStageWithACheckpointLandsWhenItsImportedAuditIsSigned() throws Exception {
         ProjectRecord record = recordOnTheRemote();
-        PlanId plan = sprintWithStageAndPlan(record, "C1");
-        passTheCheck(record, plan);
         Path auditFile = Files.writeString(scratch.resolve("audit.md"), SIGN_OFF);
-
-        assertTrue(record.addAuditFromFile(Channel.HOST, "28p", Gate.CHECKPOINT, "C1", auditFile.toString(), 0).applied());
+        ProjectRecord.FoundStage stage = new ProjectRecord.FoundStage("S1", "", "first", "from the plan", "C1", false, "", List.of());
+        ProjectRecord.Answer found = record.found("28p", ProjectRecord.Documents.none(), List.of(stage),
+            List.of(new ProjectRecord.FoundAudit(Gate.CHECKPOINT, "C1", auditFile.toString(), 0)), List.of(), List.of(), null, null, null);
+        assertTrue(found.applied(), found.reason());
+        PlanId plan = record.ledger().openSprint("work", "", List.of(checked("A")));
+        assertTrue(record.attach(plan, "28p", "S1"));
+        passTheCheck(record, plan);
+        ImportOrderInWork.importOrderInWork(record);
         int beforeTheSigning = commitsOnTheRemote();
         assertFalse(record.stageClosed("28p", "S1"), "an unsigned import does not count");
-        assertEquals(0, closedSubjects(), "the added file does not close it: " + subjectsOnTheRemote());
+        assertEquals(0, closedSubjects(), "the found file does not close it: " + subjectsOnTheRemote());
 
-        assertTrue(record.signImport(Channel.HOST, "28p").applied());
+        assertTrue(record.importedByOrder("28p").applied());
 
         assertTrue(record.stageClosed("28p", "S1"));
         assertEquals(beforeTheSigning + 1, commitsOnTheRemote(), "the signing and the closing land as one commit");

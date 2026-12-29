@@ -402,6 +402,14 @@ public class PlanRecordFile {
             if (entry.signed() != null) {
                 storedPhase.putObject("signed").put("sha256", entry.signed().sha256()).put("at", entry.signed().at().toString());
             }
+            if (!entry.entries().isEmpty()) {
+                // "signed" stays as the latest entry's version, so a reader that knows only it still reads the step
+                ArrayNode storedEntries = storedPhase.putArray("entries");
+                for (ProjectRecord.SignOffEntry held : entry.entries()) {
+                    storedEntries.addObject().put("at", held.at().toString()).put("words", held.words()).put("way", held.way().name())
+                        .put("document", held.document()).put("commit", held.commit()).put("sha256", held.sha256());
+                }
+            }
         }
         ArrayNode stages = stored.putArray("stages");
         for (ProjectRecord.Stage stage : sprint.stages()) {
@@ -484,7 +492,14 @@ public class PlanRecordFile {
         }
         ArrayNode importedSignOffs = stored.putArray("importedSignOffs");
         for (ProjectRecord.ImportedSignOff signOff : sprint.importedSignOffs()) {
-            importedSignOffs.addObject().put("documentStep", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
+            ObjectNode written = importedSignOffs.addObject();
+            written.put("documentStep", signOff.step().name()).put("file", signOff.file()).put("fileSha", signOff.fileSha());
+            if (!signOff.date().isEmpty()) {
+                written.put("date", signOff.date());
+            }
+            if (!signOff.words().isEmpty()) {
+                written.put("words", signOff.words());
+            }
         }
         if (!sprint.overrides().isEmpty()) {
             ArrayNode overrides = stored.putArray("overrides");
@@ -660,9 +675,23 @@ public class PlanRecordFile {
             // format 2 names the step documentStep; a file of format 1 named it phase
             String step = row.has("documentStep") ? row.path("documentStep").asText() : row.path("phase").asText();
             signOffs.add(new ProjectRecord.ImportedSignOff(ProjectRecord.DocumentStep.valueOf(step), row.path("file").asText(""),
-                row.path("fileSha").asText("")));
+                row.path("fileSha").asText(""), row.path("date").asText(""), row.path("words").asText("")));
         }
         return signOffs;
+    }
+
+    /**
+     * The sign-off entries of a stored step, in order. A row whose {@code at} or {@code way} cannot be read fails the read strictly, as an unknown
+     * audit gate does: the caller's catch moves the file aside. A row missing its words, document, commit or sha reads that text as empty.
+     */
+    private static List<ProjectRecord.SignOffEntry> signOffEntriesOf(JsonNode array) {
+        List<ProjectRecord.SignOffEntry> entries = new ArrayList<>();
+        for (JsonNode row : array) {
+            entries.add(new ProjectRecord.SignOffEntry(Instant.parse(row.path("at").asText()), row.path("words").asText(""),
+                ProjectRecord.SignOffEntry.Way.valueOf(row.path("way").asText()), row.path("document").asText(""), row.path("commit").asText(""),
+                row.path("sha256").asText("")));
+        }
+        return entries;
     }
 
     /**
@@ -755,8 +784,13 @@ public class PlanRecordFile {
                 if (entry.isObject()) {
                     boolean signed = DocumentStepState.DONE.name().equals(entry.path("state").asText());
                     sprint.setDocumentStep(phase, entry.path("document").asText(), signed ? DocumentStepState.DONE : DocumentStepState.NOT_STARTED);
-                    if (signed) {
-                        sprint.restoreSigned(phase, signedOf(entry.path("signed")));
+                    // the stored signed version is read first and strictly, so an unreadable one moves the file aside whether or not entries are held
+                    ProjectRecord.DocumentStepEntry.Signed latest = signed ? signedOf(entry.path("signed")) : null;
+                    if (entry.path("entries").isArray()) {
+                        sprint.restoreEntries(phase, signOffEntriesOf(entry.path("entries")));
+                    } else if (signed) {
+                        // a file written before the entries held only the latest signed version: it reads as one entry of the way VIEW
+                        sprint.restoreSigned(phase, latest);
                     }
                 }
             }

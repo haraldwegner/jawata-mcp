@@ -171,8 +171,8 @@ class SignedVersionHeldTest {
     }
 
     @Test
-    @DisplayName("P102: a second sign_off after the document changed replaces the signed version with a new sha and a new instant")
-    void aSecondSignOffReplacesTheSignedVersion() throws IOException {
+    @DisplayName("P102, restated by R1.3 S4: a second sign_off after the document changed appends an entry; the latest entry governs the signed version (new sha, new instant) and the first stays")
+    void aSecondSignOffAppendsAndTheLatestEntryGovernsTheSignedVersion() throws IOException {
         MovingClock clock = new MovingClock(SIGNED_AT);
         ProjectRecord record = kept(controlFile(), clock);
         Sprint sprint = sprintWithSpec(record, spec("first version"));
@@ -188,7 +188,9 @@ class SignedVersionHeldTest {
         DocumentStepEntry entry = sprint.documentStep(DocumentStep.SPEC);
         assertAll(
             () -> assertEquals(shaOf("second version"), entry.signed().sha256()),
-            () -> assertEquals(later, entry.signed().at()));
+            () -> assertEquals(later, entry.signed().at()),
+            () -> assertEquals(2, entry.entries().size(), "the second sign-off is a second entry"),
+            () -> assertEquals(shaOf("first version"), entry.entries().get(0).sha256(), "the first entry stays"));
     }
 
     @Test

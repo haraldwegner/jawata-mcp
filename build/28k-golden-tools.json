@@ -922,7 +922,7 @@
   "inputSchema": {
    "properties": {
     "action": {
-     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override, give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close, finding_read_in are his commands: refused for agents, they change nothing.",
+     "description": "Which workspace-membership action to run. mark, unmark, release_yes, release_no, approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, add_audit_from_file, override, give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close, finding_read_in are his commands: refused for agents, they change nothing.",
      "enum": [
       "list",
       "add",
@@ -940,6 +940,7 @@
       "finding_enter",
       "finding_built",
       "sprint_retire",
+      "sign_off_typed",
       "mark",
       "unmark",
       "release_yes",
@@ -951,7 +952,6 @@
       "run",
       "import_sprint",
       "close_sprint",
-      "sign_import",
       "add_audit_from_file",
       "override",
       "give_order",
@@ -1052,6 +1052,10 @@
       "type": "string"
      },
      "type": "array"
+    },
+    "documentStep": {
+     "description": "sign_off_typed: the document step he signed off, as sign_off takes it (SPEC, PLAN, ...).",
+     "type": "string"
     },
     "documents": {
      "description": "sprint_found: the sprint's documents, each the path of a file (optional).",
@@ -1196,9 +1200,13 @@
      "type": "string"
     },
     "signOffs": {
-     "description": "sprint_found: the sign-off files found; held until his sign_import.",
+     "description": "sprint_found: the sign-off lines found; with his Import order in work they are signed at once, else they are held and the sprint stays found.",
      "items": {
       "properties": {
+       "date": {
+        "description": "ISO date of the sign-off line; the day of the call when absent.",
+        "type": "string"
+       },
        "documentStep": {
         "description": "the document step the file signs off.",
         "enum": [
@@ -1213,6 +1221,10 @@
        },
        "file": {
         "description": "path of the sign-off file.",
+        "type": "string"
+       },
+       "words": {
+        "description": "his words as the line quotes them; the line's own text stands when absent.",
         "type": "string"
        }
       },
@@ -1326,6 +1338,10 @@
     },
     "watch": {
      "description": "showstopper: the path of a readable file that shows what the rounds changed.",
+     "type": "string"
+    },
+    "words": {
+     "description": "sign_off_typed: his words, verbatim; blank words are refused.",
      "type": "string"
     }
    },

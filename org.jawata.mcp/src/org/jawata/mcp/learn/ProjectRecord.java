@@ -10,6 +10,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -57,13 +58,45 @@ public final class ProjectRecord {
     }
 
     /**
-     * One phase of a sprint: its document, how far it has got and, once he signed it off, the version he signed.
+     * One phase of a sprint: its document, how far it has got and the sign-offs it has had, in the order they came in; the latest governs the
+     * version he signed.
      *
      * @param document the path of the phase's document, or the empty string when it has none
      * @param state    how far the phase has got
-     * @param signed   the version of the document he signed off, or null when the phase was never signed off through {@code sign_off}
+     * @param entries  the sign-offs of the phase, oldest first; empty when the phase was never signed off (the list is copied and cannot change)
      */
-    public record DocumentStepEntry(String document, DocumentStepState state, Signed signed) {
+    public record DocumentStepEntry(String document, DocumentStepState state, List<SignOffEntry> entries) {
+
+        /** The entries are copied, so an entry list handed in can change nothing in the step. */
+        public DocumentStepEntry {
+            entries = List.copyOf(entries);
+        }
+
+        /**
+         * The version of the document as he signed it off, from the latest entry; null when the phase has no entry.
+         *
+         * @return the sha and the time of the latest entry, or null when the step has none
+         */
+        public Signed signed() {
+            if (entries.isEmpty()) {
+                return null;
+            }
+            SignOffEntry latest = entries.get(entries.size() - 1);
+            return new Signed(latest.sha256(), latest.at());
+        }
+
+        /**
+         * A phase entry with the one signed version the file of the old shape held: it reads as one entry of the way VIEW, no words, no commit, the
+         * version's sha and its time.
+         *
+         * @param document the path of the phase's document
+         * @param state    how far the phase has got
+         * @param signed   the signed version, or null when the phase was never signed off
+         */
+        public DocumentStepEntry(String document, DocumentStepState state, Signed signed) {
+            this(document, state, signed == null ? List.<SignOffEntry>of()
+                : List.of(new SignOffEntry(signed.at(), "", SignOffEntry.Way.VIEW, document, "", signed.sha256())));
+        }
 
         /**
          * The version of a phase's document as he signed it off; it is kept for as long as the sprint lives, where the command history keeps
@@ -77,7 +110,33 @@ public final class ProjectRecord {
 
         /** A phase entry with no signed version: the phase was not signed off through {@code sign_off}. */
         public DocumentStepEntry(String document, DocumentStepState state) {
-            this(document, state, null);
+            this(document, state, List.<SignOffEntry>of());
+        }
+    }
+
+    /**
+     * One sign-off of a document step, kept as an entry of the step: entries append, the latest governs the signed version of the step and the
+     * earlier ones stay as its history.
+     *
+     * @param at       when the sign-off was given
+     * @param words    his words verbatim; the empty string for his click in the dashboard, where the way says where the sign-off came from
+     * @param way      the way the sign-off came in
+     * @param document the path of the document that was signed
+     * @param commit   the commit of the plans repository that holds the document at signing; the empty string when none can be read
+     * @param sha256   the SHA-256 (hex) of the document's bytes at the moment of signing
+     */
+    public record SignOffEntry(Instant at, String words, Way way, String document, String commit, String sha256) {
+
+        /**
+         * The way a sign-off came in: {@link #VIEW}, {@link #CHAT} and {@link #FILE}.
+         */
+        public enum Way {
+            /** His click in the dashboard. */
+            VIEW,
+            /** His sign-off typed in the chat, entered by main with his words verbatim. */
+            CHAT,
+            /** An entry written in a file (a sign-off line of a document) and taken up by the Import order. */
+            FILE
         }
     }
 
@@ -144,10 +203,17 @@ public final class ProjectRecord {
     /**
      * One sign-off file of a phase of a sprint found in the plans folder.
      *
-     * @param step the phase the file signs off
+     * @param step  the phase the file signs off
      * @param file  the path of the sign-off file
+     * @param date  the ISO date of the sign-off line, or the empty string: the day of the import is then taken from the clock
+     * @param words his words as the line quotes them, or the empty string
      */
-    public record FoundSignOff(DocumentStep step, String file) {
+    public record FoundSignOff(DocumentStep step, String file, String date, String words) {
+
+        /** A sign-off file with no date and no words. */
+        public FoundSignOff(DocumentStep step, String file) {
+            this(step, file, "", "");
+        }
     }
 
     /**
@@ -156,8 +222,15 @@ public final class ProjectRecord {
      * @param step   the phase the file signs off
      * @param file    the path of the sign-off file
      * @param fileSha the SHA-256 (hex) of the file's bytes as it was when imported
+     * @param date    the ISO date of the sign-off line, or the empty string
+     * @param words   his words as the line quotes them, or the empty string
      */
-    public record ImportedSignOff(DocumentStep step, String file, String fileSha) {
+    public record ImportedSignOff(DocumentStep step, String file, String fileSha, String date, String words) {
+
+        /** An imported sign-off file with no date and no words, as a record file of before the line carried them reads. */
+        public ImportedSignOff(DocumentStep step, String file, String fileSha) {
+            this(step, file, fileSha, "", "");
+        }
     }
 
     /**
@@ -649,6 +722,21 @@ public final class ProjectRecord {
         return sprintPlans().stream().filter(id -> wanted.equals(attachments.get(id))).toList();
     }
 
+    /**
+     * The sprint and stage pairs the plans of one session hang under: the pairs of the attached sprint plans the ledger records that session as the
+     * owner of ({@link PlanLedger#ownerOf}), each pair once however many of its plans hang there, in the order the plans were entered. A plan of
+     * that session that hangs under no stage adds no pair.
+     *
+     * @param owner the session's caller id; a blank one owns nothing
+     * @return the distinct pairs, empty when the session owns no attached plan
+     */
+    public synchronized List<Attachment> stagesOfPlansOwnedBy(String owner) {
+        if (owner == null || owner.isBlank()) {
+            return List.of();
+        }
+        return sprintPlans().stream().filter(id -> owner.equals(ledger.ownerOf(id))).map(attachments::get).filter(Objects::nonNull).distinct().toList();
+    }
+
     /** The sprint plans of the ledger that hang under no stage, oldest first. */
     public synchronized List<PlanId> notAttached() {
         return sprintPlans().stream().filter(id -> !attachments.containsKey(id)).toList();
@@ -948,15 +1036,15 @@ public final class ProjectRecord {
          */
         Answer signedImport(Instant now) {
             if (standing == Standing.FOUND) {
-                return new Answer(false, "sign_import: sprint " + name + " is found, not imported; import it first");
+                return new Answer(false, "import: sprint " + name + " is found, not imported; import it first");
             }
             if (standing == Standing.CLOSED) {
-                return new Answer(false, "sign_import: sprint " + name + " is closed");
+                return new Answer(false, "import: sprint " + name + " is closed");
             }
             boolean unsigned = audits.stream().anyMatch(Audit::awaitsSignature);
             boolean everySignOffDone = importedSignOffs.stream().allMatch(signOff -> documentStep(signOff.step()).state() == DocumentStepState.DONE);
             if (standing == Standing.OPEN && !unsigned && everySignOffDone) {
-                return new Answer(false, "sign_import: sprint " + name + " has nothing imported to sign");
+                return new Answer(false, "import: sprint " + name + " has nothing imported to sign");
             }
             List<Audit> signed = new ArrayList<>();
             for (Audit audit : audits) {
@@ -2051,9 +2139,45 @@ public final class ProjectRecord {
             }
         }
 
-        /** Marks the phase DONE and keeps the version he signed: the SHA-256 of the document's bytes and the time of the sign-off. */
+        /** A sign-off of the phase by his click in the dashboard with no commit read; the entry is the one {@link #signOff(DocumentStep, String, String, String)} appends. */
         void signOff(DocumentStep phase, String document, String sha256) {
-            documentSteps.put(phase, new ProjectRecord.DocumentStepEntry(document, DocumentStepState.DONE, new ProjectRecord.DocumentStepEntry.Signed(sha256, clock.instant())));
+            signOff(phase, document, sha256, "");
+        }
+
+        /**
+         * Marks the phase DONE and appends the entry of this sign-off to the phase's entries (his click in the dashboard: the way VIEW, no words);
+         * earlier entries stay as they are, and the latest governs the signed version.
+         *
+         * @param phase    the document step signed
+         * @param document the path of the document signed
+         * @param sha256   the SHA-256 (hex) of the document's bytes at the moment of signing
+         * @param commit   the commit of the plans repository that holds the document at signing, or the empty string when none could be read
+         */
+        void signOff(DocumentStep phase, String document, String sha256, String commit) {
+            signOff(phase, document, sha256, commit, "", ProjectRecord.SignOffEntry.Way.VIEW);
+        }
+
+        /**
+         * Marks the phase DONE and appends the entry of this sign-off with his words and the way it came in (28i R1.3 S4 group B: his typed
+         * sign-off in the chat is the way CHAT with his words verbatim); earlier entries stay as they are, and the latest governs the signed version.
+         *
+         * @param phase    the document step signed
+         * @param document the path of the document signed
+         * @param sha256   the SHA-256 (hex) of the document's bytes at the moment of signing
+         * @param commit   the commit of the plans repository that holds the document at signing, or the empty string when none could be read
+         * @param words    his words verbatim; the empty string for his click
+         * @param way      the way the sign-off came in
+         */
+        void signOff(DocumentStep phase, String document, String sha256, String commit, String words, ProjectRecord.SignOffEntry.Way way) {
+            signOff(phase, document, sha256, commit, words, way, clock.instant());
+        }
+
+        /** The same sign-off with the moment it is entered under, which the Import by order takes from the date of the sign-off line. */
+        void signOff(DocumentStep phase, String document, String sha256, String commit, String words, ProjectRecord.SignOffEntry.Way way, Instant at) {
+            ProjectRecord.DocumentStepEntry stored = documentSteps.get(phase);
+            List<ProjectRecord.SignOffEntry> entries = new ArrayList<>(stored == null ? List.<ProjectRecord.SignOffEntry>of() : stored.entries());
+            entries.add(new ProjectRecord.SignOffEntry(at, words, way, document, commit, sha256));
+            documentSteps.put(phase, new ProjectRecord.DocumentStepEntry(document, DocumentStepState.DONE, entries));
         }
 
         /**
@@ -2065,6 +2189,19 @@ public final class ProjectRecord {
                 ProjectRecord.DocumentStepEntry stored = documentSteps.get(phase);
                 if (stored != null) {
                     documentSteps.put(phase, new ProjectRecord.DocumentStepEntry(stored.document(), stored.state(), signed));
+                }
+            }
+        }
+
+        /**
+         * Puts the entries the file held on the stored entry of the phase, leaving its document and state as they are; it saves nothing. The file's
+         * reader is the only production caller.
+         */
+        void restoreEntries(DocumentStep phase, List<ProjectRecord.SignOffEntry> entries) {
+            synchronized (ProjectRecord.this) {
+                ProjectRecord.DocumentStepEntry stored = documentSteps.get(phase);
+                if (stored != null) {
+                    documentSteps.put(phase, new ProjectRecord.DocumentStepEntry(stored.document(), stored.state(), entries));
                 }
             }
         }
@@ -2154,6 +2291,19 @@ public final class ProjectRecord {
                     : audit.source() instanceof Audit.Imported ? AuditDisplay.State.imported : AuditDisplay.State.signed;
             };
             return new Reading(state, latest, Optional.empty());
+        }
+
+        /**
+         * His override of the step on {@code version}, which the page draws as the audit skipped; empty when the step is not overridden on it.
+         *
+         * @param step    the step
+         * @param version the SHA-256 of the document the step would sign or approve now, or the empty string when it has none
+         * @return the override read by {@link #read}
+         */
+        public Optional<Override> skippedOn(AuditStep step, String version) {
+            synchronized (ProjectRecord.this) {
+                return read(step, version).override();
+            }
         }
 
         /** The words for an audit of another version than the document now, with both shas cut to 12 characters. */
@@ -2323,6 +2473,18 @@ public final class ProjectRecord {
         return new Answer(true, "");
     }
 
+    /**
+     * The commit of the plans repository that holds the document now: the head the engine reads for a stage's repositories ({@link StageHeads}),
+     * read for the folder the document lies in.
+     *
+     * @param document the path of the document
+     * @return the commit, or the empty string when the document lies in no repository or git cannot answer
+     */
+    private String commitHolding(String document) {
+        Path folder = Path.of(document).getParent();
+        return folder == null ? "" : heads.apply(List.of(folder.toString()));
+    }
+
     /** Records his sign-off of a phase of a sprint with the SHA-256 of the phase's document as it is now. Only HOST. Caller arrives in 1.4b-3 (the dispatcher). */
     public synchronized Answer signOff(Channel from, String sprint, DocumentStep phase) {
         if (from != Channel.HOST) {
@@ -2351,7 +2513,7 @@ public final class ProjectRecord {
         }
         ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("documentStep", phase.name())
             .put("document", document).put("contentSha256", sha256);
-        held.signOff(phase, document, sha256);
+        held.signOff(phase, document, sha256, commitHolding(document));
         save();
         recorded("sign_off", arguments, from);
         publish("documentStep " + phase + " of sprint " + sprint + " signed off");
@@ -2559,7 +2721,8 @@ public final class ProjectRecord {
             if (content == null) {
                 return new Answer(false, "the sign-off file " + signOff.file() + " does not exist or cannot be read");
             }
-            held.add(new ImportedSignOff(signOff.step(), signOff.file(), PlanRecordFile.sha256Hex(content)));
+            held.add(new ImportedSignOff(signOff.step(), signOff.file(), PlanRecordFile.sha256Hex(content),
+                signOff.date() == null ? "" : signOff.date(), signOff.words() == null ? "" : signOff.words()));
         }
         Sprint sprint = enter(name, documents == null ? Documents.none() : documents, Sprint.Standing.FOUND, "");
         List<Phase> cuts = new ArrayList<>();
@@ -2738,29 +2901,6 @@ public final class ProjectRecord {
         return new Answer(true, "");
     }
 
-    /**
-     * His command: signs what an imported sprint holds. Every unsigned imported audit is signed now (so it counts), each sign-off file held makes
-     * its phase done with the document the phase has, and an IMPORTED sprint becomes OPEN. Only HOST.
-     */
-    public synchronized Answer signImport(Channel from, String sprint) {
-        String refusal = hisCommandOnly("sign_import", from);
-        if (refusal != null) {
-            return new Answer(false, refusal);
-        }
-        Sprint held = sprints.get(sprint);
-        if (held == null) {
-            return new Answer(false, "no sprint " + sprint);
-        }
-        Answer moved = held.signedImport(clock.instant());
-        if (!moved.applied()) {
-            return moved;
-        }
-        save();
-        recorded("sign_import", PlanLedger.JSON.createObjectNode().put("sprint", sprint), from);
-        publish("import of sprint " + sprint + " signed");
-        return new Answer(true, "");
-    }
-
     /** His command: adds one unsigned imported audit, read from a file, to an IMPORTED or OPEN sprint; a round of 0 takes the next round. Only HOST. */
     public synchronized Answer addAuditFromFile(Channel from, String sprint, Audit.Gate gate, String checkpoint, String file, int round) {
         String refusal = hisCommandOnly("add_audit_from_file", from);
@@ -2819,12 +2959,12 @@ public final class ProjectRecord {
 
     /** The names of his commands, the one list of them: the dispatcher answers to these and the agent-side project tool refuses each of them. */
     public static final List<String> HIS_COMMANDS = List.of("mark", "unmark", "release_yes", "release_no", "approve_plan", "sign_off",
-        "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "sign_import", "add_audit_from_file", "override", "give_order",
+        "close_plan", "remove_stage", "run", "import_sprint", "close_sprint", "add_audit_from_file", "override", "give_order",
         "withdraw_order", "use_plans_folder", "start_sprint", "retry_push", "decide", "finding_seen_live", "finding_close", "finding_read_in");
 
     /**
-     * Routes a command of the person by its name to its method, the twenty-three of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
-     * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, sign_import, add_audit_from_file, override,
+     * Routes a command of the person by its name to its method, the twenty-two of {@link #HIS_COMMANDS}: mark, unmark, release_yes, release_no,
+     * approve_plan, sign_off, close_plan, remove_stage, run, import_sprint, close_sprint, add_audit_from_file, override,
      * give_order, withdraw_order, use_plans_folder, start_sprint, retry_push, decide, finding_seen_live, finding_close, finding_read_in. Answers {@code {"ok":true}} or {@code {"ok":false,"refused":<reason>}}; a command that
      * has more to tell him than that it was applied adds its own keys to the first ({@code use_plans_folder}: {@code sprintsLeftBehind}
      * and {@code said}). Caller arrives in 1.4c (the ACP command).
@@ -2877,7 +3017,6 @@ public final class ProjectRecord {
             case "run" -> reasonOf(run(from));
             case "import_sprint" -> reasonOf(importSprint(from, sprint));
             case "close_sprint" -> reasonOf(closeSprint(from, sprint));
-            case "sign_import" -> reasonOf(signImport(from, sprint));
             case "add_audit_from_file" -> {
                 String gateName = arguments.path("gate").asText();
                 Audit.Gate gate = gateNamed(gateName);
@@ -3546,6 +3685,9 @@ public final class ProjectRecord {
         if (refusal != null) {
             return new Answer(false, refusal);
         }
+        if (how == org.jawata.mcp.learn.ReleaseOrder.How.CHAT) {
+            return new Answer(false, "the release order is given by the typed release word or in the release view; the how CHAT is his sign-off typed in the chat, and an order never takes it");
+        }
         // his typed release word does not pass through command(): this door asks the record's one question itself (28i-R11pm-6, second audit round)
         Optional<String> unwritable = cannotBeWritten();
         if (unwritable.isPresent()) {
@@ -4075,16 +4217,23 @@ public final class ProjectRecord {
             return new AuditOrder(name, gate, "", baseline, shaOfDocument(baseline), null, spec, shaOfDocument(spec), true);
         }
         DocumentStepEntry.Signed signed = held.documentStep(DocumentStep.SPEC).signed();
+        List<SignOffEntry> entries = held.documentStep(DocumentStep.SPEC).entries();
+        SignOffEntry governing = entries.get(entries.size() - 1);
+        String changeNote = specChangedAfterSignOff(spec, governing)
+            ? "the spec changed after its sign-off of " + governing.at().atZone(java.time.ZoneOffset.UTC).toLocalDate() + " (" + governing.way()
+                + "); the change is part of what is audited"
+            : "";
         if (gate == Audit.Gate.SPEC_PLAN) {
             // the sprint's plan, or the plan of the one phase the order names: the order keeps that subject, so the audit row is written under it
             AuditStep step = new AuditStep(gate, asked.checkpoint() == null ? "" : asked.checkpoint());
             String subject = step.phase().isPresent() ? step.checkpoint() : "";
             String plan = held.planDocument(step.phase().isPresent() ? step : AuditStep.plan());
-            return new AuditOrder(name, gate, subject, spec, signed.sha256(), signed.at(), plan, shaOfDocument(plan), true);
+            return new AuditOrder(name, gate, subject, spec, signed.sha256(), signed.at(), plan, shaOfDocument(plan), true, governing.way().name(),
+                governing.commit(), changeNote);
         }
         Stage carrier = held.checkpointStage(asked.checkpoint());
         return new AuditOrder(name, gate, asked.checkpoint(), spec, signed.sha256(), signed.at(), String.join(", ", carrier.repositories()),
-            checkpointVersion(carrier), true);
+            checkpointVersion(carrier), true, governing.way().name(), governing.commit(), changeNote);
     }
 
     /**
@@ -4146,6 +4295,39 @@ public final class ProjectRecord {
         }
         return held.stage(stage).filter(found -> found.checkpoint() != null && !found.checkpoint().isEmpty())
             .map(found -> held.displayOf(AuditStep.checkpoint(found.checkpoint()), checkpointVersion(found)));
+    }
+
+    /**
+     * The override that marks the audit of a SPEC or PLAN step skipped, as the page draws it: his words, the date and the how, read on the version
+     * of the document now. Read-only.
+     *
+     * @param sprint the name of the sprint
+     * @param phase  the document step
+     * @return the override; empty where the audit is not skipped, and wherever {@link #documentStepAudit} is empty
+     */
+    public synchronized Optional<Override> documentStepSkip(String sprint, DocumentStep phase) {
+        if (documentStepAudit(sprint, phase).isEmpty()) {
+            return Optional.empty();
+        }
+        Sprint held = sprints.get(sprint);
+        return held.skippedOn(phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan(), shaOfDocument(held.documentStep(phase).document()));
+    }
+
+    /**
+     * The override that marks the checkpoint audit of a stage skipped, as the page draws it: his words, the date and the how, read on
+     * {@link #checkpointVersion}. Read-only.
+     *
+     * @param sprint the name of the sprint
+     * @param stage  the id of the stage in it
+     * @return the override; empty where the audit is not skipped, and wherever {@link #stageAudit} is empty
+     */
+    public synchronized Optional<Override> stageSkip(String sprint, String stage) {
+        Sprint held = sprints.get(sprint);
+        if (held == null || held.standing() == Standing.CLOSED) {
+            return Optional.empty();
+        }
+        return held.stage(stage).filter(found -> found.checkpoint() != null && !found.checkpoint().isEmpty())
+            .flatMap(found -> held.skippedOn(AuditStep.checkpoint(found.checkpoint()), checkpointVersion(found)));
     }
 
     /**
@@ -4858,5 +5040,156 @@ public final class ProjectRecord {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * His sign-off of a document step typed in the chat, entered by main (28i R1.3 S4 D5 (c)): appends the entry with the way CHAT, his words
+     * VERBATIM, the date from the clock, the document's path, the SHA-256 of its bytes now and the commit that holds it, and the step is DONE.
+     * Nothing else is looked up and nothing is checked: no transcript, no certificate, no second channel. Where the step's audit has not signed
+     * off, his chat sign-off is the override: the audit is marked skipped by {@link #override} with the how CHAT, his same words and the same
+     * date, and then the sign-off goes through; where it has signed off, no override is made. Refused, and nothing changes, for blank words, an
+     * unknown sprint and a step with no readable document. Who may call it is the tool's rule (main only): the record holds no caller.
+     *
+     * @param sprint the name of the sprint
+     * @param phase  the document step he signed off
+     * @param words  his words, kept as typed
+     * @return applied, or the reason it was refused
+     */
+    public synchronized Answer signOffTyped(String sprint, DocumentStep phase, String words) {
+        if (words == null || words.isBlank()) {
+            return new Answer(false, "sign_off_typed needs his words, verbatim; the words are blank and nothing was signed");
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        String document = held.documentStep(phase).document();
+        if (document.isEmpty()) {
+            return new Answer(false, "documentStep " + phase + " of sprint " + sprint + " has no document to sign off");
+        }
+        byte[] content;
+        try {
+            content = Files.readAllBytes(Path.of(document));
+        } catch (java.io.IOException | RuntimeException unreadable) {
+            return new Answer(false, "the document " + document + " of documentStep " + phase + " of sprint " + sprint + " does not exist or cannot be read");
+        }
+        String sha256 = PlanRecordFile.sha256Hex(content);
+        if (phase == DocumentStep.SPEC || phase == DocumentStep.PLAN) {
+            AuditStep audit = phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan();
+            if (held.lockOn(audit, sha256).isPresent()) {
+                Answer skipped = override(Channel.HOST, sprint, audit, words, ReleaseOrder.How.CHAT);
+                if (!skipped.applied()) {
+                    return skipped;
+                }
+            }
+        }
+        ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("documentStep", phase.name())
+            .put("document", document).put("contentSha256", sha256).put("way", SignOffEntry.Way.CHAT.name()).put("words", words);
+        held.signOff(phase, document, sha256, commitHolding(document), words, SignOffEntry.Way.CHAT);
+        save();
+        recorded("sign_off", arguments, Channel.HOST);
+        publish("documentStep " + phase + " of sprint " + sprint + " signed off in the chat");
+        return new Answer(true, "");
+    }
+
+    /**
+     * The Import by order (28i R1.3 S4 D5 (d) and (f)): while his Import order is in work, a FOUND sprint becomes OPEN in one go, with no
+     * {@code import_sprint}. The sprint is made IMPORTED and signed as {@link Sprint#signedImport} does, so every audit
+     * file counts; and each imported sign-off becomes an ENTRY of its document step with the way {@link SignOffEntry.Way#FILE}: the date of the
+     * line (the day of the clock when the line has none), the line's words, the document path of the step (the line's own file when the step has
+     * no document), the SHA-256 of that document's bytes now (the line file's sha when it cannot be read) and the commit {@link #commitHolding} reads.
+     * Where a line quotes none of his words, the words are the text {@code signed off, as the document says (<file name>)}. For each sign-off of the
+     * SPEC or PLAN step whose audit has NO audit among the sprint's audits, the audit step is marked skipped by {@link #override} with the how
+     * {@link ReleaseOrder.How#IMPORT} and the words {@code by his sign-off of <date>}; a step that has an audit file is never overridden, its file
+     * stands as the audit. Records the history entry {@code import_by_order} once. Refused, and nothing changes, when no order of the kind IMPORT is
+     * in work, for an unknown sprint, for a sprint that is not FOUND and for a sign-off line whose date is not an ISO date.
+     *
+     * @param sprint the name of the sprint
+     * @return applied, or the sentence that tells why it was refused
+     */
+    public synchronized Answer importedByOrder(String sprint) {
+        if (orders().stream().noneMatch(order -> order.kind() == Order.Kind.IMPORT && order.inWork())) {
+            return new Answer(false, "import_by_order: no Import order is in work; a found sprint is taken open only while the Import order he gave "
+                + "is in work, otherwise it stays found until his import_sprint");
+        }
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        if (held.standing != Sprint.Standing.FOUND) {
+            return new Answer(false, "import_by_order: sprint " + sprint + " is " + lower(held.standing) + "; only a FOUND sprint is imported by the order");
+        }
+        Instant now = clock.instant();
+        String today = java.time.LocalDate.ofInstant(now, java.time.ZoneOffset.UTC).toString();
+        Map<ImportedSignOff, Instant> moments = new java.util.LinkedHashMap<>();
+        for (ImportedSignOff signOff : held.importedSignOffs()) {
+            if (signOff.date().isBlank()) {
+                moments.put(signOff, now);
+                continue;
+            }
+            try {
+                moments.put(signOff, java.time.LocalDate.parse(signOff.date()).atStartOfDay(java.time.ZoneOffset.UTC).toInstant());
+            } catch (java.time.DateTimeException notADate) {
+                return new Answer(false, "import_by_order: the sign-off line of " + signOff.file() + " has the date " + signOff.date() + ", which is not an ISO date");
+            }
+        }
+        Answer moved = held.imported();
+        if (!moved.applied()) {
+            return moved;
+        }
+        Answer signed = held.signedImport(now);
+        if (!signed.applied()) {
+            return signed;
+        }
+        for (Map.Entry<ImportedSignOff, Instant> line : moments.entrySet()) {
+            ImportedSignOff signOff = line.getKey();
+            DocumentStep step = signOff.step();
+            String date = signOff.date().isBlank() ? today : signOff.date();
+            String document = held.documentStep(step).document().isEmpty() ? signOff.file() : held.documentStep(step).document();
+            byte[] content = bytesOf(document);
+            String sha256 = content == null ? signOff.fileSha() : PlanRecordFile.sha256Hex(content);
+            String words = signOff.words().isBlank() ? "signed off, as the document says (" + Path.of(signOff.file()).getFileName() + ")" : signOff.words();
+            held.signOff(step, document, sha256, commitHolding(document), words, SignOffEntry.Way.FILE, line.getValue());
+            if (step == DocumentStep.SPEC || step == DocumentStep.PLAN) {
+                AuditStep audit = step == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan();
+                if (held.auditFor(audit.gate(), audit.checkpoint()).isEmpty()) {
+                    Answer skipped = override(Channel.HOST, sprint, audit, "by his sign-off of " + date, ReleaseOrder.How.IMPORT);
+                    if (!skipped.applied()) {
+                        return skipped;
+                    }
+                }
+            }
+        }
+        save();
+        recorded("import_by_order", PlanLedger.JSON.createObjectNode().put("sprint", sprint), Channel.HOST);
+        publish("sprint " + sprint + " imported by his Import order");
+        return new Answer(true, "");
+    }
+
+    /**
+     * Whether a spec document changed after the sign-off entry that governs it (28i R1.3 S4 D6 and D5 (e)): the SHA-256 of the document now is
+     * compared with the entry's SHA-256, after the lines of the document that carry the entry's own words are removed, so the sign-off line that
+     * whoever wrote the entry put into the spec is no change. Where the entry's words are empty (his click) nothing is removed. Answers false where
+     * nothing can be compared: the entry holds no SHA-256 or the document cannot be read.
+     *
+     * @param documentPath the path of the spec document as it stands now
+     * @param entry        the sign-off entry that governs the spec
+     * @return true when the document, without the lines of the entry's own words, is not the version the entry hashed
+     */
+    static boolean specChangedAfterSignOff(String documentPath, SignOffEntry entry) {
+        if (entry.sha256() == null || entry.sha256().isEmpty()) {
+            return false;
+        }
+        String text;
+        try {
+            text = new String(Files.readAllBytes(Path.of(documentPath)), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException | RuntimeException unreadable) {
+            return false;
+        }
+        String words = entry.words() == null ? "" : entry.words().strip();
+        if (!words.isEmpty()) {
+            text = java.util.Arrays.stream(text.split("\n", -1)).filter(line -> !line.contains(words)).collect(java.util.stream.Collectors.joining("\n"));
+        }
+        return !PlanRecordFile.sha256Hex(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(entry.sha256());
     }
 }

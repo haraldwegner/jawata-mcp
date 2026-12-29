@@ -72,7 +72,7 @@ class TurnBoundaryOrderHandOnTest {
             () -> assertEquals("ORDER", standsBefore, "an idle chat is told next: his order"),
             () -> assertEquals(Order.State.WAITING, afterTheLook, "looking hands nothing on"),
             () -> assertEquals("HAND_ON", verdict.kind().name(), verdict.text()),
-            () -> assertTrue(verdict.text().startsWith("[jawata] order o1, given by him in the Project Manager:"), verdict.text()),
+            () -> assertTrue(verdict.text().startsWith("[jawata] order o1, given by him in the Jawata Sprint Dashboard:"), verdict.text()),
             () -> assertTrue(verdict.text().contains(record.orders().get(0).words()), verdict.text()),
             () -> assertTrue(verdict.text().endsWith("The mode is Single: work this yourself, and hire only reviewers."), verdict.text()),
             () -> assertEquals(Order.State.OPEN, record.orders().get(0).state()),
@@ -154,7 +154,7 @@ class TurnBoundaryOrderHandOnTest {
 
         assertAll(
             () -> assertTrue(work.text().startsWith("[jawata] order o1,"), "the CONTROL: the first order for work is in work: " + work.text()),
-            () -> assertEquals("[jawata] order o3, given by him with Release… in the Project Manager:\nrelease v4.6.42", release.text()),
+            () -> assertEquals("[jawata] order o3, given by him with Release… in the Jawata Sprint Dashboard:\nrelease v4.6.42", release.text()),
             () -> assertEquals(TurnBoundary.Kind.FORWARD, afterIt.kind(), "the second order for work was handed on while the first is in work: " + afterIt.text()),
             () -> assertEquals(Order.State.WAITING, record.orders().get(1).state()));
     }
@@ -216,7 +216,7 @@ class TurnBoundaryOrderHandOnTest {
         assertAll(
             () -> assertEquals(ReleaseOrder.State.OPEN, openedAtOnce, "open at once, before any hand-on"),
             () -> assertEquals("HAND_ON", verdict.kind().name(), verdict.text()),
-            () -> assertEquals("[jawata] order o1, given by him with Release… in the Project Manager:\nrelease v4.6.42", verdict.text()),
+            () -> assertEquals("[jawata] order o1, given by him with Release… in the Jawata Sprint Dashboard:\nrelease v4.6.42", verdict.text()),
             () -> assertNotNull(fromThePage.orders().get(0).handedAt()),
             () -> assertEquals(ReleaseOrder.State.OPEN, fromThePage.releaseOrder().orElseThrow().state(), "the hand-on changes nothing of the release order"),
             () -> assertEquals(TurnBoundary.Kind.FORWARD, again.kind(), "it is told once"),
