@@ -65,6 +65,12 @@ public final class AcpServer {
      * door, unless a test of this package puts another supplier in (W4b A2: a call to the door that throws must not break a turn).
      */
     Supplier<CompletionDoor> completionDoor = CompletionDoor::shared;
+    /** The two switch flags of the chat's completion (the list, the model) as the host last told them; both on until it tells. */
+    private record CompletionFlags(boolean useList, boolean useModel) {
+    }
+
+    /** The flags this connection holds; replaced by each {@code _jawata/complete/flags} request. */
+    private volatile CompletionFlags completionFlags = new CompletionFlags(true, true);
     /** The seat whose agent answers the consult, picked in the consult's own panel (28h-bugfixes H11 (B)). */
     private static final String CONSULTANT_SEAT = "consultant";
     /** The hires the brain has made through this connection, read from its tool calls as they stream. */
@@ -218,6 +224,7 @@ public final class AcpServer {
             case "_jawata/project/snapshot" -> projectSnapshot(id);
             case "_jawata/project/command" -> projectCommand(id, params, from);
             case "_jawata/complete" -> CompletionDoor.shared().answer(id, params, from, out);
+            case "_jawata/complete/flags" -> setCompletionFlags(id, params, from);
             default ->JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + request.getMethod(), null);
         };
     }
@@ -1878,6 +1885,27 @@ public final class AcpServer {
             java.util.logging.Logger.getLogger(AcpServer.class.getName()).log(java.util.logging.Level.WARNING,
                 "the completion door could not be handed " + what, failed);
         }
+    }
+
+    /**
+     * {@code _jawata/complete/flags}: the host tells this connection's two switch flags of the completion, {@code useList} and
+     * {@code useModel}, at the opening of a conversation and at each flip. Both are required booleans (an optional {@code sessionId} is
+     * ignored); a missing or non-boolean one is refused as invalid parameters naming the field, and a request from any channel but the
+     * host's is answered as for a method that does not exist. The model flag goes to the door, which loads or releases the model.
+     */
+    private JsonRpcMessage setCompletionFlags(Object id, JsonNode params, Channel from) {
+        if (from != Channel.HOST) {
+            return JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: _jawata/complete/flags", null);
+        }
+        for (String field : List.of("useList", "useModel")) {
+            if (params == null || !params.path(field).isBoolean()) {
+                return JsonRpcMessage.errorResponse(id, INVALID_PARAMS, "Invalid params: " + field + " must be a boolean", null);
+            }
+        }
+        boolean useModel = params.path("useModel").asBoolean();
+        completionFlags = new CompletionFlags(params.path("useList").asBoolean(), useModel);
+        handToTheDoor("the completion flags", door -> door.flagsChanged(this, useModel));
+        return JsonRpcMessage.successResponse(id, JSON.createObjectNode());
     }
 
     /**

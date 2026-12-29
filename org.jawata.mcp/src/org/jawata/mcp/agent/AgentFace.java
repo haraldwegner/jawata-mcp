@@ -140,7 +140,7 @@ public final class AgentFace implements RoutedFace {
     private MessageRoute route(Supplier<AgentBrain> brains, Supplier<AgentBrain> sideBrains, long keepaliveSeconds) {
         return new MessageRoute(PATH, out -> {
             AcpServer server = open(brains.get(), out, sideBrains);
-            CompletionDoor.shared().chatOpened();
+            CompletionDoor.shared().chatOpened(server);
             return new MessageRoute.Session() {
                 @Override
                 public void receive(JsonRpcMessage message) {
@@ -150,7 +150,7 @@ public final class AgentFace implements RoutedFace {
                 @Override
                 public void closed() {
                     server.closed();
-                    CompletionDoor.shared().chatClosed();
+                    CompletionDoor.shared().chatClosed(server);
                 }
 
                 @Override
@@ -172,7 +172,7 @@ public final class AgentFace implements RoutedFace {
             return true;
         }
         return switch (method) {
-            case "session/set_config_option", "session/cancel", "_jawata/hire/stop", "_jawata/hire/stopAll", "_jawata/hire/brain", "_jawata/hire/transcript", "_jawata/hire/figures", "_jawata/hire/team", "_jawata/brains", "_jawata/complete" -> true;
+            case "session/set_config_option", "session/cancel", "_jawata/hire/stop", "_jawata/hire/stopAll", "_jawata/hire/brain", "_jawata/hire/transcript", "_jawata/hire/figures", "_jawata/hire/team", "_jawata/brains", "_jawata/complete", "_jawata/complete/flags" -> true;
             default -> false;
         };
     }

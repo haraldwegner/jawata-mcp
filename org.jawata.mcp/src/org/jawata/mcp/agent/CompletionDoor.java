@@ -81,6 +81,9 @@ public final class CompletionDoor {
     /** Changed only inside the synchronized chat methods; volatile because the feed thread reads it under the model lock. */
     private volatile int openChats;
 
+    /** The connections whose model flag is off, by identity; changed and read only under this door's monitor. */
+    private final java.util.Set<Object> modelOff = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
     /** Whether the answer at a space after a typed word may correct it; on by default. */
     private volatile boolean typoCorrection = true;
 
@@ -193,16 +196,21 @@ public final class CompletionDoor {
      * <p>A request without {@code requestId} answers {@code candidates} only: no phrase, no correction, no notification,
      * and it takes no ticket, so it stops no running request. A streaming request (with {@code requestId}, {@code stream}
      * not false) takes a ticket, so a newer one stops it; it sends one {@code _jawata/complete/word} notification
-     * {@code {requestId, index, word, last}} for each grey word as soon as it is computed while the running product of the
-     * first-token probabilities reaches {@link #PHRASE_THRESHOLD}, and with the typo correction on, at most one
+     * {@code {requestId, index, word, last}} for each grey word as soon as it is computed, and the grey text ends at the end of the
+     * sentence (full stop, question mark, exclamation mark, line break) with a safety limit of 40 words; with the typo correction on, at most one
      * {@code _jawata/complete/correction} notification {@code {requestId, from, to}} before its first word (rule one of that correction is sent without waiting for the model; rule two waits for the model); its reply adds
      * {@code requestId}, {@code done} true and {@code phrase}, the sent words joined. With no notifier nothing is sent and
      * {@code phrase} holds the whole phrase. A request with {@code stream} false sends nothing, makes no correction, takes
-     * no ticket, and replies {@code requestId}, {@code done} true and the whole {@code phrase} when it reaches the
-     * threshold. A {@code typed} of only blanks asks the model nothing and replies {@code candidates}, {@code requestId} and
+     * no ticket, and replies {@code requestId}, {@code done} true and the whole {@code phrase}: the grey text ends at the end of the
+     * sentence (full stop, question mark, exclamation mark, line break) with a safety limit of 40 words. A {@code typed} of only blanks asks the model nothing and replies {@code candidates}, {@code requestId} and
      * {@code done}. The model's text is {@code context.user}, {@code context.agent}, then {@code typed}, a blank line apart; a candidate request with {@code context} asks the model with the same text as the phrase request.</p>
      *
      * <p>Two optional boolean fields switch parts of the answer: {@code useList} and {@code useModel}, both on when the field is absent; only a boolean false switches one off, a text, a number or null leaves it on. With {@code useList} off {@code candidates} is the empty array. With {@code useModel} off no {@code phrase} and no word notification is answered, the model is not asked, and the loaded model is released; the next request with {@code useModel} on loads it again while a chat is open.</p>
+     *
+     * <p>The two switches are also set once per connection, outside any completion request, by the request
+     * {@code _jawata/complete/flags} with the boolean params {@code useList} and {@code useModel} (host channel only, answered with
+     * an empty result), which the server hands to {@link #flagsChanged(Object, boolean)}; with the model flag off a chat opened
+     * loads, warms and feeds nothing.</p>
      *
      * <p>Each answer that is not an error writes one {@code complete-timing} INFO line with the request, its kind, and the
      * milliseconds of arrival, rule one, the model lock, the first word and the end, and the ids fed under the lock.</p>
@@ -656,6 +664,71 @@ public final class CompletionDoor {
         }
     }
 
+    /** Whether some open chat wants the model: more chats are open than connections have switched the model off. Call with this door's monitor held. */
+    private boolean wantsModel() {
+        return openChats > modelOff.size();
+    }
+
+    /** Loads the model again and resumes the feed of the kept context, as a chat that wants the model has opened. */
+    private void loadModelAndResume() {
+        synchronized (modelLock) {
+            modelReleased = false;
+            modelSlot.chatOpened();
+        }
+        resumeFeed();
+    }
+
+    /**
+     * A chat of this connection opened: it is counted, and the model is loaded and the feed resumed when the chat is the first one
+     * that wants the model. A connection whose model flag is off (see {@link #flagsChanged(Object, boolean)}) loads, warms and feeds nothing.
+     *
+     * @param connection the connection the chat belongs to, kept by identity
+     */
+    public synchronized void chatOpened(Object connection) {
+        boolean before = wantsModel();
+        openChats++;
+        if (!before && wantsModel()) {
+            loadModelAndResume();
+        }
+    }
+
+    /**
+     * A chat of this connection closed: the connection's flag is forgotten, the chat is not counted any more, and the model is
+     * released when only chats with the model flag off remain. Does nothing for a connection with no open chat.
+     *
+     * @param connection the connection the chat belonged to
+     */
+    public synchronized void chatClosed(Object connection) {
+        boolean before = wantsModel();
+        modelOff.remove(connection);
+        chatClosed();
+        if (before && openChats > 0 && !wantsModel()) {
+            releaseModel();
+        }
+    }
+
+    /**
+     * The connection switched its model flag. A flip to off that leaves no open chat wanting the model releases the model; a
+     * flip to on that makes one want it loads the model and resumes the feed. Every connection counts as on until it says off.
+     *
+     * @param connection the connection that switched, kept by identity
+     * @param useModel the new model flag
+     */
+    public synchronized void flagsChanged(Object connection, boolean useModel) {
+        boolean before = wantsModel();
+        if (useModel) {
+            modelOff.remove(connection);
+        } else {
+            modelOff.add(connection);
+        }
+        boolean after = wantsModel();
+        if (before && !after) {
+            releaseModel();
+        } else if (!before && after) {
+            loadModelAndResume();
+        }
+    }
+
     /** The last {@code complete-timing} line the door wrote, or null when it has written none. */
     public String lastTimingLine() {
         return lastTiming;
@@ -739,6 +812,13 @@ public final class CompletionDoor {
 
     /** Replaces the running feed by a new ticket and starts the feed thread when none is looking for work. */
     private void startFeed() {
+        boolean wanted;
+        synchronized (this) {
+            wanted = wantsModel();
+        }
+        if (!wanted) {
+            return;
+        }
         synchronized (contextLock) {
             feedTicket++;
             if (!feedRunning && feedText() != null) {

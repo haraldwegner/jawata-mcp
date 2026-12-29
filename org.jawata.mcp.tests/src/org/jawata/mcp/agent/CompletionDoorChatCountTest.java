@@ -90,7 +90,7 @@ class CompletionDoorChatCountTest {
 		Counting fake = new Counting();
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
-		assertDoesNotThrow(door::chatClosed);
+		assertDoesNotThrow(() -> door.chatClosed());
 		assertEquals(0, door.modelSlot().loads());
 		assertEquals(0, fake.runs.get());
 		assertEquals(0, fake.closes.get());
