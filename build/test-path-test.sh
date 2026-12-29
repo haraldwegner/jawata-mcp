@@ -40,6 +40,7 @@ printf '%s' "$PATH" > "$TEST_PATH_MARKER.path"
 printf '%s\n' "$@" > "$TEST_PATH_MARKER.args"
 first="${PATH%%:*}"
 if [ -d "$first" ]; then echo yes > "$TEST_PATH_MARKER.first-exists"; else echo no > "$TEST_PATH_MARKER.first-exists"; fi
+if [ -x "$first/ninja" ]; then echo yes > "$TEST_PATH_MARKER.ninja-present"; else echo no > "$TEST_PATH_MARKER.ninja-present"; fi
 exit 0
 EOF
 chmod +x "$R/bin/java"
@@ -145,6 +146,61 @@ done
 for f in run-suite.sh container-marker-gate.sh; do
     grep -qF '"$JAVA_BIN" $TEST_JVM_FLAGS' "$HERE/$f"; check "(9) $f carries \$TEST_JVM_FLAGS after \"\$JAVA_BIN\" on the -runTests start line" "$?"
 done
+
+# (10) with JAWATA_TEST_TOOLS naming a folder with an executable ninja and a non-executable notes.txt,
+# TEST_BIN holds a symbolic link ninja that is executable and no notes.txt, and TEST_PATH is still
+# exactly <TEST_BIN>:/usr/bin:/bin.
+mkdir -p "$R/tools10" "$R/parent10"
+: > "$R/tools10/ninja"; chmod +x "$R/tools10/ninja"; : > "$R/tools10/notes.txt"
+OUT10="$(export JAWATA_TEST_TOOLS="$R/tools10"; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent10"; printf '%s|%s' "${TEST_BIN:-}" "${TEST_PATH:-}")"
+TB10="${OUT10%%|*}"; TP10="${OUT10#*|}"
+c10=1
+[ -n "$TB10" ] && [ -L "$TB10/ninja" ] && [ -x "$TB10/ninja" ] && [ ! -e "$TB10/notes.txt" ] && [ "$TP10" = "$TB10:/usr/bin:/bin" ] && c10=0
+check "(10) JAWATA_TEST_TOOLS links the executable ninja into TEST_BIN, not notes.txt, and TEST_PATH is <TEST_BIN>:/usr/bin:/bin" "$c10"
+
+# (11) with JAWATA_TEST_TOOLS unset, or naming a folder that does not exist, TEST_BIN holds no entry.
+mkdir -p "$R/parent11a" "$R/parent11b"
+OUT11A="$(unset JAWATA_TEST_TOOLS; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent11a"; printf '%s' "${TEST_BIN:-}")"
+OUT11B="$(export JAWATA_TEST_TOOLS="$R/no-such-tools"; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent11b"; printf '%s' "${TEST_BIN:-}")"
+c11=1
+[ -n "$OUT11A" ] && [ -z "$(ls -A "$OUT11A")" ] && [ -n "$OUT11B" ] && [ -z "$(ls -A "$OUT11B")" ] && c11=0
+check "(11) with JAWATA_TEST_TOOLS unset or missing, TEST_BIN holds no entry" "$c11"
+
+# (12) with JAWATA_STUDIO naming a folder that holds a seats folder, TEST_JVM_FLAGS is exactly
+# -Djava.security.manager=allow -Djawata.studio=<that folder>.
+mkdir -p "$R/studio12/seats" "$R/parent12"
+OUT12="$(export JAWATA_STUDIO="$R/studio12"; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent12"; printf '%s' "${TEST_JVM_FLAGS:-}")"
+c12=1
+[ "$OUT12" = "-Djava.security.manager=allow -Djawata.studio=$R/studio12" ] && c12=0
+check "(12) JAWATA_STUDIO with a seats folder: TEST_JVM_FLAGS is -Djava.security.manager=allow -Djawata.studio=<that folder>" "$c12"
+
+# (13) with JAWATA_STUDIO unset, or naming a folder without a seats folder, TEST_JVM_FLAGS is exactly
+# -Djava.security.manager=allow.
+mkdir -p "$R/studio13" "$R/parent13a" "$R/parent13b"
+OUT13A="$(unset JAWATA_STUDIO; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent13a"; printf '%s' "${TEST_JVM_FLAGS:-}")"
+OUT13B="$(export JAWATA_STUDIO="$R/studio13"; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent13b"; printf '%s' "${TEST_JVM_FLAGS:-}")"
+c13=1
+[ "$OUT13A" = "-Djava.security.manager=allow" ] && [ "$OUT13B" = "-Djava.security.manager=allow" ] && c13=0
+check "(13) without JAWATA_STUDIO or without a seats folder, TEST_JVM_FLAGS is exactly -Djava.security.manager=allow" "$c13"
+
+# (14) run-class.sh started with JAWATA_TEST_TOOLS and JAWATA_STUDIO set hands java
+# -Djawata.studio=<that folder> before -jar, and the first folder of java's PATH held an executable
+# ninja when java ran.
+mkdir -p "$R/studio14/seats" "$R/tools14"
+: > "$R/tools14/ninja"; chmod +x "$R/tools14/ninja"
+scenario a14
+export JAWATA_TEST_TOOLS="$R/tools14" JAWATA_STUDIO="$R/studio14"
+launch a14 run-class.sh "$CLASS"
+unset JAWATA_TEST_TOOLS JAWATA_STUDIO
+check "(14) run-class.sh returns the JVM's exit 0 with both variables set" "$RC"
+F14="$(grep -nx -- "-Djawata.studio=$R/studio14" "$R/a14/marker.args" 2>/dev/null | head -1 | cut -d: -f1)"
+J14="$(grep -nx -- '-jar' "$R/a14/marker.args" 2>/dev/null | head -1 | cut -d: -f1)"
+c14=1
+[ -n "$F14" ] && [ -n "$J14" ] && [ "$F14" -lt "$J14" ] && c14=0
+check "(14) run-class.sh hands java -Djawata.studio=<that folder> before -jar" "$c14"
+c14b=1
+[ "$(cat "$R/a14/marker.ninja-present" 2>/dev/null)" = "yes" ] && c14b=0
+check "(14) the first folder of java's PATH held an executable ninja when java ran" "$c14b"
 
 if [ "$FAILURES" -ne 0 ]; then
     echo "test-path self-test: $FAILURES case(s) FAILED — the test JVM does not get the stand-in search path as ordered."

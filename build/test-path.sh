@@ -14,8 +14,19 @@
 
 jawata_test_path() {
     TEST_BIN="$(mktemp -d "$1/jawata-test-path.XXXXXX")"
+    # Opt-in: JAWATA_TEST_TOOLS names a folder of tools (ninja, cmake); each executable regular file of it is
+    # linked into TEST_BIN, so the test JVM finds them on TEST_PATH without the caller's PATH.
+    if [ -n "${JAWATA_TEST_TOOLS:-}" ] && [ -d "$JAWATA_TEST_TOOLS" ]; then
+        for tool in "$JAWATA_TEST_TOOLS"/*; do
+            if [ -f "$tool" ] && [ -x "$tool" ]; then ln -s "$tool" "$TEST_BIN/$(basename "$tool")"; fi
+        done
+    fi
     TEST_PATH="$TEST_BIN:/usr/bin:/bin"
     # The test runner installs a test-side process guard (a SecurityManager) at its start; JDK 21 allows
     # that only when the JVM is started with this flag. With the flag and no guard installed, nothing changes.
     TEST_JVM_FLAGS="-Djava.security.manager=allow"
+    # Opt-in: JAWATA_STUDIO names a studio checkout (one with a seats folder); the test JVM then gets its path.
+    if [ -n "${JAWATA_STUDIO:-}" ] && [ -d "$JAWATA_STUDIO/seats" ]; then
+        TEST_JVM_FLAGS="$TEST_JVM_FLAGS -Djawata.studio=$JAWATA_STUDIO"
+    fi
 }
