@@ -86,9 +86,14 @@ class DapServerPauseRequestTest {
         return said.stream().filter(m -> "event".equals(m.path("type").asText()) && "stopped".equals(m.path("event").asText())).toList();
     }
 
-    /** Launches the program as request number one, so the pause a test sends next is numbered on from it. */
+    /**
+     * Launches the program as request number one and starts it with configurationDone as request number two, as an editor does.
+     * A pause sent before configurationDone is held until the program starts (DapServer.pause), so the pause a test sends next is
+     * carried out at once and is numbered three.
+     */
     private void launched() {
         send("launch", JSON.createObjectNode().put("mainClass", "p.Main").put("classpath", "/w/bin"));
+        send("configurationDone", JSON.createObjectNode());
     }
 
     private List<JsonNode> pauseCalls() {
@@ -107,7 +112,7 @@ class DapServerPauseRequestTest {
         JsonNode call = pauseCalls().get(0);
         assertEquals("s-1", call.path("sessionId").asText(), call.toString());
         assertTrue(call.path("threadId").isMissingNode(), call.toString());
-        assertTrue(responseTo(2).path("success").asBoolean(), responseTo(2).toString());
+        assertTrue(responseTo(3).path("success").asBoolean(), responseTo(3).toString());
         assertEquals(1, stoppedEvents().size(), said.toString());
         JsonNode body = stoppedEvents().get(0).path("body");
         assertEquals("pause", body.path("reason").asText(), body.toString());
@@ -146,8 +151,8 @@ class DapServerPauseRequestTest {
 
         send("pause", JSON.createObjectNode());
 
-        assertFalse(responseTo(2).path("success").asBoolean(), responseTo(2).toString());
-        assertTrue(responseTo(2).path("message").asText().contains("the program is not running"), responseTo(2).toString());
+        assertFalse(responseTo(3).path("success").asBoolean(), responseTo(3).toString());
+        assertTrue(responseTo(3).path("message").asText().contains("the program is not running"), responseTo(3).toString());
         assertEquals(0, stoppedEvents().size(), said.toString());
     }
 }
