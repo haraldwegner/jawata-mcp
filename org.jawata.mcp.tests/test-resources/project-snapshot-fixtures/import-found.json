@@ -5,6 +5,7 @@
   "format" : 2,
   "history" : [ ],
   "marks" : [ ],
+  "notAttachedPlans" : [ ],
   "notInTheRecordYet" : {
     "count" : 1,
     "plans" : [ ],

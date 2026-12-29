@@ -10,11 +10,14 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 import org.jawata.mcp.learn.ProjectRecord;
+import org.jawata.mcp.learn.ProjectSnapshot;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.spi.host.HostWorkspace;
 import org.jawata.spi.lang.LoadedWorkspace;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Sprint 16b/A (v1.1.1) — workspace-membership front door, collapsing
@@ -854,11 +857,18 @@ public class ProjectTool implements Tool {
                 stages.add(stageRow);
             }
             row.put("stages", stages);
+            ObjectNode counted = JsonNodeFactory.instance.objectNode();
+            ProjectSnapshot.progressOfSprint(counted, record, sprint);
+            row.put("progress", counted.get("progress"));
+            row.put("whole", counted.get("whole"));
             sprints.add(row);
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("sprints", sprints);
         data.put("notAttached", record.notAttached().stream().map(Object::toString).toList());
+        ObjectNode loose = JsonNodeFactory.instance.objectNode();
+        ProjectSnapshot.notAttachedPlansOf(loose, record);
+        data.put("notAttachedPlans", loose.get("notAttachedPlans"));
         data.put("fileState", record.fileState());
         data.put("fileNote", record.fileNote());
         data.put("pushState", record.pushState());

@@ -36,6 +36,7 @@
       "propagate" : true
     }
   ],
+  "notAttachedPlans" : [ ],
   "notInTheRecordYet" : {
     "count" : 0,
     "plans" : [ ],

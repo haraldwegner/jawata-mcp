@@ -239,8 +239,7 @@ public final class ProjectSnapshot {
                         closed.addObject().put("sprint", sprint.name()).put("stage", stage.id());
                     }
                 }
-                progressOf(shown, sprint.progress(held));
-                writeReleaseState(shown, record, sprint);
+                progressOfSprint(shown, record, sprint);
             }
             // Where his release word binds: the barrier stage the record names, or the json null when every release stage is released.
             Optional<ProjectRecord.Attachment> barrier = record.barrierStage();
@@ -271,6 +270,7 @@ public final class ProjectSnapshot {
             ObjectNode notYet = snapshot.putObject("notInTheRecordYet");
             notYet.put("count", foundSprints.size());
             notYet.putArray("plans");
+            notAttachedPlansOf(snapshot, record);
             ArrayNode foundRows = notYet.putArray("sprints");
             foundSprints.forEach(sprint -> foundRow(foundRows.addObject(), record, held, sprint));
             // The orders, oldest first: each with the words the agent is given (read from the order, written nowhere else), why a waiting one does not run
@@ -495,6 +495,39 @@ public final class ProjectSnapshot {
             if (row.path("row").asText().equals("release")) {
                 ((ObjectNode) row).put("releaseState", state);
             }
+        }
+    }
+
+    /**
+     * Writes the progress of one sprint into {@code into}, the same rows the project page draws: {@code progress} (one row per
+     * {@link SprintProgress#rows()}, the release row with {@code releaseState} when the sprint has a release stage) and {@code whole}, the
+     * sprint's own figure. Counted over the record's held plans under the record's lock, so the snapshot and the status answer cannot differ.
+     *
+     * @param into   the object that receives the keys {@code progress} and {@code whole}
+     * @param record the record the sprint belongs to; only read
+     * @param sprint the sprint to count
+     */
+    public static void progressOfSprint(ObjectNode into, ProjectRecord record, Sprint sprint) {
+        synchronized (record) {
+            Map<PlanId, PlanLedger.PlanView> held = StageProgress.held(record);
+            progressOf(into, sprint.progress(held));
+            writeReleaseState(into, record, sprint);
+        }
+    }
+
+    /**
+     * Writes the key {@code notAttachedPlans} into {@code into}: an array with one object per plan the record holds under no stage, in the
+     * order {@link ProjectRecord#notAttached()} answers, each with {@code planId} (the plan id's text) and {@code name} (the name the ledger
+     * marks the plan with, the empty text when it has no marks).
+     *
+     * @param into   the object that receives the array
+     * @param record the record whose unattached plans are written; only read
+     */
+    public static void notAttachedPlansOf(ObjectNode into, ProjectRecord record) {
+        ArrayNode plans = into.putArray("notAttachedPlans");
+        for (PlanId plan : record.notAttached()) {
+            plans.addObject().put("planId", plan.toString())
+                .put("name", record.ledger().marks(plan).map(PlanMarks::name).orElse(""));
         }
     }
 
