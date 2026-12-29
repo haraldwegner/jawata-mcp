@@ -146,6 +146,9 @@ public class FakeAcpAgent {
                         continue;
                     }
                     String session = "fake-" + (++counter) + "-" + Long.toHexString(System.nanoTime());
+                    // C2f P5: one line per session this program was asked to open, in $FAKE_ACP_STATE/session-log.txt: "new <id>"
+                    Files.writeString(state.resolve("session-log.txt"), "new " + session + "\n",
+                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                     servers.put(session, between(line, "\"mcpServers\":"));
                     withheld.put(session, between(line, "\"disallowedTools\":"));
                     only.put(session, line.contains("\"strictMcpConfig\":true") ? "only the named servers" : "every server it can find");
@@ -187,6 +190,9 @@ public class FakeAcpAgent {
                 }
                 case "session/load" -> {
                     String session = field(line, "sessionId");
+                    // C2f P5: one line per session this program was asked to load again, in $FAKE_ACP_STATE/session-log.txt: "load <id>"
+                    Files.writeString(state.resolve("session-log.txt"), "load " + session + "\n",
+                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                     if (System.getenv("FAKE_ACP_REFUSE_LOAD") != null) {
                         // a program that cannot reload the session it is given (28h-bugfixes 2a_2 P2 (d))
                         send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":-32603,\"message\":\"no such session\"}}");

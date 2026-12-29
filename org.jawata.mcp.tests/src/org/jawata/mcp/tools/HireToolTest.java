@@ -3070,8 +3070,8 @@ class HireToolTest {
     }
 
     @Test
-    @DisplayName("28h Stage 27 (d): the observer seat the engine hires for a flagged step is started over the agent protocol and continues one session for one issuer across its workers' flagged steps")
-    void theObserverContinuesOneSessionForOneIssuer() throws Exception {
+    @DisplayName("28h Stage 27 (d), C2f P5: the observer seat the engine hires for a flagged step is started over the agent protocol and starts a session of its own for every flagged batch, even for one issuer")
+    void theObserverStartsANewSessionForEveryFlaggedBatch() throws Exception {
         Map<String, Object> program = theStandInAcpProgram();
         HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
         String issuer = "principal-c27-observer";
@@ -3082,13 +3082,46 @@ class HireToolTest {
         worker.put("observerSeatFile", seatFile(CATALOGUER_SEAT).toString());
 
         asAChiefEngineersSession(principal, () -> hire.execute(worker));
-        java.util.Optional<String> afterTheFirst = org.jawata.mcp.execution.SeatBrainSessions.shared().recall(issuer, "observer");
+        List<String> afterTheFirst = theStandInSessionLog();
         asAChiefEngineersSession(principal, () -> hire.execute(worker));
-        java.util.Optional<String> afterTheSecond = org.jawata.mcp.execution.SeatBrainSessions.shared().recall(issuer, "observer");
+        List<String> afterTheSecond = theStandInSessionLog();
 
         assertAll(
-            () -> assertTrue(afterTheFirst.isPresent(), "no observer session was kept for the issuer after its worker's flagged step"),
-            () -> assertEquals(afterTheFirst, afterTheSecond, "the second flagged step was judged in a new observer session, not the first's"));
+            () -> assertTrue(afterTheFirst.stream().anyMatch(line -> line.startsWith("new ")), "no session was opened for the first flagged batch: " + afterTheFirst),
+            () -> assertTrue(afterTheSecond.stream().noneMatch(line -> line.startsWith("load ")),
+                "the second flagged batch loaded an earlier session instead of starting its own: " + afterTheSecond),
+            () -> assertTrue(afterTheSecond.stream().filter(line -> line.startsWith("new ")).count()
+                    > afterTheFirst.stream().filter(line -> line.startsWith("new ")).count(),
+                "the second flagged batch opened no session of its own: " + afterTheSecond));
+    }
+
+    @Test
+    @DisplayName("C2f P5: two flagged batches of one issuer in a row start two observer sessions, the second carrying no session of the first")
+    void twoObserverBatchesInARowStartTwoSessions() throws Exception {
+        Map<String, Object> program = theStandInAcpProgram();
+        HireTool hire = toolWithBrainsSetting(host, JSON.writeValueAsString(Map.of("claude-code", program)));
+        String issuer = "principal-p5-two-batches";
+        org.jawata.mcp.models.CallerIdentity principal = org.jawata.mcp.models.CallerIdentity.supplied(issuer);
+        com.fasterxml.jackson.databind.node.ObjectNode worker =
+            (com.fasterxml.jackson.databind.node.ObjectNode) hireArgs(seatFile(CATALOGUER_SEAT), "developer");
+        worker.put("brief", PM_ANSWER);
+        worker.put("observerSeatFile", seatFile(CATALOGUER_SEAT).toString());
+
+        asAChiefEngineersSession(principal, () -> hire.execute(worker));
+        asAChiefEngineersSession(principal, () -> hire.execute(worker));
+        List<String> log = theStandInSessionLog();
+
+        long opened = log.stream().filter(line -> line.startsWith("new ")).count();
+        assertAll(
+            () -> assertTrue(log.stream().noneMatch(line -> line.startsWith("load ")), "a session was loaded again: " + log),
+            () -> assertEquals(log.stream().distinct().count(), log.size(), "a session id appears twice in the log: " + log),
+            () -> assertEquals(log.size(), opened, "the log holds a line that is no session opened: " + log));
+    }
+
+    /** The lines the stand-in agent wrote of the sessions it was asked to open (new) or load again (load), in the order they came; none when it was asked nothing. */
+    private List<String> theStandInSessionLog() throws Exception {
+        Path log = dir.resolve("session-log.txt");
+        return Files.exists(log) ? Files.readAllLines(log) : List.of();
     }
 
     @Test

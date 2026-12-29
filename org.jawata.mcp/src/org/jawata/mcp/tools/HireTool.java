@@ -34,7 +34,6 @@ import org.jawata.mcp.execution.Hirer;
 import org.jawata.mcp.execution.Instructions;
 import org.jawata.mcp.execution.Observer;
 import org.jawata.mcp.execution.RunEffects;
-import org.jawata.mcp.execution.SeatBrainSessions;
 import org.jawata.mcp.execution.SeatHire;
 import org.jawata.mcp.execution.SeatSettingsService;
 import org.jawata.mcp.execution.SeatTree;
@@ -623,9 +622,6 @@ public class HireTool extends NeutralTool {
     private static java.util.List<String> leftChanged(org.jawata.mcp.execution.TreeAttribution census) {
         return census == null ? java.util.List.of() : census.after().changed().orElse(java.util.List.of());
     }
-
-    /** The seat name under which one issuer's observer conversation is kept between its flagged steps (28h Stage 27 (d)). */
-    private static final String OBSERVER_SESSION_SEAT = "observer";
 
     /** 28hb-141: what a lead who sent a hire without gates is told a step is, ending both refusals of it. */
     private static final String WHAT_A_STEP_IS =
@@ -2132,14 +2128,11 @@ public class HireTool extends NeutralTool {
                 List<String> hidden = observerSeat.toolsToHide(engineTools.getToolNames().stream()
                     .filter(name -> engineTools.getTool(name).map(Tool::changesCode).orElse(false))
                     .toList());
-                // One observer conversation for everything one issuer's workers are watched for (28h Stage 27 (d)): each flagged step is still its
-                // own hire and record, but the observer's brain is started over the agent protocol, like any hire, and continues the session it
-                // had, so it has read what it judged before and is not started anew for every flag.
+                // Each flagged batch is its own hire and record and starts its own observer session (C2f P5): the observer's brain is started over
+                // the agent protocol, like any hire, and no session is recalled from an earlier batch or kept for a later one.
                 String observerBrain = observerSeat.brain().label();
                 Optional<AcpBrainSession.Program> acp = settings.get().get(BRAINS_SETTING).flatMap(text -> AcpBrainSession.programFor(text, observerBrain));
-                Optional<String> earlier = issuer.flatMap(key -> SeatBrainSessions.shared().recall(key, OBSERVER_SESSION_SEAT));
-                HiredRun judging = new HiredRun(host, artifacts, plans, landsIn, endpoint, rules).ownedBy(issuer)
-                    .resuming(earlier);
+                HiredRun judging = new HiredRun(host, artifacts, plans, landsIn, endpoint, rules).ownedBy(issuer);
                 // 28hb-136: the observer is a hire of its own under the worker it checks. Run on the worker's thread, while the worker is still
                 // registered there, its plan became the worker's and its card showed the worker's name, ending as a failed hire.
                 String brief = Observer.briefFor(flags, issued, window);
@@ -2163,8 +2156,6 @@ public class HireTool extends NeutralTool {
                 if (verdict == null) {
                     return Optional.empty();
                 }
-                issuer.ifPresent(key -> verdict.outcome().brainSessionId()
-                    .ifPresent(session -> SeatBrainSessions.shared().remember(key, OBSERVER_SESSION_SEAT, session, "")));
                 List<Observer.Point> points = Observer.pointsOf(verdict.outcome().text());
                 return points.isEmpty() ? Optional.empty() : Optional.of(points);
             } catch (IOException | RuntimeException e) {
