@@ -744,8 +744,8 @@ check_b2_phase_plan_approval_front_door() {
     start_resident
 }
 
-# PM5, D25: an order for work is handed to the person's chat when it is idle and the next one only when the first is done: his give_order REFRESH is handed on at once to the
-# open chat (state OPEN, AcpServer#handOnAnOrderByItself), a second order (IMPORT) waits and a message of the person's, whose turn ends, hands on nothing while the first is in work;
+# PM5, D25: an order for work is handed to the person's chat when it is idle and the next one only when the first is done: his give_order IMPORT is handed on at once to the
+# open chat (state OPEN, AcpServer#handOnAnOrderByItself), a second order (REFRESH) waits and a message of the person's, whose turn ends, hands on nothing while the first is in work;
 # the brain's project call order_done makes the first order USED, and the end of the next turn of the chat hands on the second (OPEN). The stand-in brain of this script (JAWATA_AGENT_BRAIN)
 # answers each turn. FINAL CONSUMER: the snapshot's orders, read back through the same chat session.
 check_b2_order_done_hands_on_front_door() {
@@ -754,7 +754,7 @@ check_b2_order_done_hands_on_front_door() {
     mkdir -p "$plans"
     stop_resident
     start_resident "-Djawata.plans.folder=$plans"
-    s2_chat '[{"op":"snapshot"},{"op":"command","name":"give_order","arguments":{"kind":"REFRESH","subject":""}},{"op":"snapshot","until":["OPEN"]},{"op":"command","name":"give_order","arguments":{"kind":"IMPORT","subject":""}},{"op":"snapshot","until":["OPEN","WAITING"]},{"op":"prompt","text":"a message of the person while the first order is in work"},{"op":"wait","seconds":3},{"op":"snapshot"},{"op":"order_done","index":0},{"op":"snapshot"},{"op":"prompt","text":"a message of the person after the first order is done"},{"op":"snapshot","until":["USED","OPEN"]}]' > "$WS/b2done.json"
+    s2_chat '[{"op":"snapshot"},{"op":"command","name":"give_order","arguments":{"kind":"IMPORT","subject":""}},{"op":"snapshot","until":["OPEN"]},{"op":"command","name":"give_order","arguments":{"kind":"REFRESH","subject":""}},{"op":"snapshot","until":["OPEN","WAITING"]},{"op":"prompt","text":"a message of the person while the first order is in work"},{"op":"wait","seconds":3},{"op":"snapshot"},{"op":"order_done","index":0},{"op":"snapshot"},{"op":"prompt","text":"a message of the person after the first order is done"},{"op":"snapshot","until":["USED","OPEN"]}]' > "$WS/b2done.json"
     ans="$(head -c 2500 "$WS/b2done.json")"
     answered "$name" "$ans" && true
     none="$(s2_py "$WS/b2done.json" '[o["state"] for o in R[0]["result"]["orders"]]')"
@@ -769,10 +769,10 @@ check_b2_order_done_hands_on_front_door() {
     kinds_end="$(s2_py "$WS/b2done.json" '[o["kind"] for o in R[11]["result"]["orders"]]')"
     if [ "$none" = "[]" ] && [ "$given1" = "True" ] && [ "$first_open" = "['OPEN']" ] && [ "$given2" = "True" ] && [ "$states_two" = "['OPEN', 'WAITING']" ] \
         && [ "$states_after_turn" = "['OPEN', 'WAITING']" ] && [ "$done_ok" = "True" ] && [ "$states_done" = "['USED', 'WAITING']" ] \
-        && [ "$states_end" = "['USED', 'OPEN']" ] && [ "$kinds_end" = "['REFRESH', 'IMPORT']" ]; then
+        && [ "$states_end" = "['USED', 'OPEN']" ] && [ "$kinds_end" = "['IMPORT', 'REFRESH']" ]; then
         pass "$name the first order $kinds_end was handed on at once ($first_open), the second waited ($states_two) and stayed waiting through a turn of the chat ($states_after_turn); order_done made the first USED ($states_done) and the end of the next turn handed on the second ($states_end)"
     else
-        fail "$name wanted orders [] at first, REFRESH given ok and ['OPEN'], IMPORT given ok and ['OPEN', 'WAITING'], still ['OPEN', 'WAITING'] after a turn, order_done success and ['USED', 'WAITING'], then ['USED', 'OPEN'] after the next turn; got first '$none' given '$given1' open '$first_open' given '$given2' two '$states_two' after turn '$states_after_turn' done '$done_ok' then '$states_done' end '$states_end' kinds '$kinds_end' answers: $ans"
+        fail "$name wanted orders [] at first, IMPORT given ok and ['OPEN'], REFRESH given ok and ['OPEN', 'WAITING'], still ['OPEN', 'WAITING'] after a turn, order_done success and ['USED', 'WAITING'], then ['USED', 'OPEN'] after the next turn; got first '$none' given '$given1' open '$first_open' given '$given2' two '$states_two' after turn '$states_after_turn' done '$done_ok' then '$states_done' end '$states_end' kinds '$kinds_end' answers: $ans"
     fi
     stop_resident
     start_resident
