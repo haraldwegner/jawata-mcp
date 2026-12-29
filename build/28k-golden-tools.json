@@ -4131,6 +4131,10 @@
      "description": "One line why to call despite a surfaced past failure; logged.",
      "type": "string"
     },
+    "sprint": {
+     "description": "enter: the name of the sprint that holds the stage; with stage the plan attaches to that stage of that sprint; optional, and a stage that two sprints hold needs it.",
+     "type": "string"
+    },
     "stage": {
      "description": "enter: the id of the stage of the project record this plan hangs under; optional, an unknown stage is refused and no plan is opened.",
      "type": "string"

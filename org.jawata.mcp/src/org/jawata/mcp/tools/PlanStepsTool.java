@@ -92,6 +92,7 @@ public final class PlanStepsTool implements Tool {
                     "description", "list (default) tells the pending steps; enter records a sprint plan's steps."),
                 "all", Map.of("type", "boolean", "description", "Tell of the plans of every session, not only the caller's."),
                 "name", Map.of("type", "string", "description", "enter: the plan's name; an open plan already holding it is refused."),
+                "sprint", Map.of("type", "string", "description", "enter: the name of the sprint that holds the stage; with stage the plan attaches to that stage of that sprint; optional, and a stage that two sprints hold needs it."),
                 "stage", Map.of("type", "string", "description", "enter: the id of the stage of the project record this plan hangs under; optional, an unknown stage is refused and no plan is opened."),
                 "steps", Map.of("type", "array", "description", "enter: the plan's steps in order, at least one with a check.", "items", step)),
             "required", List.of());
@@ -174,6 +175,13 @@ public final class PlanStepsTool implements Tool {
         return owner -> owner.equals(caller) || principal && !owner.isEmpty() && hires.rootOf(owner).equals(hires.rootOf(caller));
     }
 
+    /** The sprint names as a sentence part: each in quotes, the last joined by "and" ('a' and 'b'; 'a', 'b' and 'c'). */
+    private static String namesOf(List<String> sprints) {
+        List<String> quoted = sprints.stream().map(name -> "'" + name + "'").toList();
+        return quoted.size() == 1 ? quoted.get(0)
+            : String.join(", ", quoted.subList(0, quoted.size() - 1)) + " and " + quoted.get(quoted.size() - 1);
+    }
+
     /** Records a pm's sprint plan in the ledger: the checked steps become the chain its gates walk, the person's steps are kept beside it. */
     private ToolResponse enter(JsonNode arguments) {
         // 28i-R11pm-6, third audit round: the plans are kept in the record's file. A record whose file a newer jawata wrote takes no plan, and
@@ -216,9 +224,26 @@ public final class PlanStepsTool implements Tool {
                     check.path("expect").isObject() ? check.path("expect") : null, checkpoint, false));
         }
         String stage = arguments.path("stage").asText("").strip();
-        java.util.Optional<String> sprintOfStage = stage.isEmpty() ? java.util.Optional.empty() : record.sprintOfStage(stage);
-        if (!stage.isEmpty() && sprintOfStage.isEmpty()) {
-            return ToolResponse.invalidParameter("stage", "the project record holds no stage '" + stage + "' of exactly one sprint; no plan is opened");
+        String sprintNamed = arguments.path("sprint").asText("").strip();
+        if (stage.isEmpty() && !sprintNamed.isEmpty()) {
+            return ToolResponse.invalidParameter("sprint", "the sprint argument needs the stage argument; no plan is opened");
+        }
+        java.util.Optional<String> sprintOfStage = java.util.Optional.empty();
+        if (!stage.isEmpty() && !sprintNamed.isEmpty()) {
+            if (record.sprint(sprintNamed).flatMap(held -> held.stage(stage)).isEmpty()) {
+                return ToolResponse.invalidParameter("sprint", "the sprint '" + sprintNamed + "' holds no stage '" + stage + "'; no plan is opened");
+            }
+            sprintOfStage = java.util.Optional.of(sprintNamed);
+        } else if (!stage.isEmpty()) {
+            List<String> holding = record.sprintsHoldingStage(stage);
+            if (holding.isEmpty()) {
+                return ToolResponse.invalidParameter("stage", "the project record holds no stage '" + stage + "' of exactly one sprint; no plan is opened");
+            }
+            if (holding.size() > 1) {
+                return ToolResponse.invalidParameter("stage", "the stage '" + stage + "' is held by the sprints " + namesOf(holding)
+                    + "; name the sprint with the sprint argument; no plan is opened");
+            }
+            sprintOfStage = java.util.Optional.of(holding.get(0));
         }
         PlanId id;
         String takenOverFrom = null;

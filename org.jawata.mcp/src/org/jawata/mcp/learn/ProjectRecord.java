@@ -622,6 +622,27 @@ public final class ProjectRecord {
         return true;
     }
 
+    /**
+     * The names of every sprint that holds a stage of that id, in the record's order: none, one, or several. A caller that must refuse an id two
+     * sprints hold names them all from this list.
+     *
+     * @param stageId the id of the stage
+     * @return the holding sprints' names, empty when no sprint holds the stage
+     */
+    public synchronized List<String> sprintsHoldingStage(String stageId) {
+        return sprints.values().stream().filter(sprint -> sprint.stage(stageId).isPresent()).map(Sprint::name).toList();
+    }
+
+    /**
+     * Where a plan hangs: the sprint and the stage the record attached it under.
+     *
+     * @param plan the plan
+     * @return its attachment, or empty when the plan hangs under no stage or the record does not know it
+     */
+    public synchronized Optional<Attachment> attachmentOf(PlanId plan) {
+        return Optional.ofNullable(attachments.get(plan));
+    }
+
     /** The plans hanging under that stage of that sprint, oldest first. */
     public synchronized List<PlanId> plansUnder(String sprint, String stageId) {
         Attachment wanted = new Attachment(sprint, stageId);
