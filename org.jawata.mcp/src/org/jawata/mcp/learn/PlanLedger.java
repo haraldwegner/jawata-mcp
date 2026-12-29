@@ -507,6 +507,15 @@ public final class PlanLedger {
     }
 
     /**
+     * Removes every plan the ledger holds, closed or open, and writes the sprint plan file again, as {@link #close} does when a plan with marks
+     * changes. His Import starts the record fresh with it: nothing of the old record is merged, so no plan is kept.
+     */
+    public synchronized void clear() {
+        plans.clear();
+        planRecordFile.save(this);
+    }
+
+    /**
      * One plan as a reader of the ledger sees it: how far it got, whether its work has ended, and its steps. A copy; nothing in it can move
      * the plan.
      */

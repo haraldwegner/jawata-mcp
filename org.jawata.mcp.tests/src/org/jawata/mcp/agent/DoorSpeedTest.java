@@ -44,7 +44,7 @@ class DoorSpeedTest {
 		CompletionModel model = new CompletionModel(new ModelWords(new CountingSource()));
 		CompletionDoor door = new CompletionDoor(() -> null, () -> List.of("the", "and"));
 		door.modelSlot().install(() -> model);
-		door.chatOpened();
+		door.chatOpened(new Object());
 		List<String[]> requests = List.of(
 				new String[] {"the cat ", ""},
 				new String[] {"the cat ", "a"},

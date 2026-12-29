@@ -34,8 +34,9 @@ class ProjectSnapshotOrdersTest {
 
     private static ProjectRecord recordWithTwoWaitingOrders() {
         ProjectRecord record = ProjectRecord.inMemory();
-        assertTrue(record.giveOrder(Channel.HOST, "IMPORT", "plans").applied());
+        record.addSprint("28h");
         assertTrue(record.giveOrder(Channel.HOST, "STARTUP_DOCUMENT", "").applied());
+        assertTrue(record.giveOrder(Channel.HOST, "PHASES", "28h").applied());
         return record;
     }
 

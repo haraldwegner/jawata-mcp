@@ -68,9 +68,12 @@ class CompletionDoorOpenFlagsTest {
 
     private final List<CompletionDoor> doors = new ArrayList<>();
 
+    /** The stand-in connection that closes whatever chat a test left open. */
+    private final Object closingConnection = new Object();
+
     @AfterEach
     void closeEverything() {
-        doors.forEach(CompletionDoor::chatClosed);
+        doors.forEach(door -> door.chatClosed(closingConnection));
     }
 
     /** A door over the stand-in with its loader installed and no chat open. */

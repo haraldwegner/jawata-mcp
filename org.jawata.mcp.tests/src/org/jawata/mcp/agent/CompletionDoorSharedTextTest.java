@@ -79,11 +79,14 @@ class CompletionDoorSharedTextTest {
         }
     }
 
+    /** The stand-in connection the chats of these tests are opened and closed for. */
+    private static final Object CONNECTION = new Object();
+
     /** A door with the counting stand-in installed as its model and the chat opened; the caller closes the chat. */
     private static CompletionDoor doorWithModel(TokenCountingSource source) {
         CompletionDoor door = new CompletionDoor(() -> null, () -> List.of());
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-        door.chatOpened();
+        door.chatOpened(CONNECTION);
         return door;
     }
 
@@ -133,7 +136,7 @@ class CompletionDoorSharedTextTest {
             assertTrue(fedByPhrase <= 3,
                 "the phrase after the candidate of the same text fed " + fedByPhrase + " tokens; the letters and a small constant are 3");
         } finally {
-            door.chatClosed();
+            door.chatClosed(CONNECTION);
         }
     }
 
@@ -149,7 +152,7 @@ class CompletionDoorSharedTextTest {
             assertArrayEquals(source.encode("This is "), source.lastFed,
                 "a candidate without context is fed the ids of its before text alone");
         } finally {
-            door.chatClosed();
+            door.chatClosed(CONNECTION);
         }
     }
 }

@@ -382,6 +382,7 @@ class ProjectRecordImportTest {
         String signOffAudit = written("a1.md", "VERDICT: SIGN-OFF");
         String refuseAudit = written("a2.md", "VERDICT: REFUSE");
         String noneAudit = written("a3.md", "nothing");
+        ImportOrderInWork.importOrderInWork(record);
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
             List.of(new FoundAudit(Gate.RAW_SPEC, "", signOffAudit, 0), new FoundAudit(Gate.RAW_SPEC, "", refuseAudit, 0),
                 new FoundAudit(Gate.SPEC_PLAN, "", noneAudit, 0)),
@@ -389,7 +390,6 @@ class ProjectRecordImportTest {
         Sprint sprint = record.sprint("28k").orElseThrow();
         Audit hired = new Audit("CHECKPOINT:C1#1", Gate.CHECKPOINT, "C1", 1, Verdict.SIGN_OFF, "", "", AT.minusSeconds(60), new Hired("h1"));
         sprint.recordAudit(hired);
-        ImportOrderInWork.importOrderInWork(record);
         List<Audit> before = sprint.audits();
         assertTrue(before.stream().limit(3).noneMatch(Audit::counts));
         assertTrue(before.stream().limit(3).allMatch(audit -> ((Imported) audit.source()).signedAt() == null));
@@ -418,9 +418,6 @@ class ProjectRecordImportTest {
     @Test
     void importedByOrderIsRefusedWithoutAnImportOrderInWorkAndForASprintThatIsNotFound() {
         foundPlain("found-one");
-        foundPlain("closed-one");
-        record.closeSprint(Channel.HOST, "closed-one");
-        record.addSprint("open-one");
         String before = stateOf();
 
         assertEquals("import_by_order: no Import order is in work; a found sprint is taken open only while the Import order he gave "
@@ -429,6 +426,9 @@ class ProjectRecordImportTest {
         assertEquals(Standing.FOUND, record.sprint("found-one").orElseThrow().standing());
 
         ImportOrderInWork.importOrderInWork(record);
+        foundPlain("closed-one");
+        record.closeSprint(Channel.HOST, "closed-one");
+        record.addSprint("open-one");
         String withTheOrder = stateOf();
 
         assertEquals("import_by_order: sprint closed-one is closed; only a FOUND sprint is imported by the order", record.importedByOrder("closed-one").reason());
@@ -442,9 +442,9 @@ class ProjectRecordImportTest {
         String spec = written("spec.md", "the spec");
         String signoff = written("spec-signoff.md", "signed");
         String audit = written("a1.md", "VERDICT: SIGN-OFF");
+        ImportOrderInWork.importOrderInWork(record);
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
             List.of(new FoundAudit(Gate.RAW_SPEC, "", audit, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of(), null, null, null);
-        ImportOrderInWork.importOrderInWork(record);
         assertTrue(record.importedByOrder("28k").applied());
         Sprint sprint = record.sprint("28k").orElseThrow();
         assertEquals(Standing.OPEN, sprint.standing());
@@ -467,9 +467,9 @@ class ProjectRecordImportTest {
         String signoff = written("spec-signoff.md", "signed");
         String first = written("a1.md", "VERDICT: SIGN-OFF");
         String later = written("a2.md", "VERDICT: SIGN-OFF");
+        ImportOrderInWork.importOrderInWork(record);
         record.found("28k", new Documents("", "", spec, "", ""), List.of(),
             List.of(new FoundAudit(Gate.RAW_SPEC, "", first, 0)), List.of(new FoundSignOff(DocumentStep.SPEC, signoff)), List.of(), null, null, null);
-        ImportOrderInWork.importOrderInWork(record);
         assertTrue(record.importedByOrder("28k").applied());
         Sprint sprint = record.sprint("28k").orElseThrow();
         Answer added = record.addAuditFromFile(Channel.HOST, "28k", Gate.SPEC_PLAN, "", later, 0);
@@ -548,12 +548,12 @@ class ProjectRecordImportTest {
     @Test
     void importedByOrderSignsExactlyTheImportedAuditAndLeavesAHiredOneAlone() throws IOException {
         String file = written("a.md", "VERDICT: SIGN-OFF");
+        ImportOrderInWork.importOrderInWork(record);
         foundWith("open-one", List.of(new FoundAudit(Gate.RAW_SPEC, "", file, 0)), List.of());
         Sprint sprint = record.sprint("open-one").orElseThrow();
         Audit hired = new Audit("CHECKPOINT:C1#1", Gate.CHECKPOINT, "C1", 1, Verdict.REFUSE, "", "", AT.minusSeconds(60), new Hired("h1"));
         sprint.recordAudit(hired);
         assertFalse(sprint.audits().get(0).counts());
-        ImportOrderInWork.importOrderInWork(record);
 
         Answer answer = record.importedByOrder("open-one");
 

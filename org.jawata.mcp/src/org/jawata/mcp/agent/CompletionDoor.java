@@ -640,30 +640,6 @@ public final class CompletionDoor {
         return modelSlot;
     }
 
-    /** Counts an open chat; on the first one it tells the model slot and resumes the feed. */
-    public synchronized void chatOpened() {
-        openChats++;
-        if (openChats == 1) {
-            synchronized (modelLock) {
-                modelSlot.chatOpened();
-            }
-            resumeFeed();
-        }
-    }
-
-    /** Counts a closed chat; when the last one closes it tells the model slot, and does nothing if none was open. */
-    public synchronized void chatClosed() {
-        if (openChats == 0) {
-            return;
-        }
-        openChats--;
-        if (openChats == 0) {
-            synchronized (modelLock) {
-                modelSlot.chatClosed();
-            }
-        }
-    }
-
     /** Whether some open chat wants the model: more chats are open than connections have switched the model off. Call with this door's monitor held. */
     private boolean wantsModel() {
         return openChats > modelOff.size();
@@ -701,7 +677,14 @@ public final class CompletionDoor {
     public synchronized void chatClosed(Object connection) {
         boolean before = wantsModel();
         modelOff.remove(connection);
-        chatClosed();
+        if (openChats > 0) {
+            openChats--;
+            if (openChats == 0) {
+                synchronized (modelLock) {
+                    modelSlot.chatClosed();
+                }
+            }
+        }
         if (before && openChats > 0 && !wantsModel()) {
             releaseModel();
         }

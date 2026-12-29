@@ -67,8 +67,9 @@ class AgentFaceRouteLoadsModelTest {
         } finally {
             CompletionDoor.shared().modelSlot().install(null);
             CompletionModelSlot slot = CompletionDoor.shared().modelSlot();
+            Object standIn = new Object();
             for (int i = 0; i < 10 && slot.isLoaded(); i++) {
-                CompletionDoor.shared().chatClosed();
+                CompletionDoor.shared().chatClosed(standIn);
             }
         }
     }

@@ -269,12 +269,14 @@ class AcpServerContextFeedTest {
     private final List<AcpServer> opened = new ArrayList<>();
     private final FeedSource source = new FeedSource();
     private CompletionDoor door;
+    /** The stand-in connection whose chat the shared door holds open for a test. */
+    private final Object connection = new Object();
 
     @BeforeEach
     void theSharedDoorHoldsTheStandIn() {
         door = CompletionDoor.shared();
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-        door.chatOpened();
+        door.chatOpened(connection);
         door.modelSlot().current();
         source.clear();
     }
@@ -284,7 +286,7 @@ class AcpServerContextFeedTest {
         source.letGo();
         opened.forEach(AcpServer::closed);
         door.contextResumed("", "");
-        door.chatClosed();
+        door.chatClosed(connection);
         door.modelSlot().install(null);
     }
 

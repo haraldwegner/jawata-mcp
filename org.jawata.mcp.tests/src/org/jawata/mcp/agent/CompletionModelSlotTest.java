@@ -123,12 +123,14 @@ class CompletionModelSlotTest {
 	}
 
 	@Test
-	void theSharedDoorHasNoLoaderInstalled() {
-		CompletionDoor.shared().chatOpened();
+	void aDoorWithNoLoaderInstalledLoadsNothingWhenAChatOpens() {
+		CompletionDoor door = new CompletionDoor(null, null);
+		Object connection = new Object();
+		door.chatOpened(connection);
 		try {
-			assertEquals(0, CompletionDoor.shared().modelSlot().loads());
+			assertEquals(0, door.modelSlot().loads());
 		} finally {
-			CompletionDoor.shared().chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 }

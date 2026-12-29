@@ -69,6 +69,9 @@ class CompletionDoorFirstLettersTest {
 		}
 	}
 
+	/** The stand-in connection the chats of these tests are opened and closed for. */
+	private final Object connection = new Object();
+
 	private static CompletionDoor doorWithNames(String... names) {
 		List<String> list = List.of(names);
 		return new CompletionDoor(() -> null, () -> list);
@@ -91,7 +94,7 @@ class CompletionDoorFirstLettersTest {
 		UniformSource source = new UniformSource(0.5f);
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			door.modelSlot().current();
 			long baseline = source.forwardCalls();
@@ -100,7 +103,7 @@ class CompletionDoorFirstLettersTest {
 					"an empty field must not ask the model (baseline after the warm-up " + baseline + ")");
 			assertFalse(answered.has("phrase"), "an empty field must carry no phrase: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
@@ -110,7 +113,7 @@ class CompletionDoorFirstLettersTest {
 		UniformSource source = new UniformSource(0.5f);
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			door.modelSlot().current();
 			long baseline = source.forwardCalls();
@@ -119,7 +122,7 @@ class CompletionDoorFirstLettersTest {
 					"a field of only a space must not ask the model (baseline after the warm-up " + baseline + ")");
 			assertFalse(answered.has("phrase"), "a field of only a space must carry no phrase: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
@@ -129,7 +132,7 @@ class CompletionDoorFirstLettersTest {
 		UniformSource source = new UniformSource(0.5f);
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			door.modelSlot().current();
 			long baseline = source.forwardCalls();
@@ -138,7 +141,7 @@ class CompletionDoorFirstLettersTest {
 					"a field of only a line break must not ask the model (baseline after the warm-up " + baseline + ")");
 			assertFalse(answered.has("phrase"), "a field of only a line break must carry no phrase: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
@@ -148,12 +151,12 @@ class CompletionDoorFirstLettersTest {
 		UniformSource source = new UniformSource(0.5f);
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			resultFor(door, "I");
 			assertTrue(source.forwardCalls() > 0, "a first letter typed must ask the model");
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 }

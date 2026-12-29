@@ -130,11 +130,13 @@ class CompletionDoorContextFeedTest {
 
     private final List<CompletionDoor> doors = new ArrayList<>();
     private final List<ContextFeedSource> sources = new ArrayList<>();
+    /** The stand-in connection the chats of these tests are opened and closed for. */
+    private final Object connection = new Object();
 
     @AfterEach
     void letEverythingGo() {
         sources.forEach(ContextFeedSource::letGo);
-        doors.forEach(CompletionDoor::chatClosed);
+        doors.forEach(door -> door.chatClosed(connection));
     }
 
     /** A door over the stand-in, its chat open, the model loaded and warmed, and the feed log empty. */
@@ -143,7 +145,7 @@ class CompletionDoorContextFeedTest {
         sources.add(source);
         doors.add(door);
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-        door.chatOpened();
+        door.chatOpened(connection);
         door.modelSlot().current();
         source.clear();
         return door;
@@ -320,7 +322,7 @@ class CompletionDoorContextFeedTest {
     void nothingIsFedAndNothingBreaksWhenNoModelIsLoaded() throws Exception {
         CompletionDoor door = new CompletionDoor(() -> null, () -> List.of());
         doors.add(door);
-        door.chatOpened();
+        door.chatOpened(connection);
 
         door.hisMessageArrived(words("w", 20));
         door.agentAnswerArrived("an answer");
@@ -334,7 +336,7 @@ class CompletionDoorContextFeedTest {
     void nothingIsFedAfterTheChatClosed() throws Exception {
         ContextFeedSource source = new ContextFeedSource();
         CompletionDoor door = doorOver(source);
-        door.chatClosed();
+        door.chatClosed(connection);
 
         door.hisMessageArrived(words("w", 20));
         Thread.sleep(300);

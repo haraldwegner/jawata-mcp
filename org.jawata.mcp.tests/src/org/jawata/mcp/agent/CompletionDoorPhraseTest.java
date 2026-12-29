@@ -68,6 +68,9 @@ class CompletionDoorPhraseTest {
 		}
 	}
 
+	/** The stand-in connection the chats of these tests are opened and closed for. */
+	private final Object connection = new Object();
+
 	private static CompletionDoor doorWithNames(String... names) {
 		List<String> list = List.of(names);
 		return new CompletionDoor(() -> null, () -> list);
@@ -103,7 +106,7 @@ class CompletionDoorPhraseTest {
 
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> modelOf(0.5f));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			JsonNode answered = result(door, "This is ", "");
 			JsonNode phrase = answered.get("phrase");
@@ -111,20 +114,20 @@ class CompletionDoorPhraseTest {
 			assertTrue(phrase.isTextual(), "the phrase must be text: " + phrase);
 			assertEquals(String.join(" ", expected.words()), phrase.asText());
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
 	@Test
 	void withNoModelLoadedTheAnswerHasCandidatesAndNoPhrase() {
 		CompletionDoor door = doorWithNames("accountant");
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			JsonNode answered = result(door, "This is ", "");
 			assertTrue(answered.has("candidates"), "the answer must carry candidates: " + answered);
 			assertFalse(answered.has("phrase"), "no model loaded, so no phrase: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
@@ -132,13 +135,13 @@ class CompletionDoorPhraseTest {
 	void aTypedPrefixWithAnEmptyListGivesThePhraseWithTheModelLoaded() {
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> modelOf(0.5f));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			JsonNode answered = result(door, "This is ", "ac");
 			assertTrue(answered.has("candidates"), "the answer must carry candidates: " + answered);
 			assertTrue(answered.has("phrase"), "a typed prefix the list has nothing for, so the phrase: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
@@ -151,13 +154,13 @@ class CompletionDoorPhraseTest {
 
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> modelOf(1.0E-7f));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			JsonNode answered = result(door, "This is ", "");
 			assertTrue(answered.has("candidates"), "the answer must carry candidates: " + answered);
 			assertTrue(answered.has("phrase"), "below 1.0E-6 the phrase is still answered, no cut: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 }

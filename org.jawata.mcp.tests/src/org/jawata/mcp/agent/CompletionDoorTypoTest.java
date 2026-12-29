@@ -136,10 +136,13 @@ class CompletionDoorTypoTest {
         return result;
     }
 
+    /** The stand-in connection the chats of these tests are opened and closed for. */
+    private static final Object CONNECTION = new Object();
+
     /** Installs a model over the given words and opens the chat; the caller closes the chat. */
     private static void openModel(CompletionDoor door, ModelWords words) {
         door.modelSlot().install(() -> new CompletionModel(words));
-        door.chatOpened();
+        door.chatOpened(CONNECTION);
     }
 
     /** Rule one with a model loaded: teh becomes the at the space, and the candidates and phrase are on the corrected text. */
@@ -156,7 +159,7 @@ class CompletionDoorTypoTest {
             assertEquals(onThe.path("candidates"), corrected.path("candidates"), "candidates on the corrected text");
             assertEquals(onThe.path("phrase"), corrected.path("phrase"), "phrase on the corrected text");
         } finally {
-            door.chatClosed();
+            door.chatClosed(CONNECTION);
         }
     }
 
@@ -211,7 +214,7 @@ class CompletionDoorTypoTest {
             assertEquals("from", corrected.path("correction").path("replacement").asText(), "" + corrected);
             assertEquals(scoresBefore, words.scorerForwardCalls(), "no extra model score at the space");
         } finally {
-            door.chatClosed();
+            door.chatClosed(CONNECTION);
         }
     }
 
@@ -226,7 +229,7 @@ class CompletionDoorTypoTest {
             door.connectionOpened();
             assertFalse(answer(door, "I came form ", null).has("correction"));
         } finally {
-            door.chatClosed();
+            door.chatClosed(CONNECTION);
         }
     }
 
@@ -241,7 +244,7 @@ class CompletionDoorTypoTest {
             assertFalse(answer(door, "I came form ", null).has("correction"));
             assertEquals(0, words.scorerForwardCalls(), "the check asked the model for a score");
         } finally {
-            door.chatClosed();
+            door.chatClosed(CONNECTION);
         }
     }
 

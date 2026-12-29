@@ -71,6 +71,9 @@ class CompletionDoorWordStartTest {
 		}
 	}
 
+	/** The stand-in connection the chats of these tests are opened and closed for. */
+	private final Object connection = new Object();
+
 	private static CompletionDoor doorWithNames(String... names) {
 		List<String> list = List.of(names);
 		return new CompletionDoor(() -> null, () -> list);
@@ -94,13 +97,13 @@ class CompletionDoorWordStartTest {
 		UniformSource source = new UniformSource(0.5f);
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			JsonNode answered = result(door, "This is ", "");
 			assertTrue(answered.has("phrase"), "a word start must carry a phrase: " + answered);
 			assertTrue(answered.get("phrase").isTextual(), "the phrase must be text: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
@@ -110,7 +113,7 @@ class CompletionDoorWordStartTest {
 		UniformSource source = new UniformSource(0.5f);
 		CompletionDoor door = doorWithNames("ach");
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			ObjectNode params = JSON.createObjectNode();
 			params.put("before", "This is ");
@@ -125,7 +128,7 @@ class CompletionDoorWordStartTest {
 			assertTrue(source.forwardCalls() > 0, "the grey text of the typed letters asks the model");
 			assertTrue(answered.has("phrase"), "the wire answers the phrase of the typed letters: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
@@ -135,7 +138,7 @@ class CompletionDoorWordStartTest {
 		UniformSource source = new UniformSource(0.5f);
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			JsonNode answered = result(door, "This is ", "ac");
 			assertTrue(source.forwardCalls() > 0, "the model must be asked when the list has nothing for the letters");
@@ -145,7 +148,7 @@ class CompletionDoorWordStartTest {
 			assertTrue(phrase.asText().split(" ")[0].startsWith("ac"),
 					"the phrase's first word must start with the typed letters: " + phrase);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 
@@ -158,12 +161,12 @@ class CompletionDoorWordStartTest {
 
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(new UniformSource(1.0E-7f))));
-		door.chatOpened();
+		door.chatOpened(connection);
 		try {
 			JsonNode answered = result(door, "This is ", "ac");
 			assertTrue(answered.has("phrase"), "below 1.0E-6 the phrase is still answered, no cut: " + answered);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(connection);
 		}
 	}
 }

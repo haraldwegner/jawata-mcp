@@ -70,6 +70,7 @@ class CompletionDoorFlagsTest {
 	private static final class Rig {
 		final UniformSource source = new UniformSource();
 		final List<CompletionModel> made = new ArrayList<>();
+		final Object connection = new Object();
 		final CompletionDoor door;
 
 		Rig() {
@@ -80,7 +81,7 @@ class CompletionDoorFlagsTest {
 				made.add(model);
 				return model;
 			});
-			door.chatOpened();
+			door.chatOpened(connection);
 			door.modelSlot().loads();
 		}
 	}
@@ -126,7 +127,7 @@ class CompletionDoorFlagsTest {
 			assertEquals(callsBefore, rig.source.forwardCalls(), "the model was asked with the model flag off");
 			assertEquals(loadsBefore, rig.door.modelSlot().loads(), "the loader ran again with the model flag off");
 		} finally {
-			rig.door.chatClosed();
+			rig.door.chatClosed(rig.connection);
 		}
 	}
 
@@ -143,7 +144,7 @@ class CompletionDoorFlagsTest {
 			assertEquals(0, answered.get("candidates").size(), "no candidates with the list off: " + answered);
 			assertNotNull(answered.get("phrase"), "the phrase is still answered with the model on: " + answered);
 		} finally {
-			rig.door.chatClosed();
+			rig.door.chatClosed(rig.connection);
 		}
 	}
 
@@ -166,7 +167,7 @@ class CompletionDoorFlagsTest {
 			assertEquals(callsBefore, rig.source.forwardCalls(), "the model was asked with both flags off");
 			assertEquals(loadsBefore, rig.door.modelSlot().loads(), "the loader ran again with both flags off");
 		} finally {
-			rig.door.chatClosed();
+			rig.door.chatClosed(rig.connection);
 		}
 	}
 
@@ -182,7 +183,7 @@ class CompletionDoorFlagsTest {
 			assertEquals(none.get("candidates"), both.get("candidates"));
 			assertEquals(none.get("phrase"), both.get("phrase"));
 		} finally {
-			rig.door.chatClosed();
+			rig.door.chatClosed(rig.connection);
 		}
 	}
 
@@ -198,7 +199,7 @@ class CompletionDoorFlagsTest {
 			assertFalse(rig.door.modelSlot().isLoaded(), "the slot must be empty after the model flag went off");
 			assertThrows(IllegalStateException.class, loaded::words, "the loaded model must have been closed");
 		} finally {
-			rig.door.chatClosed();
+			rig.door.chatClosed(rig.connection);
 		}
 	}
 
@@ -214,7 +215,7 @@ class CompletionDoorFlagsTest {
 			assertEquals(loadsBefore + 1, rig.door.modelSlot().loads(), "the loader must run once more");
 			assertNotNull(answered.get("phrase"), "the reloaded model answers a phrase: " + answered);
 		} finally {
-			rig.door.chatClosed();
+			rig.door.chatClosed(rig.connection);
 		}
 	}
 }

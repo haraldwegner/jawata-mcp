@@ -105,7 +105,7 @@ public final class DoorSpeed {
         }
         CompletionDoor door = new CompletionDoor(() -> null, () -> nameList);
         door.modelSlot().install(loaderOverride);
-        door.chatOpened();
+        door.chatOpened(new Object());
         java.util.List<String[]> requests = org.jawata.mcp.complete.DoorSpeedRequests.keystrokes(check, count);
         double[][] measured = measure(door, requests, out::println);
         double[] keystrokeMs = measured[0];

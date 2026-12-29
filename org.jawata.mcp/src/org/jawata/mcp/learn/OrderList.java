@@ -21,9 +21,20 @@ final class OrderList {
         return -1;
     }
 
-    /** The id the next order gets: no order is ever taken out of the list, so its length names each order once. */
+    /**
+     * The id the next order gets: one above the highest id held, and never below the list's length plus one. Orders are taken out of the list
+     * only by his Import, which leaves the one Import order in work, whose id is above the length of the list that remains.
+     */
     String nextOrderId() {
-        return "o" + (orders.size() + 1);
+        int highest = orders.size();
+        for (Order order : orders) {
+            try {
+                highest = Math.max(highest, Integer.parseInt(order.id().substring(1)));
+            } catch (NumberFormatException | IndexOutOfBoundsException notNumbered) {
+                continue;
+            }
+        }
+        return "o" + (highest + 1);
     }
 
     /** Where the latest order to release stands in the list of orders; -1 before the first one was given. */

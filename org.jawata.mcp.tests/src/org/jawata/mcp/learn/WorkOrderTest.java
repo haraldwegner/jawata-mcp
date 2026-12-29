@@ -50,8 +50,9 @@ class WorkOrderTest {
     @DisplayName("the oldest waiting order is handed on and is then in work; while it is in work no other is handed on; when it is done the next is; with none waiting nothing is handed on")
     void theOldestWaitingOrderIsHandedOn() {
         ProjectRecord record = ProjectRecord.inMemory();
-        record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
+        record.addSprint("28h").addStage("W1", "", "a stage", "from the plan", "", false, "");
         record.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
+        record.command(Channel.HOST, "give_order", order("PHASES", "28h"));
 
         Optional<Order> first = record.handOnTheNextOrder();
         Optional<Order> whileTheFirstIsInWork = record.handOnTheNextOrder();
@@ -103,9 +104,9 @@ class WorkOrderTest {
         Path file = folder.resolve("project-control.json");
         ProjectRecord first = ProjectRecord.keptInFile(file, null);
         first.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
+        Optional<Order> inWork = first.handOnTheNextOrder();
         first.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
         boolean released = first.openReleaseOrder(Channel.HOST, "v1", How.VIEW, GIVEN).applied();
-        Optional<Order> inWork = first.handOnTheNextOrder();
 
         ProjectRecord restarted = ProjectRecord.keptInFile(file, null);
         List<Order> found = restarted.orders();
@@ -220,8 +221,8 @@ class WorkOrderTest {
         Path file = folder.resolve("project-control.json");
         ProjectRecord first = ProjectRecord.keptInFile(file, null);
         first.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
-        first.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
         first.handOnTheNextOrder();
+        first.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
         boolean done = first.orderDone("o1").applied();
         boolean withdrawn = first.withdrawOrder(Channel.HOST, "o2").applied();
 

@@ -203,9 +203,9 @@ class RefreshOrderTest {
     void aRefreshWaitsBehindAnOrderInWork() {
         ProjectRecord record = ProjectRecord.inMemory();
         assertTrue(record.giveOrder(Channel.HOST, "IMPORT", "plans").applied());
+        assertTrue(record.handOnTheNextOrder().isPresent(), "the import is in work");
         record.command(Channel.HOST, "give_order", refresh());
         String refreshId = record.orders().get(1).id();
-        assertTrue(record.handOnTheNextOrder().isPresent(), "the import is in work");
 
         JsonNode snapshot = ProjectSnapshot.of(record, new ProjectSnapshot.RunBlock("chat-1", false, "team", false));
 

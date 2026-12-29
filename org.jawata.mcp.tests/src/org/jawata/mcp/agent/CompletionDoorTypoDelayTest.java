@@ -137,10 +137,13 @@ class CompletionDoorTypoDelayTest {
         return params;
     }
 
+    /** The stand-in connection the chats of these tests are opened and closed for. */
+    private static final Object CONNECTION = new Object();
+
     /** Installs a model over the given words and opens the chat; the caller closes the chat. */
     private static void openModel(CompletionDoor door, ModelWords words) {
         door.modelSlot().install(() -> new CompletionModel(words));
-        door.chatOpened();
+        door.chatOpened(CONNECTION);
         door.modelSlot().current(); // waits for the background load and its warm-up, which must not meet the held feed
     }
 
@@ -176,7 +179,7 @@ class CompletionDoorTypoDelayTest {
         } finally {
             source.release.countDown();
             pool.shutdownNow();
-            door.chatClosed();
+            door.chatClosed(CONNECTION);
         }
     }
 }

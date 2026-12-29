@@ -26,6 +26,9 @@ class CompletionDoorModelTest {
 
 	private static final ObjectMapper JSON = new ObjectMapper();
 
+	/** The stand-in connection whose chat a test opens and closes. */
+	private final Object connection = new Object();
+
 	/** A stand-in language model over four words that counts how often it was asked for logits. */
 	private static final class CountingSource implements LogitSource {
 		private static final String[] WORDS = {"the", "actually", "this", "and"};
@@ -97,12 +100,12 @@ class CompletionDoorModelTest {
 		CountingSource source = new CountingSource();
 		CompletionDoor door = doorWithNames("accountant");
 		door.modelSlot().install(() -> modelOf(source));
-		door.chatOpened();
+		door.chatOpened(connection);
 		JsonNode loaded = candidates(door, "This is ", "ac");
 
 		assertEquals("accountant", loaded.get(0).asText());
 		assertTrue(source.forwardCalls() >= 1L);
-		door.chatClosed();
+		door.chatClosed(connection);
 	}
 
 	@Test
@@ -111,7 +114,7 @@ class CompletionDoorModelTest {
 		CompletionDoor door = doorWithNames();
 		CompletionModel model = modelOf(source);
 		door.modelSlot().install(() -> model);
-		door.chatOpened();
+		door.chatOpened(connection);
 
 		JsonNode answered = candidates(door, "This is ", "ac");
 		List<String> expected = model.words().candidates("This is ", "ac", CompletionDoor.CANDIDATE_LIMIT);
@@ -119,17 +122,17 @@ class CompletionDoorModelTest {
 		for (int i = 0; i < expected.size(); i++) {
 			assertEquals(expected.get(i), answered.get(i).asText());
 		}
-		door.chatClosed();
+		door.chatClosed(connection);
 	}
 
 	@Test
 	void withNothingLoadedTheAnswerIsTheList() {
 		CompletionDoor door = doorWithNames("accountant");
-		door.chatOpened();
+		door.chatOpened(connection);
 		JsonNode answered = candidates(door, "This is ", "ac");
 		assertTrue(answered.isArray());
 		assertTrue(answered.toString().contains("accountant"));
-		door.chatClosed();
+		door.chatClosed(connection);
 	}
 
 	@Test
@@ -137,8 +140,8 @@ class CompletionDoorModelTest {
 		CountingSource source = new CountingSource();
 		CompletionDoor door = doorWithNames("accountant");
 		door.modelSlot().install(() -> modelOf(source));
-		door.chatOpened();
-		door.chatClosed();
+		door.chatOpened(connection);
+		door.chatClosed(connection);
 
 		JsonNode answered = candidates(door, "This is ", "ac");
 		assertTrue(answered.toString().contains("accountant"));
@@ -149,10 +152,10 @@ class CompletionDoorModelTest {
 	void aLoaderThatIsNotAModelLeavesTheAnswerTheList() {
 		CompletionDoor door = doorWithNames("accountant");
 		door.modelSlot().install(() -> () -> { });
-		door.chatOpened();
+		door.chatOpened(connection);
 		JsonNode answered = candidates(door, "This is ", "ac");
 		assertTrue(answered.toString().contains("accountant"));
-		door.chatClosed();
+		door.chatClosed(connection);
 	}
 
 	@Test
@@ -169,12 +172,12 @@ class CompletionDoorModelTest {
 				"weights not found in " + weights);
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(CompletionModel::openBundled);
-		door.chatOpened();
+		door.chatOpened(connection);
 		JsonNode answered = candidates(door, "This is ", "ac");
 		List<String> words = new ArrayList<>();
 		answered.forEach(node -> words.add(node.asText()));
 		assertTrue(words.contains("actually"), "candidates were " + words);
-		door.chatClosed();
+		door.chatClosed(connection);
 		assertFalse(door.modelSlot().isLoaded());
 	}
 
@@ -186,12 +189,12 @@ class CompletionDoorModelTest {
 				"weights not found in " + weights);
 		CompletionDoor door = new CompletionDoor(() -> null, () -> List.of("acme"));
 		door.modelSlot().install(CompletionModel::openBundled);
-		door.chatOpened();
+		door.chatOpened(connection);
 		JsonNode answered = candidates(door, "This is ", "ac");
 		List<String> words = new ArrayList<>();
 		answered.forEach(node -> words.add(node.asText()));
 		assertTrue(words.contains("actually"), "candidates were " + words);
-		door.chatClosed();
+		door.chatClosed(connection);
 	}
 
 	/** C21: the list holds at most 20 candidates, a project name comes first and the model's "actually" comes before the plain English words. */
@@ -202,7 +205,7 @@ class CompletionDoorModelTest {
 				"weights not found in " + weights);
 		CompletionDoor door = new CompletionDoor(() -> null, () -> List.of("acme"));
 		door.modelSlot().install(CompletionModel::openBundled);
-		door.chatOpened();
+		door.chatOpened(connection);
 		JsonNode answered = candidates(door, "This is ", "ac");
 		List<String> words = new ArrayList<>();
 		answered.forEach(node -> words.add(node.asText()));
@@ -210,7 +213,7 @@ class CompletionDoorModelTest {
 		assertEquals("acme", words.get(0), "the project name comes first: " + words);
 		assertTrue(words.indexOf("actually") > 0 && words.indexOf("actually") <= 2,
 				"the model's candidate comes right after the name: " + words);
-		door.chatClosed();
+		door.chatClosed(connection);
 	}
 
 	/** Step 3.6 C21 order: the project's name first, then his own word, then the model's candidate, then plain English words. */
@@ -228,7 +231,7 @@ class CompletionDoorModelTest {
 			hisWordSaid(lane, 2, "accept");
 			CompletionDoor door = new CompletionDoor(() -> lane, () -> List.of("acme"));
 			door.modelSlot().install(CompletionModel::openBundled);
-			door.chatOpened();
+			door.chatOpened(connection);
 			JsonNode answered = candidates(door, "This is ", "ac");
 			List<String> words = new ArrayList<>();
 			answered.forEach(node -> words.add(node.asText()));
@@ -236,7 +239,7 @@ class CompletionDoorModelTest {
 			assertEquals("acme", words.get(0), "the project name comes first: " + words);
 			assertEquals("accept", words.get(1), "his own word comes after the name: " + words);
 			assertEquals("actually", words.get(2), "the model's candidate comes after his word: " + words);
-			door.chatClosed();
+			door.chatClosed(connection);
 		} finally {
 			store.close();
 			if (savedSwitch == null) {

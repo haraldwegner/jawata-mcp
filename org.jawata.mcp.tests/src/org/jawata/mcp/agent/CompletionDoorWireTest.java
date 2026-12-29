@@ -165,6 +165,9 @@ class CompletionDoorWireTest {
     private String savedSwitch;
     private int turnNo;
 
+    /** The stand-in connection the chat of a test is opened and closed with; each test has its own instance of the class. */
+    private final Object connection = new Object();
+
     @BeforeEach
     void setUp() {
         savedSwitch = System.getProperty(TranscriptStore.ENABLED_PROPERTY);
@@ -194,7 +197,7 @@ class CompletionDoorWireTest {
     private CompletionDoor doorOver(WireSource source) {
         CompletionDoor door = new CompletionDoor(() -> lane, () -> List.of());
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-        door.chatOpened();
+        door.chatOpened(connection);
         door.modelSlot().current(); // waits for the background load and its warm-up, so the count below starts after it
         source.feeds.set(0); // the warm-up of the chat opening is not a call of a request; count from here
         return door;
@@ -253,7 +256,7 @@ class CompletionDoorWireTest {
             assertEquals(5, reply.path("requestId").asInt());
             assertEquals("the cat dog ac", reply.path("phrase").asText());
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -270,7 +273,7 @@ class CompletionDoorWireTest {
             assertEquals(List.of("ote", " the", " cat", " dog", " ac"), wordTexts(notes), "" + notes);
             assertTrue(reply.path("done").asBoolean());
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -290,7 +293,7 @@ class CompletionDoorWireTest {
             JsonNode alone = result(door, wire("I wrote ", 4, null), null);
             assertEquals(alone.path("candidates"), asked.path("candidates"), "candidates are on typed alone");
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -305,7 +308,7 @@ class CompletionDoorWireTest {
             result(door, params, null);
             assertTrue(source.seen.stream().anyMatch(t -> t.startsWith("Hello there\n\nI wrote")), "the model saw " + source.seen);
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -326,7 +329,7 @@ class CompletionDoorWireTest {
             assertFalse(reply.has("done"), "" + reply);
             assertTrue(notes.isEmpty(), "" + notes);
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -379,7 +382,7 @@ class CompletionDoorWireTest {
         } finally {
             older.release.countDown();
             pool.shutdownNow();
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -403,7 +406,7 @@ class CompletionDoorWireTest {
         } finally {
             holder.release.countDown();
             pool.shutdownNow();
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -431,7 +434,7 @@ class CompletionDoorWireTest {
         } finally {
             older.release.countDown();
             pool.shutdownNow();
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -453,7 +456,7 @@ class CompletionDoorWireTest {
             assertFalse(reply.has("correction"), "" + reply);
             assertTrue(reply.path("done").asBoolean());
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -470,7 +473,7 @@ class CompletionDoorWireTest {
             assertFalse(reply.has("correction"), "" + reply);
             assertTrue(reply.path("done").asBoolean(), "the request is answered: " + reply);
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -490,7 +493,7 @@ class CompletionDoorWireTest {
             assertEquals(7, reply.path("requestId").asInt());
             assertEquals(0, source.feeds.get(), "the model saw a call");
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -504,7 +507,7 @@ class CompletionDoorWireTest {
             assertTrue(reply.path("done").asBoolean());
             assertEquals(8, reply.path("requestId").asInt());
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -519,7 +522,7 @@ class CompletionDoorWireTest {
             assertTrue(reply.path("done").asBoolean(), "" + reply);
             assertTrue(reply.path("phrase").asText().length() > "the cat".length(), "" + reply);
         } finally {
-            door.chatClosed();
+            door.chatClosed(connection);
         }
     }
 
@@ -529,7 +532,7 @@ class CompletionDoorWireTest {
         List<JsonNode> out = new CopyOnWriteArrayList<>();
         CompletionDoor shared = CompletionDoor.shared();
         shared.modelSlot().install(() -> new CompletionModel(new ModelWords(WireSource.standard())));
-        shared.chatOpened();
+        shared.chatOpened(connection);
         try {
             AcpServer server = new AcpServer((prompt, chunks) -> chunks.accept("ok"), List::of,
                 message -> out.add(JSON.valueToTree(message)), TurnBoundary.open(), AgentRecorder.off(), null);
@@ -550,7 +553,7 @@ class CompletionDoorWireTest {
             assertTrue(out.get(responseAt).path("result").path("done").asBoolean(), "" + out.get(responseAt));
             assertNotNull(out.get(responseAt).path("result").get("candidates"));
         } finally {
-            shared.chatClosed();
+            shared.chatClosed(connection);
             shared.modelSlot().install(null);
         }
     }

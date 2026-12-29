@@ -150,10 +150,10 @@ class ProjectRecordTest {
         assertFalse(record.attach(loose, "no such sprint", "1"));
         assertFalse(record.attach(new PlanId("plan-unknown"), "28i", "1"));
         assertEquals(List.of(loose), record.notAttached());
-        assertEquals(Optional.of("28i"), record.sprintOfStage("2"));
-        assertEquals(Optional.empty(), record.sprintOfStage("7"));
+        assertEquals(List.of("28i"), record.sprintsHoldingStage("2"));
+        assertEquals(List.of(), record.sprintsHoldingStage("7"));
         record.addSprint("other").addStage("2", "", "same id", "from the plan", "", false, "");
-        assertEquals(Optional.empty(), record.sprintOfStage("2"), "a stage id two sprints hold names no one sprint");
+        assertEquals(List.of("28i", "other"), record.sprintsHoldingStage("2"), "a stage id two sprints hold names both sprints");
 
         sprint.removeStage(Channel.HOST, "2");
 

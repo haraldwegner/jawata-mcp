@@ -26,6 +26,9 @@ class CompletionDoorChatCountTest {
 		}
 	}
 
+	/** The stand-in connection every chat of a test is opened and closed with; each test has its own instance of the class. */
+	private final Object connection = new Object();
+
 	@Test
 	void aDoorWithNoChatOpenedHasLoadedNothing() {
 		Counting fake = new Counting();
@@ -40,7 +43,7 @@ class CompletionDoorChatCountTest {
 		Counting fake = new Counting();
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
-		door.chatOpened();
+		door.chatOpened(connection);
 		assertEquals(1, door.modelSlot().loads());
 		assertEquals(1, fake.runs.get());
 		assertTrue(door.modelSlot().isLoaded());
@@ -51,9 +54,9 @@ class CompletionDoorChatCountTest {
 		Counting fake = new Counting();
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
-		door.chatOpened();
-		door.chatOpened();
-		door.chatClosed();
+		door.chatOpened(connection);
+		door.chatOpened(connection);
+		door.chatClosed(connection);
 		assertEquals(0, fake.closes.get());
 		assertTrue(door.modelSlot().isLoaded());
 	}
@@ -63,10 +66,10 @@ class CompletionDoorChatCountTest {
 		Counting fake = new Counting();
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
-		door.chatOpened();
-		door.chatOpened();
-		door.chatClosed();
-		door.chatClosed();
+		door.chatOpened(connection);
+		door.chatOpened(connection);
+		door.chatClosed(connection);
+		door.chatClosed(connection);
 		assertEquals(1, fake.closes.get());
 		assertFalse(door.modelSlot().isLoaded());
 	}
@@ -76,11 +79,11 @@ class CompletionDoorChatCountTest {
 		Counting fake = new Counting();
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
-		door.chatOpened();
-		door.chatOpened();
-		door.chatClosed();
-		door.chatClosed();
-		door.chatOpened();
+		door.chatOpened(connection);
+		door.chatOpened(connection);
+		door.chatClosed(connection);
+		door.chatClosed(connection);
+		door.chatOpened(connection);
 		assertEquals(2, door.modelSlot().loads());
 		assertTrue(door.modelSlot().isLoaded());
 	}
@@ -90,9 +93,20 @@ class CompletionDoorChatCountTest {
 		Counting fake = new Counting();
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
-		assertDoesNotThrow(() -> door.chatClosed());
+		assertDoesNotThrow(() -> door.chatClosed(connection));
 		assertEquals(0, door.modelSlot().loads());
 		assertEquals(0, fake.runs.get());
 		assertEquals(0, fake.closes.get());
+	}
+
+	@Test
+	void aChatClosedWithNoChatOpenDoesNotStopTheNextChatLoadingTheModel() {
+		Counting fake = new Counting();
+		CompletionDoor door = new CompletionDoor(null, null);
+		door.modelSlot().install(fake.loader());
+		door.chatClosed(connection);
+		door.chatOpened(connection);
+		assertEquals(1, door.modelSlot().loads());
+		assertEquals(1, fake.runs.get());
 	}
 }

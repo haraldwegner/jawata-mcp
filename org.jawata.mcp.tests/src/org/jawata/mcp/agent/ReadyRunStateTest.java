@@ -67,7 +67,7 @@ class ReadyRunStateTest {
         ProjectRecord record = ProjectRecord.placed(tmp, tmp.toString());
         Sprint sprint = record.sprint("28j").orElseThrow(() -> new AssertionError("the sprint 28j is not in the record"));
         assertTrue(sprint.stage("1").isPresent(), "the stage 1 is not in the sprint 28j");
-        assertEquals(Optional.of("28j"), record.sprintOfStage("1"));
+        assertEquals(List.of("28j"), record.sprintsHoldingStage("1"));
         assertTrue(sprint.stage("1").orElseThrow().toDo().marked(), "the stage 1 is not marked by the person");
         assertTrue(Files.exists(tmp.resolve("28j-plan.md")), "the sprint's approved plan document is not in the folder");
         assertEquals(0, record.ledger().planCount(), "the program wrote a plan; the chat must enter it itself");

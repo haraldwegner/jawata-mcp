@@ -1,6 +1,7 @@
 package org.jawata.mcp.execution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -180,8 +181,8 @@ class HiredRunPlanTakesLeadsStageTest {
         PlanId hired = hire(runOfTheLead()).plan();
         PlanId bySeat = hireBySeat().plan();
 
-        assertEquals(Optional.of(new ProjectRecord.Attachment("S", "X")), record.attachmentOf(hired), "a hire by the brain dialect");
-        assertEquals(Optional.of(new ProjectRecord.Attachment("S", "X")), record.attachmentOf(bySeat), "a hire by the seat form");
+        assertTrue(record.plansUnder("S", "X").contains(hired), "a hire by the brain dialect");
+        assertTrue(record.plansUnder("S", "X").contains(bySeat), "a hire by the seat form");
     }
 
     @Test
@@ -206,7 +207,8 @@ class HiredRunPlanTakesLeadsStageTest {
 
         PlanId hired = hire(runOfTheLead()).plan();
 
-        assertEquals(Optional.empty(), record.attachmentOf(hired));
+        assertFalse(record.plansUnder("S", "X").contains(hired));
+        assertFalse(record.plansUnder("S", "Y").contains(hired));
     }
 
     @Test
@@ -214,7 +216,6 @@ class HiredRunPlanTakesLeadsStageTest {
     void aLeadWithNoPlanAttachesNothing() throws Exception {
         PlanId hired = hire(runOfTheLead()).plan();
 
-        assertEquals(Optional.empty(), record.attachmentOf(hired));
         assertEquals(List.of(), record.notAttached());
     }
 
@@ -226,7 +227,7 @@ class HiredRunPlanTakesLeadsStageTest {
 
         PlanId hired = hire(runOfTheLead()).plan();
 
-        assertEquals(Optional.of(new ProjectRecord.Attachment("S", "X")), record.attachmentOf(hired));
+        assertTrue(record.plansUnder("S", "X").contains(hired));
     }
 
     @Test
@@ -248,6 +249,6 @@ class HiredRunPlanTakesLeadsStageTest {
 
         PlanId hired = hire(new HiredRun(host, artifacts, record.ledger(), events).ownedBy(Optional.of(LEAD))).plan();
 
-        assertEquals(Optional.empty(), record.attachmentOf(hired));
+        assertFalse(record.plansUnder("S", "X").contains(hired));
     }
 }

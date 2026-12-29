@@ -294,7 +294,7 @@ public final class ProjectRecord {
     }
 
     /**
-     * Where a work plan hangs: the sprint and the stage of it. It is what {@link #attachmentOf} answers for one plan and what
+     * Where a work plan hangs: the sprint and the stage of it. It is what {@link #plansUnder} is asked by and what
      * {@link #stagesOfPlansOwnedBy} lists for one session's plans; two attachments are equal when both parts are, which is what makes that list
      * hold each pair once.
      *
@@ -719,15 +719,9 @@ public final class ProjectRecord {
         return List.copyOf(sprints.values());
     }
 
-    /** The sprint that holds a stage of that id, or empty when none does or when more than one sprint does. */
-    public synchronized Optional<String> sprintOfStage(String stageId) {
-        List<String> holding = sprints.values().stream().filter(sprint -> sprint.stage(stageId).isPresent()).map(Sprint::name).toList();
-        return holding.size() == 1 ? Optional.of(holding.get(0)) : Optional.empty();
-    }
-
     /**
      * Hangs the sprint plan under a stage of a sprint, so the plan's steps count toward that stage and the stage's progress, and the
-     * attachment is then what {@link #attachmentOf} answers and what {@link #stagesOfPlansOwnedBy} reads for a session. A plan attached
+     * attachment is then what {@link #plansUnder} and {@link #notAttached} answer by and what {@link #stagesOfPlansOwnedBy} reads for a session. A plan attached
      * again moves to the new stage. On success the record is changed and saved, and the stages that closed by it are published. Nothing is
      * entered, and false answers, when the record file cannot be written ({@link #cannotBeWritten}: a newer jawata wrote it), when the
      * ledger holds no mark of the plan, and when the sprint or the stage in it is unknown.
@@ -760,16 +754,6 @@ public final class ProjectRecord {
      */
     public synchronized List<String> sprintsHoldingStage(String stageId) {
         return sprints.values().stream().filter(sprint -> sprint.stage(stageId).isPresent()).map(Sprint::name).toList();
-    }
-
-    /**
-     * Where a plan hangs: the sprint and the stage the record attached it under.
-     *
-     * @param plan the plan
-     * @return its attachment, or empty when the plan hangs under no stage or the record does not know it
-     */
-    public synchronized Optional<Attachment> attachmentOf(PlanId plan) {
-        return Optional.ofNullable(attachments.get(plan));
     }
 
     /** The plans hanging under that stage of that sprint, oldest first. */
@@ -4103,10 +4087,31 @@ public final class ProjectRecord {
         int at = orders.orderAt(next.get().id());
         Order handed = orders.get(at).handedOn(clock.instant());
         orders.set(at, handed);
+        if (handed.kind() == Order.Kind.IMPORT) {
+            startFresh(handed);
+        }
         save();
-        recorded("order handed on", PlanLedger.JSON.createObjectNode().put("order", handed.id()), Channel.HOST);
+        recorded("order handed on",PlanLedger.JSON.createObjectNode().put("order", handed.id()), Channel.HOST);
         publish("order " + handed.id() + " handed on");
         return Optional.of(handed);
+    }
+
+    /**
+     * Starts the record fresh for his Import, which is used once, so nothing is merged into the old record: empties the sprints, the plans attached
+     * to stages, the command history, the stages told as closed and every plan of the ledger, and leaves of his orders only the Import order that
+     * is now in work, without which the Import's own calls are refused. The caller holds the record's lock, has seen that the record can be
+     * written, and saves it right after.
+     *
+     * @param importOrder the Import order that was just handed on
+     */
+    private void startFresh(Order importOrder) {
+        sprints.clear();
+        attachments.clear();
+        history.clear();
+        announcedClosed.clear();
+        ledger.clear();
+        orders.clear();
+        orders.add(importOrder);
     }
 
     /**

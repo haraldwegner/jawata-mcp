@@ -93,10 +93,13 @@ class CompletionDoorSupersedeTest {
 		}
 	}
 
+	/** The stand-in connection the chats of these tests are opened and closed for. */
+	private static final Object CONNECTION = new Object();
+
 	private static CompletionDoor doorOver(HoldingSource source) {
 		CompletionDoor door = new CompletionDoor(() -> null, () -> List.of());
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
-		door.chatOpened();
+		door.chatOpened(CONNECTION);
 		door.modelSlot().current(); // waits for the background load and its warm-up, so the count below starts after it
 		source.feeds.set(0); // the warm-up of the chat opening is not a feed of a request; count from here
 		return door;
@@ -118,7 +121,7 @@ class CompletionDoorSupersedeTest {
 			ask(door, "This is ");
 			return source.forwardCalls();
 		} finally {
-			door.chatClosed();
+			door.chatClosed(CONNECTION);
 		}
 	}
 
@@ -131,7 +134,7 @@ class CompletionDoorSupersedeTest {
 			assertNotNull(answered.get("phrase"), "a lone request must carry its phrase: " + answered);
 			assertTrue(answered.get("phrase").isTextual());
 		} finally {
-			door.chatClosed();
+			door.chatClosed(CONNECTION);
 		}
 	}
 
@@ -145,7 +148,7 @@ class CompletionDoorSupersedeTest {
 			assertNotNull(first.get("phrase"), "the first request must carry its phrase: " + first);
 			assertNotNull(second.get("phrase"), "the second request must carry its phrase: " + second);
 		} finally {
-			door.chatClosed();
+			door.chatClosed(CONNECTION);
 		}
 	}
 
@@ -182,7 +185,7 @@ class CompletionDoorSupersedeTest {
 		} finally {
 			source.release.countDown();
 			pool.shutdownNow();
-			door.chatClosed();
+			door.chatClosed(CONNECTION);
 		}
 	}
 
@@ -210,7 +213,7 @@ class CompletionDoorSupersedeTest {
 		} finally {
 			source.release.countDown();
 			pool.shutdownNow();
-			door.chatClosed();
+			door.chatClosed(CONNECTION);
 		}
 	}
 }
