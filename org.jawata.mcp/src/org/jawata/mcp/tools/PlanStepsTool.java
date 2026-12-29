@@ -70,6 +70,13 @@ public final class PlanStepsTool implements Tool {
             """;
     }
 
+    /**
+     * The input schema of {@code plan_steps}: {@code action} is {@code list} (the default) or {@code enter}; {@code enter} takes
+     * {@code name}, {@code steps}, and the optional {@code stage} and {@code sprint}. {@code sprint} names the sprint that holds
+     * {@code stage} and needs {@code stage}; a stage that two sprints hold is refused unless {@code sprint} names one of them.
+     *
+     * @return the JSON schema the tool publishes to its callers
+     */
     @Override
     public Map<String, Object> getInputSchema() {
         Map<String, Object> check = Map.of("type", "object",

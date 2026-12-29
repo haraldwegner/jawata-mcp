@@ -35,7 +35,24 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
      * document, cutting a sprint into phases, or cutting a start-up document into sprints again.
      */
     public enum Kind {
-        RELEASE, IMPORT, STARTUP_DOCUMENT, PHASES, DECISION, REFRESH, SETUP,
+        /** Release a stage or tag; the one kind that is open from the moment it is given, never waits, and carries a release order. */
+        RELEASE,
+        /**
+         * Import the sprints that exist in the plans folder: the agent calls the project tool's sprint_found once for each sprint, with its
+         * documents, audits and sign-off lines. While an order of this kind is in work, that call takes a found sprint OPEN in the one call,
+         * its audits counted and its sign-off lines signed, with no import_sprint by him.
+         */
+        IMPORT,
+        /** Write a start-up document with him and cut it into sprints with sprint_add. */
+        STARTUP_DOCUMENT,
+        /** Cut a sprint into phases with him: phase_add and stage_place, no stage entered, nothing marked. */
+        PHASES,
+        /** Carry out his decision on a showstopper as he chose it. */
+        DECISION,
+        /** Bring the project status up to date from the plans folder, the evidence files and the hires that run. */
+        REFRESH,
+        /** Set up the project: find out its stack, build and source folders and write jawata-project.md at its root. */
+        SETUP,
         /** Cut the start-up document the subject names into sprints again: enter the sprints the record lacks and touch no other sprint. */
         CUT_AGAIN;
 
@@ -106,7 +123,16 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
      * How far an order has got: waiting while it is given and not handed on, open while it is in work, used when its work is done, ended when
      * it was withdrawn, refused or ended otherwise. An order to release is open from the moment it is given and never waits.
      */
-    public enum State { WAITING, OPEN, USED, ENDED }
+    public enum State {
+        /** The order is given and not handed on yet. */
+        WAITING,
+        /** The order is in work. */
+        OPEN,
+        /** The order's work is done. */
+        USED,
+        /** The order was withdrawn, refused or ended otherwise. */
+        ENDED
+    }
 
     /** An order has an id and a kind; an order to release is kept around its release order and takes everything else from it, and no other kind carries one. */
     public Order {

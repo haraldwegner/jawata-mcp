@@ -128,7 +128,12 @@ public record ReleaseOrder(String sprint, String stage, String releaseStage, Ins
      * order, and until a gate is green on the commit to be released the release is refused NO_GATE_RUN.
      */
     public enum State {
-        OPEN, USED, ENDED;
+        /** The order can be used. */
+        OPEN,
+        /** The release has been published in every repository it ships. */
+        USED,
+        /** Something ended the order that is not his to wait out, such as a commit that names an AI agent as author; a red release gate does not end it. */
+        ENDED;
 
         /** The order state of this release state: the same meaning under the order's own name, with no default, so a new state must be mapped. */
         public Order.State orderState() {

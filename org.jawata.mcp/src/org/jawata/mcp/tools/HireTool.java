@@ -836,6 +836,13 @@ public class HireTool extends NeutralTool {
         private Optional<String> hireThrough = Optional.empty();
         private Optional<org.jawata.mcp.learn.AuditOrder> heldOrder = Optional.empty();
 
+        /**
+         * Makes one hire request from the arguments the caller sent and the caller it serves. The constructor only keeps both as given: it checks
+         * neither, and an empty {@code serving} means no caller was identified when the call was made.
+         *
+         * @param arguments the JSON arguments of the hire call, as sent
+         * @param serving the caller this hire serves, or empty when none was identified
+         */
         public HireCall(JsonNode arguments, Optional<org.jawata.mcp.models.CallerIdentity> serving) {
             this.arguments = arguments;
             this.serving = serving;
@@ -1396,23 +1403,60 @@ public class HireTool extends NeutralTool {
 
     /** Everything admission decided and the run produced, which {@link #account} turns into the hire's answer (28h, design step 4). */
     public static class RanHire {
+        /** The hire request this run carries out. */
         public HireCall call;
+        /** The learner event store the run's events land in (the constructor's {@code landsIn}). */
         public LearnerEventStore landsIn;
+        /** The seat the hire is for. */
         public SeatHire seat;
+        /** True when the stored entry named the brain and no model, so the model comes from the registry setting; the hire's answer then carries a {@code modelFromRegistry} note. */
         public boolean modelFromRegistry;
+        /** The declared tree the hire was admitted against. */
         public Loaded declaredTree;
+        /** The hirer that decided the admission. */
         public Hirer deciding;
+        /** The gated steps the run must pass, in order. */
         public List<GatedStep> steps;
+        /** The self endpoint the run calls back through. */
         public SelfEndpoint endpoint;
+        /** The brain dialect the run speaks. */
         public BrainDialect dialect;
+        /** The write containment the run's writes are held to. */
         public WriteContainment containment;
+        /** The hire site the run is based at. */
         public HireSite base;
+        /** The hire record: its hirer, hired seat and brief, running entry and proposal, all set by the constructor. */
         public Hire hire = new Hire();
-		public Optional<Program> brainProgram;
+        /** The brain program the run is started through, empty when none is set. */
+        public Optional<Program> brainProgram;
+        /** The events of the hires of the same seat that have ended, which this run is told about. */
         public List<Event> hiresThatEnded;
         /** Whether it started from the handover of an earlier hire of its seat that reached its compaction size (28h-bugfixes H15). */
         public boolean startedFromHandover;
 
+        /**
+         * Records everything admission decided, so that {@link #account} can answer the hire. The hirer, hired seat and brief are set on the hire
+         * record, and the running entry and proposal are held there too; the other arguments are kept in the fields of the same names.
+         *
+         * @param call the hire request
+         * @param landsIn the learner event store the run's events land in
+         * @param hirer the name of the seat or lead that hires
+         * @param hired the name of the seat hired
+         * @param brief the brief the hire was given
+         * @param seat the seat hire
+         * @param modelFromRegistry whether the model was read from the seat registry
+         * @param declaredTree the declared tree the hire was admitted against
+         * @param deciding the hirer that decided the admission
+         * @param steps the gated steps the run must pass
+         * @param endpoint the self endpoint the run calls back through
+         * @param dialect the brain dialect the run speaks
+         * @param containment the write containment the run's writes are held to
+         * @param base the hire site the run is based at
+         * @param running the running entry of the hire
+         * @param proposal the proposal the run produced
+         * @param brainProgram the brain program, empty when none is set
+         * @param hiresThatEnded the events of the hires that have ended
+         */
         public RanHire(HireCall call, LearnerEventStore landsIn, String hirer, String hired, String brief,
                 SeatHire seat, boolean modelFromRegistry, Loaded declaredTree, Hirer deciding, List<GatedStep> steps,
                 SelfEndpoint endpoint, BrainDialect dialect, WriteContainment containment, HireSite base,

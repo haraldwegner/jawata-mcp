@@ -2604,7 +2604,12 @@ public final class HireRegistry {
 
     /** What putting a question to a lead leads to (Phase 1b H4): answered now, at the lead's next pause between turns, or refused because it has ended. */
     public enum Delivery {
-        NOW, AT_NEXT_PAUSE, REFUSED
+        /** The question is answered now. */
+        NOW,
+        /** The question is answered at the lead's next pause between turns. */
+        AT_NEXT_PAUSE,
+        /** The lead has ended, so the question cannot be put to it and is refused. */
+        REFUSED
     }
 
     /**

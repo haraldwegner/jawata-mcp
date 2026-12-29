@@ -230,6 +230,14 @@ public class ProjectTool implements Tool {
     // The project-membership delegates override execute() (not executeWithService)
     // because they handle the no-workspace-loaded case themselves, so dispatch via
     // their public execute().
+    /**
+     * Runs one action of the project tool. An action that is his command is refused before the record is reached ({@code HIS_COMMAND}); the action
+     * {@code sign_off_typed} is refused ({@code MAIN_ONLY}) unless the caller is main, the top seat of the hire tree, so a hire, a caller that is no seat
+     * and a call with no identity change nothing; every other action goes to its own method.
+     *
+     * @param arguments the call's arguments; {@code action} names the action and is required
+     * @return the action's answer, or an invalid-parameter answer naming the missing action, or a precondition refusal that names its code
+     */
     @Override
     public ToolResponse execute(JsonNode arguments) {
         String action = arguments != null && arguments.hasNonNull("action") ? arguments.get("action").asText() : null;

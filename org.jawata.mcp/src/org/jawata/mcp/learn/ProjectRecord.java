@@ -40,10 +40,30 @@ public final class ProjectRecord {
         "no plans repository handed over", "");
 
     /** The phases of a sprint, in the order a sprint goes through them. */
-    public enum DocumentStep { BRAINSTORM, SPEC, AUDIT, SIGN_OFF, DESIGN, PLAN }
+    public enum DocumentStep {
+        /** The raw idea: the brainstorm document, which the sprint's RAW_SPEC audit reads. */
+        BRAINSTORM,
+        /** The spec document; the sign-off of it is the one the spec's audit lock waits for. */
+        SPEC,
+        /** The audit of the raw spec; its state is never stored but worked out from the sprint's audits, and it is passed over while no audit exists. */
+        AUDIT,
+        /** The wait for his sign-off: the step {@code waitsAt} answers, in place of the step found, while the sprint holds an open sign-off wait. */
+        SIGN_OFF,
+        /** The design document of the sprint. */
+        DESIGN,
+        /** The plan document of the sprint; the plan audit and his approval of the plan are about it. */
+        PLAN
+    }
 
     /** How far a phase has got. */
-    public enum DocumentStepState { NOT_STARTED, IN_PROGRESS, DONE }
+    public enum DocumentStepState {
+        /** The phase has no document, its document is missing, or it is still the template. */
+        NOT_STARTED,
+        /** The phase has a document that exists and is no longer the template, and it was not signed off. */
+        IN_PROGRESS,
+        /** The phase was signed off (for AUDIT: the latest raw-spec audit counts, signs off and saw the spec as it is now). */
+        DONE
+    }
 
     /**
      * One thing of a sprint that is really his: a spec or plan whose audit lock is open and that waits for his sign-off or his approval.
@@ -54,7 +74,16 @@ public final class ProjectRecord {
     public record Wait(Kind kind, String sentence) {
 
         /** What he is waited for: the sign-off of the spec, the approval of the plan, or the decision of an open showstopper. */
-        public enum Kind { SIGN_OFF, APPROVE_PLAN, SHOWSTOPPER, SEE_LIVE }
+        public enum Kind {
+            /** A spec whose audit lock is open waits for his sign-off. */
+            SIGN_OFF,
+            /** A plan whose audit lock is open waits for his approval. */
+            APPROVE_PLAN,
+            /** A showstopper of the sprint is open and waits for his decision. */
+            SHOWSTOPPER,
+            /** A finding of the sprint is built and waits for him to see it live. */
+            SEE_LIVE
+        }
     }
 
     /**
@@ -190,10 +219,13 @@ public final class ProjectRecord {
     }
 
     /**
-     * One audit file of a sprint found in the plans folder.
+     * One audit file of a sprint found in the plans folder. It has no phase of its own: the audit of a phase's own plan is carried as gate
+     * SPEC_PLAN with the checkpoint text {@code phase:<name>} (see {@link AuditStep#plan(String)} and {@link AuditStep#phase()}), and
+     * {@link ProjectRecord#found} refuses it when the sprint found has no phase of that name.
      *
      * @param gate       the gate the audit belongs to
-     * @param checkpoint the checkpoint, for the CHECKPOINT gate only
+     * @param checkpoint the checkpoint, for the CHECKPOINT gate; for the SPEC_PLAN gate the text {@code phase:<name>} when the file audits one
+     *                   phase's own plan, else the empty string
      * @param file       the path of the audit file
      * @param round      the round the audit took, or 0 for the next round
      */
@@ -217,7 +249,8 @@ public final class ProjectRecord {
     }
 
     /**
-     * A sign-off file of a phase that was imported and is held until he signs the import.
+     * A sign-off file of a phase that was imported with the sprint and is held on it ({@code importedSignOffs}); the Import order turns each one into a
+     * sign-off entry of its phase with the way FILE ({@link ProjectRecord#importedByOrder}), taking the date and the words from the line.
      *
      * @param step   the phase the file signs off
      * @param file    the path of the sign-off file
@@ -260,7 +293,14 @@ public final class ProjectRecord {
     public record Removal(String stageId, Instant at) {
     }
 
-    /** Where a work plan hangs: the sprint and the stage of it. */
+    /**
+     * Where a work plan hangs: the sprint and the stage of it. It is what {@link #attachmentOf} answers for one plan and what
+     * {@link #stagesOfPlansOwnedBy} lists for one session's plans; two attachments are equal when both parts are, which is what makes that list
+     * hold each pair once.
+     *
+     * @param sprint the name of the sprint the plan is attached under
+     * @param stage  the id of the stage of that sprint the plan is attached under
+     */
     public record Attachment(String sprint, String stage) {
     }
 
@@ -413,7 +453,12 @@ public final class ProjectRecord {
     public record Choice(String label, String means, Kind kind) {
 
         /** What choosing it does to the step: an order handed to main, or his override of the step's lock. A retry is neither. */
-        public enum Kind { ORDER, OVERRIDE }
+        public enum Kind {
+            /** Choosing it gives main an order (a DECISION order is entered, waiting). */
+            ORDER,
+            /** Choosing it overrides the step's audit lock with the choice's means as his words. */
+            OVERRIDE
+        }
     }
 
     /**
@@ -680,7 +725,18 @@ public final class ProjectRecord {
         return holding.size() == 1 ? Optional.of(holding.get(0)) : Optional.empty();
     }
 
-    /** Hangs the sprint plan under a stage of a sprint; refused (false) for an unknown plan, sprint or stage. */
+    /**
+     * Hangs the sprint plan under a stage of a sprint, so the plan's steps count toward that stage and the stage's progress, and the
+     * attachment is then what {@link #attachmentOf} answers and what {@link #stagesOfPlansOwnedBy} reads for a session. A plan attached
+     * again moves to the new stage. On success the record is changed and saved, and the stages that closed by it are published. Nothing is
+     * entered, and false answers, when the record file cannot be written ({@link #cannotBeWritten}: a newer jawata wrote it), when the
+     * ledger holds no mark of the plan, and when the sprint or the stage in it is unknown.
+     *
+     * @param plan    the plan to hang
+     * @param sprint  the name of the sprint
+     * @param stageId the id of a stage of that sprint
+     * @return true when the plan hangs under the stage now, false when it was refused
+     */
     public synchronized boolean attach(PlanId plan, String sprint, String stageId) {
         if (cannotBeWritten().isPresent()) {
             return false;
@@ -846,10 +902,12 @@ public final class ProjectRecord {
             return serves;
         }
 
+        /** The stage's id, the key the sprint holds it under and the one the commands and plan_steps name it by. */
         public String id() {
             return id;
         }
 
+        /** The stage's title, as the plan or his words gave it. */
         public String title() {
             return title;
         }
@@ -859,6 +917,7 @@ public final class ProjectRecord {
             return origin;
         }
 
+        /** The name of the checkpoint this stage carries, whose audit the checkpoint gate reads; the empty string when it carries none. */
         public String checkpoint() {
             return checkpoint;
         }
@@ -919,7 +978,16 @@ public final class ProjectRecord {
     public final class Sprint {
 
         /** Where a sprint stands in the project: found in the plans folder, imported, open, or closed. */
-        public enum Standing { FOUND, IMPORTED, OPEN, CLOSED }
+        public enum Standing {
+            /** The sprint was found in the plans folder and is only listed: it is imported by his {@code import_sprint} or by the Import order. */
+            FOUND,
+            /** The sprint was imported but what it holds is not yet signed: its audits do not count until the import is signed. */
+            IMPORTED,
+            /** The sprint is at work: its phases and stages move. */
+            OPEN,
+            /** The sprint is closed: it waits at no document step, holds no waits and takes no further work. */
+            CLOSED
+        }
 
         private final String name;
         private Standing standing = Standing.OPEN;
@@ -955,6 +1023,7 @@ public final class ProjectRecord {
             this.name = name;
         }
 
+        /** The sprint's name: the key it is held under in the record and the one every command and tool names it by. */
         public String name() {
             return name;
         }
@@ -1972,6 +2041,11 @@ public final class ProjectRecord {
             additions = count;
         }
 
+        /**
+         * The headings of the sprint's old plan that fit no phase, deliverable or stage, as the importer held them for him to settle.
+         *
+         * @return a copy of the headings, empty when the sprint had none
+         */
         public List<String> unplaced() {
             synchronized (ProjectRecord.this) {
                 return List.copyOf(unplaced);
@@ -2668,12 +2742,30 @@ public final class ProjectRecord {
      * Enters a sprint found in the plans folder, with its stages, its audits read from their files, the sign-off files it holds and the names of the
      * files that could not be read. Any channel may do it and no history entry is made: it is the importer's, not his command. Everything is checked
      * first and nothing is entered when a check fails, so the record and its file are as they were; nothing is written into the plans folder. A
-     * sign-off file does not make a phase done: that is {@link #signImport}. The sprint also holds the phases of its plan (each with the plan document it lives in), what it delivers, and
+     * sign-off file does not make a phase done here: the sprint is entered FOUND, and the sign-off files become entries only when the sprint is
+     * imported ({@link #importedByOrder} for the Import order). The sprint also holds the phases of its plan (each with the plan document it lives in), what it delivers, and
      * the headings of its old plan that fit nowhere ({@code unplaced}, held beside {@code unread}). A stage that names a phase is entered into it. A
      * phase name that is blank or given twice, a stage that names a phase not in {@code phases}, or an audit of a phase's own plan (gate SPEC_PLAN, checkpoint {@code phase:<name>}) whose phase is not in {@code phases}, is refused with nothing entered. A null list
      * reads as empty. Once the checks pass, the call reads the sign-off day from the status line of the spec document once and holds it in the sprint
      * ({@code specSignedOn}), and counts the additions of the sprint's raw document after that day ({@link #refreshRawAdditions()}), which opens the raw
      * document for reading; a snapshot reads that count and opens no file.
+     *
+     * <p>Further refusals, each with nothing entered: a blank name, a name the record already holds (a second import), a CHECKPOINT audit with
+     * no checkpoint, an audit file or a sign-off file that cannot be read, and a sign-off file of the AUDIT step (that step is worked out from
+     * the audits). An audit of one phase's own plan is carried as gate SPEC_PLAN with the checkpoint text {@code phase:<name>}
+     * ({@link AuditStep#plan(String)}); where the sprint has no phase of that name the refusal is {@code the audit file <file> names the phase
+     * <name>, which sprint <sprint> does not have}.
+     *
+     * @param name        the sprint's name
+     * @param documents   the sprint's documents; null reads as none
+     * @param stages      the stages found, in order; null reads as empty
+     * @param audits      the audit files found; null reads as empty
+     * @param signOffs    the sign-off files found, each with the date and words of its line; null reads as empty
+     * @param unread      the names of the files that could not be read; null reads as empty
+     * @param phases      the phases of the plan; null reads as empty
+     * @param deliverables what the sprint delivers; null reads as empty
+     * @param unplaced    the headings of the old plan that fit nowhere; null reads as empty
+     * @return applied, or the reason the sprint was refused
      */
     public synchronized Answer found(String name, Documents documents, List<FoundStage> stages, List<FoundAudit> audits,
         List<FoundSignOff> signOffs, List<String> unread, List<FoundPhase> phases, List<String> deliverables, List<String> unplaced) {
@@ -3682,6 +3774,17 @@ public final class ProjectRecord {
      * is locked: the answer is not applied, names the first such stage in the record's order and the state of its audit ("the release order is
      * refused: &lt;sprint&gt; &lt;stage&gt; checkpoint &lt;checkpoint&gt; is &lt;state&gt;; nothing was ordered"), and nothing is added, saved,
      * recorded or published.
+     *
+     * <p>
+     * The how CHAT is refused with nothing done ("the release order is given by the typed release word or in the release view; the how CHAT is
+     * his sign-off typed in the chat, and an order never takes it"): CHAT belongs to {@link SignOffEntry.Way} of a sign-off, not to an order. A record
+     * file a newer jawata wrote is also refused, with the file's own sentence ({@link #cannotBeWritten}).
+     *
+     * @param from         the channel the command arrived on
+     * @param releaseStage the release-stage tag the order carries; null reads as the empty string
+     * @param how          how he gave the order (the typed word or the view; never CHAT)
+     * @param at           when he gave it
+     * @return applied, or the reason it was refused
      */
     public synchronized Answer openReleaseOrder(Channel from, String releaseStage, org.jawata.mcp.learn.ReleaseOrder.How how,
             Instant at) {
@@ -4738,13 +4841,15 @@ public final class ProjectRecord {
     /**
      * His command: overrides the lock of one step of an imported or open sprint, for the version the step would sign or approve now, with his words.
      * Refused, and nothing changes, from any channel but HOST, for an unknown sprint, a found or closed sprint, blank words, a checkpoint no stage
-     * of the sprint carries, and a step whose lock is already open. The override is held on the sprint and kept in the file.
+     * of the sprint carries, and a step whose lock is already open. The override is held on the sprint and kept in the file, and the
+     * history entry {@code override} is made. It is also what {@link #signOffTyped} makes (how CHAT) where the step's audit has not signed off,
+     * and what {@link #importedByOrder} makes (how IMPORT) for a sign-off with no audit file.
      *
      * @param from   the channel the command arrived on
      * @param sprint the name of the sprint
      * @param step   the step to override
      * @param words  the question he confirmed or the words he typed
-     * @param how    how he gave it
+     * @param how    how he gave it (VIEW, CHAT, IMPORT and so on); null reads as VIEW
      * @return applied, or the reason it was refused
      */
     public synchronized Answer override(Channel from, String sprint, AuditStep step, String words, ReleaseOrder.How how) {

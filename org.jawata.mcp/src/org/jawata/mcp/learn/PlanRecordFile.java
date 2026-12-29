@@ -30,6 +30,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+/**
+ * The file that holds the whole project record: it writes the record, its sprints with their document steps, audits and sign-off entries, and the
+ * plans of the ledger into one JSON file, and reads them back at the start. A file that cannot be read is moved aside and a refusal is kept for
+ * the person, so a damaged record is not written over; a file a newer engine wrote is not written to at all ({@link #refusal()} says why).
+ */
 public class PlanRecordFile {
     /** Where the entered sprint plans are kept, or null for a ledger that keeps its plans in memory only. */
     private Path planFile;
@@ -373,7 +378,16 @@ public class PlanRecordFile {
         return shape;
     }
 
-    /** One sprint as the record file stores it, written into {@code stored}; the one writing the file and the history entry of a retired sprint share. */
+    /**
+     * One sprint as the record file stores it, written into {@code stored}; the one writing the file and the history entry of a retired sprint share.
+     * Under each document step the sign-off entries are written oldest first (at, words, way, document, commit, sha256) beside the latest
+     * {@code signed} version, so an older reader still reads the step; an imported sign-off line is written with its date and words when it has them.
+     * Reading the file back, an entry with no way reads as the way FILE, and a step stored with only {@code signed} reads as one entry of the way VIEW.
+     *
+     * @param shaped the record the sprint belongs to
+     * @param sprint the sprint to store
+     * @param stored the object that receives the sprint's keys
+     */
     static void storeSprint(ProjectRecord shaped, Sprint sprint, ObjectNode stored) {
         stored.put("name", sprint.name());
         stored.put("standing", sprint.standing().name());
