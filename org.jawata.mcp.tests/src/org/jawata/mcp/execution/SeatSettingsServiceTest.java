@@ -205,6 +205,41 @@ class SeatSettingsServiceTest {
         assertTrue(refused.getMessage().contains("nobody"), refused.getMessage());
     }
 
+    /** The door over the fixture seats whose roster is the one the supplier hands out, so a test chooses which programs the roster can find. */
+    private SeatSettings doorWithRoster(java.util.function.Supplier<BrainRoster> roster) {
+        return SeatSettingsService.overFolder(folder, settings, Set.of("rename_symbol"), roster);
+    }
+
+    /**
+     * C2f class 20: a roster over a folder that holds no program finds no brain installed, and the check starts no program (the test runs
+     * under the gate that refuses a real agent program).
+     */
+    @Test
+    void aRosterOverAFolderThatHoldsNoProgramFindsNoBrainInstalledAndStartsNone(@TempDir Path emptyFolder) {
+        List<SeatSettings.Brain> brains = doorWithRoster(() -> new BrainRoster(emptyFolder.toString())).brains();
+
+        assertFalse(brains.isEmpty(), "every known brain is listed");
+        assertTrue(brains.stream().noneMatch(SeatSettings.Brain::installed), "no brain is installed in an empty folder: " + brains);
+    }
+
+    /** The door asks the roster it was given, for its brains and for the test of a brain the registry names no program for. */
+    @Test
+    void theDoorAsksTheRosterItWasGivenAndNotTheMachinesOwn(@TempDir Path emptyFolder) {
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        SeatSettings door = doorWithRoster(() -> {
+            asked.incrementAndGet();
+            return new BrainRoster(emptyFolder.toString());
+        });
+
+        door.brains();
+        assertTrue(asked.get() >= 1, "brains() asked the given roster: " + asked.get());
+
+        int before = asked.get();
+        SeatSettings.Probe probe = door.probe("claude-code", "");
+        assertTrue(asked.get() > before, "probe() asked the given roster for a brain the registry names no program for: " + asked.get());
+        assertFalse(probe.ok(), "the roster over an empty folder finds no program to run: " + probe);
+    }
+
     private SeatSettings.Seat seat(String name) {
         return door().seats().seats().stream().filter(row -> row.name().equals(name)).findFirst().orElseThrow();
     }

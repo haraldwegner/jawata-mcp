@@ -50,6 +50,10 @@ class ScreenGroup1SeatComparisonTest {
     @TempDir
     Path agentDir;
 
+    /** A folder that holds no program, the search path of the roster the screen's service asks. */
+    @TempDir
+    Path noPrograms;
+
     private final Map<String, String> stored = new HashMap<>();
     private final EngineSettings settings = key -> Optional.ofNullable(stored.get(key));
 
@@ -69,7 +73,9 @@ class ScreenGroup1SeatComparisonTest {
     }
 
     private SeatScreenAnswers screen() {
-        SeatSettings seats = org.jawata.mcp.execution.SeatSettingsService.overFolder(folder, settings, Set.of("rename_symbol"));
+        // a roster over a folder that holds no program: the machine's own PATH holds real agent programs, which the roster would start
+        SeatSettings seats = org.jawata.mcp.execution.SeatSettingsService.overFolder(folder, settings, Set.of("rename_symbol"),
+            () -> new org.jawata.mcp.execution.BrainRoster(noPrograms.toString()));
         return new SeatScreenAnswers(seats);
     }
 

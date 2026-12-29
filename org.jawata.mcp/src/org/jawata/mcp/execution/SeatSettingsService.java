@@ -28,11 +28,14 @@ public final class SeatSettingsService implements SeatSettings {
     private final Supplier<SeatFiles.Listing> source;
     private final EngineSettings settings;
     private final Set<String> codeChangingTools;
+    /** Asked each time the service needs to know which agent programs a machine holds; the engine's own asks the machine's {@code PATH}. */
+    private final Supplier<BrainRoster> roster;
 
-    private SeatSettingsService(Supplier<SeatFiles.Listing> source, EngineSettings settings, Set<String> codeChangingTools) {
+    private SeatSettingsService(Supplier<SeatFiles.Listing> source, EngineSettings settings, Set<String> codeChangingTools, Supplier<BrainRoster> roster) {
         this.source = source;
         this.settings = settings;
         this.codeChangingTools = Set.copyOf(codeChangingTools);
+        this.roster = roster;
     }
 
     /**
@@ -44,7 +47,22 @@ public final class SeatSettingsService implements SeatSettings {
      * @return the door
      */
     public static SeatSettings overFolder(Path folder, EngineSettings settings, Set<String> codeChangingTools) {
-        return new SeatSettingsService(() -> SeatFiles.read(folder), settings, codeChangingTools);
+        return overFolder(folder, settings, codeChangingTools, BrainRoster::onThisMachine);
+    }
+
+    /**
+     * The door over a folder of seat files, with the roster of agent programs it asks handed in: a host or a test that must not look at the
+     * machine's own {@code PATH} (which starts each program it finds with {@code --version}) gives a roster over another search path.
+     *
+     * @param folder            the folder
+     * @param settings          where the three settings are read from, per call
+     * @param codeChangingTools the engine's tools that change code, which the tree check needs
+     * @param roster            asked each time the door needs the programs a machine holds, for its brains, its conversation brains and the test
+     *                          of a brain the registry names no program for; {@link BrainRoster#onThisMachine()} gives the engine's own
+     * @return the door
+     */
+    public static SeatSettings overFolder(Path folder, EngineSettings settings, Set<String> codeChangingTools, Supplier<BrainRoster> roster) {
+        return new SeatSettingsService(() -> SeatFiles.read(folder), settings, codeChangingTools, roster);
     }
 
     /**
@@ -153,7 +171,7 @@ public final class SeatSettingsService implements SeatSettings {
      * @return the door
      */
     public static SeatSettingsService sealed(EngineSettings settings, ToolCalls tools, SealedSource source) {
-        return new SeatSettingsService(() -> SeatFiles.sealed(source), settings, SeatTree.codeChangingIn(tools.getToolDefinitions()));
+        return new SeatSettingsService(() -> SeatFiles.sealed(source), settings, SeatTree.codeChangingIn(tools.getToolDefinitions()), BrainRoster::onThisMachine);
     }
 
     /**
@@ -194,7 +212,7 @@ public final class SeatSettingsService implements SeatSettings {
 
     @Override
     public List<Brain> brains() {
-        return BrainRoster.onThisMachine().statuses().stream().map(status -> new Brain(status.id(), status.label(), status.installed(),
+        return roster.get().statuses().stream().map(status -> new Brain(status.id(), status.label(), status.installed(),
             switch (status.login()) {
                 case LOGGED_IN -> "loggedIn";
                 case NOT_LOGGED_IN -> "notLoggedIn";
@@ -209,7 +227,7 @@ public final class SeatSettingsService implements SeatSettings {
         for (String id : AcpBrainSession.brainsWithAProgramIn(registry)) {
             brains.add(new ConversationBrain(id, BrainRoster.labelOf(id), true, Optional.empty()));
         }
-        for (BrainRoster.MissingAdapter missing : BrainRoster.onThisMachine().missingAdapters()) {
+        for (BrainRoster.MissingAdapter missing : roster.get().missingAdapters()) {
             if (brains.stream().noneMatch(brain -> brain.id().equals(missing.brain()))) {
                 brains.add(new ConversationBrain(missing.brain(), BrainRoster.labelOf(missing.brain()), false, Optional.of(missing.install())));
             }
@@ -237,7 +255,7 @@ public final class SeatSettingsService implements SeatSettings {
         // program and the command line read a model's short value each in their own way; only a brain the registry names no program for is
         // still tested on its command line
         BrainRoster.Probe run = AcpBrainSession.modelTestIn(settings.get(Hirer.BRAINS_SETTING).orElse(""), brain, model)
-            .orElseGet(() -> BrainRoster.onThisMachine().probe(brain, commandLineModel(brain, model)));
+            .orElseGet(() -> roster.get().probe(brain, commandLineModel(brain, model)));
         // 2b_0 S6: a run on another model than the chosen one is not a passed test of the seat
         Optional<String> other = modelMismatch(model, commandLineModel(brain, model), run.modelsUsed());
         return new Probe(run.brain(), run.ok() && other.isEmpty(), run.answer(), chosenFirst(model, run.modelsUsed()), run.costUsd(), run.seconds(),
