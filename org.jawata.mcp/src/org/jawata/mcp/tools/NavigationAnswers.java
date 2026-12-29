@@ -22,6 +22,23 @@ public final class NavigationAnswers {
         return new org.jawata.spi.lang.NavigationRefused(e.getCode(), e.getMessage(), e.getHint(), e.getReason(), step);
     }
 
+    /**
+     * The refusal to keep when a navigation refuses: a refusal whose code is PROJECT_NOT_LOADED ("no project of its
+     * language is loaded") ranks below any other refusal, so it never decides the answer while another navigation
+     * refused with a hint; between two refusals of equal rank the one already kept stays.
+     */
+    public static org.jawata.spi.lang.NavigationRefused refusalToKeep(
+            org.jawata.spi.lang.NavigationRefused kept, org.jawata.spi.lang.NavigationRefused next) {
+        if (kept == null) {
+            return next;
+        }
+        return rankOf(next) > rankOf(kept) ? next : kept;
+    }
+
+    private static int rankOf(org.jawata.spi.lang.NavigationRefused refused) {
+        return org.jawata.mcp.models.ErrorInfo.PROJECT_NOT_LOADED.equals(refused.code()) ? 0 : 1;
+    }
+
     /** The error answer of a typed refusal: the same error the map answer of a refused navigation carries. */
     public static ToolResponse toResponse(org.jawata.spi.lang.NavigationRefused refused) {
         org.jawata.mcp.models.NextStep step = null;

@@ -149,6 +149,36 @@ class SearchSymbolsRefusalTest {
     }
 
     @Test
+    void aProjectNotLoadedRefusalDoesNotDecideWhenAnotherNavigationRefusesWithAHint() {
+        NavigationRefused cpp = new NavigationRefused("PROJECT_NOT_LOADED", "No C++ project is loaded.", "Add one with project(action=add).", null, null);
+        NavigationRefused java = new NavigationRefused("SYMBOL_NOT_FOUND", "no such symbol", "workspace 'x' has it, in project 'y'", null, null);
+        StubNavigation x = StubNavigation.refusing("cpp", cpp);
+        StubNavigation y = StubNavigation.refusing("java", java);
+        SearchSymbolsTool tool = new SearchSymbolsTool(() -> null, (file, key) -> List.of(x, y));
+
+        ToolResponse response = tool.execute(query());
+
+        assertFalse(response.isSuccess());
+        assertEquals("SYMBOL_NOT_FOUND", response.getError().getCode());
+        assertEquals("workspace 'x' has it, in project 'y'", response.getError().getHint());
+    }
+
+    @Test
+    void twoProjectNotLoadedRefusalsKeepTheFirst() {
+        NavigationRefused first = new NavigationRefused("PROJECT_NOT_LOADED", "No C++ project is loaded.", "first hint", null, null);
+        NavigationRefused second = new NavigationRefused("PROJECT_NOT_LOADED", "No Java project is loaded.", "second hint", null, null);
+        StubNavigation x = StubNavigation.refusing("cpp", first);
+        StubNavigation y = StubNavigation.refusing("java", second);
+        SearchSymbolsTool tool = new SearchSymbolsTool(() -> null, (file, key) -> List.of(x, y));
+
+        ToolResponse response = tool.execute(query());
+
+        assertFalse(response.isSuccess());
+        assertEquals("PROJECT_NOT_LOADED", response.getError().getCode());
+        assertEquals("first hint", response.getError().getHint());
+    }
+
+    @Test
     void aNavigationThrowingAnUnexpectedExceptionStillGivesInternalError() {
         StubNavigation x = StubNavigation.throwing("x", new IllegalStateException("boom"));
         SearchSymbolsTool tool = new SearchSymbolsTool(() -> null, (file, key) -> List.of(x));

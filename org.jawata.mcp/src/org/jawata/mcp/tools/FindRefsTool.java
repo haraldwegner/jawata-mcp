@@ -156,9 +156,7 @@ public class FindRefsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedWorksp
                 answers.add(navigation.references(asked, address, scope));
                 answered.add(navigation);
             } catch (org.jawata.spi.lang.NavigationRefused refused) {
-                if (firstRefused == null) {
-                    firstRefused = refused;
-                }
+                firstRefused = NavigationAnswers.refusalToKeep(firstRefused, refused);
             }
         }
         if (answers.isEmpty()) {

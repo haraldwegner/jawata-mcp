@@ -345,6 +345,30 @@ class FindRefsNavigationTest {
     }
 
     @Test
+    void aProjectNotLoadedRefusalDoesNotDecideWhenAnotherNavigationRefusesWithAHint() {
+        StubNavigation cpp = refusing("cpp", new NavigationRefused("PROJECT_NOT_LOADED", "No C++ project is loaded.", "Add one with project(action=add).", null, null));
+        StubNavigation java = refusing("java", new NavigationRefused("SYMBOL_NOT_FOUND", "no such symbol", "workspace 'x' has it, in project 'y'", null, null));
+
+        ToolResponse response = toolWith(cpp, java).execute(call("references", "a.B#c"));
+
+        assertFalse(response.isSuccess());
+        assertEquals("SYMBOL_NOT_FOUND", response.getError().getCode());
+        assertEquals("workspace 'x' has it, in project 'y'", response.getError().getHint());
+    }
+
+    @Test
+    void twoProjectNotLoadedRefusalsKeepTheFirst() {
+        StubNavigation first = refusing("cpp", new NavigationRefused("PROJECT_NOT_LOADED", "No C++ project is loaded.", "first hint", null, null));
+        StubNavigation second = refusing("java", new NavigationRefused("PROJECT_NOT_LOADED", "No Java project is loaded.", "second hint", null, null));
+
+        ToolResponse response = toolWith(first, second).execute(call("references", "a.B#c"));
+
+        assertFalse(response.isSuccess());
+        assertEquals("PROJECT_NOT_LOADED", response.getError().getCode());
+        assertEquals("first hint", response.getError().getHint());
+    }
+
+    @Test
     void theReferencesAnswerRendersItsKeysInOrderAndLeavesOutNullOnes() {
         SymbolRefs.Subject subject = new SymbolRefs.Subject("a.B#c", "method", null, 2, null, null, null, List.of("X.java"));
         StubNavigation navigation = answering("java", new SymbolRefs(List.of(refRow("A.java", 1, 1)), 1, false, subject));

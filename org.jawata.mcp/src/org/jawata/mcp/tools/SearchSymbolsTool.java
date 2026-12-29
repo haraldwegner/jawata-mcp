@@ -148,9 +148,7 @@ public class SearchSymbolsTool extends WorkspaceTool<org.jawata.spi.lang.LoadedW
                         rows.add(rowOf(hit));
                     }
                 } catch (org.jawata.spi.lang.NavigationRefused refused) {
-                    if (firstRefused == null) {
-                        firstRefused = refused;
-                    }
+                    firstRefused = NavigationAnswers.refusalToKeep(firstRefused, refused);
                     continue;
                 }
                 answeredCount++;
