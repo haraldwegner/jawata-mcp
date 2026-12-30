@@ -97,4 +97,60 @@ public final class StageHeads {
             return "";
         }
     }
+
+    /**
+     * The bytes the document had at a commit: what {@code git -C <the document's folder> show <commit>:./<file name>} prints, exactly as git holds
+     * them (no trimming, no change of line endings, no decoding), so a hash taken of them is the hash of the committed file. They are read from the
+     * process's standard output as they are, because the boundary's {@code run} decodes its output text by text read by read and cannot give a blob
+     * back unchanged.
+     *
+     * @param document the path of the document
+     * @param commit   the commit to read the document at
+     * @return the bytes, or null when the commit is blank, the document lies in no repository, git fails or does not answer in time, or the commit
+     *         does not hold the file
+     */
+    public static byte[] contentAt(String document, String commit) {
+        if (document == null || document.isBlank() || commit == null || commit.isBlank()) {
+            return null;
+        }
+        java.nio.file.Path file = java.nio.file.Path.of(document);
+        java.nio.file.Path folder = file.getParent();
+        if (folder == null || file.getFileName() == null) {
+            return null;
+        }
+        Process process;
+        try {
+            process = org.jawata.core.host.HostProcesses.system().start(
+                org.jawata.core.host.HostCommand.of("git", "-C", folder.toString(), "show", commit.strip() + ":./" + file.getFileName())
+                    .withSeparateStderr().waitingAtMost(java.time.Duration.ofSeconds(TIMEOUT_SECONDS)));
+        } catch (java.io.IOException notStarted) {
+            return null;
+        }
+        java.util.concurrent.atomic.AtomicReference<byte[]> bytes = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread reader = new Thread(() -> {
+            try {
+                bytes.set(process.getInputStream().readAllBytes());
+            } catch (java.io.IOException unreadable) {
+                bytes.set(null);
+            }
+        }, "stage-heads-content-at");
+        reader.setDaemon(true);
+        reader.start();
+        try {
+            reader.join(TIMEOUT_SECONDS * 1000L);
+            if (reader.isAlive()) {
+                org.jawata.core.host.HostProcesses.reap(process);
+                return null;
+            }
+            if (!process.waitFor(TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)) {
+                org.jawata.core.host.HostProcesses.reap(process);
+                return null;
+            }
+            return process.exitValue() == 0 ? bytes.get() : null;
+        } catch (InterruptedException interrupted) {
+            org.jawata.core.host.HostProcesses.reap(process);
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
 }

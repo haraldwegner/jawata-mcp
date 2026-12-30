@@ -515,6 +515,12 @@ public final class ProjectRecord {
     private volatile RecordPublisher publisher;
     /** How the record gets a publisher for a plans folder; the engine hands it over ({@link #publishBy}), and until then no folder has one. */
     private volatile java.util.function.Function<Path, Optional<RecordPublisher>> publishers = folder -> Optional.empty();
+
+    /**
+     * Tells whether the owner of a plan is a hire that still runs; the engine hands it over ({@link #ownersLiveBy}). Until then every owner counts as
+     * alive, so any plan with an owner stops his Import.
+     */
+    private volatile java.util.function.Predicate<String> ownerLives = owner -> true;
     /** Those who may hold a run of the marked stages over this record, each asked for the run it holds now ({@link #runHeldBy}). */
     private final java.util.List<java.util.function.Supplier<Run>> runHolders = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile RecordPublisher.PushState pushed = NOTHING_PUBLISHED;
@@ -2558,6 +2564,11 @@ public final class ProjectRecord {
      * differ only in what they pass: the words, the way, the moment and what happens at the audit lock. The caller holds the record's lock and
      * does what follows the sign-off (save, history, the page).
      *
+     * <p>The entry's hash belongs to the entry's commit: for the typed way and the Import way the commit is the first one that holds the sign-off line,
+     * and the hash is the SHA-256 of the document's blob at that commit with the lines that carry the words taken out, so a change made to the document
+     * after the commit never moves it. Only where there is no such blob (his click, which takes the head; a line not committed yet; git cannot
+     * answer) is the hash that of the document as it is now, with the same lines taken out.</p>
+     *
      * @param held              the sprint the document belongs to
      * @param phase             the document step signed off
      * @param document          the path of the document signed
@@ -2585,8 +2596,10 @@ public final class ProjectRecord {
                 return atTheLock;
             }
         }
-        String entrySha = content == null || words.isBlank() ? wholeSha : PlanRecordFile.sha256Hex(withoutLinesOf(words, content));
         String commit = way == SignOffEntry.Way.VIEW ? commitHolding(document) : StageHeads.firstCommitHolding(document, words);
+        byte[] atTheCommit = way == SignOffEntry.Way.VIEW || commit.isEmpty() ? null : StageHeads.contentAt(document, commit);
+        String entrySha = atTheCommit != null ? PlanRecordFile.sha256Hex(withoutLinesOf(words, atTheCommit))
+            : content == null || words.isBlank() ? wholeSha : PlanRecordFile.sha256Hex(withoutLinesOf(words, content));
         held.signOff(phase, document, entrySha, commit, words, way, at);
         return new Answer(true, "");
     }
@@ -3363,6 +3376,16 @@ public final class ProjectRecord {
     }
 
     /**
+     * Hands the record the way to tell whether the owner of a plan is a hire that still runs. The plan of an owner that no running hire holds is a
+     * leftover and does not stop his Import.
+     *
+     * @param ownerLives answers whether the owner of a plan is alive
+     */
+    public void ownersLiveBy(java.util.function.Predicate<String> ownerLives) {
+        this.ownerLives = ownerLives;
+    }
+
+    /**
      * Registers one who may hold a run of the marked stages over this record: a chat connection. The record keeps no run itself; it asks the
      * holders when his command would move it to another plans folder, which is refused while a run exists.
      *
@@ -3954,7 +3977,7 @@ public final class ProjectRecord {
         }
         if (kind.get() == Order.Kind.IMPORT) {
             // the Import starts the record fresh when it is handed on: it is not given while a hire's plan or another order is open, which the reset would drop unseen
-            String open = whatAnImportWouldDrop();
+            String open = whatAnImportWouldDrop("");
             if (!open.isEmpty()) {
                 return new Answer(false, "an Import starts the record fresh and is not given while something is open: " + open);
             }
@@ -4003,22 +4026,30 @@ public final class ProjectRecord {
 
     /**
      * What his Import order would drop unseen, in plain words, one clause for each: every order that waits or is in work (an order of any kind, a release
-     * order included) as {@code order o3 (REFRESH) is in work}, and every plan of the ledger that is not closed and has an owner, which is how the ledger
-     * tells a plan some session runs (a hire's opener or the caller that entered it) from one nobody owns, as {@code the plan <id> of <owner> is open}.
-     * The caller holds the record's lock.
+     * order included) as {@code order o3 (REFRESH) is in work}, and every plan of the ledger that is not closed and has an owner that lives
+     * ({@link #ownersLiveBy}), which is how the ledger tells a plan some session runs (a hire's opener or the caller that entered it) from one nobody
+     * owns, as {@code the plan <id> of <owner> is open}. The plan of an owner that no running hire holds is a leftover and is not counted.
+     * At hand-on ({@code handingOn} names the Import order being handed on) the Import order itself and every other order that waits are not counted:
+     * a waiting order is behind the Import, not in its way, so only an order in work and a plan of a live owner stop it. The caller holds the record's lock.
      *
+     * @param handingOn the id of the Import order being handed on; empty when the Import is being given, when every order that waits or is in work counts
      * @return the clauses joined by {@code "; "}; empty when nothing is open
      */
-    private String whatAnImportWouldDrop() {
+    private String whatAnImportWouldDrop(String handingOn) {
         List<String> open = new java.util.ArrayList<>();
         for (Order order : orders.all()) {
+            boolean beingHandedOn = order.id().equals(handingOn);
+            boolean waitsBehind = !handingOn.isEmpty() && order.state() == Order.State.WAITING;
+            if (beingHandedOn || waitsBehind) {
+                continue;
+            }
             if (order.state() == Order.State.WAITING || order.state() == Order.State.OPEN) {
                 open.add("order " + order.id() + " (" + order.kind().name() + ") is " + (order.state() == Order.State.OPEN ? "in work" : "waiting"));
             }
         }
         for (PlanLedger.PlanView plan : ledger.view()) {
             String owner = ledger.ownerOf(plan.id());
-            if (!plan.closed() && !owner.isEmpty()) {
+            if (!plan.closed() && !owner.isEmpty() && ownerLives.test(owner)) {
                 open.add("the plan " + plan.id().value() + " of " + owner + " is open");
             }
         }
@@ -4150,9 +4181,12 @@ public final class ProjectRecord {
      * release from the page says when its agent was told; saved, with a history entry {@code order handed on}. The engine calls this at
      * the one place that decides what an idle chat is told next, and tells the chat's agent the order's {@link Order#words}. An Import order first has
      * the record's file copied beside it ({@link #copyTheFileBeside}) and then starts the record fresh ({@link #startFresh}); when the copy cannot be
-     * written the order is not handed on.
+     * written the order is not handed on. An Import is also not handed on while something is open that the reset would drop unseen, a plan of a
+     * live owner or an order in work that was opened after the Import was given: it keeps waiting, with nothing copied and nothing changed, and is
+     * handed on by a later call once nothing is open.
      *
-     * @return the order after the hand-on; empty, with nothing changed, when no hand-on is owed or an Import's backup copy could not be written
+     * @return the order after the hand-on; empty, with nothing changed, when no hand-on is owed, an Import's backup copy could not be written or
+     *         something is open that an Import would drop
      */
     public synchronized Optional<Order> handOnTheNextOrder() {
         if (cannotBeWritten().isPresent()) {
@@ -4164,6 +4198,10 @@ public final class ProjectRecord {
         }
         String backup = null;
         if (next.get().kind() == Order.Kind.IMPORT) {
+            // the check made when the Import was given is made again: a hire's plan or an order in work opened since would be wiped unseen
+            if (!whatAnImportWouldDrop(next.get().id()).isEmpty()) {
+                return Optional.empty();
+            }
             try {
                 backup = copyTheFileBeside();
             } catch (java.io.IOException notCopied) {

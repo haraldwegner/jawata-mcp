@@ -114,11 +114,13 @@ public class JawataEngine {
 	 * A record kept in the workspace's folders; when its file is in the plans folder the host handed over and that folder is inside a git work
 	 * tree, the record gets the git publisher, so each change it saves is committed and pushed. With no plans folder, or a folder that is no git
 	 * repository, it gets none. The record is handed the way to the publisher and not the publisher alone, so that it asks again for the folder
-	 * his command {@code use_plans_folder} moves it to (28i R1.1 E7).
+	 * his command {@code use_plans_folder} moves it to (28i R1.1 E7). It is also handed the way to tell a plan's owner that still runs from one that
+	 * does not: the plan of an owner that no running hire holds is a leftover and does not stop his Import.
 	 */
 	private static org.jawata.mcp.learn.ProjectRecord placedRecord(Path engineFolder, String plansFolder) {
 		org.jawata.mcp.learn.ProjectRecord record = org.jawata.mcp.learn.ProjectRecord.placed(engineFolder, plansFolder);
 		record.publishBy(folder -> org.jawata.mcp.tools.GitRecordPublisher.over(folder, record.ledger()));
+		record.ownersLiveBy(owner -> !org.jawata.mcp.execution.HireRegistry.shared().ownerHasEnded(owner));
 		return record;
 	}
 
