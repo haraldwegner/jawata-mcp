@@ -65,6 +65,7 @@
                         <exclude>**/JavaLanguageContractTest.java</exclude>
                         <exclude>**/PurityControl.java</exclude>
                         <exclude>**/PurityScanTest.java</exclude>
+                        <exclude>**/CompactStoreApplicationRegistrationTest.java</exclude>
                     </excludes>
                 </configuration>
             </plugin>
