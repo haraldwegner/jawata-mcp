@@ -73,6 +73,13 @@ step "the release commit carries its version and its notes" release_commit_is_re
 step "the samples hold only what git tracks" build/test-resources-clean-gate.sh
 step "skip wording" python3 build/skip-wording-gate.py
 step "skip wording, its own test" bash build/skip-wording-gate-test.sh
+# THE SUITE'S ENVIRONMENT (R1.3 gate 2): the test JVM gets only a stand-in folder plus /usr/bin:/bin as its search path (build/test-path.sh), so the C++ tests
+# find ninja only in the folder JAWATA_TEST_TOOLS names, and the studio tests need the property jawata.studio, which JAWATA_STUDIO gives. The first gate-2 run
+# set neither and failed 36 tests after 37 minutes; the gate now names both, or refuses here in a second.
+source "$ROOT/build/suite-env.sh"
+step "the suite's tools and studio folder are named (suite-env.sh)" jawata_suite_env "$ROOT"
+# the folder jawata_suite_env made for tools found only on the PATH of this shell is removed whatever way the gate ends
+trap 'rm -rf "${JAWATA_SUITE_ENV_MADE:-}"' EXIT
 step "clean install of this version" mvn -B -q -f build/pom.xml clean install -DskipTests
 # THE DISTRIBUTION CARRIES H2 2.6.260 (audit F7): read from the built dist, not from the source pom.
 step "the distribution carries H2 2.6.260 (h2-version-gate.sh)" build/h2-version-gate.sh "$DIST"
