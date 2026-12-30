@@ -160,9 +160,11 @@ class CompletionDoorModelTest {
 
 	@Test
 	void installModelLoaderLoadsNothing() {
+		// the load count is the JVM's, not this test's: other classes' loads on the shared door stay in it, so compare the counts
+		int before = CompletionDoor.shared().modelSlot().loads();
 		CompletionDoor.installModelLoader();
 		assertFalse(CompletionDoor.shared().modelSlot().isLoaded());
-		assertEquals(0, CompletionDoor.shared().modelSlot().loads());
+		assertEquals(before, CompletionDoor.shared().modelSlot().loads());
 	}
 
 	@Test
