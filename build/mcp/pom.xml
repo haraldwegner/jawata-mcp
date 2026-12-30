@@ -103,7 +103,7 @@
                             <target>
                                 <exec executable="java" failonerror="true">
                                     <arg value="-cp"/>
-                                    <arg value="${project.build.outputDirectory}:${settings.localRepository}/com/fasterxml/jackson/core/jackson-core/${v.jackson}/jackson-core-${v.jackson}.jar:${settings.localRepository}/com/fasterxml/jackson/core/jackson-databind/${v.jackson}/jackson-databind-${v.jackson}.jar:${settings.localRepository}/com/fasterxml/jackson/core/jackson-annotations/${v.jackson}/jackson-annotations-${v.jackson}.jar"/>
+                                    <arg value="${project.build.outputDirectory}${path.separator}${settings.localRepository}/com/fasterxml/jackson/core/jackson-core/${v.jackson}/jackson-core-${v.jackson}.jar${path.separator}${settings.localRepository}/com/fasterxml/jackson/core/jackson-databind/${v.jackson}/jackson-databind-${v.jackson}.jar${path.separator}${settings.localRepository}/com/fasterxml/jackson/core/jackson-annotations/${v.jackson}/jackson-annotations-${v.jackson}.jar"/>
                                     <arg value="org.jawata.mcp.embed.FetchWeights"/>
                                     <arg file="${project.basedir}/../../org.jawata.mcp/resources/complete/weights.pins"/>
                                     <arg file="${jawata.weights.cache}"/>
