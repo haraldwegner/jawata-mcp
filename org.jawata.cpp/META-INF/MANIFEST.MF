@@ -2,7 +2,7 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: JAWATA C++ Language
 Bundle-SymbolicName: org.jawata.cpp;singleton:=true
-Bundle-Version: 4.6.47
+Bundle-Version: 4.6.48
 Bundle-Vendor: JAWATA
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
