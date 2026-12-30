@@ -27,7 +27,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * 28i R1.3 finding A2: his Import starts the record fresh, so it is given only when nothing would be lost unseen: it is refused while a hire's plan
- * is open or another order is open, the old record is copied beside its file before the reset and the history names the copy, and the Import's
+ * is open or another order is in work (an order that only waits does not stop it), the old record is copied beside its file before the reset and the history names the copy, and the Import's
  * words say that the record is replaced.
  */
 class ImportIsAFreshStartGuardedTest {
@@ -98,21 +98,27 @@ class ImportIsAFreshStartGuardedTest {
     }
 
     @Test
-    @DisplayName("(b) an Import order is refused while another order is open, waiting or in work: the reason names that order by its id and kind")
+    @DisplayName("(b) an Import order is refused while another order is in work, not while one waits: a waiting order is entered beside it, an order in work is named by id and kind")
     void refusedWhileAnotherOrderIsOpen() {
         assertTrue(record.giveOrder(Channel.HOST, "REFRESH", "").applied(), "CONTROL: the other order was given");
         String other = record.orders().get(0).id();
 
         Answer whileWaiting = record.giveOrder(Channel.HOST, "IMPORT", "/plans");
+        List<Order> afterTheFirstImport = List.copyOf(record.orders());
+        assertTrue(whileWaiting.applied(), "the Import order was refused while another order only waits: " + whileWaiting.reason());
+        assertEquals(Order.State.WAITING, afterTheFirstImport.get(0).state(), "the waiting order was not left waiting");
+        assertEquals(2, afterTheFirstImport.size(), "the Import order was not entered: " + afterTheFirstImport);
+
+        // the refresh is handed on (it is the first that waits) and so is in work
         assertTrue(record.handOnTheNextOrder().isPresent(), "CONTROL: the other order was handed on");
+        assertEquals(Order.State.OPEN, record.orders().get(0).state(), "CONTROL: the other order is in work");
+        int before = record.orders().size();
         Answer whileInWork = record.giveOrder(Channel.HOST, "IMPORT", "/plans");
 
         assertAll(
-            () -> assertFalse(whileWaiting.applied(), "the Import order was given while another order waits"),
-            () -> assertTrue(whileWaiting.reason().contains(other) && whileWaiting.reason().contains("REFRESH"), "the reason does not name the order: " + whileWaiting.reason()),
             () -> assertFalse(whileInWork.applied(), "the Import order was given while another order is in work"),
             () -> assertTrue(whileInWork.reason().contains(other) && whileInWork.reason().contains("REFRESH"), "the reason does not name the order: " + whileInWork.reason()),
-            () -> assertEquals(1, record.orders().size(), "an Import order was entered: " + record.orders()));
+            () -> assertEquals(before, record.orders().size(), "a second Import order was entered: " + record.orders()));
     }
 
     @Test

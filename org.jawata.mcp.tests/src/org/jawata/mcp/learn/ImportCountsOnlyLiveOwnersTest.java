@@ -115,12 +115,13 @@ class ImportCountsOnlyLiveOwnersTest {
     }
 
     @Test
-    @DisplayName("(4) an open order still refuses the Import even when every plan owner is dead")
+    @DisplayName("(4) an order in work still refuses the Import even when every plan owner is dead")
     void anOpenOrderStillRefusesTheImport() {
         manyLeftoverPlans(3);
         record.ownersLiveBy(owner -> !owner.startsWith("plan-dead-"));
         assertTrue(record.giveOrder(Channel.HOST, "REFRESH", "").applied(), "CONTROL: the other order was given");
         String other = record.orders().get(0).id();
+        assertTrue(record.handOnTheNextOrder().isPresent(), "CONTROL: the other order was handed on, so it is in work");
 
         Answer answer = record.giveOrder(Channel.HOST, "IMPORT", "/plans");
 

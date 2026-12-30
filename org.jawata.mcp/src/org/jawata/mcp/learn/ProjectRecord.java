@@ -4025,26 +4025,21 @@ public final class ProjectRecord {
     }
 
     /**
-     * What his Import order would drop unseen, in plain words, one clause for each: every order that waits or is in work (an order of any kind, a release
-     * order included) as {@code order o3 (REFRESH) is in work}, and every plan of the ledger that is not closed and has an owner that lives
+     * What his Import order would drop unseen, in plain words, one clause for each: every order that is in work (an order of any kind, a release
+     * order included; an order that only waits is not counted, whether the Import is given or handed on) as {@code order o3 (REFRESH) is in work}, and every plan of the ledger that is not closed and has an owner that lives
      * ({@link #ownersLiveBy}), which is how the ledger tells a plan some session runs (a hire's opener or the caller that entered it) from one nobody
      * owns, as {@code the plan <id> of <owner> is open}. The plan of an owner that no running hire holds is a leftover and is not counted.
-     * At hand-on ({@code handingOn} names the Import order being handed on) the Import order itself and every other order that waits are not counted:
-     * a waiting order is behind the Import, not in its way, so only an order in work and a plan of a live owner stop it. The caller holds the record's lock.
+     * So only an order in work and a plan of a live owner stop the Import: a waiting order is behind the Import, not in its way, and the Import order
+     * handed on is itself waiting, so the rule is the same when the Import is given and when it is handed on. The caller holds the record's lock.
      *
-     * @param handingOn the id of the Import order being handed on; empty when the Import is being given, when every order that waits or is in work counts
+     * @param handingOn the id of the Import order being handed on, empty when it is being given; not read, both read an order the same way
      * @return the clauses joined by {@code "; "}; empty when nothing is open
      */
     private String whatAnImportWouldDrop(String handingOn) {
         List<String> open = new java.util.ArrayList<>();
         for (Order order : orders.all()) {
-            boolean beingHandedOn = order.id().equals(handingOn);
-            boolean waitsBehind = !handingOn.isEmpty() && order.state() == Order.State.WAITING;
-            if (beingHandedOn || waitsBehind) {
-                continue;
-            }
-            if (order.state() == Order.State.WAITING || order.state() == Order.State.OPEN) {
-                open.add("order " + order.id() + " (" + order.kind().name() + ") is " + (order.state() == Order.State.OPEN ? "in work" : "waiting"));
+            if (order.state() == Order.State.OPEN) {
+                open.add("order " + order.id() + " (" + order.kind().name() + ") is in work");
             }
         }
         for (PlanLedger.PlanView plan : ledger.view()) {

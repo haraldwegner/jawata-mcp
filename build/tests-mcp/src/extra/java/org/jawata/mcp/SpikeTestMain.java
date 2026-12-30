@@ -142,6 +142,16 @@ public final class SpikeTestMain {
                     }
                 }
             }
+            // C2f F12: a skipped test prints its name and reason on one line, so the suite log
+            // says which tests were skipped (build/skipped-names.sh reads these lines).
+            @Override
+            public void executionSkipped(TestIdentifier id, String reason) {
+                lastEvent[0] = System.currentTimeMillis();
+                if (!isClass(id)) {
+                    System.out.println(TestRunLines.skipped(id.getUniqueId(), reason));
+                    System.out.flush();
+                }
+            }
         };
         launcher.execute(request, listener, progress);
         TestExecutionSummary s = listener.getSummary();
