@@ -123,6 +123,18 @@ class StoreCompactionTest {
                 }
                 Thread.sleep(100);
             }
+            // the holder answers a checkpoint on its stdin, so that it is idle before the test measures the file
+            java.io.OutputStream in = p.getOutputStream();
+            in.write("CHECKPOINT SYNC;\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            in.flush();
+            long answerDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!Files.readString(out).contains("Update count")) {
+                if (System.nanoTime() > answerDeadline || !p.isAlive()) {
+                    holder.close();
+                    throw new IllegalStateException("the holder did not answer the checkpoint");
+                }
+                Thread.sleep(100);
+            }
             // the holder's own start-up may still write; wait until the file keeps its size for a second
             long last = -1;
             int stable = 0;
