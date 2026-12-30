@@ -104,19 +104,45 @@ java --add-modules jdk.incubator.vector -version >/dev/null 2>&1 \
     && VECTOR="--add-modules jdk.incubator.vector"
 
 start_resident() {   # start_resident [extra JVM args...]
-    LOG="$WS/resident-$((PASSED + FAILED)).log"
-    # shellcheck disable=SC2086
-    env -u JAWATA_DOOR_PROGRAM -u JAWATA_DOOR_ROUTES java $VECTOR "$@" -Djawata.experience.shared.dir="$STORE" ${SEATS_BRAINS_FILE:+-Djawata.seats.brains.file="$SEATS_BRAINS_FILE"} \
-         -jar "$JAR" -data "$WS/ws" -port "$PORT" -token "$TOKEN" > "$LOG" 2>&1 &
-    RESIDENT_PID=$!
-    for _ in $(seq 1 120); do
-        grep -q "READY\|Server started\|listening" "$LOG" 2>/dev/null && break
-        kill -0 "$RESIDENT_PID" 2>/dev/null || { echo "resident died on startup:" >&2
-                                                 tail -20 "$LOG" >&2; exit 2; }
-        sleep 1
+    # One attempt launches the JVM into a log, waits for its first sign of life (READY, Server started or listening) and then
+    # asks health_check. An attempt that stays silent, or whose health_check is not answered, is dumped, stopped and started
+    # once more; a second such attempt exits 2. A JVM that dies on startup exits 2 at once, with no retry.
+    local attempt sign first_log
+    for attempt in 1 2; do
+        if [ "$attempt" -eq 1 ]; then
+            LOG="$WS/resident-$((PASSED + FAILED)).log"; first_log="$LOG"
+        else
+            LOG="$WS/resident-$((PASSED + FAILED))-retry.log"
+        fi
+        # shellcheck disable=SC2086
+        env -u JAWATA_DOOR_PROGRAM -u JAWATA_DOOR_ROUTES java $VECTOR "$@" -Djawata.experience.shared.dir="$STORE" ${SEATS_BRAINS_FILE:+-Djawata.seats.brains.file="$SEATS_BRAINS_FILE"} \
+             -jar "$JAR" -data "$WS/ws" -port "$PORT" -token "$TOKEN" > "$LOG" 2>&1 &
+        RESIDENT_PID=$!
+        sign=""
+        for _ in $(seq 1 "${START_WAIT_SECONDS:-120}"); do
+            grep -q "READY\|Server started\|listening" "$LOG" 2>/dev/null && { sign=yes; break; }
+            kill -0 "$RESIDENT_PID" 2>/dev/null || { echo "resident died on startup:" >&2
+                                                     tail -20 "$LOG" >&2; exit 2; }
+            sleep 1
+        done
+        if [ -n "$sign" ] && call health_check '{}' | grep -q '"status"'; then
+            return 0
+        fi
+        # silent or unanswered: the process, its thread dump (kill -3 prints it into the log, the process keeps running), then stop
+        echo "resident attempt $attempt silent or not answering tools/call (log $LOG):" >&2
+        ps -o pid,etime,stat,args -p "$RESIDENT_PID" >&2
+        if command -v jcmd >/dev/null 2>&1; then
+            echo "jcmd thread dump of attempt $attempt:" >&2
+            jcmd "$RESIDENT_PID" Thread.print >&2 2>&1 || true
+        fi
+        kill -3 "$RESIDENT_PID" 2>/dev/null || true; sleep 2
+        echo "thread dump of attempt $attempt:" >&2; tail -40 "$LOG" >&2
+        stop_resident
     done
-    call health_check '{}' | grep -q '"status"' \
-        || { echo "resident never answered tools/call:" >&2; tail -20 "$LOG" >&2; exit 2; }
+    echo "log of attempt 1: $first_log" >&2; tail -20 "$first_log" >&2
+    echo "log of attempt 2: $LOG" >&2; tail -20 "$LOG" >&2
+    echo "resident never answered tools/call:" >&2
+    exit 2
 }
 
 stop_resident() {
