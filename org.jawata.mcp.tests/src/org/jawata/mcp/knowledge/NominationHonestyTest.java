@@ -293,13 +293,6 @@ class NominationHonestyTest {
 
         Map<?, ?> coverage = (Map<?, ?>) n.get("meaning_coverage");
         assertNotNull(coverage, "coverage is reported either way");
-        // An ASSUMPTION rather than an if: with no embedder the index covers nothing and
-        // demanding silence would fail for a reason that is not this test's subject — but an
-        // if around the assertion made that case a PASS that checked nothing (REL44-21).
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-            coverage.get("embedded").equals(coverage.get("entries")),
-            () -> "no full coverage to test — no embedder, so the subject did NOT run: "
-                + coverage);
         assertTrue(!String.valueOf(n.get("message")).contains("PARTIAL"),
             () -> "full coverage must not warn: " + n.get("message"));
     }

@@ -62,23 +62,8 @@ class SemanticRecallTest {
         return (List<Map<String, Object>>) r.getOrDefault("analogies", List.of());
     }
 
-    /**
-     * ABORT, not return, when the embedder is unavailable.
-     *
-     * <p>A bare {@code return} is recorded by JUnit as a PASS, which makes a
-     * gate that never ran indistinguishable from one that held —
-     * {@link CalibrationGateTest} prints "NOT RUN" for exactly this reason. Every
-     * test in this file uses it: the seven older ones returned bare until REL44-21,
-     * and {@code AMissingEmbedderIsASkipNotAPassTest} now refuses that shape.</p>
-     */
-    private void requireEmbedder() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(svc.available(),
-            "embedder unavailable — this C2 gate did NOT run: " + svc.unavailableReason());
-    }
-
     @Test
     void a_paraphrase_reaches_experience_that_keyword_recall_cannot_find() {
-        requireEmbedder();
         String target = putExperience(
             "never remove the algo from the map until the broker confirms",
             "premature removal routes a late cancel callback to the wrong algo on a reused slot",
@@ -117,7 +102,6 @@ class SemanticRecallTest {
 
     @Test
     void an_analogy_is_never_dressed_as_a_fact() {
-        requireEmbedder();
         putExperience("never free the slot before the broker confirms the cancel",
             "a late confirmation can reach a reused slot", null);
         Map<String, Object> r = semantic.recall(symptom(
@@ -142,7 +126,6 @@ class SemanticRecallTest {
 
     @Test
     void no_rendering_anywhere_contains_a_similarity_number() {
-        requireEmbedder();
         putExperience("the webview renders blank on linux",
             "the DMABUF compositor path fails silently on some drivers", null);
         // Cue chosen from a MEASURED score, not from intuition: this cue scores
@@ -177,7 +160,6 @@ class SemanticRecallTest {
 
     @Test
     void experience_whose_code_is_gone_still_returns_with_its_provenance() {
-        requireEmbedder();
         // The ruling that forced the ontology: an old refactoring lesson is
         // still good experience even when the class it was learned on is gone.
         putExperience("extract was reverted twice on a long method",
@@ -196,7 +178,6 @@ class SemanticRecallTest {
 
     @Test
     void a_fact_that_fails_its_address_gate_is_not_smuggled_back_as_an_analogy() {
-        requireEmbedder();
         // A FACT about code at an address. The cue does not contain that
         // address, so the gate must not admit it - and the meaning nominator
         // must not offer it either, or the hard gate becomes decorative.
@@ -213,7 +194,6 @@ class SemanticRecallTest {
 
     @Test
     void analogies_are_capped_so_the_context_cannot_be_flooded() {
-        requireEmbedder();
         for (int i = 0; i < 8; i++) {
             putExperience("broker confirmation lesson number " + i,
                 "never act before the broker confirms the cancel, case " + i, null);
@@ -228,7 +208,6 @@ class SemanticRecallTest {
 
     @Test
     void equality_boosts_the_ranking_but_never_decides_admission() {
-        requireEmbedder();
         String sameOp = store.put(ExperienceEntry.of(
             SymbolFact.of("lesson", "renaming across modules needs a full rebuild",
                 Confidence.MEDIUM).details("stale binaries hid the breakage").build())
@@ -282,7 +261,6 @@ class SemanticRecallTest {
      */
     @Test
     void a_question_the_store_cannot_answer_gets_no_vouched_answer() {
-        requireEmbedder();
         putExperience("never act before the broker confirms the cancel",
             "the confirmation is the only safe trigger", null);
         putExperience("the webview paints blank under the DMABUF compositor",
@@ -320,7 +298,6 @@ class SemanticRecallTest {
      */
     @Test
     void a_novel_question_through_dispatch_gets_no_vouched_answer() {
-        requireEmbedder();
         // A seeded PAST RUN in the runner's own shape, so the dispatch
         // decorator has something to attach and the probe cannot pass by
         // finding nothing at all.
@@ -369,7 +346,6 @@ class SemanticRecallTest {
      */
     @Test
     void a_weak_but_correct_match_is_delivered_rather_than_withheld() {
-        requireEmbedder();
         String target = putExperience(
             "cosine bands must never swap jobs: parity is not dedup is not retrieval",
             "parity sits at 0.999, dedup near 0.9, retrieval is the broad band", null);
@@ -448,7 +424,6 @@ class SemanticRecallTest {
      */
     @Test
     void a_same_operation_entry_still_leads_through_the_front_door() {
-        requireEmbedder();
         // The cue carries a SUBJECT (a symptom) as well as an operation. That
         // shape matters and the first version of this test got it wrong: on an
         // operation-ONLY cue the fit gate treats a matching operation as a FIT,

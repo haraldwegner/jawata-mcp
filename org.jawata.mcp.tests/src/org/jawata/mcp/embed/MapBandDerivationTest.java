@@ -12,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -62,11 +61,6 @@ class MapBandDerivationTest {
     @Test
     void deriveTheMapBandFromTheThreeDistributions() throws Exception {
         EmbeddingService embedder = EmbeddingService.shared();
-        // An absent embedder is a real condition on a machine without the model,
-        // and it is a SKIP rather than a pass: a band cannot be derived from a
-        // metric that is not running, and reporting one would be an invention.
-        Assumptions.assumeTrue(embedder.available(),
-            "[28f MAP BAND] NOT RUN — no embedder: " + embedder.unavailableReason());
 
         deriveOverCorpus(embedder, PAIRS, "S0-MEASUREMENT-3");
     }
@@ -95,8 +89,6 @@ class MapBandDerivationTest {
     @Test
     void theBandStillOrdersOverTheFirstBundlesRealRows() throws Exception {
         EmbeddingService embedder = EmbeddingService.shared();
-        Assumptions.assumeTrue(embedder.available(),
-            "[28f S7 TRANSFER] NOT RUN — no embedder: " + embedder.unavailableReason());
 
         deriveOverCorpus(embedder, REAL_ROWS, "S7-TRANSFER");
     }

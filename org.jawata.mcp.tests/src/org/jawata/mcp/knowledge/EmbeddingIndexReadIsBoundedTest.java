@@ -23,7 +23,6 @@ import org.jawata.mcp.models.CallerIdentity;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.tools.Tool;
 import org.jawata.mcp.tools.ToolRegistry;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -49,8 +48,6 @@ public class EmbeddingIndexReadIsBoundedTest {
     @DisplayName("28h z191: toolExperienceProfile on a store whose shared connection is held throws after 10 seconds, not an empty map")
     void toolExperienceProfileOnAStuckStoreThrowsAfterTheLimit() throws Exception {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the profile read this test times did NOT run: " + svc.unavailableReason());
         svc.embed("warm the embedder before the timed read");
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
@@ -75,8 +72,6 @@ public class EmbeddingIndexReadIsBoundedTest {
     @DisplayName("28h z191: on a healthy store toolExperienceProfile returns the embedded row's id")
     void aHealthyStoreReturnsTheEmbeddedRowsId() throws Exception {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the profile this test reads did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             ToolExperienceStore lane = new ToolExperienceStore(store);

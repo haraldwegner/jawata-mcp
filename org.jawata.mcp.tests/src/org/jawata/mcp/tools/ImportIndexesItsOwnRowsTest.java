@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import org.jawata.mcp.knowledge.EmbeddingService;
 import org.jawata.mcp.knowledge.ExperienceStore;
 import org.jawata.mcp.knowledge.H2ExperienceStore;
 import org.jawata.mcp.models.ToolResponse;
@@ -152,13 +151,6 @@ class ImportIndexesItsOwnRowsTest {
                 + " nobody asking again. This is the defect the stage was opened"
                 + " for — imported rows sat outside the meaning index while the"
                 + " catalogue sat inside it. Pending was: " + pending());
-
-        // An ABORT, not a return: the control below is what makes the assertion above about
-        // the verb at all, so without it this test has not run (REL44-21).
-        org.junit.jupiter.api.Assumptions.assumeTrue(EmbeddingService.shared().available(),
-            "no embedder — the response-shape assertions above held, but the control that"
-                + " makes them about the verb did NOT run: "
-                + EmbeddingService.shared().unavailableReason());
 
         // THE CONTROL. The same rows written straight through the store — what a restore
         // does — must be left waiting. Without this the zero above is equally true of a

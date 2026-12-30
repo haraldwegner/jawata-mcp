@@ -13,7 +13,6 @@ import java.util.Set;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.tools.ExperienceTool;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -156,8 +155,6 @@ class TheLaneIsChosenBeforeEverySourceTest {
     @Test
     void theMeaningScanNeverReachesARowOutsideTheScope() {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "embedder unavailable — the meaning-scan scope test did NOT run: " + svc.unavailableReason());
         ExperienceRetrieval semantic =
             new ExperienceRetrieval(store, () -> null, new EmbeddingIndex(store, svc));
 

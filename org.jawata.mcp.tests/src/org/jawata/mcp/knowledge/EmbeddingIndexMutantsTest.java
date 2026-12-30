@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.jawata.mcp.engine.SettingKeys;
 import org.jawata.mcp.learn.ToolExperience;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -18,16 +17,13 @@ import java.util.List;
 
 /**
  * The EmbeddingIndex mutants that survived the 2026-12-04 gate. Each test names the
- * survivor line and mutator it kills. A missing embedder skips the test.
+ * survivor line and mutator it kills.
  */
 public class EmbeddingIndexMutantsTest {
 
     @Test
     @DisplayName("EmbeddingIndex:116 NegateConditionalsMutator, EmbeddingIndex:111 NegateConditionalsMutator: forStore of an H2 store returns an index when the embedder is available")
     void forStoreOfAnH2StoreReturnsAnIndexWhenTheEmbedderIsAvailable() {
-        EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — forStore's available arm did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             assertNotNull(EmbeddingIndex.forStore(store),
@@ -43,9 +39,6 @@ public class EmbeddingIndexMutantsTest {
         assertNull(EmbeddingIndex.forStore(new UnreadableStore()),
             "a store that is not an H2 store carries no index");
 
-        EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the recovering wrapper's index did NOT run: " + svc.unavailableReason());
         int running = recoveryThreads();
         RecoveringExperienceStore recovering = new RecoveringExperienceStore(
             "mutant probe", () -> { throw new IllegalStateException("left closed"); }, 60_000L);
@@ -79,8 +72,6 @@ public class EmbeddingIndexMutantsTest {
     @DisplayName("EmbeddingIndex:136 EmptyObjectReturnValsMutator: nearestEntries returns the one embedded entry's id")
     void nearestEntriesReturnsTheEmbeddedEntrysId() {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — nearestEntries did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             String summary = "the embedding index returns this stored entry by cosine";
@@ -99,8 +90,6 @@ public class EmbeddingIndexMutantsTest {
     @DisplayName("EmbeddingIndex:197 ConditionalsBoundaryMutator: a hit whose score equals the floor is still returned")
     void aScoreEqualToTheFloorIsStillReturned() {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the floor comparison did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             String kept = "the floor keeps a hit whose score is exactly the floor";
@@ -123,8 +112,6 @@ public class EmbeddingIndexMutantsTest {
     @DisplayName("EmbeddingIndex:201 VoidMethodCallMutator: nearestEntries returns the best score first, and k of 1 is the best hit")
     void hitsComeBackBestScoreFirst() throws Exception {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the score ordering did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             String worseText = "qqqq xxxx zzzz unrelated marble quarry";
@@ -183,8 +170,6 @@ public class EmbeddingIndexMutantsTest {
         } finally {
             empty.close();
         }
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the counts of embedded rows did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             putEntry(store, "one embedded entry about the count");
@@ -204,8 +189,6 @@ public class EmbeddingIndexMutantsTest {
     @DisplayName("EmbeddingIndex:659 NegateConditionalsMutator: with symptoms on, plain-identity entry rows count as 0 and tool rows still count")
     void plainIdentityEntriesCountAsZeroWhenSymptomsAreOn() {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the symptoms identity did NOT run: " + svc.unavailableReason());
         String key = SettingKeys.EMBED_SYMPTOMS.name();
         String previous = System.getProperty(key);
         H2ExperienceStore store = H2ExperienceStore.openMemory();
@@ -236,8 +219,6 @@ public class EmbeddingIndexMutantsTest {
     @DisplayName("EmbeddingIndex:660 NegateConditionalsMutator: with the symptoms setting off, two embedded entries count as 2")
     void embeddedEntriesCountWhenSymptomsAreOff() {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the plain identity count did NOT run: " + svc.unavailableReason());
         String key = SettingKeys.EMBED_SYMPTOMS.name();
         String previous = System.getProperty(key);
         System.clearProperty(key);
@@ -264,8 +245,6 @@ public class EmbeddingIndexMutantsTest {
     @DisplayName("EmbeddingIndex:601 NegateConditionalsMutator, 604 NegateConditionalsMutator (both), 607 NegateConditionalsMutator (both), 648 NegateConditionalsMutator: a change behind the index that moves neither stamp, count nor identity is not re-read")
     void theVectorsAreNotReReadWhileTheKeyHolds() throws Exception {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the vectors cache did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             String textX = "the cached vectors still hold this entry";
@@ -301,8 +280,6 @@ public class EmbeddingIndexMutantsTest {
     @DisplayName("EmbeddingIndex:601 NegateConditionalsMutator, 604 NegateConditionalsMutator (both), 607 NegateConditionalsMutator (both), 648 NegateConditionalsMutator: a change through the store's own API is read at the next call")
     void theVectorsAreReReadWhenTheStoreChanges() {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the vectors re-read did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             String textX = "the rejected entry leaves the answer";
@@ -338,8 +315,6 @@ public class EmbeddingIndexMutantsTest {
     @DisplayName("EmbeddingIndex:601 NegateConditionalsMutator: entry vectors and tool-experience vectors are never mixed, in either call order")
     void entryAndToolExperienceVectorsStaySeparate() throws Exception {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — the table separation did NOT run: " + svc.unavailableReason());
         H2ExperienceStore store = H2ExperienceStore.openMemory();
         try {
             String entryText = "the entry lane answers with the entry only";

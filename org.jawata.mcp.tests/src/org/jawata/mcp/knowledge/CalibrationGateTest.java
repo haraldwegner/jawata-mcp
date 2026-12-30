@@ -75,9 +75,6 @@ class CalibrationGateTest {
             corpusPath != null && Files.exists(Path.of(corpusPath)),
             "[E2 GATE] NOT RUN — no corpus at -D" + CORPUS_PROPERTY
             + ". This is the sprint's headline gate; it is unverified in this run.");
-        EmbeddingService svc = EmbeddingService.shared();
-        org.junit.jupiter.api.Assumptions.assumeTrue(svc.available(),
-            "[E2 GATE] NOT RUN — embedder unavailable: " + svc.unavailableReason());
 
         JsonNode accept;
         try (InputStream in = CalibrationGateTest.class.getResourceAsStream(ACCEPT_SETS)) {
@@ -323,9 +320,6 @@ class CalibrationGateTest {
             corpusPath != null && Files.exists(Path.of(corpusPath)),
             "[CRITERION C] NOT RUN — no corpus at -D" + CORPUS_PROPERTY
             + "; D1's third measure is unverified in this run.");
-        EmbeddingService svc = EmbeddingService.shared();
-        org.junit.jupiter.api.Assumptions.assumeTrue(svc.available(),
-            "[CRITERION C] NOT RUN — embedder unavailable: " + svc.unavailableReason());
         {
             // The SAME corpus the calibration arms are measured against, embedded
             // once for the class — same rivals, same rarity statistics, so this
@@ -426,8 +420,7 @@ class CalibrationGateTest {
     @org.junit.jupiter.api.BeforeAll
     static void embedTheCorpusOnce() throws Exception {
         String corpusPath = System.getProperty(CORPUS_PROPERTY);
-        if (corpusPath == null || !Files.exists(Path.of(corpusPath))
-                || !EmbeddingService.shared().available()) {
+        if (corpusPath == null || !Files.exists(Path.of(corpusPath))) {
             return;                       // the tests abort with the reason
         }
         JsonNode accept;
