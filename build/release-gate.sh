@@ -20,8 +20,6 @@
 #                                                              nothing in CI runs it)
 #   3. the whole suite, embedder ON, with the        ~16 min   (CI: build, ubuntu)
 #      hollow-wiring gate and the end-to-end gate
-#   4. the whole suite, embedder OFF, judged against ~16 min   (CI: embedder-off)
-#      the linux AND embedder-off budgets
 #
 # WHAT IT CANNOT REPLACE: a real Windows or macOS run. A skip that fires only there, in wording
 # some budget file accepts, passes here and is decided by CI.
@@ -98,22 +96,5 @@ step "the hollow-wiring gate, alone (unwired-gate.sh)" build/unwired-gate.sh
 step "the end-to-end test, alone (end-to-end-test.sh)" build/end-to-end-test.sh
 step "whole suite, embedder ON" env JAWATA_SKIP_UNWIRED=1 JAWATA_SKIP_E2E=1 build/run-suite.sh 4 --full
 
-# The same suite with the embedder switched off, as the CI job runs it. The end-to-end gate ran
-# above with the embedder on and is skipped here: it drives the product's front door and is not
-# about the degrade path. JAVA_TOOL_OPTIONS reaches every shard JVM without replacing the
-# runner's own JVM options.
-step "whole suite, embedder OFF" env JAVA_TOOL_OPTIONS=-Djawata.embed.disabled=true \
-    JAWATA_SKIP_E2E=1 ABORT_BUDGET=linux,embedder-off build/run-suite.sh 4 --full
-
-# PROOF THE SWITCH TOOK, as the CI job does: a run in which nothing skipped for want of an embedder
-# did not run with it off, and would have proved nothing while reporting green.
 echo
-echo "=== release gate: the embedder switch took"
-if ! grep -lE '~~ ABORTED .*(no embedder|embedder unavailable)' "$DIST"/suite-shards/shard-*.log >/dev/null 2>&1; then
-    echo "RELEASE GATE FAILED at: the embedder switch took (no test skipped for want of an embedder)"
-    exit 1
-fi
-echo "--- passed: the embedder switch took"
-
-echo
-echo "RELEASE GATE PASSED: skip wording, clean install, the one server, suite with the embedder on, suite with it off"
+echo "RELEASE GATE PASSED: skip wording, clean install, the one server, suite with the embedder on"

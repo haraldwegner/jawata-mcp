@@ -145,10 +145,6 @@ class ImportIndexesItsOwnRowsTest {
         assertNotNull(report.get("unembedded"),
             () -> "the import must say how many rows cannot yet answer by meaning, the"
                 + " number a caller acts on: " + report);
-        // REL44-22: THE CLAIM sat inside an if inside assertAll, so with no embedder this test
-        // passed having checked only the line above. An assumption reports that as a skip.
-        org.junit.jupiter.api.Assumptions.assumeTrue(EmbeddingService.shared().available(),
-            "no embedder — the claim that imported rows become findable did NOT run");
         assertEquals("background", report.get("embedding"),
             () -> "and that the vectors are being computed behind it: " + report);
         assertEquals(0L, pendingAfterWaiting(),

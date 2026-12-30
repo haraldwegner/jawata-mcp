@@ -9,7 +9,6 @@ import java.util.Map;
 import org.jawata.mcp.models.ToolResponse;
 import org.jawata.mcp.tools.ExperienceTool;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -121,10 +120,6 @@ class UnembeddedRowIsMarkedTest {
 
     @Test
     void a_row_with_no_vector_is_marked_and_a_row_with_one_is_not() {
-        Assumptions.assumeTrue(EmbeddingService.shared().available(),
-            "no embedder available — every row would be unembedded, so the CONTROL half"
-                + " (a row that must NOT be marked) has nothing to stand on");
-
         // The row that CAN answer by meaning: recorded through the verb, which embeds on
         // write. This is the control, and it is what a marks-everything renderer fails.
         call("record",
@@ -261,10 +256,6 @@ class UnembeddedRowIsMarkedTest {
      */
     @Test
     void the_ranked_path_carries_the_mark_end_to_end() {
-        Assumptions.assumeTrue(EmbeddingService.shared().available(),
-            "no embedder available — every row would be unembedded, so the control half has"
-                + " nothing to stand on");
-
         call("record",
             "type", "lesson",
             "summary", WITH_VECTOR,

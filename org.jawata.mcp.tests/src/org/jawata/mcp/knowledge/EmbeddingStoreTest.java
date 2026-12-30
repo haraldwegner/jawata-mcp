@@ -12,6 +12,7 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
 
+import org.jawata.mcp.fixtures.EmbedderOff;
 import org.jawata.mcp.learn.ToolExperience;
 import org.junit.jupiter.api.Test;
 
@@ -269,6 +270,7 @@ class EmbeddingStoreTest {
      * when the embedder is unavailable would be a regression, not a feature.
      */
     @Test
+    @EmbedderOff
     void with_embedding_disabled_rows_still_land_and_stay_keyword_reachable() throws Exception {
         String previous = System.getProperty(EmbeddingService.DISABLE_PROPERTY);
         System.setProperty(EmbeddingService.DISABLE_PROPERTY, "true");

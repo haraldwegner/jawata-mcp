@@ -136,8 +136,6 @@ class ExperienceAdvisorTest {
     @Test
     void a_meaning_only_lesson_reaches_pre_advice() {
         EmbeddingService svc = EmbeddingService.shared();
-        org.junit.jupiter.api.Assumptions.assumeTrue(svc.available(),
-            "no embedder — the meaning path cannot be exercised in this run");
         EmbeddingIndex index = new EmbeddingIndex((H2ExperienceStore) store, svc);
         ExperienceAdvisor meaningAdvisor = new ExperienceAdvisor(store, () -> null, index);
 

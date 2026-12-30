@@ -478,11 +478,7 @@ class SeatAsksByMeaningTest {
         // The area shares no words with the task, and the store holds more rows than the
         // shortlist can carry (14 against MAX_CANDIDATES = 8), so whether the area is
         // shortlisted is a claim about MEANING. With the embedder off every such row scores
-        // zero and the id order picks the eight: 5 of 8 local runs lost the area. A missing
-        // embedder is a skip, never a pass (AMissingEmbedderIsASkipNotAPassTest).
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-            org.jawata.mcp.knowledge.EmbeddingService.shared().available(),
-            "embedder unavailable: the area is shortlisted by meaning");
+        // zero and the id order picks the eight: 5 of 8 local runs lost the area.
         recordTheCorpus();
         recordArea("com.example",
             "The lane between an agent's questions and what this machine already learned.");
@@ -547,9 +543,6 @@ class SeatAsksByMeaningTest {
     @Test
     @DisplayName("S14 D16: the hire's map names the members it shows, and every one of them is in its text")
     void the_hires_map_names_what_it_shows() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-            org.jawata.mcp.knowledge.EmbeddingService.shared().available(),
-            "embedder unavailable: the job is reached by meaning");
         recordTheCorpus();
 
         ExperienceRetrieval.AreaMap map = tool.areaMapFor(TASK);
@@ -569,9 +562,6 @@ class SeatAsksByMeaningTest {
     @Test
     @DisplayName("S14 D16: a shown member prints where it is now, 'location lost' when it is gone, and 'location not checked' when the language could not tell")
     void the_hires_map_prints_what_the_language_says_of_each_member() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-            org.jawata.mcp.knowledge.EmbeddingService.shared().available(),
-            "embedder unavailable: the jobs are reached by meaning");
         String here = "com.example.Here#present";
         String gone = "com.example.Gone#removed";
         String unsure = "com.example.Unsure#unchecked";

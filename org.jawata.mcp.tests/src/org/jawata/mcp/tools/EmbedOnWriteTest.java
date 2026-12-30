@@ -3,12 +3,10 @@ package org.jawata.mcp.tools;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.jawata.mcp.knowledge.EmbeddingService;
 import org.jawata.mcp.knowledge.ExperienceStore;
 import org.jawata.mcp.knowledge.H2ExperienceStore;
 import org.jawata.mcp.models.ToolResponse;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -91,9 +89,6 @@ class EmbedOnWriteTest {
 
     @Test
     void a_recorded_story_is_found_by_meaning_without_waiting() {
-        Assumptions.assumeTrue(EmbeddingService.shared().available(),
-            "no embedder available — meaning recall is not running, so this asserts nothing");
-
         String summary = "the sourdough collapsed after proofing past the poke-test window";
         String cue = "my loaf sank in the middle once the dough had risen far too long";
 

@@ -31,13 +31,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * REL44-21 — a test that needs the embedder ABORTS when it is missing; it never returns early
- * and passes.
+ * REL44-21 — a test that needs the embedder never returns early and passes when it is missing.
+ * It does not test for the embedder and does not skip either (his ruling of 2026-12-30: the
+ * embedder is always on); a test of the embedder-off case switches the embedder off itself under
+ * the annotation {@code EmbedderOff} and asserts what the off state does.
  *
  * <p>JUnit records a bare {@code return} as a PASS, so a test that leaves before its assertions
- * when {@code EmbeddingService.shared().available()} is false reads as a check that held, while
- * an assumption reads as a skip and is counted against the suite's accepted-abort budget. A
- * test-manager hire found four of these on 2026-10-15; this guard's first run found
+ * when {@code EmbeddingService.shared().available()} is false reads as a check that held. The
+ * cure is not an assumption either (the abort budget that accepted such skips is gone): the
+ * guard is deleted. A test-manager hire found four of these on 2026-10-15; this guard's first run found
  * twenty-seven, in eight classes, two of them under a comment reading "not an abort dressed as a
  * pass".</p>
  *
@@ -51,8 +53,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>What it does NOT see, stated so a green run is not read as more: a test that FAILS rather
  * than passes when the embedder is missing, and an assertion wrapped in a POSITIVE guard
- * ({@code if (covered) assert…}). Both were found by the same embedder-off run and fixed by hand;
- * only a run with {@code -Djawata.embed.disabled=true} would catch a new one.</p>
+ * ({@code if (covered) assert…}). Both were found once by a whole-suite run with the embedder
+ * off, which is no longer run; the first shape is the rule now (the embedder is always on).</p>
  */
 class AMissingEmbedderIsASkipNotAPassTest {
 
@@ -81,9 +83,10 @@ class AMissingEmbedderIsASkipNotAPassTest {
             + " — the walk is wrong, not the tree");
         int scanned = parsed;
         assertTrue(silent.isEmpty(), () -> silent.size() + " test(s) of " + scanned
-            + " sources return as a PASS when the embedder is missing. Replace the early return"
-            + " with Assumptions.assumeTrue(<available>, \"<what did not run>\"), so a run without"
-            + " the embedder reports them as skipped:\n  " + String.join("\n  ", silent));
+            + " sources return as a PASS when the embedder is missing. Delete the early return: a test"
+            + " that needs the embedder does not test for it and does not skip (the embedder is"
+            + " always on); a test of the embedder-off case switches the embedder off itself under"
+            + " @EmbedderOff and asserts what the off state does:\n  " + String.join("\n  ", silent));
     }
 
     /** Every embedder guard in {@code source} that leaves a test method as a silent pass. */

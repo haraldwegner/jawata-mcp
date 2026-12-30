@@ -14,10 +14,8 @@
 # Usage: build/abort-budget.sh <log-dir-or-file> [os[,budget...]]
 #        (os defaults to the running platform: linux | windows | macos)
 #
-# REL44-24: several budgets may be named, comma-separated, and their patterns are
-# unioned — `linux,embedder-off` is the Linux budget PLUS the skips a run with the
-# embedder switched off is expected to make. A second copy of the Linux file would
-# be two lists of one fact, which drift.
+# Several budgets may be named, comma-separated, and their patterns are unioned;
+# a second copy of one file would be two lists of one fact, which drift.
 #
 # Takes a DIRECTORY of shard logs (the local sharded runner) or a single log
 # file (CI runs the suite unsharded into test-run.log) — the budget must apply

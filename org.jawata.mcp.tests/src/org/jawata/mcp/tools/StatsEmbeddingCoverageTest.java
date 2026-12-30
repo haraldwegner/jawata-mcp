@@ -65,9 +65,6 @@ class StatsEmbeddingCoverageTest {
     /** The two states the plan's C6 exit names, driven through the tool. */
     @Test
     void stats_shows_n_of_total_during_backfill_and_total_of_total_after() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-            EmbeddingService.shared().available(),
-            "no embedder available — the coverage assertions cannot run");
         // Seeded through the STORE rather than the tool's import verb, and the
         // difference is Sprint 28f E5.
         //

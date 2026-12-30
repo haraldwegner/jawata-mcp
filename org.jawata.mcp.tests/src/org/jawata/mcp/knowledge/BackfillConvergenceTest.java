@@ -7,7 +7,6 @@ import java.util.function.BooleanSupplier;
 
 import org.jawata.mcp.engine.JawataEngine;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -31,8 +30,6 @@ class BackfillConvergenceTest {
     @BeforeEach
     void setUp() {
         EmbeddingService svc = EmbeddingService.shared();
-        Assumptions.assumeTrue(svc.available(),
-            "no embedder — convergence cannot be exercised in this run");
         store = H2ExperienceStore.openMemory();
         index = new EmbeddingIndex(store, svc);
     }

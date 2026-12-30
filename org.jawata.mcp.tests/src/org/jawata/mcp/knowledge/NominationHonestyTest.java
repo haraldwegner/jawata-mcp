@@ -2,6 +2,7 @@ package org.jawata.mcp.knowledge;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.jawata.mcp.fixtures.EmbedderOff;
 import org.jawata.mcp.tools.ExperienceTool;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -211,11 +212,6 @@ class NominationHonestyTest {
      */
     @Test
     void a_ranking_over_unembedded_entries_says_how_much_it_could_see() {
-        // The partial case needs ONE row embedded, so it needs an embedder. Without one this
-        // FAILED rather than skipped, for a reason that is not its subject (REL44-21).
-        org.junit.jupiter.api.Assumptions.assumeTrue(EmbeddingService.shared().available(),
-            "no embedder — the partial-coverage case needs one row WITH a vector, so it did"
-                + " NOT run: " + EmbeddingService.shared().unavailableReason());
         // ONE of the two lands with no vector — the genuinely partial case, which
         // is stronger than a store where nothing is embedded: a total blackout
         // could be reported by a check that merely noticed the index was empty.
@@ -240,6 +236,44 @@ class NominationHonestyTest {
         assertTrue(message.contains("PARTIAL"),
             () -> "an agent reads the MESSAGE, not the map — it must carry the shortfall: " + message);
         assertTrue(message.contains("1 of 2"),
+            () -> "and it must carry the NUMBERS, not just the word 'partial': " + message);
+    }
+
+    /**
+     * The OFF case of the coverage signal: with the embedder switched off no row carries a vector, so the nomination says
+     * that none of the rows could be seen by meaning. The test switches the embedder off by itself and puts it back.
+     */
+    @Test
+    @EmbedderOff
+    void a_ranking_with_the_embedder_off_says_none_of_it_could_be_seen() {
+        String previous = System.getProperty(EmbeddingService.DISABLE_PROPERTY);
+        System.setProperty(EmbeddingService.DISABLE_PROPERTY, "true");
+        EmbeddingService.resetForTests();
+        Map<String, Object> n;
+        try {
+            recordWithSituation();
+            recordWithoutSituation();
+            n = nominate("what happens when a pelican ledger is reconciled during settlement");
+        } finally {
+            if (previous == null) {
+                System.clearProperty(EmbeddingService.DISABLE_PROPERTY);
+            } else {
+                System.setProperty(EmbeddingService.DISABLE_PROPERTY, previous);
+            }
+            EmbeddingService.resetForTests();
+        }
+
+        Map<?, ?> coverage = (Map<?, ?>) n.get("meaning_coverage");
+        assertNotNull(coverage, "the nomination must report meaning-lane coverage");
+        assertEquals(2, coverage.get("entries"),
+            () -> "the denominator is the live entries it ranked over: " + coverage);
+        assertEquals(0, coverage.get("embedded"),
+            () -> "with the embedder off no row carries a vector: " + coverage);
+
+        String message = String.valueOf(n.get("message"));
+        assertTrue(message.contains("PARTIAL"),
+            () -> "an agent reads the MESSAGE, not the map — it must carry the shortfall: " + message);
+        assertTrue(message.contains("0 of 2"),
             () -> "and it must carry the NUMBERS, not just the word 'partial': " + message);
     }
 

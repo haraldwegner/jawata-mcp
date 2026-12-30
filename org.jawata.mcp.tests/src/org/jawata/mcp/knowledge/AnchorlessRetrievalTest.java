@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -333,15 +332,6 @@ class AnchorlessRetrievalTest {
         try (H2ExperienceStore store = H2ExperienceStore.open(null)) {
             seed(store, fx, false);
             EmbeddingIndex index = EmbeddingIndex.forStore(store);
-            // mcp#62: an ASSUMPTION, not a bare return. Without an embedder this gate has
-            // no lane to lose and genuinely cannot run — but a `return` here reported
-            // SUCCESS, so a gate that never executed was indistinguishable from one that
-            // passed. That is the same shape as the calibration gate which aborted silently
-            // for two sprints, and it is the very defect this class exists to test for.
-            // An assumption makes the run SAY it was skipped.
-            assumeTrue(index != null && index.available(),
-                "no embedder in this JVM, so the degrade path has no meaning lane to lose"
-                    + " — this gate did NOT run, and must not be counted as passed");
             ExperienceRetrieval healthy = new ExperienceRetrieval(store, () -> null, index);
             String question = fx.get("positive_questions").get(0).get("question").asText();
             assertEquals("ok",

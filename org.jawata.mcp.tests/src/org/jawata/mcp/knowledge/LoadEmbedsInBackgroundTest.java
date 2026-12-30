@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -80,8 +79,6 @@ class LoadEmbedsInBackgroundTest {
     @Test
     void a_load_answers_before_its_rows_are_embedded_and_they_are_embedded_behind_it(
             @TempDir Path dir, @TempDir Path roots) throws Exception {
-        Assumptions.assumeTrue(EmbeddingService.shared().available(),
-            "no embedder available — there is nothing to embed in the background");
         HeldWorker held = new HeldWorker();
         Executor previous = BackgroundEmbedding.useForTests(held);
         try (H2ExperienceStore store = H2ExperienceStore.openAt(dir)) {
@@ -121,8 +118,6 @@ class LoadEmbedsInBackgroundTest {
     @Test
     void requests_coalesce_while_a_pass_is_queued_and_queue_again_once_it_has_run(
             @TempDir Path dir) {
-        Assumptions.assumeTrue(EmbeddingService.shared().available(),
-            "no embedder available — there is no index to ask for a pass");
         HeldWorker held = new HeldWorker();
         Executor previous = BackgroundEmbedding.useForTests(held);
         try (H2ExperienceStore store = H2ExperienceStore.openAt(dir)) {

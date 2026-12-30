@@ -1,7 +1,9 @@
 package org.jawata.mcp.knowledge;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.jawata.mcp.fixtures.EmbedderOff;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,7 @@ class RecallWarmUpOfAStoppedEngineTest {
     }
 
     @Test
+    @EmbedderOff
     @DisplayName("a recall warm-up that was told to stop does not load the embedder for the next engine (S19-69)")
     void aWarmUpThatWasToldToStopCreatesNoEmbeddingService() {
         EmbeddingServiceTestHooks.forgetTheSharedService();
@@ -48,6 +51,31 @@ class RecallWarmUpOfAStoppedEngineTest {
                 System.setProperty(property, before);
             }
             store.close();
+        }
+    }
+
+    @Test
+    @DisplayName("a recall warm-up that is not told to stop warms the embedder (S19-69, the other half)")
+    void aWarmUpThatIsNotToldToStopWarmsTheEmbedder() {
+        EmbeddingServiceTestHooks.forgetTheSharedService();
+        String property = EmbeddingService.DISABLE_PROPERTY;
+        String before = System.getProperty(property);
+        H2ExperienceStore store = H2ExperienceStore.openMemory();
+        try {
+            System.clearProperty(property);
+            Thread.interrupted();
+
+            RecallWarmUp.Warmed warmed = RecallWarmUp.run(store);
+
+            assertTrue(warmed.meaning(), "a warm-up that was not told to stop warms the meaning lanes");
+        } finally {
+            if (before == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, before);
+            }
+            store.close();
+            EmbeddingServiceTestHooks.forgetTheSharedService();
         }
     }
 }

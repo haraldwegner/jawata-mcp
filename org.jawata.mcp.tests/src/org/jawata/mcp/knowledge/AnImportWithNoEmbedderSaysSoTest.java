@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Map;
 
 import org.jawata.mcp.models.ToolResponse;
+import org.jawata.mcp.fixtures.EmbedderOff;
 import org.jawata.mcp.tools.ExperienceTool;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +61,7 @@ class AnImportWithNoEmbedderSaysSoTest {
     }
 
     @Test
+    @EmbedderOff
     @DisplayName("REL44-21: with no embedder the import says its rows cannot be found by meaning")
     @SuppressWarnings("unchecked")
     void theAnswerSaysTheRowsCannotBeFoundByMeaning() {
@@ -90,5 +92,34 @@ class AnImportWithNoEmbedderSaysSoTest {
             () -> "and the remainder could not be counted, which is not zero: " + answer);
         assertTrue(String.valueOf(answer.get("embeddingNote")).contains("keyword"),
             () -> "and what the caller gets instead — recall on the keyword path: " + answer);
+    }
+
+    @Test
+    @DisplayName("REL44-21: with the embedder on the import says its rows are being embedded in the background")
+    @SuppressWarnings("unchecked")
+    void theAnswerSaysTheRowsAreBeingEmbeddedInTheBackground() {
+        System.clearProperty(EmbeddingService.DISABLE_PROPERTY);
+        EmbeddingService.resetForTests();
+
+        ObjectNode args = mapper.createObjectNode();
+        args.put("kind", "import");
+        ArrayNode rows = args.putArray("entries");
+        for (int i = 1; i <= 2; i++) {
+            ObjectNode row = rows.addObject();
+            row.put("id", "5e1f0a2b-noembed-4000-8000-00000000000" + i);
+            row.put("type", "lesson");
+            row.put("summary", "an imported lesson number " + i + " about a held cancel");
+            row.put("status", "accepted");
+        }
+        ToolResponse r = tool.execute(args);
+        assertTrue(r.isSuccess(), () -> "import failed: " + r.getError());
+        Map<String, Object> answer = (Map<String, Object>) r.getData();
+
+        assertEquals("background", answer.get("embedding"),
+            () -> "with the embedder on the rows are embedded in the background: " + answer);
+        assertTrue(answer.get("unembedded") instanceof Number,
+            () -> "the remainder is counted, a number and not the text 'unknown': " + answer);
+        assertTrue(!answer.containsKey("embeddingNote"),
+            () -> "the note about a missing embedder belongs to the off answer only: " + answer);
     }
 }

@@ -15,4 +15,23 @@ public final class EmbeddingServiceTestHooks {
     public static void forgetTheSharedService() {
         EmbeddingService.resetForTests();
     }
+
+    /**
+     * Whether the cached shared service is a disabled one, read without creating a service (no model load): true only when a
+     * service is cached and its reason for being unavailable starts with {@code disabled via}.
+     */
+    public static boolean sharedServiceIsDisabled() {
+        try {
+            java.lang.reflect.Field field = EmbeddingService.class.getDeclaredField("instance");
+            field.setAccessible(true);
+            EmbeddingService cached = (EmbeddingService) field.get(null);
+            if (cached == null) {
+                return false;
+            }
+            String reason = cached.unavailableReason();
+            return reason != null && reason.startsWith("disabled via");
+        } catch (ReflectiveOperationException | RuntimeException refused) {
+            throw new IllegalStateException("the cached embedding service cannot be read: " + refused, refused);
+        }
+    }
 }
