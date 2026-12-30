@@ -75,13 +75,26 @@ class CppEditorBufferThroughTheFaceTest {
         engine = JawataEngine.assemble(host);
     }
 
+    /** The sample copies this test made, deleted only after the engine has stopped (see {@link #deleteAfterStop}). */
+    private final List<Path> sampleRoots = new java.util.ArrayList<>();
+
     @AfterEach
-    void stopTheEngine() {
-        engine.stop();
-        EngineEnvironment.hostedBy(null, null);
-        EngineState.current().reset();
-        ResidentDegradationTestHooks.clear();
-        org.jawata.mcp.knowledge.EmbeddingServiceTestHooks.forgetTheSharedService();
+    void stopTheEngine() throws Exception {
+        try {
+            Runnable stop = engine::stop;
+            for (Path root : List.copyOf(sampleRoots)) {
+                deleteAfterStop(stop, root);
+                stop = () -> { };
+            }
+            if (sampleRoots.isEmpty()) {
+                engine.stop();
+            }
+        } finally {
+            EngineEnvironment.hostedBy(null, null);
+            EngineState.current().reset();
+            ResidentDegradationTestHooks.clear();
+            org.jawata.mcp.knowledge.EmbeddingServiceTestHooks.forgetTheSharedService();
+        }
     }
 
     /** One editor connected to the face on the engine's listener, and the project it edits. */
@@ -89,7 +102,7 @@ class CppEditorBufferThroughTheFaceTest {
     }
 
     /** A copy of the sample, its compile database written, as CppToolsOverSampleTest makes it. */
-    private static Path copySample() throws IOException {
+    private Path copySample() throws IOException {
         Bundle bundle = FrameworkUtil.getBundle(CppProvider.class);
         if (bundle == null) {
             throw new IllegalStateException("the sample is read only inside the framework: CppProvider has no bundle");
@@ -99,6 +112,7 @@ class CppEditorBufferThroughTheFaceTest {
             throw new IllegalStateException("the bundle holds no /sample folder");
         }
         Path root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-gate-");
+        sampleRoots.add(root);
         String marker = "/sample/";
         while (entries.hasMoreElements()) {
             URL url = entries.nextElement();
@@ -137,6 +151,26 @@ class CppEditorBufferThroughTheFaceTest {
         json.append("]\n");
         Files.createDirectories(build);
         Files.writeString(build.resolve("compile_commands.json"), json.toString());
+    }
+
+    /**
+     * Runs the stop, and only then deletes the tree: the engine's clangd child keeps writing index temp files under the sample copy until the
+     * engine has stopped, so a tree deleted first loses the race (NoSuchFileException under build/.cache/clangd). The deletion is tried again until
+     * the tree is gone, for at most 10 seconds; a file that vanishes or a folder that is not empty yet during the walk ends that try, not the test.
+     *
+     * @param stop what ends every writer under the tree
+     * @param root the tree to delete
+     */
+    static void deleteAfterStop(Runnable stop, Path root) throws IOException, InterruptedException {
+        stop.run();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (Files.exists(root) && System.nanoTime() < deadline) {
+            try {
+                deleteTree(root);
+            } catch (java.nio.file.NoSuchFileException | java.nio.file.DirectoryNotEmptyException | java.io.UncheckedIOException straggler) {
+                Thread.sleep(50);
+            }
+        }
     }
 
     private static void deleteTree(Path root) throws IOException {
@@ -322,13 +356,68 @@ class CppEditorBufferThroughTheFaceTest {
         return lastRows;
     }
 
+    /** Closes the opened buffers; the sample copy is deleted by {@link #stopTheEngine()} once the engine, and with it clangd, has stopped. */
     private static void closeAndDelete(Wired wired, Path... opened) throws Exception {
-        try {
-            for (Path file : opened) {
-                didClose(wired, file);
+        for (Path file : opened) {
+            didClose(wired, file);
+        }
+    }
+
+    /**
+     * The sample copy goes only after the engine has stopped: a stand-in writer that keeps creating files and renaming them under a folder (as
+     * the engine's clangd child does under build/.cache) is ended by the stop, and only then is the folder deleted. The stop ran before anything
+     * was deleted (the folder still held every file seen before the call when the stop ran), and the folder is gone at the end, with nothing thrown.
+     */
+    @Test
+    void theSampleCopyIsDeletedOnlyAfterTheStopThatEndsItsWriter() throws Exception {
+        Path folder = Files.createDirectories(scratch.resolve("clangd-index"));
+        java.util.concurrent.atomic.AtomicBoolean stopFlag = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread writer = new Thread(() -> {
+            int n = 0;
+            while (!stopFlag.get()) {
+                try {
+                    Path temp = folder.resolve("temp-stream-" + n);
+                    Files.writeString(temp, "x");
+                    Files.move(temp, folder.resolve("index-" + n));
+                    n++;
+                } catch (IOException folderGoneOrRacing) {
+                    Thread.onSpinWait();
+                }
             }
-        } finally {
-            deleteTree(wired.root());
+        }, "stand-in-writer");
+        writer.start();
+        long until = System.currentTimeMillis() + 10_000;
+        while (entriesIn(folder) < 20 && System.currentTimeMillis() < until) {
+            Thread.sleep(5);
+        }
+        int before = entriesIn(folder);
+        assertTrue(before >= 20, "CONTROL: the stand-in writer did not write 20 files: " + before);
+        java.util.concurrent.atomic.AtomicInteger stops = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger entriesWhenStopped = new java.util.concurrent.atomic.AtomicInteger(-1);
+
+        deleteAfterStop(() -> {
+            stops.incrementAndGet();
+            entriesWhenStopped.set(entriesIn(folder));
+            stopFlag.set(true);
+            try {
+                writer.join(10_000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }, folder);
+
+        assertEquals(1, stops.get(), "the stop did not run exactly once");
+        assertTrue(entriesWhenStopped.get() >= before,
+            "something was deleted before the stop ran: the folder held " + before + " entries before the call and " + entriesWhenStopped.get() + " when the stop ran");
+        assertTrue(!Files.exists(folder), "the folder is still there after deleteAfterStop");
+    }
+
+    /** The number of entries directly in the folder; 0 when it is not there. */
+    private static int entriesIn(Path folder) {
+        try (Stream<Path> list = Files.list(folder)) {
+            return (int) list.count();
+        } catch (IOException | java.io.UncheckedIOException gone) {
+            return 0;
         }
     }
 
