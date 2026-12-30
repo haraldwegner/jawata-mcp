@@ -22,6 +22,16 @@ jawata_test_path() {
         done
     fi
     TEST_PATH="$TEST_BIN:/usr/bin:/bin"
+    # Opt-in: JAWATA_TEST_PATH_FIRST, a colon-separated list of folders (the CI sets it to the folders of the tools it checked).
+    # Its existing folders go between TEST_BIN and the system folders, in the order given; a name that is no folder is left out.
+    if [ -n "${JAWATA_TEST_PATH_FIRST:-}" ]; then
+        FIRST_DIRS=""
+        IFS=':' read -ra first_entries <<< "$JAWATA_TEST_PATH_FIRST"
+        for d in "${first_entries[@]}"; do
+            if [ -n "$d" ] && [ -d "$d" ]; then FIRST_DIRS="${FIRST_DIRS:+$FIRST_DIRS:}$d"; fi
+        done
+        if [ -n "$FIRST_DIRS" ]; then TEST_PATH="$TEST_BIN:$FIRST_DIRS:/usr/bin:/bin"; fi
+    fi
     # The test runner installs a test-side process guard (a SecurityManager) at its start; JDK 21 allows
     # that only when the JVM is started with this flag. With the flag and no guard installed, nothing changes.
     TEST_JVM_FLAGS="-Djava.security.manager=allow"

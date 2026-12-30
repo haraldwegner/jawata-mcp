@@ -135,6 +135,22 @@ jobs:
         fi
         echo "ok: cmake $CMAKE_VER, ninja, clangd and clang++ $CLANGD_MAJOR"
 
+    # The tests start the test JVM through build/test-path.sh, which gives it its own search path (/usr/bin:/bin) and not this job's PATH:
+    # on macOS the test JVM would meet Apple's /usr/bin/clangd and no cmake. JAWATA_TEST_PATH_FIRST hands it the folders of the tools just checked.
+    - name: Hand the toolchain folders to the test JVM
+      shell: bash
+      run: |
+        FIRST=""
+        for tool in clangd clang++ cmake ninja; do
+          dir="$(dirname "$(command -v "$tool")")"
+          case ":$FIRST:" in
+            *":$dir:"*) ;;
+            *) FIRST="${FIRST:+$FIRST:}$dir" ;;
+          esac
+        done
+        echo "JAWATA_TEST_PATH_FIRST=$FIRST"
+        echo "JAWATA_TEST_PATH_FIRST=$FIRST" >> "$GITHUB_ENV"
+
     # 28h: as ci.yml, the same Maven install that the class-list run needs: run-classlist.sh refuses a dist older than the source.
     - name: Build
       shell: bash

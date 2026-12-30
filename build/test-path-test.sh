@@ -202,6 +202,25 @@ c14b=1
 [ "$(cat "$R/a14/marker.ninja-present" 2>/dev/null)" = "yes" ] && c14b=0
 check "(14) the first folder of java's PATH held an executable ninja when java ran" "$c14b"
 
+# (15) JAWATA_TEST_PATH_FIRST, a colon-separated list of folders, puts its existing folders between
+# TEST_BIN and the system folders, in the order given; a name that is no folder is left out.
+mkdir -p "$R/a" "$R/b" "$R/parent15a" "$R/parent15b" "$R/parent15c"
+OUT15A="$(export JAWATA_TEST_PATH_FIRST="$R/a:$R/missing:$R/b"; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent15a"; printf '%s|%s' "${TEST_BIN:-}" "${TEST_PATH:-}")"
+TB15A="${OUT15A%%|*}"; TP15A="${OUT15A#*|}"
+c15a=1
+[ -n "$TB15A" ] && [ "$TP15A" = "$TB15A:$R/a:$R/b:/usr/bin:/bin" ] && c15a=0
+check "(15) JAWATA_TEST_PATH_FIRST=<a>:<missing>:<b>: TEST_PATH is <TEST_BIN>:<a>:<b>:/usr/bin:/bin" "$c15a"
+OUT15B="$(unset JAWATA_TEST_PATH_FIRST; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent15b"; printf '%s|%s' "${TEST_BIN:-}" "${TEST_PATH:-}")"
+TB15B="${OUT15B%%|*}"; TP15B="${OUT15B#*|}"
+c15b=1
+[ -n "$TB15B" ] && [ "$TP15B" = "$TB15B:/usr/bin:/bin" ] && c15b=0
+check "(15) JAWATA_TEST_PATH_FIRST unset: TEST_PATH is exactly <TEST_BIN>:/usr/bin:/bin" "$c15b"
+OUT15C="$(export JAWATA_TEST_PATH_FIRST="$R/no-such-folder"; source "$HERE/test-path.sh" 2>/dev/null; jawata_test_path "$R/parent15c"; printf '%s|%s' "${TEST_BIN:-}" "${TEST_PATH:-}")"
+TB15C="${OUT15C%%|*}"; TP15C="${OUT15C#*|}"
+c15c=1
+[ -n "$TB15C" ] && [ "$TP15C" = "$TB15C:/usr/bin:/bin" ] && c15c=0
+check "(15) JAWATA_TEST_PATH_FIRST naming no folder: TEST_PATH is exactly <TEST_BIN>:/usr/bin:/bin" "$c15c"
+
 if [ "$FAILURES" -ne 0 ]; then
     echo "test-path self-test: $FAILURES case(s) FAILED — the test JVM does not get the stand-in search path as ordered."
     exit 1
