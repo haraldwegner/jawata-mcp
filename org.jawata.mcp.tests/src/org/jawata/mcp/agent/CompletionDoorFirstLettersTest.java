@@ -95,6 +95,7 @@ class CompletionDoorFirstLettersTest {
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		try {
 			door.modelSlot().current();
 			long baseline = source.forwardCalls();
@@ -114,6 +115,7 @@ class CompletionDoorFirstLettersTest {
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		try {
 			door.modelSlot().current();
 			long baseline = source.forwardCalls();
@@ -133,6 +135,7 @@ class CompletionDoorFirstLettersTest {
 		CompletionDoor door = doorWithNames();
 		door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		try {
 			door.modelSlot().current();
 			long baseline = source.forwardCalls();

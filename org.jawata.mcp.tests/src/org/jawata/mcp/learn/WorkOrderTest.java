@@ -157,7 +157,9 @@ class WorkOrderTest {
         assertAll(
             () -> assertEquals("release v4.6.42", Kind.RELEASE.words("v4.6.42")),
             () -> assertEquals("release", Kind.RELEASE.words("")),
-            () -> assertTrue(Kind.IMPORT.words("/plans").startsWith("Import the existing sprints of this project: list every sprint not marked finished in the plans"
+            () -> assertTrue(Kind.IMPORT.words("/plans").startsWith("Import starts the record fresh: every sprint, plan and order in it is replaced by what the plans folder holds,"
+                + " and a backup copy of the record is kept beside it. "), Kind.IMPORT.words("/plans")),
+            () -> assertTrue(Kind.IMPORT.words("/plans").contains("Import the existing sprints of this project: list every sprint not marked finished in the plans"
                 + " folder /plans that holds a working document"), Kind.IMPORT.words("/plans")),
             () -> assertTrue(Kind.IMPORT.words("").contains("in the plans folder that holds a working document"), Kind.IMPORT.words("")),
             () -> assertEquals(startUp, Kind.STARTUP_DOCUMENT.words("")),

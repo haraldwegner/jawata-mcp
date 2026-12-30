@@ -160,11 +160,11 @@ class CompletionDoorTypoDelayTest {
         source.holdNext = true; // the next feed is the older request's, not the warm-up of the chat opening
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            pool.submit(() -> door.answer(1, ask(1, "I would like to zebr "), Channel.HOST, m -> { }));
+            pool.submit(() -> door.answer(1, ask(1, "I would like to zebr "), Channel.HOST, m -> { }, null));
             assertTrue(source.entered.await(5, TimeUnit.SECONDS), "the older request reached its first model step");
             BlockingQueue<JsonNode> notes = new LinkedBlockingQueue<>();
             pool.submit(() -> door.answer(2, ask(2, "I would like to zebr teh "), Channel.HOST,
-                m -> notes.add(JSON.valueToTree(m))));
+                m -> notes.add(JSON.valueToTree(m)), null));
             JsonNode correction = null;
             long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (correction == null && System.nanoTime() < until) {

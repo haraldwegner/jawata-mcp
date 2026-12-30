@@ -44,6 +44,7 @@ class CompletionDoorChatCountTest {
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		assertEquals(1, door.modelSlot().loads());
 		assertEquals(1, fake.runs.get());
 		assertTrue(door.modelSlot().isLoaded());
@@ -55,7 +56,9 @@ class CompletionDoorChatCountTest {
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		door.chatClosed(connection);
 		assertEquals(0, fake.closes.get());
 		assertTrue(door.modelSlot().isLoaded());
@@ -67,7 +70,9 @@ class CompletionDoorChatCountTest {
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		door.chatClosed(connection);
 		door.chatClosed(connection);
 		assertEquals(1, fake.closes.get());
@@ -80,10 +85,13 @@ class CompletionDoorChatCountTest {
 		CompletionDoor door = new CompletionDoor(null, null);
 		door.modelSlot().install(fake.loader());
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		door.chatClosed(connection);
 		door.chatClosed(connection);
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		assertEquals(2, door.modelSlot().loads());
 		assertTrue(door.modelSlot().isLoaded());
 	}
@@ -106,6 +114,7 @@ class CompletionDoorChatCountTest {
 		door.modelSlot().install(fake.loader());
 		door.chatClosed(connection);
 		door.chatOpened(connection);
+		door.flagsChanged(connection, true, true);
 		assertEquals(1, door.modelSlot().loads());
 		assertEquals(1, fake.runs.get());
 	}

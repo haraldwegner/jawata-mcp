@@ -46,6 +46,41 @@ public final class StageHeads {
         return PlanRecordFile.sha256Hex(joined.toString().getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * The first commit of the repository the document lies in whose change adds the line that carries the words: the oldest commit {@code git log
+     * --reverse -S<words> -- <file>} lists, run in the document's folder, so a later edit of the document never moves it. A sign-off whose line is
+     * not committed yet has none.
+     *
+     * @param document the path of the document the line stands in
+     * @param words    the words of the sign-off line (blank words name no line)
+     * @return the commit, or the empty string when the words are blank, the document lies in no repository, git cannot answer or no commit holds the line
+     */
+    public static String firstCommitHolding(String document, String words) {
+        String line = words == null ? "" : words.strip();
+        if (document == null || document.isBlank() || line.isEmpty()) {
+            return "";
+        }
+        java.nio.file.Path file = java.nio.file.Path.of(document);
+        java.nio.file.Path folder = file.getParent();
+        if (folder == null) {
+            return "";
+        }
+        try {
+            org.jawata.core.host.HostProcessOutcome ran = org.jawata.core.host.HostProcesses.system().run(
+                org.jawata.core.host.HostCommand.of("git", "-C", folder.toString(), "log", "--reverse", "--format=%H", "-S" + line, "--",
+                    file.getFileName().toString()).withSeparateStderr().waitingAtMost(java.time.Duration.ofSeconds(TIMEOUT_SECONDS)));
+            if (!ran.succeeded()) {
+                return "";
+            }
+            String commits = ran.output().trim();
+            int end = commits.indexOf('\n');
+            return (end < 0 ? commits : commits.substring(0, end)).trim();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return "";
+        }
+    }
+
     /** The line {@code git -C folder rev-parse HEAD} prints, trimmed; the empty string when git cannot run, fails, times out or prints nothing. */
     private static String headOf(String folder) {
         if (folder == null || folder.isBlank()) {

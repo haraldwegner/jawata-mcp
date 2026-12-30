@@ -1099,6 +1099,24 @@
      "description": "finding_enter: what was found, in words.",
      "type": "string"
     },
+    "findings": {
+     "description": "sprint_found: the sprint's findings ledger, read in with the sprint while his Import order is in work (no second command). Pass it when the sprint's folder holds a findings ledger; a file that cannot be read is named among the sprint's unread documents.",
+     "properties": {
+      "ledger": {
+       "description": "absolute path of the findings ledger.",
+       "type": "string"
+      },
+      "stages": {
+       "description": "absolute path of the stages file: one line per home text, the home text, a tab, the id of the stage.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "ledger",
+      "stages"
+     ],
+     "type": "object"
+    },
     "fix": {
      "description": "stage_add: true enters the stage as a fix (optional); a stage serves a deliverable or is a fix, not both. stage_place: true makes the stage a fix, false takes it out of the fixes (optional).",
      "type": "boolean"

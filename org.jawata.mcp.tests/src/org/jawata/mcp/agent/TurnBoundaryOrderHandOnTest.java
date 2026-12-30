@@ -117,7 +117,7 @@ class TurnBoundaryOrderHandOnTest {
     void oneOrderForWorkIsInWorkAtATime() {
         ProjectRecord record = ProjectRecord.inMemory();
         record.command(Channel.HOST, "give_order", order("STARTUP_DOCUMENT", ""));
-        record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
+        record.command(Channel.HOST, "give_order", order("SETUP", "/plans"));
         TurnBoundary boundary = idleOver(record);
         PrincipalSession session = inSingle("hand-7");
 
@@ -146,7 +146,7 @@ class TurnBoundaryOrderHandOnTest {
         TurnBoundary boundary = idleOver(record);
         PrincipalSession session = inSingle("hand-8");
         TurnBoundary.Verdict work = boundary.atTurnEnd(session);
-        record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
+        record.command(Channel.HOST, "give_order", order("SETUP", "/plans"));
         record.command(Channel.HOST, "give_order", order("RELEASE", "v4.6.42"));
 
         TurnBoundary.Verdict release = boundary.atTurnEnd(session);

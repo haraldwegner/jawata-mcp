@@ -38,7 +38,8 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
         /** Release a stage or tag; the one kind that is open from the moment it is given, never waits, and carries a release order. */
         RELEASE,
         /**
-         * Import the sprints that exist in the plans folder: the agent calls the project tool's sprint_found once for each sprint, with its
+         * Import the sprints that exist in the plans folder; it starts the record fresh, so every sprint, plan and order in the record is replaced and a
+         * backup copy of the record is kept beside its file (its words say so first). The agent calls the project tool's sprint_found once for each sprint, with its
          * documents, audits and sign-off lines. While an order of this kind is in work, that call takes a found sprint OPEN in the one call,
          * its audits counted and its sign-off lines signed, with no import_sprint by him.
          */
@@ -67,12 +68,16 @@ public record Order(String id, Kind kind, String subject, ReleaseOrder.How how, 
             String about = subject == null ? "" : subject;
             return switch (this) {
                 case RELEASE -> about.isEmpty() ? "release" : "release " + about;
-                case IMPORT -> "Import the existing sprints of this project: list every sprint not marked finished in the plans folder"
+                case IMPORT -> "Import starts the record fresh: every sprint, plan and order in it is replaced by what the plans folder holds,"
+                    + " and a backup copy of the record is kept beside it. "
+                    + "Import the existing sprints of this project: list every sprint not marked finished in the plans folder"
                     + (about.isEmpty() ? "" : " " + about) + " that holds a working document (a sprint whose plan or spec has a status line that"
                     + " says finished, closed or complete is marked finished: leave it out), and call the project tool (action sprint_found) once"
                     + " for each sprint, giving its plan as documents.plan so that its stage table is read from it. Pass a sprint's audits and"
                     + " sign-offs when its plan lists them, else its documents only: pass the sign-off lines (documentStep, file, date, words) and the audit"
-                    + " files in that same call, and the sprint then stands OPEN. Name every document you could not read.";
+                    + " files in that same call, and the sprint then stands OPEN. When the sprint's folder holds a findings ledger, pass findings.ledger"
+                    + " and findings.stages (the absolute paths of the ledger and of its stages file) in that same call: its open findings are read in"
+                    + " with the sprint, with no second command. Name every document you could not read.";
                 case STARTUP_DOCUMENT -> "Write a start-up document with me: ask me what the project is to do and which sprints it needs, write the"
                     + " document, then cut it into sprints with the project tool (action sprint_add, startupDocument = the path of the document), one"
                     + " call for each sprint it names.";

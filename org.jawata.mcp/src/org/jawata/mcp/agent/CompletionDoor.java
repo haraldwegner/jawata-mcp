@@ -40,11 +40,6 @@ public final class CompletionDoor {
 
     /** The notification that carries one grey word to the chat. */
     private static final String WORD_METHOD = "_jawata/complete/word";
-    /** The request field that switches the word list; only a boolean false turns it off. */
-    private static final String USE_LIST = "useList";
-    /** The request field that switches the model; only a boolean false turns it off. */
-    private static final String USE_MODEL = "useModel";
-
     /** The notification that tells the chat a typo of the typed text was corrected. */
     private static final String CORRECTION_METHOD = "_jawata/complete/correction";
 
@@ -84,6 +79,9 @@ public final class CompletionDoor {
     /** The connections whose model flag is off, by identity; changed and read only under this door's monitor. */
     private final java.util.Set<Object> modelOff = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
+    /** The connections whose list flag is off, by identity; changed and read only under this door's monitor. */
+    private final java.util.Set<Object> listOff = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
     /** Whether the answer at a space after a typed word may correct it; on by default. */
     private volatile boolean typoCorrection = true;
 
@@ -93,8 +91,8 @@ public final class CompletionDoor {
     /** Guards the model: one request at a time uses it, and a model is never closed under a running request. */
     private final Object modelLock = new Object();
 
-    /** Whether a request with the model switched off released the model; read and changed only under the model lock. */
-    private boolean modelReleased;
+    /** Whether the model is not held: true at the start, after a release and after the last chat closed; read and changed only under the model lock. */
+    private boolean modelReleased = true;
 
     /** The ticket of the newest request of this door; a request whose ticket is lower is superseded. */
     private final AtomicLong tickets = new AtomicLong();
@@ -205,11 +203,16 @@ public final class CompletionDoor {
      * sentence (full stop, question mark, exclamation mark, line break) with a safety limit of 40 words. A {@code typed} of only blanks asks the model nothing and replies {@code candidates}, {@code requestId} and
      * {@code done}. The model's text is {@code context.user}, {@code context.agent}, then {@code typed}, a blank line apart; a candidate request with {@code context} asks the model with the same text as the phrase request.</p>
      *
-     * <p>Two optional boolean fields switch parts of the answer: {@code useList} and {@code useModel}, both on when the field is absent; only a boolean false switches one off, a text, a number or null leaves it on. With {@code useList} off {@code candidates} is the empty array. With {@code useModel} off no {@code phrase} and no word notification is answered, the model is not asked, and the loaded model is released; the next request with {@code useModel} on loads it again while a chat is open.</p>
+     * <p>Two flags of the connection the request comes from switch parts of the answer: the list flag and the model flag, both on
+     * for a connection the door has no flags for (and for a null connection). With the list flag off {@code candidates} is the empty
+     * array. With the model flag off no {@code phrase} and no word notification is answered and the model is not asked. A request
+     * carries no flags of its own: a {@code useList} or {@code useModel} field in it is ignored, and a request never loads
+     * or releases the model for another connection; only {@link #flagsChanged(Object, boolean, boolean)} and
+     * {@link #chatClosed(Object)} release it, and only when no open chat wants it.</p>
      *
-     * <p>The two switches are also set once per connection, outside any completion request, by the request
+     * <p>The two flags are set once per connection, outside any completion request, by the request
      * {@code _jawata/complete/flags} with the boolean params {@code useList} and {@code useModel} (host channel only, answered with
-     * an empty result), which the server hands to {@link #flagsChanged(Object, boolean)}; with the model flag off a chat opened
+     * an empty result), which the server hands to {@link #flagsChanged(Object, boolean, boolean)}; with the model flag off a chat opened
      * loads, warms and feeds nothing.</p>
      *
      * <p>Each answer that is not an error writes one {@code complete-timing} INFO line with the request, its kind, and the
@@ -219,12 +222,13 @@ public final class CompletionDoor {
      * @param params the request params
      * @param from the channel the request arrived on
      * @param notifier takes each notification of the wire; null sends none
+     * @param connection the connection the request comes from, by identity, whose two flags answer it; null or a connection with no flags counts as on for both
      * @return the response
      */
-    public JsonRpcMessage answer(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier) {
+    public JsonRpcMessage answer(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier, Object connection) {
         requestsInFlight.incrementAndGet();
         try {
-            return answerRequest(id, params, from, notifier);
+            return answerRequest(id, params, from, notifier, connection);
         } finally {
             requestsInFlight.decrementAndGet();
             synchronized (flightLock) {
@@ -233,39 +237,23 @@ public final class CompletionDoor {
         }
     }
 
-    /** Whether the request switches the field off: only a boolean false does; absent, null, text or a number leaves it on. */
-    private static boolean switchedOff(JsonNode params, String field) {
-        JsonNode node = params.get(field);
-        return node != null && node.isBoolean() && !node.asBoolean();
-    }
-
-    /** The loaded model of the slot; a model released by a request with the model off is loaded again first when a chat is open. */
+    /** The loaded model of the slot; a model released while no open chat wanted it is loaded again first when a chat is open. */
     private AutoCloseable heldModel() {
         boolean chatOpen;
         synchronized (this) {
             chatOpen = openChats > 0;
         }
         synchronized (modelLock) {
-            if (modelReleased) {
+            if (modelReleased && chatOpen) {
                 modelReleased = false;
-                if (chatOpen) {
-                    modelSlot.chatOpened();
-                }
+                modelSlot.chatOpened();
             }
             return modelSlot.current();
         }
     }
 
-    /** Releases the memory of the loaded model, as a request with the model switched off asks. */
-    private void releaseModel() {
-        synchronized (modelLock) {
-            modelSlot.chatClosed();
-            modelReleased = true;
-        }
-    }
-
-    /** The body of {@link #answer(Object, JsonNode, Channel, java.util.function.Consumer)}, run while the request counts as in flight. */
-    private JsonRpcMessage answerRequest(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier) {
+    /** The body of {@link #answer(Object, JsonNode, Channel, java.util.function.Consumer, Object)}, run while the request counts as in flight. */
+    private JsonRpcMessage answerRequest(Object id, JsonNode params, Channel from, java.util.function.Consumer<JsonRpcMessage> notifier, Object connection) {
         long arrival = System.nanoTime();
         if (from != Channel.HOST) {
             return JsonRpcMessage.errorResponse(id, METHOD_NOT_FOUND, "Method not found: " + METHOD, null);
@@ -282,8 +270,12 @@ public final class CompletionDoor {
         String typed = wire && typedNode != null && typedNode.isTextual() ? typedNode.asText() : before.asText();
         JsonNode streamNode = params.get("stream");
         boolean streaming = wire && !(streamNode != null && streamNode.isBoolean() && !streamNode.asBoolean());
-        boolean listOn = !switchedOff(params, USE_LIST);
-        boolean modelOn = !switchedOff(params, USE_MODEL);
+        boolean listOn;
+        boolean modelOn;
+        synchronized (this) {
+            listOn = !listOff.contains(connection);
+            modelOn = !modelOff.contains(connection);
+        }
         final long[] firstWordAt = {-1L};
         if (notifier != null) {
             java.util.function.Consumer<JsonRpcMessage> original = notifier;
@@ -305,12 +297,7 @@ public final class CompletionDoor {
         if (fix != null && notifier != null && !superseded.getAsBoolean()) {
             sendCorrection(requestId, fix, notifier);
         }
-        AutoCloseable held = null;
-        if (modelOn) {
-            held = heldModel();
-        } else {
-            releaseModel();
-        }
+        AutoCloseable held = modelOn ? heldModel() : null;
         // rule two waits for the model, and runs only when rule one gave no correction and the model is on
         if (fix == null && asksTypo && modelOn) {
             fix = correctionOf(typed, held);
@@ -488,7 +475,7 @@ public final class CompletionDoor {
      * @return the response
      */
     public JsonRpcMessage answer(Object id, JsonNode params, Channel from) {
-        return answer(id, params, from, null);
+        return answer(id, params, from, null, null);
     }
 
     /** Sends the {@code _jawata/complete/correction} notification {@code {requestId, from, to}} of one correction. */
@@ -645,70 +632,96 @@ public final class CompletionDoor {
         return openChats > modelOff.size();
     }
 
-    /** Loads the model again and resumes the feed of the kept context, as a chat that wants the model has opened. */
-    private void loadModelAndResume() {
+    /**
+     * Brings the model in line with what the open chats want, called with this door's monitor NOT held, because a release waits
+     * for a load in flight and must not hold up a chat that opens meanwhile. Under the model lock it reads whether some open chat
+     * wants the model: if so and the model is not held it starts the load, and resumes the feed of the kept context afterwards;
+     * if not it releases the model. Whichever call runs last sees the latest wishes, so a flags-on that arrives while a release
+     * runs still ends with a held model.
+     */
+    private void settleModel() {
+        boolean resume = false;
         synchronized (modelLock) {
-            modelReleased = false;
-            modelSlot.chatOpened();
+            boolean wants;
+            synchronized (this) {
+                wants = wantsModel();
+            }
+            if (!wants) {
+                modelSlot.chatClosed();
+                modelReleased = true;
+            } else if (modelReleased) {
+                modelReleased = false;
+                modelSlot.chatOpened();
+                resume = true;
+            }
         }
-        resumeFeed();
+        if (resume) {
+            resumeFeed();
+        }
     }
 
     /**
-     * A chat of this connection opened: it is counted, and the model is loaded and the feed resumed when the chat is the first one
-     * that wants the model. A connection whose model flag is off (see {@link #flagsChanged(Object, boolean)}) loads, warms and feeds nothing.
+     * A chat of this connection opened: it is counted and nothing is loaded, warmed or fed. The model is loaded at the first
+     * {@link #flagsChanged(Object, boolean, boolean) flags message} that switches it on, or at the first request that wants it, so a chat whose
+     * flags arrive with the model off never costs the memory.
      *
      * @param connection the connection the chat belongs to, kept by identity
      */
     public synchronized void chatOpened(Object connection) {
-        boolean before = wantsModel();
         openChats++;
-        if (!before && wantsModel()) {
-            loadModelAndResume();
-        }
     }
 
     /**
      * A chat of this connection closed: the connection's flag is forgotten, the chat is not counted any more, and the model is
-     * released when only chats with the model flag off remain. Does nothing for a connection with no open chat.
+     * released when only chats with the model flag off remain, or when no chat is left; the release runs after this door's monitor is
+     * left, because it waits for a load in flight. Does nothing for a connection with no open chat.
      *
      * @param connection the connection the chat belonged to
      */
-    public synchronized void chatClosed(Object connection) {
-        boolean before = wantsModel();
-        modelOff.remove(connection);
-        if (openChats > 0) {
-            openChats--;
-            if (openChats == 0) {
-                synchronized (modelLock) {
-                    modelSlot.chatClosed();
-                }
+    public void chatClosed(Object connection) {
+        boolean release = false;
+        synchronized (this) {
+            boolean before = wantsModel();
+            modelOff.remove(connection);
+            listOff.remove(connection);
+            if (openChats > 0) {
+                openChats--;
+                release = openChats == 0 || (before && !wantsModel());
             }
         }
-        if (before && openChats > 0 && !wantsModel()) {
-            releaseModel();
+        if (release) {
+            settleModel();
         }
     }
 
     /**
-     * The connection switched its model flag. A flip to off that leaves no open chat wanting the model releases the model; a
-     * flip to on that makes one want it loads the model and resumes the feed. Every connection counts as on until it says off.
+     * The connection switched its two completion flags, which the door keeps for it until its chat closes. A flip to off that leaves no open chat wanting the model releases the model; a
+     * flags message that switches the model on while some open chat wants it and none is held loads the model and resumes the
+     * feed, once. The load or release runs after this door's monitor is left, because a release waits for a load in flight.
+     * Every connection counts as on until it says off.
      *
      * @param connection the connection that switched, kept by identity
+     * @param useList the new list flag; off empties the candidates of this connection's requests
      * @param useModel the new model flag
      */
-    public synchronized void flagsChanged(Object connection, boolean useModel) {
-        boolean before = wantsModel();
-        if (useModel) {
-            modelOff.remove(connection);
-        } else {
-            modelOff.add(connection);
+    public void flagsChanged(Object connection, boolean useList, boolean useModel) {
+        boolean settle;
+        synchronized (this) {
+            boolean before = wantsModel();
+            if (useList) {
+                listOff.remove(connection);
+            } else {
+                listOff.add(connection);
+            }
+            if (useModel) {
+                modelOff.remove(connection);
+            } else {
+                modelOff.add(connection);
+            }
+            settle = useModel || (before && !wantsModel());
         }
-        boolean after = wantsModel();
-        if (before && !after) {
-            releaseModel();
-        } else if (!before && after) {
-            loadModelAndResume();
+        if (settle) {
+            settleModel();
         }
     }
 

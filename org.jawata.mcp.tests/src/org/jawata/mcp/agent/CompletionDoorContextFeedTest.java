@@ -146,6 +146,7 @@ class CompletionDoorContextFeedTest {
         doors.add(door);
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
         door.chatOpened(connection);
+        door.flagsChanged(connection, true, true);
         door.modelSlot().current();
         source.clear();
         return door;

@@ -149,7 +149,8 @@ class AcpServerOrderHandOnTest {
         String told = wire.brain.prompts.get(0);
         assertAll(
             () -> assertTrue(answer.path("ok").asBoolean(), answer.toString()),
-            () -> assertTrue(told.startsWith("[jawata] order o1, given by him in the Jawata Sprint Dashboard:\nImport the existing sprints of this project"), told),
+            () -> assertTrue(told.startsWith("[jawata] order o1, given by him in the Jawata Sprint Dashboard:\nImport starts the record fresh: every sprint, plan and order in it is replaced"), told),
+            () -> assertTrue(told.contains("Import the existing sprints of this project"), told),
             () -> assertTrue(told.endsWith("The mode is Single: work this yourself, and hire only reviewers."), told),
             () -> assertEquals(1, wire.brain.prompts.size(), "the order is told once: " + wire.brain.prompts),
             () -> assertEquals(Order.State.OPEN, wire.record.orders().get(0).state()));

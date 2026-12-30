@@ -23,7 +23,9 @@ class ImportOrderWordsTest {
         Order order = Order.waiting("o3", Order.Kind.IMPORT, "/plans", How.VIEW, Instant.parse("2026-12-10T10:00:00Z"));
 
         assertAll(
-            () -> assertTrue(words.startsWith("Import the existing sprints of this project: list every sprint not marked finished in the plans folder /plans"), words),
+            () -> assertTrue(words.startsWith("Import starts the record fresh: every sprint, plan and order in it is replaced by what the plans folder holds,"
+                + " and a backup copy of the record is kept beside it. "), words),
+            () -> assertTrue(words.contains("Import the existing sprints of this project: list every sprint not marked finished in the plans folder /plans"), words),
             () -> assertTrue(words.contains("its stage table is read from it"), words),
             () -> assertTrue(words.contains("documents.plan"), words),
             () -> assertFalse(words.contains("sprint folder in the plans folder"), words),

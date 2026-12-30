@@ -198,6 +198,7 @@ class CompletionDoorWireTest {
         CompletionDoor door = new CompletionDoor(() -> lane, () -> List.of());
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
         door.chatOpened(connection);
+        door.flagsChanged(connection, true, true);
         door.modelSlot().current(); // waits for the background load and its warm-up, so the count below starts after it
         source.feeds.set(0); // the warm-up of the chat opening is not a call of a request; count from here
         return door;
@@ -217,7 +218,7 @@ class CompletionDoorWireTest {
 
     /** The result object of the door's answer. */
     private static JsonNode result(CompletionDoor door, ObjectNode params, Consumer<JsonRpcMessage> notifier) {
-        return JSON.valueToTree(door.answer(1, params, Channel.HOST, notifier)).path("result");
+        return JSON.valueToTree(door.answer(1, params, Channel.HOST, notifier, null)).path("result");
     }
 
     /** The params of the notifications of one method, in order. */

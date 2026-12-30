@@ -277,6 +277,7 @@ class AcpServerContextFeedTest {
         door = CompletionDoor.shared();
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
         door.chatOpened(connection);
+        door.flagsChanged(connection, true, true);
         door.contextResumed("", "");
         door.modelSlot().current();
         source.clear();

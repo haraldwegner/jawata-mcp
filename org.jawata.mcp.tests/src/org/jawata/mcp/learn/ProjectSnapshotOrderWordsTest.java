@@ -80,8 +80,8 @@ class ProjectSnapshotOrderWordsTest {
     void orderRowsCarrySubjectAndWords() {
         ProjectRecord record = ProjectRecord.inMemory();
         record.addSprint("28k");
+        assertTrue(record.giveOrder(Channel.HOST, "IMPORT", "").applied(), "the Import is given first: it is refused while another order is open");
         assertTrue(record.giveOrder(Channel.HOST, "PHASES", "28k").applied());
-        assertTrue(record.giveOrder(Channel.HOST, "IMPORT", "").applied());
         assertTrue(record.giveOrder(Channel.HOST, "STARTUP_DOCUMENT", "").applied());
         assertTrue(record.openReleaseOrder(Channel.HOST, "v1.0", ReleaseOrder.How.TYPED_WORD, AT).applied());
 
@@ -89,8 +89,8 @@ class ProjectSnapshotOrderWordsTest {
         List<Order> held = record.orders();
 
         assertEquals(held.size(), rows.size(), "one row for each order");
-        assertEquals("28k", rows.get(0).path("subject").asText(), "PHASES subject is its sprint");
-        assertTrue(rows.get(1).path("subject").isNull(), "IMPORT with no subject: JSON null");
+        assertEquals("28k", rows.get(1).path("subject").asText(), "PHASES subject is its sprint");
+        assertTrue(rows.get(0).path("subject").isNull(), "IMPORT with no subject: JSON null");
         assertTrue(rows.get(2).path("subject").isNull(), "STARTUP_DOCUMENT with no subject: JSON null");
         assertEquals("v1.0", rows.get(3).path("subject").asText(), "RELEASE subject is its tag");
         for (int at = 0; at < held.size(); at++) {

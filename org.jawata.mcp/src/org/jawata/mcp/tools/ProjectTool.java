@@ -109,7 +109,7 @@ public class ProjectTool implements Tool {
             - status     — read the sprints, their stages and plans, the plans not attached, the file and push state. (no params)
             - unowned_decisions — list the decisions of a sprint's spec (paragraphs that open with **D and a number) that no line of
                            its plan names. Needs: sprint, or spec and plan (two file paths).
-            - sprint_found — enter a found sprint: OPEN, its sign-offs signed, while his Import order is in work; else FOUND. Needs: name. Optional: documents, stages, audits, signOffs, unread, phases, deliverables, unplaced (the last three are read from the plan and spec when absent).
+            - sprint_found — enter a found sprint: OPEN, its sign-offs signed, while his Import order is in work; else FOUND. Needs: name. Optional: documents, stages, audits, signOffs, findings, unread, phases, deliverables, unplaced (the last three are read from the plan and spec when absent).
             - order_done — say that the order for work you were handed is done. Needs: order (its id, as the order's words name it).
                            Refused for an order to release or not in work.
             - showstopper — raise a showstopper on a step whose audits went round and whose lock holds, for him to decide; the run's holder raises it. Needs: sprint, gate (RAW_SPEC, SPEC_PLAN or CHECKPOINT), requirement, watch (a readable file),
@@ -183,6 +183,11 @@ public class ProjectTool implements Tool {
                 "words", Map.of("type", "string", "description", "his words as the line quotes them; the line's own text stands when absent.")),
                 "required", List.of("documentStep", "file"))));
         properties.put("unread", Map.of("type", "array", "items", Map.of("type", "string"), "description", "sprint_found: names of files in the sprint's folder that could not be read."));
+        properties.put("findings", Map.of("type", "object", "description", "sprint_found: the sprint's findings ledger, read in with the sprint while his Import order is in work (no second command). Pass it when the sprint's folder holds a findings ledger; a file that cannot be read is named among the sprint's unread documents.",
+            "properties", Map.of(
+                "ledger", Map.of("type", "string", "description", "absolute path of the findings ledger."),
+                "stages", Map.of("type", "string", "description", "absolute path of the stages file: one line per home text, the home text, a tab, the id of the stage.")),
+            "required", List.of("ledger", "stages")));
         properties.put("phases", Map.of("type", "array", "description", "sprint_found: his phases of the sprint, each with the plan document that holds its stages. When absent and documents.plan names a file that can be read, they are read from that old plan.",
             "items", Map.of("type", "object", "properties", Map.of(
                 "name", Map.of("type", "string", "description", "the phase's name, such as 2e; used once in the sprint."),
@@ -788,6 +793,20 @@ public class ProjectTool implements Tool {
             }
             signOffs.add(new ProjectRecord.FoundSignOff(phase, text(node, "file"), text(node, "date"), text(node, "words")));
         }
+        JsonNode findings = arguments.path("findings");
+        if (arguments.has("findings")) {
+            for (String named : new String[] {"ledger", "stages"}) {
+                boolean absolute;
+                try {
+                    absolute = !text(findings, named).isEmpty() && Path.of(text(findings, named)).isAbsolute();
+                } catch (java.nio.file.InvalidPathException notAPath) {
+                    absolute = false;
+                }
+                if (!absolute) {
+                    return ToolResponse.invalidParameter("findings", "findings." + named + " must be the absolute path of a file");
+                }
+            }
+        }
         List<String> unread = new ArrayList<>();
         for (JsonNode node : arguments.path("unread")) {
             unread.add(node.asText());
@@ -854,6 +873,12 @@ public class ProjectTool implements Tool {
             otherHeadings, stageDeliverables);
         if (!answer.applied()) {
             return ToolResponse.preconditionNotMet(answer.reason(), "FOUND_REFUSED");
+        }
+        if (arguments.has("findings")) {
+            ProjectRecord.Answer held = record.holdFindingsOf(name, text(findings, "ledger"), text(findings, "stages"));
+            if (!held.applied()) {
+                return ToolResponse.preconditionNotMet(held.reason(), "FINDINGS_REFUSED");
+            }
         }
         // while his Import order is in work the found sprint is taken open in this one call; with no such order it stays found, as before
         if (record.orders().stream().anyMatch(order -> order.kind() == org.jawata.mcp.learn.Order.Kind.IMPORT && order.inWork())) {

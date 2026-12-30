@@ -124,7 +124,7 @@ class ProjectToolOrdersTest {
     void whatOrderDoneRefuses() {
         ProjectRecord record = ProjectRecord.inMemory();
         boolean released = record.openReleaseOrder(Channel.HOST, "v1", ReleaseOrder.How.VIEW, Instant.parse("2026-12-16T08:00:00Z")).applied();
-        record.command(Channel.HOST, "give_order", order("IMPORT", "/plans"));
+        record.command(Channel.HOST, "give_order", order("SETUP", "/plans"));
         int historyBefore = record.history().size();
 
         ToolResponse ofARelease = agentCalls(record, JSON.createObjectNode().put("action", "order_done").put("order", "o1"));

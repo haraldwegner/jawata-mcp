@@ -57,6 +57,7 @@ class AcpServerCompletionFlagsTest {
         opened.add(server);
         door.modelSlot().install(() -> () -> { });
         door.chatOpened(server);
+        door.flagsChanged(server, true, true);
         return server;
     }
 

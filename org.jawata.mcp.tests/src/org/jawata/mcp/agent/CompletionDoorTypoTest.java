@@ -125,7 +125,7 @@ class CompletionDoorTypoTest {
         }
         // 28i 3.6 W31: the correction is a notification of the streaming request; it is put back into the result as {typed, replacement} for the asserts
         var notes = JSON.createArrayNode();
-        var result = (ObjectNode) JSON.valueToTree(door.answer(1, params, Channel.HOST, m -> notes.add(JSON.valueToTree(m)))).path("result").deepCopy();
+        var result = (ObjectNode) JSON.valueToTree(door.answer(1, params, Channel.HOST, m -> notes.add(JSON.valueToTree(m)), null)).path("result").deepCopy();
         for (JsonNode note : notes) {
             if ("_jawata/complete/correction".equals(note.path("method").asText())) {
                 ObjectNode correction = result.putObject("correction");

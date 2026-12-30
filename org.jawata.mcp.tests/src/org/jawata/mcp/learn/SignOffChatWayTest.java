@@ -115,6 +115,11 @@ class SignOffChatWayTest {
     @Test
     @DisplayName("main's typed sign-off of a spec whose audit has signed off appends one entry: the way CHAT, his words verbatim, the date, the SHA-256 and the commit; the step is DONE and no override is made")
     void aTypedSignOffWithTheAuditSignedOffMakesOneEntryAndNoOverride() throws IOException, InterruptedException {
+        // His sign-off line stands in the spec and is committed (the one hash rule, 28i R1.3 F3): the entry's commit is the first commit that
+        // holds that line, here the head; its SHA-256 is that of the spec without the line.
+        Files.writeString(spec, "the spec\n" + WORDS);
+        AuditFixtures.git(plans, "add", "spec.md");
+        AuditFixtures.git(plans, "commit", "-q", "-m", "his sign-off line");
         AuditFixtures.signOffRawSpec(sprint);
 
         Answer answer = record.signOffTyped("s", DocumentStep.SPEC, WORDS);

@@ -117,6 +117,7 @@ class CompletionDoorTimingLogTest {
         CompletionDoor door = new CompletionDoor(() -> lane, () -> List.of());
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
         door.chatOpened(connection);
+        door.flagsChanged(connection, true, true);
         door.modelSlot().current(); // waits for the background load and its warm-up, so a request starts after it
         return door;
     }
@@ -157,7 +158,7 @@ class CompletionDoorTimingLogTest {
         CompletionDoor door = doorOver(source);
         try {
             long fedBefore = source.fed.get();
-            door.answer(1, ask(7, "This is "), Channel.HOST, message -> { });
+            door.answer(1, ask(7, "This is "), Channel.HOST, message -> { }, null);
             long fedForIt = source.fed.get() - fedBefore;
 
             assertEquals(1, door.timingLineCount(), "one request writes one line");
@@ -199,7 +200,7 @@ class CompletionDoorTimingLogTest {
         IdCountingSource source = new IdCountingSource();
         CompletionDoor door = doorOver(source);
         try {
-            door.answer(5, ask(5, "   "), Channel.HOST, message -> { });
+            door.answer(5, ask(5, "   "), Channel.HOST, message -> { }, null);
 
             Map<String, String> fields = fieldsOf(door.lastTimingLine());
             assertEquals(-1, number(fields, "context-ids"), "the model was fed nothing: " + door.lastTimingLine());
@@ -217,7 +218,7 @@ class CompletionDoorTimingLogTest {
         door.modelSlot().install(() -> new CompletionModel(new ModelWords(source)));
         door.chatOpened(connection);
         try {
-            door.answer(3, ask(3, "I would like to zebr teh "), Channel.HOST, message -> { });
+            door.answer(3, ask(3, "I would like to zebr teh "), Channel.HOST, message -> { }, null);
 
             Map<String, String> fields = fieldsOf(door.lastTimingLine());
             assertTrue(number(fields, "correction-ready") >= 0,
@@ -265,9 +266,9 @@ class CompletionDoorTimingLogTest {
         IdCountingSource source = new IdCountingSource();
         CompletionDoor door = doorOver(source);
         try {
-            door.answer(1, ask(1, "This is "), Channel.HOST, message -> { });
+            door.answer(1, ask(1, "This is "), Channel.HOST, message -> { }, null);
             Map<String, String> first = fieldsOf(door.lastTimingLine());
-            door.answer(2, ask(2, "This is a"), Channel.HOST, message -> { });
+            door.answer(2, ask(2, "This is a"), Channel.HOST, message -> { }, null);
             Map<String, String> second = fieldsOf(door.lastTimingLine());
 
             assertEquals(2, door.timingLineCount(), "two requests write two lines");

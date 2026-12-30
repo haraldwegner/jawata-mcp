@@ -82,6 +82,7 @@ class CompletionDoorFlagsTest {
 				return model;
 			});
 			door.chatOpened(connection);
+			door.flagsChanged(connection, true, true);
 			door.modelSlot().loads();
 		}
 	}
@@ -91,20 +92,21 @@ class CompletionDoorFlagsTest {
 		CompletionDoor.shared().modelSlot().install(null);
 	}
 
-	/** Answers a streaming request with a numeric requestId; the flags are written only when not null. */
-	private static JsonNode ask(CompletionDoor door, Boolean useList, Boolean useModel, List<JsonRpcMessage> sent) {
+	/**
+	 * Answers a streaming request with a numeric requestId from the rig's connection; when a flag is not null the connection
+	 * first tells the door its flags (the flags message, A1: a request carries no flags of its own), the other flag staying on.
+	 */
+	private static JsonNode ask(Rig rig, Boolean useList, Boolean useModel, List<JsonRpcMessage> sent) {
+		CompletionDoor door = rig.door;
+		if (useList != null || useModel != null) {
+			door.flagsChanged(rig.connection, useList == null || useList.booleanValue(), useModel == null || useModel.booleanValue());
+		}
 		ObjectNode params = JSON.createObjectNode();
 		params.put("before", "This is ");
 		params.put("typed", "This is ");
 		params.put("requestId", 1);
-		if (useList != null) {
-			params.put("useList", useList.booleanValue());
-		}
-		if (useModel != null) {
-			params.put("useModel", useModel.booleanValue());
-		}
 		Consumer<JsonRpcMessage> notifier = sent::add;
-		JsonRpcMessage message = door.answer(1, params, Channel.HOST, notifier);
+		JsonRpcMessage message = door.answer(1, params, Channel.HOST, notifier, rig.connection);
 		return (JsonNode) message.getResult();
 	}
 
@@ -120,7 +122,7 @@ class CompletionDoorFlagsTest {
 			int loadsBefore = rig.door.modelSlot().loads();
 			List<JsonRpcMessage> sent = new ArrayList<>();
 
-			JsonNode answered = ask(rig.door, null, Boolean.FALSE, sent);
+			JsonNode answered = ask(rig,null, Boolean.FALSE, sent);
 
 			assertFalse(answered.has("phrase"), "no grey text with the model off: " + answered);
 			assertFalse(sentAWord(sent), "no word notification with the model off: " + sent);
@@ -135,10 +137,10 @@ class CompletionDoorFlagsTest {
 	void withTheListFlagOffTheCandidatesAreEmptyAndThePhraseIsStillAnswered() {
 		Rig rig = new Rig();
 		try {
-			JsonNode on = ask(rig.door, null, null, new ArrayList<>());
+			JsonNode on = ask(rig,null, null, new ArrayList<>());
 			assertTrue(on.get("candidates").size() > 0, "the stand-in must give candidates with the list on: " + on);
 
-			JsonNode answered = ask(rig.door, Boolean.FALSE, null, new ArrayList<>());
+			JsonNode answered = ask(rig,Boolean.FALSE, null, new ArrayList<>());
 
 			assertTrue(answered.get("candidates").isArray(), "candidates must stay an array: " + answered);
 			assertEquals(0, answered.get("candidates").size(), "no candidates with the list off: " + answered);
@@ -156,7 +158,7 @@ class CompletionDoorFlagsTest {
 			int loadsBefore = rig.door.modelSlot().loads();
 			List<JsonRpcMessage> sent = new ArrayList<>();
 
-			JsonNode answered = ask(rig.door, Boolean.FALSE, Boolean.FALSE, sent);
+			JsonNode answered = ask(rig,Boolean.FALSE, Boolean.FALSE, sent);
 
 			assertTrue(answered.get("candidates").isArray(), "candidates must stay an array: " + answered);
 			assertEquals(0, answered.get("candidates").size(), "no candidates with both off: " + answered);
@@ -175,8 +177,8 @@ class CompletionDoorFlagsTest {
 	void aRequestWithNoFlagsAnswersAsBeforeAndAsWithBothFlagsTrue() {
 		Rig rig = new Rig();
 		try {
-			JsonNode none = ask(rig.door, null, null, new ArrayList<>());
-			JsonNode both = ask(rig.door, Boolean.TRUE, Boolean.TRUE, new ArrayList<>());
+			JsonNode none = ask(rig,null, null, new ArrayList<>());
+			JsonNode both = ask(rig,Boolean.TRUE, Boolean.TRUE, new ArrayList<>());
 
 			assertTrue(none.get("candidates").size() > 0, "candidates as the list gives them: " + none);
 			assertNotNull(none.get("phrase"), "a phrase when the model gives one: " + none);
@@ -194,7 +196,7 @@ class CompletionDoorFlagsTest {
 			assertTrue(rig.door.modelSlot().isLoaded());
 			CompletionModel loaded = rig.made.get(0);
 
-			ask(rig.door, null, Boolean.FALSE, new ArrayList<>());
+			ask(rig,null, Boolean.FALSE, new ArrayList<>());
 
 			assertFalse(rig.door.modelSlot().isLoaded(), "the slot must be empty after the model flag went off");
 			assertThrows(IllegalStateException.class, loaded::words, "the loaded model must have been closed");
@@ -207,10 +209,10 @@ class CompletionDoorFlagsTest {
 	void aRequestWithTheModelFlagOnAfterTheReleaseLoadsTheModelAgain() {
 		Rig rig = new Rig();
 		try {
-			ask(rig.door, null, Boolean.FALSE, new ArrayList<>());
+			ask(rig,null, Boolean.FALSE, new ArrayList<>());
 			int loadsBefore = rig.door.modelSlot().loads();
 
-			JsonNode answered = ask(rig.door, null, Boolean.TRUE, new ArrayList<>());
+			JsonNode answered = ask(rig,null, Boolean.TRUE, new ArrayList<>());
 
 			assertEquals(loadsBefore + 1, rig.door.modelSlot().loads(), "the loader must run once more");
 			assertNotNull(answered.get("phrase"), "the reloaded model answers a phrase: " + answered);

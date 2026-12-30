@@ -554,8 +554,13 @@ public final class ProjectRecord {
      * plans are read into the record once, not attached to any stage, and the old file is left as it is.
      */
     public static ProjectRecord keptInFile(Path controlFile, Path oldLedgerFile) {
+        return keptInFile(controlFile, oldLedgerFile, Clock.systemUTC());
+    }
+
+    /** The record of {@link #keptInFile(Path, Path)} that reads its time, for the entries it writes and the names of the copies it keeps, from {@code clock}. */
+    static ProjectRecord keptInFile(Path controlFile, Path oldLedgerFile, Clock clock) {
         PlanLedger kept = new PlanLedger();
-        ProjectRecord record = new ProjectRecord(kept, kept.getPlanRecordFile());
+        ProjectRecord record = new ProjectRecord(kept, kept.getPlanRecordFile(), clock);
         if (oldLedgerFile != null && !Files.isRegularFile(controlFile) && Files.isRegularFile(oldLedgerFile)) {
             record.file.readOldLedger(kept, oldLedgerFile);
         }
@@ -983,6 +988,10 @@ public final class ProjectRecord {
         private final List<Audit> audits = new ArrayList<>();
         private final List<ImportedSignOff> importedSignOffs = new ArrayList<>();
         private final List<String> unread = new ArrayList<>();
+        /** The path of this sprint's findings ledger, held for the Import by order to read in; not kept in the record's file. Empty when none. */
+        private String findingsLedger = "";
+        /** The path of the stages file of this sprint's findings ledger, held beside {@link #findingsLedger}; not kept in the record's file. */
+        private String findingsStages = "";
         /** The headings of the old plan that fit nowhere, for him to settle. */
         private final List<String> unplaced = new ArrayList<>();
         private final List<Override> overrides = new ArrayList<>();
@@ -2543,6 +2552,51 @@ public final class ProjectRecord {
         return folder == null ? "" : heads.apply(List.of(folder.toString()));
     }
 
+    /**
+     * The one lifecycle of a sign-off of a document step, for every way it comes in (his click VIEW, his typed words CHAT, the line of the Import
+     * order FILE): the document is read, the audit of a SPEC or PLAN step is looked at by the rule of the way, and the entry is appended. The ways
+     * differ only in what they pass: the words, the way, the moment and what happens at the audit lock. The caller holds the record's lock and
+     * does what follows the sign-off (save, history, the page).
+     *
+     * @param held              the sprint the document belongs to
+     * @param phase             the document step signed off
+     * @param document          the path of the document signed
+     * @param way               the way the sign-off comes in
+     * @param words             his words verbatim; the empty string for his click
+     * @param at                the moment the entry is made under
+     * @param shaIfUnreadable   the SHA-256 the entry takes when the document cannot be read, or null when an unreadable document refuses the sign-off
+     * @param atTheAuditLock    what the way decides for the audit of a SPEC or PLAN step, given the audit step and the SHA-256 of the document: an
+     *                          answer that is not applied refuses the sign-off, and nothing is entered
+     * @return applied, or the sentence that tells why it was refused; nothing changes when it is refused
+     */
+    private Answer signedOff(Sprint held, DocumentStep phase, String document, SignOffEntry.Way way, String words, Instant at, String shaIfUnreadable,
+        java.util.function.BiFunction<AuditStep, String, Answer> atTheAuditLock) {
+        if (document.isEmpty()) {
+            return new Answer(false, "documentStep " + phase + " of sprint " + held.name() + " has no document to sign off");
+        }
+        byte[] content = bytesOf(document);
+        if (content == null && shaIfUnreadable == null) {
+            return new Answer(false, "the document " + document + " of documentStep " + phase + " of sprint " + held.name() + " does not exist or cannot be read");
+        }
+        String wholeSha = content == null ? shaIfUnreadable : PlanRecordFile.sha256Hex(content);
+        if (phase == DocumentStep.SPEC || phase == DocumentStep.PLAN) {
+            Answer atTheLock = atTheAuditLock.apply(phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan(), wholeSha);
+            if (!atTheLock.applied()) {
+                return atTheLock;
+            }
+        }
+        String entrySha = content == null || words.isBlank() ? wholeSha : PlanRecordFile.sha256Hex(withoutLinesOf(words, content));
+        String commit = way == SignOffEntry.Way.VIEW ? commitHolding(document) : StageHeads.firstCommitHolding(document, words);
+        held.signOff(phase, document, entrySha, commit, words, way, at);
+        return new Answer(true, "");
+    }
+
+    /** The entry the latest sign-off of the step appended; the caller has just signed the step off, so there is one. */
+    private static SignOffEntry latestEntry(Sprint held, DocumentStep phase) {
+        List<SignOffEntry> entries = held.documentStep(phase).entries();
+        return entries.get(entries.size() - 1);
+    }
+
     /** Records his sign-off of a phase of a sprint with the SHA-256 of the phase's document as it is now. Only HOST. Caller arrives in 1.4b-3 (the dispatcher). */
     public synchronized Answer signOff(Channel from, String sprint, DocumentStep phase) {
         if (from != Channel.HOST) {
@@ -2553,25 +2607,13 @@ public final class ProjectRecord {
             return new Answer(false, "no sprint " + sprint);
         }
         String document = held.documentStep(phase).document();
-        if (document.isEmpty()) {
-            return new Answer(false, "documentStep " + phase + " of sprint " + sprint + " has no document to sign off");
-        }
-        byte[] content;
-        try {
-            content = Files.readAllBytes(Path.of(document));
-        } catch (java.io.IOException | RuntimeException unreadable) {
-            return new Answer(false, "the document " + document + " of documentStep " + phase + " of sprint " + sprint + " does not exist or cannot be read");
-        }
-        String sha256 = PlanRecordFile.sha256Hex(content);
-        if (phase == DocumentStep.SPEC || phase == DocumentStep.PLAN) {
-            Optional<String> locked = held.lockOn(phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan(), sha256);
-            if (locked.isPresent()) {
-                return new Answer(false, locked.get());
-            }
+        Answer signed = signedOff(held, phase, document, SignOffEntry.Way.VIEW, "", clock.instant(), null,
+            (audit, sha256) -> held.lockOn(audit, sha256).map(locked -> new Answer(false, locked)).orElse(new Answer(true, "")));
+        if (!signed.applied()) {
+            return signed;
         }
         ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("documentStep", phase.name())
-            .put("document", document).put("contentSha256", sha256);
-        held.signOff(phase, document, sha256, commitHolding(document));
+            .put("document", document).put("contentSha256", latestEntry(held, phase).sha256());
         save();
         recorded("sign_off", arguments, from);
         publish("documentStep " + phase + " of sprint " + sprint + " signed off");
@@ -3892,7 +3934,10 @@ public final class ProjectRecord {
      * @param from     the channel the command arrived on
      * @param kindName the exact name of an {@link Order.Kind}
      * @param subject  what the order is about: the plans folder for an import, the sprint for phases, the release stage or tag for a release
-     * @return applied; else refused with the reason: another channel than his, a name that is no kind, or phases of a sprint the record does not hold
+     * An order of the kind IMPORT, which starts the record fresh when it is handed on ({@link #startFresh}), is refused while an order waits or is in
+     * work, or a plan with an owner is not closed ({@link #whatAnImportWouldDrop}); the reason names each.
+     *
+     * @return applied; else refused with the reason: another channel than his, a name that is no kind, phases of a sprint the record does not hold, or an Import while something is open
      */
     public synchronized Answer giveOrder(Channel from, String kindName, String subject) {
         String refusal = hisCommandOnly("give_order", from);
@@ -3906,6 +3951,13 @@ public final class ProjectRecord {
         }
         if (kind.get() == Order.Kind.DECISION) {
             return new Answer(false, "an order of the kind DECISION is given by his decide of a showstopper, not by give_order");
+        }
+        if (kind.get() == Order.Kind.IMPORT) {
+            // the Import starts the record fresh when it is handed on: it is not given while a hire's plan or another order is open, which the reset would drop unseen
+            String open = whatAnImportWouldDrop();
+            if (!open.isEmpty()) {
+                return new Answer(false, "an Import starts the record fresh and is not given while something is open: " + open);
+            }
         }
         String about = subject == null ? "" : subject;
         if (kind.get() == Order.Kind.RELEASE) {
@@ -3947,6 +3999,30 @@ public final class ProjectRecord {
         recorded("give_order", PlanLedger.JSON.createObjectNode().put("kind", kind.get().name()).put("subject", about).put("order", given.id()), from);
         publish("order " + given.id() + " given");
         return new Answer(true, "");
+    }
+
+    /**
+     * What his Import order would drop unseen, in plain words, one clause for each: every order that waits or is in work (an order of any kind, a release
+     * order included) as {@code order o3 (REFRESH) is in work}, and every plan of the ledger that is not closed and has an owner, which is how the ledger
+     * tells a plan some session runs (a hire's opener or the caller that entered it) from one nobody owns, as {@code the plan <id> of <owner> is open}.
+     * The caller holds the record's lock.
+     *
+     * @return the clauses joined by {@code "; "}; empty when nothing is open
+     */
+    private String whatAnImportWouldDrop() {
+        List<String> open = new java.util.ArrayList<>();
+        for (Order order : orders.all()) {
+            if (order.state() == Order.State.WAITING || order.state() == Order.State.OPEN) {
+                open.add("order " + order.id() + " (" + order.kind().name() + ") is " + (order.state() == Order.State.OPEN ? "in work" : "waiting"));
+            }
+        }
+        for (PlanLedger.PlanView plan : ledger.view()) {
+            String owner = ledger.ownerOf(plan.id());
+            if (!plan.closed() && !owner.isEmpty()) {
+                open.add("the plan " + plan.id().value() + " of " + owner + " is open");
+            }
+        }
+        return String.join("; ", open);
     }
 
     /** The order of the kind REFRESH that waits or is in work; empty when no refresh is asked. The report and the give of a refresh both ask it here. */
@@ -4072,9 +4148,11 @@ public final class ProjectRecord {
     /**
      * Hands on the oldest order that still needs it ({@link #orderToHandOn}): an order for work becomes an order in work, an order to
      * release from the page says when its agent was told; saved, with a history entry {@code order handed on}. The engine calls this at
-     * the one place that decides what an idle chat is told next, and tells the chat's agent the order's {@link Order#words}.
+     * the one place that decides what an idle chat is told next, and tells the chat's agent the order's {@link Order#words}. An Import order first has
+     * the record's file copied beside it ({@link #copyTheFileBeside}) and then starts the record fresh ({@link #startFresh}); when the copy cannot be
+     * written the order is not handed on.
      *
-     * @return the order after the hand-on; empty, with nothing changed, when no hand-on is owed
+     * @return the order after the hand-on; empty, with nothing changed, when no hand-on is owed or an Import's backup copy could not be written
      */
     public synchronized Optional<Order> handOnTheNextOrder() {
         if (cannotBeWritten().isPresent()) {
@@ -4084,11 +4162,20 @@ public final class ProjectRecord {
         if (next.isEmpty()) {
             return Optional.empty();
         }
+        String backup = null;
+        if (next.get().kind() == Order.Kind.IMPORT) {
+            try {
+                backup = copyTheFileBeside();
+            } catch (java.io.IOException notCopied) {
+                // no copy, no Import: the order keeps waiting and the record is as it was
+                return Optional.empty();
+            }
+        }
         int at = orders.orderAt(next.get().id());
         Order handed = orders.get(at).handedOn(clock.instant());
         orders.set(at, handed);
         if (handed.kind() == Order.Kind.IMPORT) {
-            startFresh(handed);
+            startFresh(handed, backup);
         }
         save();
         recorded("order handed on",PlanLedger.JSON.createObjectNode().put("order", handed.id()), Channel.HOST);
@@ -4100,11 +4187,13 @@ public final class ProjectRecord {
      * Starts the record fresh for his Import, which is used once, so nothing is merged into the old record: empties the sprints, the plans attached
      * to stages, the command history, the stages told as closed and every plan of the ledger, and leaves of his orders only the Import order that
      * is now in work, without which the Import's own calls are refused. The caller holds the record's lock, has seen that the record can be
-     * written, and saves it right after.
+     * written, and saves it right after. The old record was copied beside its file before this ({@link #copyTheFileBeside}); after the clearing the
+     * history holds one entry, {@code import backup}, that names the copy's file name, or says that none was written because the record is kept in no file.
      *
      * @param importOrder the Import order that was just handed on
+     * @param backup the file name of the copy of the old record beside the record's file; null when the record is kept in no file
      */
-    private void startFresh(Order importOrder) {
+    private void startFresh(Order importOrder, String backup) {
         sprints.clear();
         attachments.clear();
         history.clear();
@@ -4112,6 +4201,24 @@ public final class ProjectRecord {
         ledger.clear();
         orders.clear();
         orders.add(importOrder);
+        recorded("import backup", PlanLedger.JSON.createObjectNode().put("backup", backup == null ? "none, the record is kept in no file" : backup), Channel.HOST);
+    }
+
+    /**
+     * Writes the record's file as it is now beside itself, in the same folder, under {@code <file name>.before-import-<yyyyMMdd-HHmmss>} with the date
+     * and time of the record's clock in UTC, so that the Import's reset loses nothing. Never overwrites a file that is there. The caller holds the lock.
+     *
+     * @return the file name of the copy; null when the record is kept in no file and there is nothing to copy
+     * @throws java.io.IOException when the copy cannot be written
+     */
+    private String copyTheFileBeside() throws java.io.IOException {
+        Path kept = controlFile;
+        if (kept == null) {
+            return null;
+        }
+        String name = kept.getFileName() + ".before-import-" + java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(java.time.ZoneOffset.UTC).format(clock.instant());
+        Files.copy(kept, kept.resolveSibling(name));
+        return name;
     }
 
     /**
@@ -4335,17 +4442,20 @@ public final class ProjectRecord {
             ? "the spec changed after its sign-off of " + governing.at().atZone(java.time.ZoneOffset.UTC).toLocalDate() + " (" + governing.way()
                 + "); the change is part of what is audited"
             : "";
+        // an entry whose line was not committed when it was made has no commit: it is looked up now, the first commit that holds the line, never the head
+        String entryCommit = governing.commit() == null || governing.commit().isEmpty()
+            ? (governing.way() == SignOffEntry.Way.VIEW ? "" : StageHeads.firstCommitHolding(spec, governing.words())) : governing.commit();
         if (gate == Audit.Gate.SPEC_PLAN) {
             // the sprint's plan, or the plan of the one phase the order names: the order keeps that subject, so the audit row is written under it
             AuditStep step = new AuditStep(gate, asked.checkpoint() == null ? "" : asked.checkpoint());
             String subject = step.phase().isPresent() ? step.checkpoint() : "";
             String plan = held.planDocument(step.phase().isPresent() ? step : AuditStep.plan());
             return new AuditOrder(name, gate, subject, spec, signed.sha256(), signed.at(), plan, shaOfDocument(plan), true, governing.way().name(),
-                governing.commit(), changeNote);
+                entryCommit, changeNote);
         }
         Stage carrier = held.checkpointStage(asked.checkpoint());
         return new AuditOrder(name, gate, asked.checkpoint(), spec, signed.sha256(), signed.at(), String.join(", ", carrier.repositories()),
-            checkpointVersion(carrier), true, governing.way().name(), governing.commit(), changeNote);
+            checkpointVersion(carrier), true, governing.way().name(), entryCommit, changeNote);
     }
 
     /**
@@ -5178,32 +5288,84 @@ public final class ProjectRecord {
             return new Answer(false, "no sprint " + sprint);
         }
         String document = held.documentStep(phase).document();
-        if (document.isEmpty()) {
-            return new Answer(false, "documentStep " + phase + " of sprint " + sprint + " has no document to sign off");
-        }
-        byte[] content;
-        try {
-            content = Files.readAllBytes(Path.of(document));
-        } catch (java.io.IOException | RuntimeException unreadable) {
-            return new Answer(false, "the document " + document + " of documentStep " + phase + " of sprint " + sprint + " does not exist or cannot be read");
-        }
-        String sha256 = PlanRecordFile.sha256Hex(content);
-        if (phase == DocumentStep.SPEC || phase == DocumentStep.PLAN) {
-            AuditStep audit = phase == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan();
-            if (held.lockOn(audit, sha256).isPresent()) {
-                Answer skipped = override(Channel.HOST, sprint, audit, words, ReleaseOrder.How.CHAT);
-                if (!skipped.applied()) {
-                    return skipped;
-                }
-            }
+        Answer signed = signedOff(held, phase, document, SignOffEntry.Way.CHAT, words, clock.instant(), null,
+            (audit, sha256) -> held.lockOn(audit, sha256).isPresent() ? override(Channel.HOST, sprint, audit, words, ReleaseOrder.How.CHAT)
+                : new Answer(true, ""));
+        if (!signed.applied()) {
+            return signed;
         }
         ObjectNode arguments = PlanLedger.JSON.createObjectNode().put("sprint", sprint).put("documentStep", phase.name())
-            .put("document", document).put("contentSha256", sha256).put("way", SignOffEntry.Way.CHAT.name()).put("words", words);
-        held.signOff(phase, document, sha256, commitHolding(document), words, SignOffEntry.Way.CHAT);
+            .put("document", document).put("contentSha256", latestEntry(held, phase).sha256()).put("way", SignOffEntry.Way.CHAT.name()).put("words", words);
         save();
         recorded("sign_off", arguments, Channel.HOST);
         publish("documentStep " + phase + " of sprint " + sprint + " signed off in the chat");
         return new Answer(true, "");
+    }
+
+    /**
+     * Holds the two files of a found sprint's findings ledger for the Import by order, which reads them in when it takes the sprint open.
+     *
+     * @param sprint      the name of the sprint
+     * @param ledgerPath  the absolute path of the findings ledger
+     * @param stagesPath  the absolute path of the stages file that gives each home text its stage id
+     * @return applied, or the sentence that tells why it was refused
+     */
+    public synchronized Answer holdFindingsOf(String sprint, String ledgerPath, String stagesPath) {
+        Sprint held = sprints.get(sprint);
+        if (held == null) {
+            return new Answer(false, "no sprint " + sprint);
+        }
+        if (held.standing != Sprint.Standing.FOUND) {
+            return new Answer(false, "holdFindingsOf: sprint " + sprint + " is " + lower(held.standing)
+                + "; only a FOUND sprint holds the files of its findings for the Import order to read in");
+        }
+        held.findingsLedger = ledgerPath == null ? "" : ledgerPath;
+        held.findingsStages = stagesPath == null ? "" : stagesPath;
+        return new Answer(true, "");
+    }
+
+    /**
+     * Reads in the findings of the ledger the found sprint was given ({@link #holdFindingsOf}), once, as his {@code finding_read_in} would:
+     * the ledger and its stages file are read, and the open findings enter the sprint under the stage of their home. A file that cannot be read
+     * does not refuse the Import: its path is added to the sprint's unread documents. The held paths are dropped afterwards. The caller holds the
+     * record's lock and saves.
+     *
+     * @param held   the sprint the Import has just taken open
+     * @param sprint the name of the sprint
+     * @return applied, or the refusal of the read-in
+     */
+    private Answer readHeldFindings(Sprint held, String sprint) {
+        String ledgerPath = held.findingsLedger;
+        String stagesPath = held.findingsStages;
+        held.findingsLedger = "";
+        held.findingsStages = "";
+        if (ledgerPath.isEmpty() && stagesPath.isEmpty()) {
+            return new Answer(true, "");
+        }
+        List<String> unread = new ArrayList<>(held.unread());
+        String ledgerText = textOrUnread(ledgerPath, unread);
+        String stagesText = textOrUnread(stagesPath, unread);
+        held.holdUnread(unread);
+        if (ledgerText == null || stagesText == null) {
+            return new Answer(true, "");
+        }
+        return readInFindingsWithin(Channel.HOST, sprint, LedgerReadIn.read(ledgerText, LedgerReadIn.stagesFrom(stagesText), id -> held.stage(id).isPresent()),
+            false);
+    }
+
+    /** The text of a file, or null when the path is empty or the file cannot be read; an unreadable path is added to {@code unread}. */
+    private static String textOrUnread(String path, List<String> unread) {
+        if (path.isEmpty()) {
+            return null;
+        }
+        try {
+            return Files.readString(Path.of(path), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException | RuntimeException unreadable) {
+            if (!unread.contains(path)) {
+                unread.add(path);
+            }
+            return null;
+        }
     }
 
     /**
@@ -5260,19 +5422,17 @@ public final class ProjectRecord {
             DocumentStep step = signOff.step();
             String date = signOff.date().isBlank() ? today : signOff.date();
             String document = held.documentStep(step).document().isEmpty() ? signOff.file() : held.documentStep(step).document();
-            byte[] content = bytesOf(document);
-            String sha256 = content == null ? signOff.fileSha() : PlanRecordFile.sha256Hex(content);
             String words = signOff.words().isBlank() ? "signed off, as the document says (" + Path.of(signOff.file()).getFileName() + ")" : signOff.words();
-            held.signOff(step, document, sha256, commitHolding(document), words, SignOffEntry.Way.FILE, line.getValue());
-            if (step == DocumentStep.SPEC || step == DocumentStep.PLAN) {
-                AuditStep audit = step == DocumentStep.SPEC ? AuditStep.spec() : AuditStep.plan();
-                if (held.auditFor(audit.gate(), audit.checkpoint()).isEmpty()) {
-                    Answer skipped = override(Channel.HOST, sprint, audit, "by his sign-off of " + date, ReleaseOrder.How.IMPORT);
-                    if (!skipped.applied()) {
-                        return skipped;
-                    }
-                }
+            Answer entered = signedOff(held, step, document, SignOffEntry.Way.FILE, words, line.getValue(), signOff.fileSha(),
+                (audit, sha256) -> held.auditFor(audit.gate(), audit.checkpoint()).isEmpty()
+                    ? override(Channel.HOST, sprint, audit, "by his sign-off of " + date, ReleaseOrder.How.IMPORT) : new Answer(true, ""));
+            if (!entered.applied()) {
+                return entered;
             }
+        }
+        Answer readIn = readHeldFindings(held, sprint);
+        if (!readIn.applied()) {
+            return readIn;
         }
         save();
         recorded("import_by_order", PlanLedger.JSON.createObjectNode().put("sprint", sprint), Channel.HOST);
@@ -5294,16 +5454,30 @@ public final class ProjectRecord {
         if (entry.sha256() == null || entry.sha256().isEmpty()) {
             return false;
         }
-        String text;
+        byte[] content;
         try {
-            text = new String(Files.readAllBytes(Path.of(documentPath)), java.nio.charset.StandardCharsets.UTF_8);
+            content = Files.readAllBytes(Path.of(documentPath));
         } catch (java.io.IOException | RuntimeException unreadable) {
             return false;
         }
-        String words = entry.words() == null ? "" : entry.words().strip();
-        if (!words.isEmpty()) {
-            text = java.util.Arrays.stream(text.split("\n", -1)).filter(line -> !line.contains(words)).collect(java.util.stream.Collectors.joining("\n"));
+        return !PlanRecordFile.sha256Hex(withoutLinesOf(entry.words(), content)).equals(entry.sha256());
+    }
+
+    /**
+     * The one hash rule of every sign-off way: the document as the SHA-256 of the entry takes it, without its own sign-off line. The lines that
+     * contain the words (stripped) are removed; nothing is removed when the words are empty (his click), and the bytes come back as they are.
+     *
+     * @param words   the words of the sign-off entry, or null or empty for his click
+     * @param content the bytes of the document
+     * @return the document's bytes without the lines of the words, the same bytes when no words are given
+     */
+    static byte[] withoutLinesOf(String words, byte[] content) {
+        String line = words == null ? "" : words.strip();
+        if (line.isEmpty()) {
+            return content;
         }
-        return !PlanRecordFile.sha256Hex(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(entry.sha256());
+        String text = new String(content, java.nio.charset.StandardCharsets.UTF_8);
+        String kept = java.util.Arrays.stream(text.split("\n", -1)).filter(each -> !each.contains(line)).collect(java.util.stream.Collectors.joining("\n"));
+        return kept.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 }
