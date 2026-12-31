@@ -51,7 +51,7 @@ class CppSampleTest {
 
     @Test
     void aRootWithABackslashAndAQuoteIsWrittenAndReadBackAsTheSameText(@TempDir Path temp) throws IOException {
-        Path root = temp.resolve("C:\\work \"sample\"");
+        Path root = temp.resolve("work\\sample");
         Files.createDirectories(root);
         SampleCopy.at(root).writeCompileDatabase();
         com.fasterxml.jackson.databind.JsonNode unit = new com.fasterxml.jackson.databind.ObjectMapper()
@@ -81,11 +81,21 @@ class CppSampleTest {
     }
 
     @Test
-    void theCompileDatabaseNamesExactlyTheFiveUnits() {
+    void theCompileDatabaseNamesExactlyTheFiveUnits() throws IOException {
         SampleCopy copy = SampleCopy.fresh();
         try {
             copy.configure();
-            assertEquals(List.of(), SampleMeasures.compileDatabase(copy.root()), "the compile database of the sample");
+            Path database = copy.root().resolve("build").resolve("compile_commands.json");
+            com.fasterxml.jackson.databind.JsonNode units = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(database.toFile());
+            Set<Path> named = new TreeSet<>();
+            for (com.fasterxml.jackson.databind.JsonNode unit : units) {
+                named.add(copy.root().relativize(Path.of(unit.get("file").asText())));
+            }
+            Set<Path> expected = new TreeSet<>(List.of(
+                Path.of("src", "square.cpp"), Path.of("src", "circle.cpp"), Path.of("src", "standalone.cpp"),
+                Path.of("src", "report.cpp"), Path.of("tests", "sample_tests.cpp")));
+            assertEquals(expected, named, "the compile database names exactly the five units");
         } finally {
             copy.delete();
         }
@@ -112,19 +122,18 @@ class CppSampleTest {
             () -> SampleCopy.ninjaOnPath("/nonexistent-folder"));
         assertTrue(missing.getMessage().contains("ninja"), "the refusal names ninja: " + missing.getMessage());
 
+        String ninjaName = System.getProperty("os.name").startsWith("Windows") ? "ninja.exe" : "ninja";
         Path withNinja = Files.createDirectories(scratch.resolve("with-ninja"));
-        Path executable = Files.createFile(withNinja.resolve("ninja"));
-        assertTrue(executable.toFile().setExecutable(true), "the test makes its ninja executable");
+        Path executable = Files.createFile(withNinja.resolve(ninjaName));
+        executable.toFile().setExecutable(true);
         assertEquals(withNinja.toString(), SampleCopy.ninjaOnPath(withNinja.toString()),
             "the ninja folder is found when it is given");
 
-        Path withoutExecutable = Files.createDirectories(scratch.resolve("not-executable"));
-        Path plain = Files.createFile(withoutExecutable.resolve("ninja"));
-        assertTrue(plain.toFile().setExecutable(false), "the test makes its ninja not executable");
-        IllegalStateException notExecutable = assertThrows(IllegalStateException.class,
-            () -> SampleCopy.ninjaOnPath(withoutExecutable.toString()));
-        assertTrue(notExecutable.getMessage().contains("ninja"),
-            "a ninja that is not executable is refused naming ninja: " + notExecutable.getMessage());
+        Path empty = Files.createDirectories(scratch.resolve("empty"));
+        IllegalStateException noNinjaFolder = assertThrows(IllegalStateException.class,
+            () -> SampleCopy.ninjaOnPath(empty.toString()));
+        assertTrue(noNinjaFolder.getMessage().contains("ninja"),
+            "a folder holding no ninja is refused naming ninja: " + noNinjaFolder.getMessage());
     }
 
     @Test

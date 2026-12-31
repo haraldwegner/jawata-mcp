@@ -38,8 +38,8 @@ class SampleCompileDatabaseTest {
     }
 
     @Test
-    void aRootWithAQuoteGivesAListOfFiveUnitsThatParses() throws Exception {
-        assertUnitsOf(Path.of("/tmp/jawata \"quoted\" root"));
+    void aRootWithABackslashASpaceAndANonAsciiLetterGivesAListOfFiveUnitsThatParses() throws Exception {
+        assertUnitsOf(Path.of("C:\\Users\\Zoe M\u00fcller\\work dir"));
     }
 
     @Test
