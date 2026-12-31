@@ -20,7 +20,8 @@ class IncludeGraphTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static Path p(String path) {
-        return Path.of(path);
+        Path root = Path.of("").toAbsolutePath().getRoot();
+        return root.resolve(path.startsWith("/") ? path.substring(1) : path);
     }
 
     private static JsonNode json(String text) throws Exception {

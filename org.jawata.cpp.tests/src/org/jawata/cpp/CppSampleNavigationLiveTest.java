@@ -103,15 +103,15 @@ class CppSampleNavigationLiveTest {
                 new SymbolAddress.Named(AREA), new ReferenceScope(null, null, null));
             List<SymbolRef> rows = refs.rows();
             assertEquals(2, rows.size(), "two implementations: " + rows);
-            Set<String> allowed = Set.of("include/geometry/shape.hpp", "src/square.cpp", "src/circle.cpp");
+            Set<Path> allowed = Set.of(Path.of("include", "geometry", "shape.hpp"), Path.of("src", "square.cpp"),
+                Path.of("src", "circle.cpp"));
             for (SymbolRef row : rows) {
                 assertEquals("area", row.name(), "name of " + row);
                 assertEquals("area", row.method(), "method of " + row);
                 assertEquals("Method", row.kind(), "kind of " + row);
                 Path file = Path.of(row.filePath());
                 assertTrue(file.startsWith(live.copy.root()), "under the copy's root: " + row);
-                String relative = live.copy.root().relativize(file).toString();
-                assertTrue(allowed.contains(relative), "one of the sample's area files: " + row);
+                assertTrue(allowed.stream().anyMatch(file::endsWith), "one of the sample's area files: " + row);
                 String text = Files.readAllLines(file).get(row.line());
                 assertTrue(text.startsWith("area", row.column()), "the text at the row starts with area: " + row + " is " + text);
             }
