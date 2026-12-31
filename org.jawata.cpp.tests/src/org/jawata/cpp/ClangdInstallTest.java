@@ -121,4 +121,26 @@ class ClangdInstallTest {
         assertTrue(outcome.refusal().contains(firstClangd.toAbsolutePath().toString()),
             "the refusal names the first folder's clangd: " + outcome.refusal());
     }
+
+    // GitHub's C++ run 52949243818 (windows-latest, 20): LLVM's bin folder held clangd.exe and the lookup of the bare name
+    // answered "No clangd is installed". The stub carries the Windows file name; on this machine the shell runs it.
+    @Test
+    void aClangdExeIsFoundAsTheWindowsInstallNamesIt() throws IOException {
+        Path dir = folder();
+        Path clangd = stub(dir, "clangd.exe", "clangd version 20.1.8");
+        ClangdInstall.Outcome outcome = ClangdInstall.find(dir.toString());
+        assertNotNull(outcome.install(), "clangd.exe is found: " + outcome.refusal());
+        assertEquals(clangd, outcome.install().executable());
+        assertEquals("20.1.8", outcome.install().version());
+    }
+
+    @Test
+    void aNumberedClangdExeIsFoundByItsNumber() throws IOException {
+        Path dir = folder();
+        stub(dir, "clangd-20.exe", "clangd version 20.1.0");
+        stub(dir, "clangd-21.exe", "clangd version 21.1.0");
+        ClangdInstall.Outcome outcome = ClangdInstall.find(dir.toString());
+        assertNotNull(outcome.install(), "a numbered clangd.exe is found: " + outcome.refusal());
+        assertEquals("21.1.0", outcome.install().version());
+    }
 }

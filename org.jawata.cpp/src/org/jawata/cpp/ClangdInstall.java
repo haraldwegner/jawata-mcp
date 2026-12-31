@@ -22,7 +22,9 @@ public final class ClangdInstall {
     private static final int MINIMUM_MAJOR = 20;
     private static final long ANSWER_SECONDS = 10;
     private static final Pattern VERSION = Pattern.compile("clangd version (\\d+)\\.(\\d+)\\.(\\d+)");
-    private static final Pattern NUMBERED = Pattern.compile("clangd-(\\d+)");
+    // On Windows the program files carry ".exe" (clangd.exe, clangd-20.exe); a lookup of the bare name alone found none there.
+    private static final Pattern NUMBERED = Pattern.compile("clangd-(\\d+)(\\.exe)?");
+    private static final List<String> PLAIN_NAMES = List.of("clangd", "clangd.exe");
 
     private final Path executable;
     private final String version;
@@ -60,11 +62,14 @@ public final class ClangdInstall {
             }
         }
         Path candidate = null;
+        search:
         for (Path folder : folders) {
-            Path plain = folder.resolve("clangd");
-            if (isExecutableFile(plain)) {
-                candidate = plain;
-                break;
+            for (String name : PLAIN_NAMES) {
+                Path plain = folder.resolve(name);
+                if (isExecutableFile(plain)) {
+                    candidate = plain;
+                    break search;
+                }
             }
         }
         if (candidate == null) {
