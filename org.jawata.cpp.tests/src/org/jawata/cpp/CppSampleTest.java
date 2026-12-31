@@ -32,8 +32,11 @@ class CppSampleTest {
         SampleCopy copy = SampleCopy.fresh();
         try {
             Path root = copy.root();
-            assertTrue(root.toString().startsWith("/tmp/"), "the copy lives under /tmp: " + root);
-            assertFalse(root.startsWith(Paths.get("/tmp/35a-engine")), "the copy is outside the checkout: " + root);
+            // The copy goes to the system's temp folder (/tmp on Linux, /var/folders/.../T on macOS, %TEMP% on Windows), compared as real paths.
+            Path temp = Paths.get(System.getProperty("java.io.tmpdir")).toRealPath();
+            assertTrue(root.toRealPath().startsWith(temp), "the copy lives under the system temp folder " + temp + ": " + root);
+            assertFalse(root.toRealPath().startsWith(Paths.get(System.getProperty("user.dir")).toRealPath()),
+                "the copy is outside the checkout: " + root);
             Set<String> held = new TreeSet<>();
             try (Stream<Path> walk = Files.walk(root)) {
                 walk.filter(Files::isRegularFile).forEach(p -> held.add(root.relativize(p).toString().replace('\\', '/')));
