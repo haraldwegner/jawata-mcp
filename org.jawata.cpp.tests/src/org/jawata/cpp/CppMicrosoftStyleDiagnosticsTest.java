@@ -41,18 +41,19 @@ class CppMicrosoftStyleDiagnosticsTest {
     private static void writeMicrosoftStyleDatabase(SampleCopy copy, List<String> sources) {
         Path root = copy.root();
         Path build = root.resolve("build");
-        StringBuilder json = new StringBuilder("[\n");
-        for (int i = 0; i < sources.size(); i++) {
-            String file = root.resolve(sources.get(i)).toString();
-            json.append("  {\"directory\": \"").append(build).append("\", \"file\": \"").append(file)
-                .append("\", \"command\": \"cl.exe /nologo /std:c++20 /I").append(root.resolve("include"))
-                .append(" /DJAWATA_SAMPLE=1 /c ").append(file).append("\"}");
-            json.append(i < sources.size() - 1 ? ",\n" : "\n");
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.node.ArrayNode entries = mapper.createArrayNode();
+        for (String source : sources) {
+            String file = root.resolve(source).toString();
+            com.fasterxml.jackson.databind.node.ObjectNode entry = mapper.createObjectNode();
+            entry.put("directory", build.toString());
+            entry.put("file", file);
+            entry.put("command", "cl.exe /nologo /std:c++20 /I" + root.resolve("include") + " /DJAWATA_SAMPLE=1 /c " + file);
+            entries.add(entry);
         }
-        json.append("]\n");
         try {
             Files.createDirectories(build);
-            Files.writeString(build.resolve("compile_commands.json"), json.toString());
+            Files.writeString(build.resolve("compile_commands.json"), mapper.writerWithDefaultPrettyPrinter().writeValueAsString(entries) + "\n");
         } catch (IOException e) {
             throw new IllegalStateException("cannot write the cl.exe-style compile database: " + e.getMessage(), e);
         }
@@ -174,18 +175,19 @@ class CppMicrosoftStyleDiagnosticsTest {
     private static void writeGnuDatabase(SampleCopy copy, List<String> sources) {
         Path root = copy.root();
         Path build = root.resolve("build");
-        StringBuilder json = new StringBuilder("[\n");
-        for (int i = 0; i < sources.size(); i++) {
-            String file = root.resolve(sources.get(i)).toString();
-            json.append("  {\"directory\": \"").append(build).append("\", \"file\": \"").append(file)
-                .append("\", \"command\": \"c++ -std=c++20 -I").append(root.resolve("include")).append(" -c ")
-                .append(file).append("\"}");
-            json.append(i < sources.size() - 1 ? ",\n" : "\n");
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.node.ArrayNode entries = mapper.createArrayNode();
+        for (String source : sources) {
+            String file = root.resolve(source).toString();
+            com.fasterxml.jackson.databind.node.ObjectNode entry = mapper.createObjectNode();
+            entry.put("directory", build.toString());
+            entry.put("file", file);
+            entry.put("command", "c++ -std=c++20 -I" + root.resolve("include") + " -c " + file);
+            entries.add(entry);
         }
-        json.append("]\n");
         try {
             Files.createDirectories(build);
-            Files.writeString(build.resolve("compile_commands.json"), json.toString());
+            Files.writeString(build.resolve("compile_commands.json"), mapper.writerWithDefaultPrettyPrinter().writeValueAsString(entries) + "\n");
         } catch (IOException e) {
             throw new IllegalStateException("cannot write the GNU-style compile database: " + e.getMessage(), e);
         }

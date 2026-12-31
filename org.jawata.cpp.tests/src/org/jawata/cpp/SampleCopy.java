@@ -87,6 +87,11 @@ final class SampleCopy {
         return new SampleCopy(root);
     }
 
+    /** A copy whose folder is the given one, for a test that needs a root of its own name; no sample is copied. */
+    static SampleCopy at(Path root) {
+        return new SampleCopy(root);
+    }
+
     Path root() {
         return root;
     }
@@ -96,18 +101,19 @@ final class SampleCopy {
         Path build = root.resolve("build");
         List<String> sources = List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp", "src/standalone.cpp",
             "tests/sample_tests.cpp");
-        StringBuilder json = new StringBuilder("[\n");
-        for (int i = 0; i < sources.size(); i++) {
-            String file = root.resolve(sources.get(i)).toString();
-            json.append("  {\"directory\": \"").append(build).append("\", \"file\": \"").append(file)
-                .append("\", \"command\": \"c++ -std=c++20 -I").append(root.resolve("include")).append(" -c ")
-                .append(file).append("\"}");
-            json.append(i < sources.size() - 1 ? ",\n" : "\n");
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.node.ArrayNode entries = mapper.createArrayNode();
+        for (String source : sources) {
+            String file = root.resolve(source).toString();
+            com.fasterxml.jackson.databind.node.ObjectNode entry = mapper.createObjectNode();
+            entry.put("directory", build.toString());
+            entry.put("file", file);
+            entry.put("command", "c++ -std=c++20 -I" + root.resolve("include") + " -c " + file);
+            entries.add(entry);
         }
-        json.append("]\n");
         try {
             Files.createDirectories(build);
-            Files.writeString(build.resolve("compile_commands.json"), json.toString());
+            Files.writeString(build.resolve("compile_commands.json"), mapper.writerWithDefaultPrettyPrinter().writeValueAsString(entries) + "\n");
         } catch (IOException e) {
             throw new IllegalStateException("cannot write the compile database: " + e.getMessage(), e);
         }
@@ -171,22 +177,34 @@ final class SampleCopy {
     }
 
     /**
-     * The folder on the given PATH that holds an executable file named ninja. Throws when there is none, with a
-     * sentence that names the build tool.
+     * The folder on the given PATH that holds ninja; on Windows also ninja.exe, as ClangdInstall finds clangd.exe.
+     * Throws when there is none, with a sentence that names the build tool.
      */
-    static String ninjaOnPath(String pathValue) {
+    static String ninjaOnPath(String osName, String pathValue) {
+        boolean windows = osName != null && osName.startsWith("Windows");
+        List<String> names = windows ? List.of("ninja", "ninja.exe") : List.of("ninja");
         if (pathValue != null) {
             for (String entry : pathValue.split(File.pathSeparator)) {
                 if (entry.isEmpty()) {
                     continue;
                 }
-                Path candidate = Paths.get(entry, "ninja");
-                if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
-                    return entry;
+                for (String name : names) {
+                    Path candidate = Paths.get(entry, name);
+                    if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
+                        return entry;
+                    }
                 }
             }
         }
         throw new IllegalStateException("the build tool ninja is not on the PATH given; the sample needs it for its Ninja generator");
+    }
+
+    /**
+     * The folder on the given PATH that holds an executable file named ninja. Throws when there is none, with a
+     * sentence that names the build tool.
+     */
+    static String ninjaOnPath(String pathValue) {
+        return ninjaOnPath(System.getProperty("os.name"), pathValue);
     }
 
     /** Runs one process in the copy's folder with the ninja folder first on its PATH, waiting at most the limit. */

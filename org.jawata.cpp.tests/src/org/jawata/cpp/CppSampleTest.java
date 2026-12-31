@@ -50,6 +50,17 @@ class CppSampleTest {
     }
 
     @Test
+    void aRootWithABackslashAndAQuoteIsWrittenAndReadBackAsTheSameText(@TempDir Path temp) throws IOException {
+        Path root = temp.resolve("C:\\work \"sample\"");
+        Files.createDirectories(root);
+        SampleCopy.at(root).writeCompileDatabase();
+        com.fasterxml.jackson.databind.JsonNode unit = new com.fasterxml.jackson.databind.ObjectMapper()
+            .readTree(root.resolve("build/compile_commands.json").toFile()).get(0);
+        assertEquals(root.resolve("build").toString(), unit.get("directory").asText(), "the directory reads back as written");
+        assertEquals(root.resolve("src/circle.cpp").toString(), unit.get("file").asText(), "the file reads back as written");
+    }
+
+    @Test
     void theIncludeStructureHoldsOnTheSample() {
         SampleCopy copy = SampleCopy.fresh();
         try {
@@ -114,5 +125,24 @@ class CppSampleTest {
             () -> SampleCopy.ninjaOnPath(withoutExecutable.toString()));
         assertTrue(notExecutable.getMessage().contains("ninja"),
             "a ninja that is not executable is refused naming ninja: " + notExecutable.getMessage());
+    }
+
+    @Test
+    void ninjaExeIsFoundOnWindowsAndNotOnLinuxAsClangdExeIs(@TempDir Path scratch) throws IOException {
+        Path onlyExe = Files.createDirectories(scratch.resolve("only-exe"));
+        Path exe = Files.createFile(onlyExe.resolve("ninja.exe"));
+        assertTrue(exe.toFile().setExecutable(true), "the test makes its ninja.exe executable");
+        assertEquals(onlyExe.toString(), SampleCopy.ninjaOnPath("Windows 11", onlyExe.toString()),
+            "on Windows the folder holding ninja.exe is found");
+        IllegalStateException linuxRefusal = assertThrows(IllegalStateException.class,
+            () -> SampleCopy.ninjaOnPath("Linux", onlyExe.toString()),
+            "on Linux a folder holding only ninja.exe is not ninja");
+        assertTrue(linuxRefusal.getMessage().contains("ninja"), "the refusal names ninja: " + linuxRefusal.getMessage());
+
+        Path onlyPlain = Files.createDirectories(scratch.resolve("only-plain"));
+        Path plain = Files.createFile(onlyPlain.resolve("ninja"));
+        assertTrue(plain.toFile().setExecutable(true), "the test makes its ninja executable");
+        assertEquals(onlyPlain.toString(), SampleCopy.ninjaOnPath("Linux", onlyPlain.toString()),
+            "on Linux a folder holding an executable ninja is found");
     }
 }
