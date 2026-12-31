@@ -211,6 +211,15 @@ class CppWorkspaceTest {
         }
     }
 
+    /** The launcher the stub folder really holds: clangd.cmd on Windows, clangd elsewhere (FakeClangdLauncher.writeNamed). */
+    private static Path launcherIn(Path folder) throws IOException {
+        try (java.util.stream.Stream<Path> files = Files.list(folder)) {
+            return files.filter(p -> p.getFileName().toString().equals("clangd")
+                    || p.getFileName().toString().equals("clangd.cmd"))
+                .findFirst().orElseThrow(() -> new IOException("no clangd launcher in " + folder));
+        }
+    }
+
     @Test
     void aClangdBelowTwentyRefusesNamingItsVersion() throws IOException {
         Path root = handMadeProject(false);
@@ -221,7 +230,7 @@ class CppWorkspaceTest {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> workspace.addProjectAt(root));
             assertEquals("The installed clangd is version 19.1.0 at "
-                + stub.folder().resolve("clangd").toAbsolutePath() + "; jawata needs 20 or newer.", e.getMessage());
+                + launcherIn(stub.folder()).toAbsolutePath() + "; jawata needs 20 or newer.", e.getMessage());
             assertEquals(0, stub.launches(), "a clangd below 20 is never started");
         } finally {
             workspace.close();
