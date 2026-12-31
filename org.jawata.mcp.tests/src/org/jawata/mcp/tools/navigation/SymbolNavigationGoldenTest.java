@@ -59,7 +59,7 @@ class SymbolNavigationGoldenTest {
         sortPagination(node);
         // The JDK's own classes are answered from <java.home>/lib/jrt-fs.jar, whose folder is the machine's JDK (a GitHub runner's
         // Temurin is not the developer's OpenJDK), so it is replaced like the project root.
-        return mapper.writeValueAsString(node).replace(root, "<root>").replace(System.getProperty("java.home"), "<java.home>");
+        return placeholdered(placeholdered(mapper.writeValueAsString(node), root, "<root>"), System.getProperty("java.home"), "<java.home>");
     }
 
     /**
@@ -225,5 +225,60 @@ class SymbolNavigationGoldenTest {
         }
         assertEquals(List.of(), written, "captured; run again: " + written);
         assertEquals(List.of(), differs, "answers differ from the golden files: " + differs + diagnosis);
+    }
+
+    @Test
+    void windowsDoubledBackslashPathIsPlaceholderedWithForwardSlashTail() {
+        String json = "\"filePath\":\"C:\\\\hostedtoolcache\\\\windows\\\\jdk\\\\x64\\\\lib\\\\jrt-fs.jar\"";
+        assertEquals("\"filePath\":\"<java.home>/lib/jrt-fs.jar\"",
+            placeholdered(json, "C:\\hostedtoolcache\\windows\\jdk\\x64", "<java.home>"));
+    }
+
+    @Test
+    void linuxPathIsPlaceholderedWithItsTailUnchanged() {
+        String json = "\"filePath\":\"/usr/lib/jvm/jdk-21/lib/jrt-fs.jar\"";
+        assertEquals("\"filePath\":\"<java.home>/lib/jrt-fs.jar\"",
+            placeholdered(json, "/usr/lib/jvm/jdk-21", "<java.home>"));
+    }
+
+    @Test
+    void textWithoutThePathStaysByteIdentical() {
+        String json = "\"filePath\":\"/elsewhere/Calc.java\"";
+        assertEquals(json, placeholdered(json, "/usr/lib/jvm/jdk-21", "<java.home>"));
+    }
+
+    @Test
+    void emptyPathLeavesTheTextUnchanged() {
+        String json = "\"filePath\":\"/usr/lib/jvm/jdk-21/lib/jrt-fs.jar\"";
+        assertEquals(json, placeholdered(json, "", "<java.home>"));
+    }
+
+    /**
+     * Replaces the path in the JSON text in every form the JSON can hold it: as given, with each backslash doubled (as JSON writes a
+     * Windows path), and with forward slashes; longest form first. The path tail that directly follows a replaced path has its
+     * separators turned into '/', so a Windows JDK answers the same golden text as a POSIX one.
+     */
+    static String placeholdered(String json, String path, String placeholder) {
+        if (path == null || path.isEmpty()) {
+            return json;
+        }
+        List<String> forms = List.of(path, path.replace("\\", "\\\\"), path.replace("\\", "/")).stream()
+                .distinct()
+                .sorted(java.util.Comparator.comparingInt(String::length).reversed())
+                .toList();
+        String tail = "(?:(?:\\\\\\\\|\\\\|/)[A-Za-z0-9._~-]+)+";
+        String text = json;
+        for (String form : forms) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(form) + "(" + tail + ")?")
+                    .matcher(text);
+            StringBuilder out = new StringBuilder();
+            while (m.find()) {
+                String rest = m.group(1) == null ? "" : m.group(1).replaceAll("\\\\\\\\|\\\\|/", "/");
+                m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(placeholder + rest));
+            }
+            m.appendTail(out);
+            text = out.toString();
+        }
+        return text;
     }
 }
