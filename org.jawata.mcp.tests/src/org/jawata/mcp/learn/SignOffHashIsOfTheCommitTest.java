@@ -105,7 +105,7 @@ class SignOffHashIsOfTheCommitTest {
 
     /** The bytes {@code git show <commit>:<file>} prints, read here as they are and not through the engine's reader. */
     private byte[] blobAt(String commit, Path file) throws Exception {
-        Process shown = HostProcesses.system().start(HostCommand.of("git", "-C", plans.toString(), "show", commit + ":" + plans.relativize(file))
+        Process shown = HostProcesses.system().start(HostCommand.of("git", "-C", plans.toString(), "show", commit + ":" + gitPath(plans.relativize(file).toString(), java.io.File.separator))
             .withSeparateStderr());
         byte[] blob = shown.getInputStream().readAllBytes();
         assertTrue(shown.waitFor(30, TimeUnit.SECONDS) && shown.exitValue() == 0, "CONTROL: git show of " + file + " at " + commit + " failed");
@@ -276,5 +276,18 @@ class SignOffHashIsOfTheCommitTest {
             () -> assertNull(StageHeads.contentAt(blob.toString(), ""), "a blank commit"),
             () -> assertNull(StageHeads.contentAt(blob.toString(), "0".repeat(40)), "a commit that does not exist"),
             () -> assertNull(StageHeads.contentAt(noRepository.toString(), holding), "a folder that is no repository"));
+    }
+
+    @Test
+    @DisplayName("(7) the path git show is given is written with forward slashes whatever the platform separator: a Windows relative path becomes the git form")
+    void theGitPathOfAWindowsRelativePathUsesForwardSlashes() {
+        assertAll(
+            () -> assertEquals("28k/spec.md", gitPath("28k\\spec.md", "\\"), "the Windows separator is not turned into the git form"),
+            () -> assertEquals("28k/spec.md", gitPath("28k/spec.md", "/"), "the Linux path changed"));
+    }
+
+    /** The relative path as git names it in {@code <commit>:<path>}: git takes forward slashes on every platform. */
+    private static String gitPath(String relativeText, String separator) {
+        return relativeText.replace(separator, "/");
     }
 }

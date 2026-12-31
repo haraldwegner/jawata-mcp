@@ -46,6 +46,11 @@ class ProviderPortsRenamingTest {
             });
     }
 
+    /** A root that is absolute on this platform: a path such as /srv/alpha is rooted but not absolute on Windows, so the fixtures build theirs here. */
+    private static Path absoluteRoot(String name) {
+        return Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().resolve("jawata-ports-" + name);
+    }
+
     /** A language stand-in with its own name, a project at the root, and the given renaming (none when it is null). */
     private static LanguageProvider provider(String language, Path root, Renaming renaming) {
         org.jawata.standin.FakeLanguageProvider standIn = new org.jawata.standin.FakeLanguageProvider();
@@ -78,10 +83,10 @@ class ProviderPortsRenamingTest {
         Renaming first = (at, newName) -> null;
         Renaming second = (at, newName) -> null;
         EngineWhiteboard board = new EngineWhiteboard();
-        board.bindProvider(provider("alpha", Path.of("/srv/alpha"), first));
-        board.bindProvider(provider("beta", Path.of("/srv/beta"), second));
+        board.bindProvider(provider("alpha", absoluteRoot("alpha"), first));
+        board.bindProvider(provider("beta", absoluteRoot("beta"), second));
 
-        Optional<ProviderPorts.RenameRoute> route = ProviderPorts.over(board, CONTEXT).renameRoute().apply("/srv/alpha/src/a.cpp");
+        Optional<ProviderPorts.RenameRoute> route = ProviderPorts.over(board, CONTEXT).renameRoute().apply(absoluteRoot("alpha").resolve("src").resolve("a.cpp").toString());
 
         assertTrue(route.isPresent(), "a file of the first language is routed");
         assertEquals("alpha", route.get().language(), "the route names the language that owns the file");
@@ -93,10 +98,10 @@ class ProviderPortsRenamingTest {
         Renaming first = (at, newName) -> null;
         Renaming second = (at, newName) -> null;
         EngineWhiteboard board = new EngineWhiteboard();
-        board.bindProvider(provider("alpha", Path.of("/srv/alpha"), first));
-        board.bindProvider(provider("beta", Path.of("/srv/beta"), second));
+        board.bindProvider(provider("alpha", absoluteRoot("alpha"), first));
+        board.bindProvider(provider("beta", absoluteRoot("beta"), second));
 
-        Optional<ProviderPorts.RenameRoute> route = ProviderPorts.over(board, CONTEXT).renameRoute().apply("/srv/beta/lib/b.cpp");
+        Optional<ProviderPorts.RenameRoute> route = ProviderPorts.over(board, CONTEXT).renameRoute().apply(absoluteRoot("beta").resolve("lib").resolve("b.cpp").toString());
 
         assertTrue(route.isPresent(), "a file of the second language is routed");
         assertEquals("beta", route.get().language(), "the route names the second language");
@@ -107,7 +112,7 @@ class ProviderPortsRenamingTest {
     void theRouteOfAFileNobodyOwnsIsEmpty() {
         Renaming first = (at, newName) -> null;
         EngineWhiteboard board = new EngineWhiteboard();
-        board.bindProvider(provider("alpha", Path.of("/srv/alpha"), first));
+        board.bindProvider(provider("alpha", absoluteRoot("alpha"), first));
 
         Optional<ProviderPorts.RenameRoute> route = ProviderPorts.over(board, CONTEXT).renameRoute().apply("/nowhere/x.cpp");
 
@@ -119,12 +124,24 @@ class ProviderPortsRenamingTest {
         Renaming first = (at, newName) -> null;
         Renaming third = (at, newName) -> null;
         EngineWhiteboard board = new EngineWhiteboard();
-        board.bindProvider(provider("alpha", Path.of("/srv/alpha"), first));
-        board.bindProvider(provider("gamma", Path.of("/srv/gamma"), null));
-        board.bindProvider(provider("beta", Path.of("/srv/beta"), third));
+        board.bindProvider(provider("alpha", absoluteRoot("alpha"), first));
+        board.bindProvider(provider("gamma", absoluteRoot("gamma"), null));
+        board.bindProvider(provider("beta", absoluteRoot("beta"), third));
 
         List<String> languages = ProviderPorts.over(board, CONTEXT).renamingLanguages().get();
 
         assertEquals(List.of("alpha", "beta"), languages, "the languages offering a renaming, in the order they were bound");
+    }
+
+    @Test
+    void theRouteOfAFileUnderARootThatIsAbsoluteOnThisPlatformIsRouted() {
+        Renaming first = (at, newName) -> null;
+        EngineWhiteboard board = new EngineWhiteboard();
+        board.bindProvider(provider("alpha", absoluteRoot("alpha"), first));
+
+        Optional<ProviderPorts.RenameRoute> route = ProviderPorts.over(board, CONTEXT).renameRoute()
+            .apply(absoluteRoot("alpha").resolve("src").resolve("a.cpp").toString());
+
+        assertTrue(route.isPresent(), "a file under a root that is absolute on this platform is routed");
     }
 }
