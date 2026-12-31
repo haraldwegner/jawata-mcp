@@ -258,7 +258,7 @@ final class FakeClangdLauncher {
              * The families of the navigation, renaming and readiness tests, as the mode family:sub. ready answers every
              * request with an empty list; nav and rename log each message into received.log (a didOpen or didClose as
              * method, tab, uri) and answer references, implementation and the rename requests; indexing (ready, rename)
-             * reports 3 of 10 files after initialized; refuse (nav, rename) answers the named request with an error.
+             * reports 3 of 10 files after initialized; indexing-late sends the begin at once and the 3 of 10 report 600 ms later; refuse (nav, rename) answers the named request with an error.
              */
             private void runScripted() throws IOException {
                 int colon = mode.indexOf(':');
@@ -285,9 +285,17 @@ final class FakeClangdLauncher {
                     if (!ready && !method.startsWith("test/")) {
                         append("received.log", method + LF);
                     }
-                    if ("initialized".equals(method) && "indexing".equals(sub) && !"nav".equals(family)) {
+                    if ("initialized".equals(method) && ("indexing".equals(sub) || "indexing-late".equals(sub))
+                        && !"nav".equals(family)) {
                         send(obj("jsonrpc", "2.0", "method", "$/progress", "params",
                             obj("token", "backgroundIndexProgress", "value", obj("kind", "begin"))));
+                        if ("indexing-late".equals(sub)) {
+                            try {
+                                Thread.sleep(600);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
+                        }
                         send(obj("jsonrpc", "2.0", "method", "$/progress", "params",
                             obj("token", "backgroundIndexProgress", "value", obj("kind", "report", "message", "3/10"))));
                         continue;

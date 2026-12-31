@@ -314,7 +314,9 @@ class ClangdRenamingTest {
         copy.writeCompileDatabase();
         CppWorkspace workspace = workspaceWithStub(copy, stub);
         try {
-            workspace.session(workspace.projects().get(0).key()).orElseThrow();
+            ClangdSession session = workspace.session(workspace.projects().get(0).key()).orElseThrow();
+            session.awaitProgress(p -> p.indexing() && p.done() == 3 && p.total() == 10,
+                java.time.Duration.ofSeconds(10));
             Path file = fileOf(copy, SHAPE);
             RuntimeException refused = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
                 () -> new ClangdRenaming(workspace, java.time.Duration.ofMillis(400))

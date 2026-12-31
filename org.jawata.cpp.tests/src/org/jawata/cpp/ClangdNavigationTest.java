@@ -385,6 +385,28 @@ class ClangdNavigationTest {
         System.clearProperty("jawata.cpp.notBegunBoundMillis");
     }
 
+    /** A clangd that has only begun indexing refuses with the count sentence once it has reported 3 of 10. */
+    @Test
+    void referencesOverAClangdThatHasOnlyBegunIndexingRefuseWithTheCountOnceItReported() throws Exception {
+        Path stub = readinessStub("indexing-late");
+        CppWorkspace workspace = new CppWorkspace(() -> SearchPaths.withPath(stub.toString()));
+        Path project = newProject();
+        try {
+            workspace.addProjectAt(project);
+            for (ClangdSession session : workspace.sessions(null)) {
+                session.awaitProgress(p -> p.indexing() && p.done() == 3 && p.total() == 10, Duration.ofSeconds(10));
+            }
+            ClangdNavigation navigation = new ClangdNavigation(workspace);
+            NavigationRefused refused = assertThrows(NavigationRefused.class, () ->
+                navigation.references(ReferenceKind.REFERENCES, new SymbolAddress.Named("geometry::Shape::area"), null));
+            assertEquals("PROJECT_LOADING", refused.code());
+            assertEquals("C++ project is indexing, 3 of 10 files; ask again when it is done.", refused.getMessage());
+        } finally {
+            workspace.close();
+            deleteTree(project);
+        }
+    }
+
     /**
      * A folder holding the readiness stand-in clangd in the given mode, the ready family of FakeClangdLauncher's program.
      * Mode "indexing" answers initialized with a begin and a report of 3/10; mode "silent" sends no progress. Every
@@ -406,7 +428,7 @@ class ClangdNavigationTest {
         try {
             workspace.addProjectAt(project);
             for (ClangdSession session : workspace.sessions(null)) {
-                session.awaitProgress(p -> p.indexing(), Duration.ofSeconds(10));
+                session.awaitProgress(p -> p.indexing() && p.done() == 3 && p.total() == 10, Duration.ofSeconds(10));
             }
             ClangdNavigation navigation = new ClangdNavigation(workspace);
             NavigationRefused refused = assertThrows(NavigationRefused.class, () ->

@@ -25,6 +25,9 @@ class FakeClangdLauncherTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    private static final String INITIALIZED =
+        "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}";
+
     private static final String INITIALIZE =
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}";
 
@@ -218,6 +221,58 @@ class FakeClangdLauncherTest {
         assertEquals(uri, reply.path("params").path("uri").asText());
         assertEquals(version, reply.path("params").path("version").asInt());
         assertEquals(0, reply.path("params").path("diagnostics").size(), "an empty list: " + reply);
+    }
+
+    @Test
+    void theIndexingLateModeSendsTheBeginAtOnceAndTheCountAboutSixHundredMsLater(@TempDir Path dir) throws Exception {
+        Path launcher = FakeClangdLauncher.write(dir, "ready:indexing-late");
+        Process process = new ProcessBuilder(launcher.toString())
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start();
+        frame(process.getOutputStream(), INITIALIZE);
+        frame(process.getOutputStream(), INITIALIZED);
+        process.getOutputStream().close();
+        java.io.InputStream out = process.getInputStream();
+        nextBody(out);
+        String begin = nextBody(out);
+        long begun = System.nanoTime();
+        String report = nextBody(out);
+        long reported = System.nanoTime();
+        assertTrue(begin.contains("begin"), "the begin comes first: " + begin);
+        assertTrue(report.contains("3/10"), "then the 3 of 10 report: " + report);
+        assertTrue(reported - begun >= 400_000_000L, "the report comes no earlier than about 400 ms after the begin");
+    }
+
+    private static void frame(java.io.OutputStream to, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        to.write(("Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        to.write(body);
+        to.flush();
+    }
+
+    /** The next framed message the program writes, its body as text; fails when the program has ended. */
+    private static String nextBody(java.io.InputStream from) throws IOException {
+        int length = -1;
+        StringBuilder line = new StringBuilder();
+        while (true) {
+            int c = from.read();
+            if (c < 0) {
+                throw new IOException("the stand-in ended before the next message");
+            }
+            if (c == '\n') {
+                String text = line.toString().trim();
+                if (text.isEmpty()) {
+                    break;
+                }
+                if (text.startsWith("Content-Length: ")) {
+                    length = Integer.parseInt(text.substring("Content-Length: ".length()));
+                }
+                line.setLength(0);
+            } else if (c != '\r') {
+                line.append((char) c);
+            }
+        }
+        return new String(from.readNBytes(length), StandardCharsets.UTF_8);
     }
 
     /** The launcher a folder holds: the clangd.cmd of a Windows host, the clangd script elsewhere. */
