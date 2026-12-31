@@ -72,6 +72,41 @@ class GitToolMergeKeepTest {
     }
 
     @Test
+    @DisplayName("a root that is a symbolic link to the real folder holding top accepts top")
+    void aRootThatIsALinkToTheRealFolderAcceptsATopUnderIt() throws IOException {
+        Path real = Files.createDirectories(work.resolve("real"));
+        Path top = Files.createDirectories(real.resolve("checkout"));
+        Path root = Files.createSymbolicLink(work.resolve("linkedRoot"), real);
+        assertTrue(GitTool.isUnderTemporaryRoot(top, List.of(root)),
+                "a top under the real folder of a linked root is under that root");
+    }
+
+    @Test
+    @DisplayName("a link inside the root that points outside every root does not lead out of the roots")
+    void aLinkInsideTheRootPointingOutsideIsNotUnderTheRoot() throws IOException {
+        Path root = Files.createDirectories(work.resolve("root"));
+        Path outside = Files.createDirectories(work.resolve("outside"));
+        Path top = Files.createSymbolicLink(root.resolve("escape"), outside);
+        assertFalse(GitTool.isUnderTemporaryRoot(top, List.of(root)),
+                "a link out of the root is judged by where it leads");
+    }
+
+    @Test
+    @DisplayName("a top under the real folder of a root given directly is accepted")
+    void aTopUnderARootGivenDirectlyIsAccepted() throws IOException {
+        Path root = Files.createDirectories(work.resolve("direct"));
+        Path top = Files.createDirectories(root.resolve("inner").resolve("checkout"));
+        assertTrue(GitTool.isUnderTemporaryRoot(top, List.of(root)), "a top under a real root is accepted");
+    }
+
+    @Test
+    @DisplayName("a root that does not exist and a top that does not exist answer false")
+    void aRootAndATopThatDoNotExistAreNotUnderARoot() {
+        assertFalse(GitTool.isUnderTemporaryRoot(work.resolve("no-top"), List.of(work.resolve("no-root"))),
+                "nothing that does not exist is under a root");
+    }
+
+    @Test
     void aTempFolderOutsideTheCheckoutIsAcceptedAndOneInsideItIsRefused() {
         String checkout = "/home/person/CursorProjects/jawata-mcp";
         assertTrue(tempFolderRefusal("/var/folders/ab/cd/T", checkout) == null,

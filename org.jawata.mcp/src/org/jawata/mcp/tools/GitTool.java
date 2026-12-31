@@ -248,7 +248,7 @@ public final class GitTool implements Tool {
             String commonDir = git(folder, "rev-parse", "--git-common-dir");
             String top = git(folder, "rev-parse", "--show-toplevel");
             boolean worktree = !folder.resolve(gitDir).normalize().equals(folder.resolve(commonDir).normalize());
-            if (worktree && top.startsWith("/tmp/")) {
+            if (worktree && isUnderTemporaryRoot(Path.of(top), List.of(Path.of("/tmp"), Path.of(System.getProperty("java.io.tmpdir"))))) {
                 return Optional.empty();
             }
         } catch (IOException | InterruptedException e) {
@@ -785,5 +785,29 @@ public final class GitTool implements Tool {
             throw new IOException(String.join(" ", command) + " failed (" + ran.describe() + "): " + text);
         }
         return text;
+    }
+
+    /**
+     * True when the real path of top lies under the real path of one of the roots. Both sides are resolved through links, so a link cannot
+     * lead out of the roots and a link into them is accepted (on macOS /tmp and the temp folder are links). A root that does not exist is
+     * skipped; a top that does not exist is under no root.
+     */
+    static boolean isUnderTemporaryRoot(Path top, List<Path> roots) {
+        Path realTop;
+        try {
+            realTop = top.toRealPath();
+        } catch (IOException e) {
+            return false;
+        }
+        for (Path root : roots) {
+            try {
+                if (realTop.startsWith(root.toRealPath())) {
+                    return true;
+                }
+            } catch (IOException e) {
+                continue;
+            }
+        }
+        return false;
     }
 }
