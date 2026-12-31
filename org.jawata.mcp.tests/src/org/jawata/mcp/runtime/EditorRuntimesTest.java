@@ -56,7 +56,12 @@ class EditorRuntimesTest {
     }
 
     private static JsonNode entry(String name, Path path, boolean isDefault) {
-        return JSON.createObjectNode().put("name", name).put("path", path.toString()).put("default", isDefault);
+        return entry(name, path.toString(), isDefault);
+    }
+
+    /** An entry whose path is the text given, as it stands in the settings. */
+    private static JsonNode entry(String name, String pathText, boolean isDefault) {
+        return JSON.createObjectNode().put("name", name).put("path", pathText).put("default", isDefault);
     }
 
     /** Settings holding the entries under the nested key jawataJava.runtimes. */
@@ -148,7 +153,7 @@ class EditorRuntimesTest {
         EditorRuntimes.apply(nestedRuntimes(entry("", good, true)));
         assertNull(editor().jreFor(projectWithCompliance("17")), "a blank name is dropped, default included");
 
-        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-17", Path.of(" "), false)));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-17", " ", false)));
         assertNull(editor().jreFor(projectWithCompliance("17")), "a blank path is dropped");
 
         EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-17", empty, false)));
@@ -212,14 +217,40 @@ class EditorRuntimesTest {
         assertEquals(home, ChildJvm.home("alpha"));
     }
 
+    /**
+     * The folder name for the awkward-path test: on Windows a double quote is not legal in a path name, so there the name holds a
+     * backslash (as a separator), a blank and a non-ASCII letter; on every other system it holds a backslash and a double quote.
+     */
+    private static String awkwardRuntimeName() {
+        String os = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT);
+        return os.contains("win") ? "jdk 21\\\u00fc 21" : "jdk\\\"21";
+    }
+
     /** A folder whose name holds a backslash and a double quote is read back as the same path. */
     @Test
     @DisplayName("a runtime whose folder name holds a backslash and a double quote is read back as the same path")
     void pathWithBackslashAndQuoteIsReadBack() throws Exception {
-        Path home = home("jdk\\\"21", "java");
+        Path home = home(awkwardRuntimeName(), "java");
 
         EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-21", home, false)));
 
         assertEquals(home, editor().jreFor(projectWithCompliance("21")));
+    }
+
+    /** The awkward folder name is legal on the system it is chosen for. */
+    @Test
+    @DisplayName("the awkward runtime folder name is a legal path on the system it is chosen for")
+    void theAwkwardRuntimeNameIsLegalOnTheSystemItIsChosenFor() throws Exception {
+        String name = awkwardRuntimeName();
+
+        Path legal = Path.of(temp.resolve(name).toString());
+
+        if (legal == null) {
+            throw new AssertionError("the awkward runtime folder name must give a path");
+        }
+        if (!System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win")
+                && !(name.contains("\"") && name.contains("\\"))) {
+            throw new AssertionError("off Windows the name holds a double quote and a backslash: " + name);
+        }
     }
 }
