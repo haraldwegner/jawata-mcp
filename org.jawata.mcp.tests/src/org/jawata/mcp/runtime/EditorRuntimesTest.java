@@ -55,8 +55,32 @@ class EditorRuntimesTest {
         return home;
     }
 
-    private static String entry(String name, Path path, boolean isDefault) {
-        return "{\"name\":\"" + name + "\",\"path\":\"" + path + "\",\"default\":" + isDefault + "}";
+    private static JsonNode entry(String name, Path path, boolean isDefault) {
+        return JSON.createObjectNode().put("name", name).put("path", path.toString()).put("default", isDefault);
+    }
+
+    /** Settings holding the entries under the nested key jawataJava.runtimes. */
+    private static JsonNode nestedRuntimes(JsonNode... entries) {
+        var runtimes = JSON.createArrayNode();
+        for (JsonNode entry : entries) {
+            runtimes.add(entry);
+        }
+        var java = JSON.createObjectNode();
+        java.set("runtimes", runtimes);
+        var settings = JSON.createObjectNode();
+        settings.set("jawataJava", java);
+        return settings;
+    }
+
+    /** Settings holding the entries under the flat key jawataJava.runtimes. */
+    private static JsonNode flatRuntimes(JsonNode... entries) {
+        var runtimes = JSON.createArrayNode();
+        for (JsonNode entry : entries) {
+            runtimes.add(entry);
+        }
+        var settings = JSON.createObjectNode();
+        settings.set("jawataJava.runtimes", runtimes);
+        return settings;
     }
 
     /** A project whose compiler compliance option reads the given value. */
@@ -106,10 +130,10 @@ class EditorRuntimesTest {
     void nestedAndFlatShapesFillTheList() throws Exception {
         Path home = home("jdk21", "java");
 
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("JavaSE-21", home, false) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-21", home, false)));
         assertEquals(home, editor().jreFor(projectWithCompliance("21")));
 
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava.runtimes\":[" + entry("JavaSE-21", home, false) + "]}"));
+        EditorRuntimes.apply(flatRuntimes(entry("JavaSE-21", home, false)));
         assertEquals(home, editor().jreFor(projectWithCompliance("21")));
     }
 
@@ -121,16 +145,16 @@ class EditorRuntimesTest {
         Path good = home("good", "java");
         Path exe = home("windows", "java.exe");
 
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("", good, true) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("", good, true)));
         assertNull(editor().jreFor(projectWithCompliance("17")), "a blank name is dropped, default included");
 
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("JavaSE-17", Path.of(" "), false) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-17", Path.of(" "), false)));
         assertNull(editor().jreFor(projectWithCompliance("17")), "a blank path is dropped");
 
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("JavaSE-17", empty, false) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-17", empty, false)));
         assertNull(editor().jreFor(projectWithCompliance("17")), "a path without bin/java is dropped");
 
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("JavaSE-17", exe, false) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-17", exe, false)));
         assertEquals(exe, editor().jreFor(projectWithCompliance("17")), "bin/java.exe alone is kept");
     }
 
@@ -139,7 +163,7 @@ class EditorRuntimesTest {
     @DisplayName("an absent node empties the list")
     void absentNodeEmptiesTheList() throws Exception {
         Path home = home("jdk21", "java");
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("JavaSE-21", home, false) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-21", home, false)));
 
         EditorRuntimes.apply(JSON.readTree("{}"));
 
@@ -152,13 +176,12 @@ class EditorRuntimesTest {
     void jreForMatchesNameThenDefault() throws Exception {
         Path jdk21 = home("jdk21", "java");
         Path jdk17 = home("jdk17", "java");
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":["
-            + entry("JavaSE-21", jdk21, false) + "," + entry("JavaSE-17", jdk17, true) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-21", jdk21, false), entry("JavaSE-17", jdk17, true)));
 
         assertEquals(jdk21, editor().jreFor(projectWithCompliance("21")));
         assertEquals(jdk17, editor().jreFor(projectWithCompliance("8")), "no name matches: the default entry");
 
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("JavaSE-21", jdk21, false) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-21", jdk21, false)));
         assertNull(editor().jreFor(projectWithCompliance("8")), "no name matches and no default: none");
     }
 
@@ -168,7 +191,7 @@ class EditorRuntimesTest {
     void overPrefersTheEditor() throws Exception {
         Path editorHome = home("editor21", "java");
         Path host = home("host", "java");
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("JavaSE-21", editorHome, false) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-21", editorHome, false)));
         JavaRuntimes fallback = project -> host;
 
         assertEquals(editorHome, EditorRuntimes.over(fallback).jreFor(projectWithCompliance("21")));
@@ -181,11 +204,22 @@ class EditorRuntimesTest {
     @DisplayName("after apply the child JVM home of the named project is the editor's runtime")
     void childJvmHomeIsTheEditorsRuntime() throws Exception {
         Path home = home("alpha-jdk", "java");
-        EditorRuntimes.apply(JSON.readTree("{\"jawataJava\":{\"runtimes\":[" + entry("JavaSE-21", home, false) + "]}}"));
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-21", home, false)));
         IJdtService model = modelHolding(projectNamed("alpha", "21"));
 
         ChildJvm.hostedBy(EditorRuntimes.over(null), () -> model);
 
         assertEquals(home, ChildJvm.home("alpha"));
+    }
+
+    /** A folder whose name holds a backslash and a double quote is read back as the same path. */
+    @Test
+    @DisplayName("a runtime whose folder name holds a backslash and a double quote is read back as the same path")
+    void pathWithBackslashAndQuoteIsReadBack() throws Exception {
+        Path home = home("jdk\\\"21", "java");
+
+        EditorRuntimes.apply(nestedRuntimes(entry("JavaSE-21", home, false)));
+
+        assertEquals(home, editor().jreFor(projectWithCompliance("21")));
     }
 }

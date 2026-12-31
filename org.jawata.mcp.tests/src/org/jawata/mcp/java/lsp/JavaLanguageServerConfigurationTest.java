@@ -92,7 +92,26 @@ class JavaLanguageServerConfigurationTest {
 
     /** Sends a configuration notification whose settings object is the given JSON. */
     private void configure(String settingsJson) throws Exception {
-        server.receive(JsonRpcMessage.notification("workspace/didChangeConfiguration", JSON.readTree("{\"settings\":" + settingsJson + "}")));
+        configure(JSON.readTree(settingsJson));
+    }
+
+    /** Sends a configuration notification whose settings object is the given tree. */
+    private void configure(JsonNode settings) throws Exception {
+        var params = JSON.createObjectNode();
+        params.set("settings", settings);
+        server.receive(JsonRpcMessage.notification("workspace/didChangeConfiguration", params));
+    }
+
+    /** Sends a configuration notification declaring one runtime named JavaSE-21, not the default, at the given home. */
+    private void configureRuntime(Path home) throws Exception {
+        var entry = JSON.createObjectNode().put("name", "JavaSE-21").put("path", home.toString()).put("default", false);
+        var runtimes = JSON.createArrayNode();
+        runtimes.add(entry);
+        var java = JSON.createObjectNode();
+        java.set("runtimes", runtimes);
+        var settings = JSON.createObjectNode();
+        settings.set("jawataJava", java);
+        configure(settings);
     }
 
     /** A project whose compiler compliance option reads the given value. */
@@ -124,7 +143,8 @@ class JavaLanguageServerConfigurationTest {
         Files.writeString(profile, "<profiles version=\"1\"><profile name=\"p\">"
             + "<setting id=\"org.eclipse.jdt.core.formatter.tabulation.char\" value=\"space\"/></profile></profiles>");
 
-        configure("{\"jawata.formatter.profile\":\"" + profile + "\"}");
+        var settings = JSON.createObjectNode().put("jawata.formatter.profile", profile.toString());
+        configure(settings);
 
         assertEquals(Map.of("org.eclipse.jdt.core.formatter.tabulation.char", "space"), FormatterProfile.configured());
     }
@@ -157,7 +177,20 @@ class JavaLanguageServerConfigurationTest {
         Files.createDirectories(home.resolve("bin"));
         Files.createFile(home.resolve("bin").resolve("java"));
 
-        configure("{\"jawataJava\":{\"runtimes\":[{\"name\":\"JavaSE-21\",\"path\":\"" + home + "\",\"default\":false}]}}");
+        configureRuntime(home);
+
+        assertEquals(home, EditorRuntimes.over(null).jreFor(projectWithCompliance("21")));
+    }
+
+    /** A runtime folder whose name holds a backslash and a double quote reaches the runtimes as the same path. */
+    @Test
+    @DisplayName("a runtime notification whose folder name holds a backslash and a double quote reaches the runtimes as the same path")
+    void runtimeWithBackslashAndQuoteReachesTheRuntimes() throws Exception {
+        Path home = temp.resolve("jdk\\\"21");
+        Files.createDirectories(home.resolve("bin"));
+        Files.createFile(home.resolve("bin").resolve("java"));
+
+        configureRuntime(home);
 
         assertEquals(home, EditorRuntimes.over(null).jreFor(projectWithCompliance("21")));
     }
