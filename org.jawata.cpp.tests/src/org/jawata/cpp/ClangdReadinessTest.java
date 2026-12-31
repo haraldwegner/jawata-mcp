@@ -86,7 +86,7 @@ while True:
 
     /** A directory holding the stand-in clangd, in the given mode. */
     private static Path stub(String mode) throws IOException {
-        Path dir = Files.createTempDirectory(Path.of("/tmp"), "jawata-readiness-stub-");
+        Path dir = Files.createTempDirectory("jawata-readiness-stub-").toRealPath();
         Path script = dir.resolve("clangd");
         Files.writeString(script, STUB);
         Files.writeString(dir.resolve("mode"), mode);
@@ -96,7 +96,7 @@ while True:
 
     /** Starts a session on the stand-in; the caller closes it. */
     private static ClangdSession start(Path stub) throws IOException {
-        Path root = Files.createTempDirectory(Path.of("/tmp"), "jawata-readiness-root-");
+        Path root = Files.createTempDirectory("jawata-readiness-root-").toRealPath();
         return ClangdSession.start(new ClangdInstall(stub.resolve("clangd"), "23.1.8"), root, root);
     }
 

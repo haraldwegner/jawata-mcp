@@ -79,7 +79,7 @@ class CppRenameToolTest {
         if (entries == null) {
             throw new IllegalStateException("the bundle holds no /sample folder");
         }
-        Path root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-rename-tool-");
+        Path root = Files.createTempDirectory("jawata-rename-tool-").toRealPath();
         String marker = "/sample/";
         while (entries.hasMoreElements()) {
             URL url = entries.nextElement();

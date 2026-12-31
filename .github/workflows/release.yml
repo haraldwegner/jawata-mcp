@@ -128,7 +128,11 @@ jobs:
       # 4.6.4's run were stopped at 100 min with every class proportionally slower and none failing (2026-11-11).
       timeout-minutes: 240
       run: |
-        java -Djawata.test.fixtures="$PWD/org.jawata.core.tests/test-resources/sample-projects" \
+        # The two flags build/test-path.sh gives the local test JVM: the test runner's process guard (a SecurityManager) needs
+        # java.security.manager=allow on JDK 21, and the seat-text tests read the studio checkout named by jawata.studio.
+        java -Djava.security.manager=allow \
+             -Djawata.studio="$PWD/_studio" \
+             -Djawata.test.fixtures="$PWD/org.jawata.core.tests/test-resources/sample-projects" \
              -Djawata.experience.shared.dir="$RUNNER_TEMP/jawata-test-store" \
              -javaagent:"$PWD/build/dist/target/dist/tools/org.jacoco.agent-0.8.15-runtime.jar"=destfile="$PWD/release-coverage.exec" \
              -jar build/dist/target/dist/jawata.jar -runTests 2>&1 | tee test-run.log

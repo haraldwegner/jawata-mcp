@@ -93,7 +93,7 @@ while True:
 """;
 
     private static ClangdInstall stub() throws IOException {
-        Path dir = Files.createTempDirectory(Path.of("/tmp"), "jawata-cpp-build-held-stub-");
+        Path dir = Files.createTempDirectory("jawata-cpp-build-held-stub-").toRealPath();
         Path script = dir.resolve("clangd");
         Files.writeString(script, SCRIPT);
         assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
@@ -102,7 +102,7 @@ while True:
 
     /** A three-file sample in its own folder: a unit, a second unit and the header the second unit includes. */
     private static Path sample() throws IOException {
-        Path root = Files.createTempDirectory(Path.of("/tmp"), "jawata-cpp-build-held-sample-");
+        Path root = Files.createTempDirectory("jawata-cpp-build-held-sample-").toRealPath();
         write(root, "src/circle.cpp", "int main() { return 0; }\n");
         write(root, "src/report.cpp", "#include \"geometry/util.hpp\"\nint report() { return 0; }\n");
         write(root, "include/geometry/util.hpp", "int util();\n");

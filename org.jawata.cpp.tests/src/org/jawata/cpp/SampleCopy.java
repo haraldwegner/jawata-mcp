@@ -55,9 +55,9 @@ final class SampleCopy {
         }
         Path root;
         try {
-            root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-cppsample-");
+            root = Files.createTempDirectory("jawata-cppsample-").toRealPath();
         } catch (IOException e) {
-            throw new IllegalStateException("cannot make a folder under /tmp: " + e.getMessage(), e);
+            throw new IllegalStateException("cannot make a folder in the temp folder: " + e.getMessage(), e);
         }
         String marker = "/sample/";
         while (entries.hasMoreElements()) {

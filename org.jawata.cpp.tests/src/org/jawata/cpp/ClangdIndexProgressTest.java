@@ -39,7 +39,7 @@ class ClangdIndexProgressTest {
     /** A session started over the replay, with its own project folder. */
     private static ClangdSession replaySession(ClangdReplayFolder replay) throws IOException {
         ClangdInstall install = ClangdInstall.find(replay.pathValue()).install();
-        Path root = Files.createTempDirectory(Path.of("/tmp"), "jawata-progress-root-");
+        Path root = Files.createTempDirectory("jawata-progress-root-").toRealPath();
         return ClangdSession.start(install, root, root);
     }
 
@@ -94,7 +94,7 @@ class ClangdIndexProgressTest {
     @Test
     void aClangdThatSendsNoProgressIsReadyAtOnce() throws IOException {
         ClangdStubFolder stub = ClangdStubFolder.make("Ubuntu clangd version 23.1.8 (stub)");
-        Path root = Files.createTempDirectory(Path.of("/tmp"), "jawata-progress-stub-");
+        Path root = Files.createTempDirectory("jawata-progress-stub-").toRealPath();
         ClangdSession session = ClangdSession.start(ClangdInstall.find(stub.pathValue()).install(), root, root);
         try {
             assertEquals(ClangdSession.IndexProgress.NOT_SEEN, session.indexProgress());

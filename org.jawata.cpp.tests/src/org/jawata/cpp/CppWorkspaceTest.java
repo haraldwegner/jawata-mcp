@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class CppWorkspaceTest {
 
     private static Path handMadeProject(boolean withCmake) throws IOException {
-        Path root = Files.createTempDirectory(Path.of("/tmp"), "jawata-cpp-proj-");
+        Path root = Files.createTempDirectory("jawata-cpp-proj-").toRealPath();
         if (withCmake) {
             Files.writeString(root.resolve("CMakeLists.txt"), "cmake_minimum_required(VERSION 3.20)\n");
         }
@@ -43,7 +43,7 @@ class CppWorkspaceTest {
     }
 
     private static String emptyFolderPath() throws IOException {
-        return Files.createTempDirectory(Path.of("/tmp"), "jawata-empty-path-").toString();
+        return Files.createTempDirectory("jawata-empty-path-").toRealPath().toString();
     }
 
     private static void killIfAlive(long pid) {

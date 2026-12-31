@@ -286,7 +286,7 @@ class CppIncludeScopeOverToolsTest {
         if (entries == null) {
             throw new IllegalStateException("the bundle holds no /sample folder");
         }
-        Path root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-include-scope-");
+        Path root = Files.createTempDirectory("jawata-include-scope-").toRealPath();
         String marker = "/sample/";
         while (entries.hasMoreElements()) {
             URL url = entries.nextElement();

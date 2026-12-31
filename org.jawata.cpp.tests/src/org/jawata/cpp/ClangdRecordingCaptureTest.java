@@ -147,7 +147,7 @@ class ClangdRecordingCaptureTest {
                 List<String> written = lines.stream().map(l -> l.replace(rootText, ROOT_MARK))
                     .collect(Collectors.toList());
                 String target = System.getProperty("jawata.cpp.record");
-                Path out = target != null ? Paths.get(target) : Paths.get("/tmp", "jawata-cpp-recording.jsonl");
+                Path out = target != null ? Paths.get(target) : Paths.get(System.getProperty("java.io.tmpdir"), "jawata-cpp-recording.jsonl");
                 Files.createDirectories(out.toAbsolutePath().getParent());
                 Files.write(out, written, StandardCharsets.UTF_8);
                 checkRecording(written);

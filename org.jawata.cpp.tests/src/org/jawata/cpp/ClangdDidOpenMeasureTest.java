@@ -46,7 +46,7 @@ class ClangdDidOpenMeasureTest {
         if (ClangdInstall.find(System.getenv("PATH")).install() == null) {
             fail("no clangd on the machine");
         }
-        Path root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-didopen-");
+        Path root = Files.createTempDirectory("jawata-didopen-").toRealPath();
         CppWorkspace workspace = null;
         try {
             Path src = root.resolve("src");

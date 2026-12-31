@@ -320,7 +320,8 @@ class AcpServerContextFeedTest {
 
         assertFalse(typing.isAlive(), "the turn was held by the door's feed");
         assertEquals("end_turn", answer.get().path("result").path("stopReason").asText());
-        assertEquals(0L, source.entered.getCount(), "CONTROL: the first feed never began, so nothing was held");
+        // The feed runs on the door's own thread, so it may begin after the turn has ended: wait for it, as the latch allows.
+        assertTrue(source.entered.await(5, java.util.concurrent.TimeUnit.SECONDS), "CONTROL: the first feed never began, so nothing was held");
     }
 
     /** (c) After the turn the door was given the agent's whole answer: the model is later fed its words. */

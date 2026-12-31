@@ -30,7 +30,7 @@ final class WeightsFixtures {
 
     /** A new empty temporary folder under /tmp. */
     static Path folder() throws IOException {
-        return Files.createTempDirectory(Path.of("/tmp"), "weights-test-");
+        return Files.createTempDirectory("weights-test-").toRealPath();
     }
 
     /** {@code n} bytes with a recognisable pattern: 1, 2, 3, ... */

@@ -535,6 +535,10 @@ class CompletionDoorWireTest {
         shared.modelSlot().install(() -> new CompletionModel(new ModelWords(WireSource.standard())));
         shared.chatOpened(connection);
         try {
+            // The slot loads on its own thread; a request that arrives before the load ends is answered from the list alone, without
+            // words (seen on a slow runner, run 52837928318). The load is started here and waited for, so the request meets a model.
+            shared.modelSlot().chatOpened();
+            assertTrue(shared.modelSlot().isLoaded(), "CONTROL: the model is loaded before the request");
             AcpServer server = new AcpServer((prompt, chunks) -> chunks.accept("ok"), List::of,
                 message -> out.add(JSON.valueToTree(message)), TurnBoundary.open(), AgentRecorder.off(), null);
             server.receive(JsonRpcMessage.request(900, "_jawata/complete", wire("I wrote ", 5, null)), Channel.HOST);

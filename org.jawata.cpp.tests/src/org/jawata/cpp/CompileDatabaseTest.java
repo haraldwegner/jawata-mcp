@@ -21,7 +21,7 @@ class CompileDatabaseTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        folder = Files.createTempDirectory(Path.of("/tmp"), "jawata-cdb-");
+        folder = Files.createTempDirectory("jawata-cdb-").toRealPath();
     }
 
     @AfterEach

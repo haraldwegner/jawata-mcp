@@ -187,7 +187,7 @@ class CppClangdThroughTheToolDoorTest {
         if (entries == null) {
             throw new IllegalStateException("the bundle holds no /sample folder");
         }
-        Path root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-clangd-door-");
+        Path root = Files.createTempDirectory("jawata-clangd-door-").toRealPath();
         String marker = "/sample/";
         while (entries.hasMoreElements()) {
             URL url = entries.nextElement();

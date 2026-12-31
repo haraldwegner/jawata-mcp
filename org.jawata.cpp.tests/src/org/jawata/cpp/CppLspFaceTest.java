@@ -80,7 +80,7 @@ class CppLspFaceTest {
         final List<JsonRpcMessage> toEditor = Collections.synchronizedList(new ArrayList<>());
 
         Fixture() throws IOException {
-            root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-cpp-lsp-face-");
+            root = Files.createTempDirectory("jawata-cpp-lsp-face-").toRealPath();
             Files.writeString(root.resolve("compile_commands.json"), "[]");
             workspace = new CppWorkspace(replay::pathValue);
             projectKey = workspace.addProjectAt(root).key();
@@ -191,7 +191,7 @@ class CppLspFaceTest {
     @Test
     void aFileOutsideEveryProjectIsIgnored() throws Exception {
         try (Fixture f = new Fixture()) {
-            Path outside = Files.createTempFile(Paths.get("/tmp"), "jawata-cpp-outside-", ".cpp");
+            Path outside = Files.createTempFile("jawata-cpp-outside-", ".cpp").toRealPath();
             try {
                 Files.writeString(outside, "int x;\n");
                 CppLspFace face = new CppLspFace(f.workspace, DEBOUNCE_MILLIS);

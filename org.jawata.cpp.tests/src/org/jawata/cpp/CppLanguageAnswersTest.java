@@ -58,7 +58,7 @@ class CppLanguageAnswersTest {
         final String projectKey;
 
         Fixture() throws IOException {
-            root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-cpp-answers-");
+            root = Files.createTempDirectory("jawata-cpp-answers-").toRealPath();
             Files.writeString(root.resolve("compile_commands.json"), "[]");
             workspace = new CppWorkspace(replay::pathValue);
             projectKey = workspace.addProjectAt(root).key();

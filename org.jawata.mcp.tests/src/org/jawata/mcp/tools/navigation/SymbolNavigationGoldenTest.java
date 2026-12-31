@@ -57,7 +57,9 @@ class SymbolNavigationGoldenTest {
             node.set("error", mapper.valueToTree(response.getError()));
         }
         sortPagination(node);
-        return mapper.writeValueAsString(node).replace(root, "<root>");
+        // The JDK's own classes are answered from <java.home>/lib/jrt-fs.jar, whose folder is the machine's JDK (a GitHub runner's
+        // Temurin is not the developer's OpenJDK), so it is replaced like the project root.
+        return mapper.writeValueAsString(node).replace(root, "<root>").replace(System.getProperty("java.home"), "<java.home>");
     }
 
     /**

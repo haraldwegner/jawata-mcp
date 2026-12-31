@@ -128,7 +128,7 @@ while True:
     /** Makes the folder with the replay clangd, which answers from the recording text given. */
     static ClangdReplayFolder of(String recordingText) {
         try {
-            Path dir = Files.createTempDirectory(Paths.get("/tmp"), "jawata-clangd-replay-");
+            Path dir = Files.createTempDirectory("jawata-clangd-replay-").toRealPath();
             Files.writeString(dir.resolve("recording.jsonl"), recordingText);
             Path script = dir.resolve("clangd");
             Files.writeString(script, SCRIPT);

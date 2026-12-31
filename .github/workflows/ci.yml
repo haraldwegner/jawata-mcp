@@ -145,7 +145,11 @@ jobs:
         # matrix run downloaded one successfully and went green; the second
         # did not, and four tests failed for a reason that has nothing to do
         # with the code under test.
+        # The two flags build/test-path.sh gives the local test JVM: the test runner's process guard (a SecurityManager) needs
+        # java.security.manager=allow on JDK 21, and the seat-text tests read the studio checkout named by jawata.studio.
         java $VECTOR \
+             -Djava.security.manager=allow \
+             -Djawata.studio="$PWD/_studio" \
              -Djawata.test.fixtures="$PWD/org.jawata.core.tests/test-resources/sample-projects" \
              -Djawata.experience.shared.dir="$RUNNER_TEMP/jawata-test-store" \
              -Djawata.skip.gradle=true \

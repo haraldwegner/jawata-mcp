@@ -34,7 +34,7 @@ class CppProviderWorkspaceTest {
     @Test
     void deactivatingEndsEveryClangdItStarted() throws Exception {
         ClangdStubFolder stub = ClangdStubFolder.make("clangd version 20.1.0");
-        Path root = Files.createTempDirectory(Path.of("/tmp"), "jawata-cpp-proj-");
+        Path root = Files.createTempDirectory("jawata-cpp-proj-").toRealPath();
         Files.writeString(root.resolve("compile_commands.json"),
             "[{\"directory\":\"" + root + "\",\"file\":\"" + root.resolve("a.cpp") + "\",\"command\":\"c++ -c a.cpp\"}]");
         CppProvider provider = new CppProvider(stub::pathValue);

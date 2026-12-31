@@ -89,7 +89,7 @@ class ClangdReplayTest {
         final ClangdSession session;
 
         Fixture() throws IOException {
-            root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-replayroot-");
+            root = Files.createTempDirectory("jawata-replayroot-").toRealPath();
             entries = entriesFor(root);
             ClangdInstall install = ClangdInstall.find(replay.pathValue()).install();
             assertNotNull(install, "the replay yields a clangd");

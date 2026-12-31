@@ -296,7 +296,7 @@ while True:
 
     /** A directory holding the stand-in clangd, in the given mode. */
     private static Path renamingStub(String mode) throws IOException {
-        Path dir = Files.createTempDirectory(Path.of("/tmp"), "jawata-renaming-stub-");
+        Path dir = Files.createTempDirectory("jawata-renaming-stub-").toRealPath();
         Path script = dir.resolve("clangd");
         Files.writeString(script, STUB);
         Files.writeString(dir.resolve("mode"), mode);

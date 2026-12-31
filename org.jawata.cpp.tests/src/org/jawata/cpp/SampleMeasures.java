@@ -27,6 +27,9 @@ final class SampleMeasures {
     /** The three named test cases the sample registers with ctest. */
     private static final List<String> CASES = List.of("square_area", "circle_area", "standalone_value");
 
+    /** ctest's summary line when the one case it ran passed, in the wording of every CMake release (see ctestCases). */
+    private static final Pattern ONE_CASE_PASSED = Pattern.compile("100% tests passed(, 0 tests failed)? out of 1\\b");
+
     private static final Pattern FILE_KEY = Pattern.compile("\"file\"\\s*:\\s*\"([^\"]*)\"");
 
     private SampleMeasures() {
@@ -112,7 +115,9 @@ final class SampleMeasures {
         List<String> violations = new ArrayList<>();
         for (String name : CASES) {
             SampleCopy.Result r = copy.ctestCase(name);
-            if (r.exit != 0 || !r.output.contains("0 tests failed out of 1")) {
+            // ctest's summary for one passing case: "100% tests passed, 0 tests failed out of 1" up to CMake 3.x,
+            // "100% tests passed out of 1" in newer releases; both say one case ran and it passed.
+            if (r.exit != 0 || !ONE_CASE_PASSED.matcher(r.output).find()) {
                 violations.add("ctest case " + name + " did not pass exactly once: exit " + r.exit + "\n" + r.output);
             }
         }

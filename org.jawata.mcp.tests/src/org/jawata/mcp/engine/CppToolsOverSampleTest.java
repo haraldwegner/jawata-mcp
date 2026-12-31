@@ -79,7 +79,7 @@ class CppToolsOverSampleTest {
         if (entries == null) {
             throw new IllegalStateException("the bundle holds no /sample folder");
         }
-        Path root = Files.createTempDirectory(Paths.get("/tmp"), "jawata-gate-");
+        Path root = Files.createTempDirectory("jawata-gate-").toRealPath();
         String marker = "/sample/";
         while (entries.hasMoreElements()) {
             URL url = entries.nextElement();

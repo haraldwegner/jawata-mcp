@@ -68,7 +68,7 @@ class ClangdNavigationTest {
         final Path project;
 
         Fixture() throws IOException {
-            project = Files.createTempDirectory(Path.of("/tmp"), "jawata-navproject-");
+            project = Files.createTempDirectory("jawata-navproject-").toRealPath();
             Files.writeString(project.resolve("compile_commands.json"), COMPILE_COMMANDS);
             workspace.addProjectAt(project);
             for (ClangdSession session : workspace.sessions(null)) {
@@ -444,7 +444,7 @@ while True:
 
     /** A folder holding the readiness stand-in clangd in the given mode. */
     private static Path readinessStub(String mode) throws IOException {
-        Path dir = Files.createTempDirectory(Path.of("/tmp"), "jawata-navstub-");
+        Path dir = Files.createTempDirectory("jawata-navstub-").toRealPath();
         Path script = dir.resolve("clangd");
         Files.writeString(script, READINESS_STUB);
         Files.writeString(dir.resolve("mode"), mode);
@@ -511,7 +511,7 @@ while True:
 
     /** A new project folder holding the compile database the replay expects. */
     private static Path newProject() throws IOException {
-        Path project = Files.createTempDirectory(Path.of("/tmp"), "jawata-navproject-");
+        Path project = Files.createTempDirectory("jawata-navproject-").toRealPath();
         Files.writeString(project.resolve("compile_commands.json"), COMPILE_COMMANDS);
         return project;
     }
@@ -612,7 +612,7 @@ while True:
         final ClangdNavigation navigation;
 
         StubFixture(String mode) throws IOException {
-            stub = Files.createTempDirectory(Path.of("/tmp"), "jawata-navstub-");
+            stub = Files.createTempDirectory("jawata-navstub-").toRealPath();
             Path script = stub.resolve("clangd");
             Files.writeString(script, NAV_STUB);
             Files.writeString(stub.resolve("mode"), mode);

@@ -78,7 +78,7 @@ while True:
 """;
 
     private static ClangdInstall stub() throws IOException {
-        Path dir = Files.createTempDirectory(Path.of("/tmp"), "jawata-face-editor-table-");
+        Path dir = Files.createTempDirectory("jawata-face-editor-table-").toRealPath();
         Path script = dir.resolve("clangd");
         Files.writeString(script, SCRIPT);
         assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
@@ -86,7 +86,7 @@ while True:
     }
 
     private static Path folder() throws IOException {
-        return Files.createTempDirectory(Path.of("/tmp"), "jawata-face-editor-table-dir-");
+        return Files.createTempDirectory("jawata-face-editor-table-dir-").toRealPath();
     }
 
     private static List<JsonNode> received(Path dir) throws IOException {

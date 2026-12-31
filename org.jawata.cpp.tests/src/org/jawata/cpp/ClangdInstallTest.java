@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 class ClangdInstallTest {
 
     private static Path folder() throws IOException {
-        return Files.createTempDirectory(Path.of("/tmp"), "jawata-clangd-stub-");
+        return Files.createTempDirectory("jawata-clangd-stub-").toRealPath();
     }
 
     private static Path stub(Path dir, String name, String line) throws IOException {

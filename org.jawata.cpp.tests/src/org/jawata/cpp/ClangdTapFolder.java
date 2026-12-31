@@ -116,9 +116,9 @@ sys.exit(child.returncode if child.returncode is not None else 0)
     static ClangdTapFolder make(Path realClangd) {
         Path folder;
         try {
-            folder = Files.createTempDirectory(Paths.get("/tmp"), "jawata-clangdtap-");
+            folder = Files.createTempDirectory("jawata-clangdtap-").toRealPath();
         } catch (IOException e) {
-            throw new IllegalStateException("cannot make a folder under /tmp: " + e.getMessage(), e);
+            throw new IllegalStateException("cannot make a folder in the temp folder: " + e.getMessage(), e);
         }
         Path log = folder.resolve("exchange.log");
         String text = SCRIPT.replace("%REAL%", realClangd.toAbsolutePath().toString())

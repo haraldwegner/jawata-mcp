@@ -104,7 +104,7 @@ while True:
 
     static ClangdStubFolder make(String versionLine) {
         try {
-            Path dir = Files.createTempDirectory(Path.of("/tmp"), "jawata-clangd-stub-");
+            Path dir = Files.createTempDirectory("jawata-clangd-stub-").toRealPath();
             Path script = dir.resolve("clangd");
             Files.writeString(script, SCRIPT.replace("%VERSION%", versionLine));
             if (!script.toFile().setExecutable(true)) {
