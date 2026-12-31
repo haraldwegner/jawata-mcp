@@ -223,7 +223,7 @@ class CppToolsOverSampleTest {
             assertTrue(headerAnswer.isSuccess(), "get_diagnostics must apply to shape.hpp; got: " + headerAnswer.getError());
             List<?> headerRows = (List<?>) ((Map<?, ?>) headerAnswer.getData()).get("diagnostics");
             boolean otherFile = headerRows.stream().anyMatch(o -> o instanceof Map<?, ?> d
-                && !String.valueOf(d.get("filePath")).endsWith("geometry/shape.hpp"));
+                && !RowPaths.endsWithPath(d.get("filePath"), "geometry/shape.hpp"));
             boolean leaked = headerRows.stream().anyMatch(o -> o instanceof Map<?, ?> d
                 && (String.valueOf(d.get("message")).contains("undeclared") || String.valueOf(d.get("message")).contains("cstddef")));
             assertTrue(!otherFile, "shape.hpp answers a row of another file: " + headerRows);
@@ -253,7 +253,7 @@ class CppToolsOverSampleTest {
             List<?> rows = (List<?>) ((Map<?, ?>) answer.getData()).get("results");
             assertTrue(!rows.isEmpty(), "search_symbols answered no row for area");
             boolean found = rows.stream().anyMatch(o -> o instanceof Map<?, ?> r
-                && String.valueOf(r.get("filePath")).endsWith("geometry/shape.hpp")
+                && RowPaths.endsWithPath(r.get("filePath"), "geometry/shape.hpp")
                 && isNumber(r.get("line"), 10) && isNumber(r.get("column"), 19));
             assertTrue(found, "no row for area at shape.hpp line 10 column 19 in " + rows);
         } finally {
