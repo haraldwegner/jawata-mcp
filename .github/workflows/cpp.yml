@@ -95,7 +95,8 @@ jobs:
       run: |
         PIN="$(tr -d '[:space:]' < build/llvm.ref)"
         if [ "$CLANGD_CELL" = "pinned" ]; then FORMULA="llvm@${PIN%%.*}"; else FORMULA=llvm; fi
-        brew install "$FORMULA"
+        # "brew install" does not raise a formula the runner already has; "brew upgrade" does.
+        if brew list --versions "$FORMULA" >/dev/null 2>&1; then brew upgrade "$FORMULA"; else brew install "$FORMULA"; fi
         echo "$(brew --prefix "$FORMULA")/bin" >> "$GITHUB_PATH"
         CMAKE_NOW="$(cmake --version 2>/dev/null | sed -n '1s/^cmake version //p')"
         if [ "$(printf '%s\n' 3.21 "$CMAKE_NOW" | sort -V | head -1)" != "3.21" ]; then
@@ -109,10 +110,11 @@ jobs:
       shell: bash
       run: |
         PIN="$(tr -d '[:space:]' < build/llvm.ref)"
+        # The runner already carries LLVM 20.1.8 as a Chocolatey package and "choco install" leaves an installed package as it is (the newest cell kept clangd 20, run 53024502624): "choco upgrade" installs a missing package and changes an installed one to the asked version, or to the newest.
         if [ "$CLANGD_CELL" = "pinned" ]; then
-          choco install llvm --version "$PIN" -y --no-progress
+          choco upgrade llvm --version "$PIN" --allow-downgrade -y --no-progress
         else
-          choco install llvm -y --no-progress
+          choco upgrade llvm -y --no-progress
         fi
         # windows-latest carries cmake and ninja already (from memory, not measured here); these are fallbacks, and the check step below fails the cell when either is missing or too old.
         command -v ninja >/dev/null || choco install ninja -y --no-progress
@@ -123,6 +125,7 @@ jobs:
     - name: Check the toolchain (cmake, ninja, clangd and clang++ from one LLVM major)
       shell: bash
       run: |
+        for tool in clangd clang++ cmake ninja; do echo "$tool comes from: $(command -v "$tool" || echo 'NOT ON PATH')"; done
         cmake --version
         ninja --version
         clangd --version

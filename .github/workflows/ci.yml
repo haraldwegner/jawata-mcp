@@ -79,20 +79,22 @@ jobs:
           macOS)
             PIN="$(tr -d '[:space:]' < build/llvm.ref)"
             FORMULA="llvm@${PIN%%.*}"
-            brew install "$FORMULA"
+            if brew list --versions "$FORMULA" >/dev/null 2>&1; then brew upgrade "$FORMULA"; else brew install "$FORMULA"; fi
             echo "$(brew --prefix "$FORMULA")/bin" >> "$GITHUB_PATH"
             export PATH="$(brew --prefix "$FORMULA")/bin:$PATH"
             command -v cmake >/dev/null || brew install cmake
             command -v ninja >/dev/null || brew install ninja
             ;;
           Windows)
-            choco install llvm --version "$(tr -d '[:space:]' < build/llvm.ref)" -y --no-progress
+            # "choco install" leaves a package the runner already has (LLVM 20.1.8); "choco upgrade" changes it to the pinned version.
+            choco upgrade llvm --version "$(tr -d '[:space:]' < build/llvm.ref)" --allow-downgrade -y --no-progress
             command -v ninja >/dev/null || choco install ninja -y --no-progress
             command -v cmake >/dev/null || choco install cmake --installargs 'ADD_CMAKE_TO_PATH=System' -y --no-progress
             echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
             export PATH="/c/Program Files/LLVM/bin:$PATH"
             ;;
         esac
+        for tool in clangd clang++ cmake ninja; do echo "$tool comes from: $(command -v "$tool" || echo 'NOT ON PATH')"; done
         clangd --version; clang++ --version; cmake --version; ninja --version
 
     # 22d: plain Maven build (Eclipse bundles from Maven Central; no Tycho, no p2).
