@@ -171,7 +171,7 @@ class LspRefactoringOfferTest {
                     String[] said = answer[0].split("=");
                     return ToolResponse.success(Map.of(said[0], said[1]), ResponseMeta.builder().build());
                 }
-                return ToolResponse.success(Map.of("applied", false, "edits", List.of(Map.of("filePath", "/work/src/Foo.java",
+                return ToolResponse.success(Map.of("applied", false, "edits", List.of(Map.of("filePath", Path.of("/work/src/Foo.java").toAbsolutePath().toString(),
                     "edits", List.of(Map.of("line", 3, "column", 4, "endLine", 3, "endColumn", 9, "newText", "x"))))), ResponseMeta.builder().build());
             }
 

@@ -109,7 +109,7 @@ class StoreCompactionTest {
         static Holder start(Path dir) throws Exception {
             Path h2 = jarIn(dist().resolve("bundles"), "h2-*.jar");
             Path base = dir.resolve("experience");
-            Path scratch = Files.createDirectories(Path.of("/tmp/nr-q1"));
+            Path scratch = Files.createTempDirectory("nr-q1-");
             Path out = Files.createTempFile(scratch, "holder-", ".log");
             Process p = new ProcessBuilder(java(), "-cp", h2.toString(), "org.h2.tools.Shell", "-url",
                 "jdbc:h2:file:" + base.toAbsolutePath() + ";AUTO_SERVER=TRUE;LOCK_TIMEOUT=10000", "-user", "", "-password", "")
