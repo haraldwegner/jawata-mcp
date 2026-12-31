@@ -357,6 +357,11 @@ final class FakeClangdLauncher {
                     if (method == null) {
                         continue;
                     }
+                    if ("held".equals(mode) && ("textDocument/didOpen".equals(method) || "textDocument/didChange".equals(method))) {
+                        Map<String, Object> doc = map(map(msg.get("params")).get("textDocument"));
+                        send(emptyPublish((String) doc.get("uri"), doc.get("version")));
+                        continue;
+                    }
                     if ("stubpub".equals(mode) && "textDocument/didOpen".equals(method)) {
                         Map<String, Object> doc = map(map(msg.get("params")).get("textDocument"));
                         if (open.add((String) doc.get("uri"))) {
@@ -396,6 +401,15 @@ final class FakeClangdLauncher {
                             continue;
                         }
                         send(response(rid, null));
+                        continue;
+                    }
+                    if ("held".equals(mode) && "textDocument/documentLink".equals(method)) {
+                        String uri = (String) map(map(msg.get("params")).get("textDocument")).get("uri");
+                        List<Object> links = new ArrayList<>();
+                        if (uri.endsWith("src/report.cpp")) {
+                            links.add(obj("target", uri.replace("src/report.cpp", "include/geometry/util.hpp")));
+                        }
+                        send(response(rid, links));
                         continue;
                     }
                     if ("stubpub".equals(mode) && "textDocument/documentLink".equals(method)) {

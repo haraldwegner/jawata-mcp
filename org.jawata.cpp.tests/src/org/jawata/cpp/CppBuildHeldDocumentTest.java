@@ -28,76 +28,9 @@ class CppBuildHeldDocumentTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Duration BOUND = Duration.ofSeconds(10);
 
-    private static final String SCRIPT = """
-#!/usr/bin/env python3
-import json, os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
-
-def read_message(stream):
-    length = None
-    while True:
-        line = stream.readline()
-        if not line:
-            return None
-        text = line.decode("utf-8").strip()
-        if text == "":
-            break
-        key, value = text.split(":", 1)
-        if key.strip().lower() == "content-length":
-            length = int(value.strip())
-    return json.loads(stream.read(length).decode("utf-8"))
-
-def send(obj):
-    body = json.dumps(obj).encode("utf-8")
-    out = sys.stdout.buffer
-    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
-    out.write(body)
-    out.flush()
-
-def record(msg):
-    with open(os.path.join(HERE, "received.log"), "a") as f:
-        f.write(json.dumps(msg, separators=(",", ":")) + "\\n")
-
-def publish(uri, version):
-    send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
-          "params": {"uri": uri, "version": version, "diagnostics": []}})
-
-stdin = sys.stdin.buffer
-while True:
-    msg = read_message(stdin)
-    if msg is None:
-        break
-    record(msg)
-    method = msg.get("method")
-    if method == "exit":
-        break
-    if method in ("textDocument/didOpen", "textDocument/didChange"):
-        doc = msg["params"]["textDocument"]
-        publish(doc["uri"], doc["version"])
-        continue
-    if method is None or "id" not in msg:
-        continue
-    rid = msg["id"]
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"capabilities": {}}})
-    elif method == "shutdown":
-        send({"jsonrpc": "2.0", "id": rid, "result": None})
-    elif method == "textDocument/documentLink":
-        uri = msg["params"]["textDocument"]["uri"]
-        links = []
-        if uri.endswith("src/report.cpp"):
-            links = [{"target": uri.replace("src/report.cpp", "include/geometry/util.hpp")}]
-        send({"jsonrpc": "2.0", "id": rid, "result": links})
-    else:
-        send({"jsonrpc": "2.0", "id": rid, "result": {"echo": method}})
-""";
-
     private static ClangdInstall stub() throws IOException {
         Path dir = Files.createTempDirectory("jawata-cpp-build-held-stub-").toRealPath();
-        Path script = dir.resolve("clangd");
-        Files.writeString(script, SCRIPT);
-        assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
-        return new ClangdInstall(script, "23.1.8");
+        return new ClangdInstall(FakeClangdLauncher.write(dir, "held"), "23.1.8");
     }
 
     /** A three-file sample in its own folder: a unit, a second unit and the header the second unit includes. */

@@ -166,6 +166,60 @@ class FakeClangdLauncherTest {
         }
     }
 
+    @Test
+    void theHeldModePublishesEveryOpenAndChangeAndLinksTheReport(@TempDir Path dir) throws Exception {
+        Path launcher = FakeClangdLauncher.write(dir, "held");
+        Path out = dir.resolve("held-out.txt");
+        Process process = new ProcessBuilder(launcher.toString())
+            .redirectOutput(out.toFile())
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start();
+        String circle = "file:///w/src/circle.cpp";
+        sendAll(process, INITIALIZE, openOf(circle, 1), openOf(circle, 2), changeOf(circle, 3),
+            linkOf(4, "file:///w/src/report.cpp"), linkOf(5, circle));
+        assertEquals(0, process.waitFor());
+        List<JsonNode> replies = repliesIn(out);
+        assertEquals(6, replies.size(), "initialize, three publishes and two links: " + replies);
+        assertEquals(1, replies.get(0).path("id").asInt());
+        assertPublish(replies.get(1), circle, 1);
+        assertPublish(replies.get(2), circle, 2);
+        assertPublish(replies.get(3), circle, 3);
+        assertEquals(4, replies.get(4).path("id").asInt());
+        assertEquals("file:///w/include/geometry/util.hpp",
+            replies.get(4).path("result").get(0).path("target").asText());
+        assertEquals(5, replies.get(5).path("id").asInt());
+        assertEquals(0, replies.get(5).path("result").size(), "circle.cpp has no link: " + replies.get(5));
+        List<String> lines = Files.readAllLines(dir.resolve("received.log"), StandardCharsets.UTF_8);
+        assertEquals(6, lines.size(), "one line per message received");
+        for (String line : lines) {
+            assertEquals(-1, line.indexOf(' '), "a compact JSON line: " + line);
+            MAPPER.readTree(line);
+        }
+        assertEquals("initialize", MAPPER.readTree(lines.get(0)).path("method").asText());
+    }
+
+    private static String openOf(String uri, int version) {
+        return "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
+            + uri + "\",\"languageId\":\"cpp\",\"version\":" + version + ",\"text\":\"x\"}}}";
+    }
+
+    private static String changeOf(String uri, int version) {
+        return "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\""
+            + uri + "\",\"version\":" + version + "},\"contentChanges\":[]}}";
+    }
+
+    private static String linkOf(int id, String uri) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"textDocument/documentLink\",\"params\":{\"textDocument\":{\"uri\":\""
+            + uri + "\"}}}";
+    }
+
+    private static void assertPublish(JsonNode reply, String uri, int version) {
+        assertEquals("textDocument/publishDiagnostics", reply.path("method").asText(), "a publish: " + reply);
+        assertEquals(uri, reply.path("params").path("uri").asText());
+        assertEquals(version, reply.path("params").path("version").asInt());
+        assertEquals(0, reply.path("params").path("diagnostics").size(), "an empty list: " + reply);
+    }
+
     /** The launcher a folder holds: the clangd.cmd of a Windows host, the clangd script elsewhere. */
     private static Path launcherIn(Path folder) {
         Path cmd = folder.resolve("clangd.cmd");
