@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -140,6 +141,21 @@ class LspSourcePathCommandsTest {
         assertTrue(refused.path("message").asText().contains(notSource.toString()), refused.toString());
     }
 
+    /** A folder reached through a symbolic link and the same folder resolved name one entry: find holds for both. */
+    @Test
+    @DisplayName("find takes a path through a symbolic link and the real path of the same folder as one folder")
+    void findComparesRealPathsThroughALink() throws Exception {
+        Path base = Files.createTempDirectory("jawata-fix7-");
+        Path real = Files.createDirectories(base.resolve("real"));
+        Path link = Files.createSymbolicLink(base.resolve("link"), real);
+        Files.createDirectories(real.resolve("sources"));
+        JsonNode answered = MAPPER.valueToTree(List.of(Map.of("path", real.resolve("sources").toString())));
+
+        JsonNode found = find(answered, "path", link.resolve("sources"));
+
+        assertFalse(found.isMissingNode(), found.toString());
+    }
+
     /** A source folder given as the attachment of a library on the classpath shows in the next listing; null removes it. */
     @Test
     @DisplayName("updateSourceAttachment sets a library's source attachment, and null removes it")
@@ -156,7 +172,7 @@ class LspSourcePathCommandsTest {
         assertTrue(set.path("ok").asBoolean(), set.toString());
         JsonNode listed = run("jawata.project.listSourcePaths", root);
         JsonNode lib = find(listed.path("libraries"), "path", library);
-        assertEquals(sources.toString(), lib.path("sourceAttachment").asText(), listed.toString());
+        assertEquals(realPath(sources), realPath(Path.of(lib.path("sourceAttachment").asText())), listed.toString());
 
         JsonNode cleared = run("jawata.project.updateSourceAttachment", root, "libraryPath", library.toString());
         assertTrue(cleared.path("ok").asBoolean(), cleared.toString());
@@ -222,11 +238,21 @@ class LspSourcePathCommandsTest {
     /** The first object of the array whose field equals the path, or a missing node. */
     private static JsonNode find(JsonNode array, String field, Path path) {
         for (JsonNode node : array) {
-            if (path.toString().equals(node.path(field).asText())) {
+            String answered = node.path(field).asText();
+            if (!answered.isEmpty() && realPath(path).equals(realPath(Path.of(answered)))) {
                 return node;
             }
         }
         return MAPPER.missingNode();
+    }
+
+    /** The real path of a folder that exists (links resolved), or its absolute normal path when it does not. */
+    private static Path realPath(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException e) {
+            return path.toAbsolutePath().normalize();
+        }
     }
 
     /** The project root of the loaded project that owns the folder, found the way the commands find it. */
