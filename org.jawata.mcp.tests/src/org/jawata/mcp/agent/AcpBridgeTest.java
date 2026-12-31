@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import org.jawata.mcp.engine.EngineApi;
 import org.jawata.mcp.fixtures.TransportFixtures;
 import org.jawata.mcp.transport.HttpTransport;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -169,6 +170,7 @@ class AcpBridgeTest {
             assertEquals("end_turn", promptAnswer.path("result").path("stopReason").asText());
             assertEquals(answer, streamed);
         } finally {
+            endHostConnection(bridge);
             bridge.destroyForcibly();
             transport.close();
         }
@@ -189,6 +191,7 @@ class AcpBridgeTest {
             assertTrue(said.contains("401"), "stderr does not name the refusal: " + said);
             assertTrue(lines.isEmpty(), "something reached stdout: " + lines);
         } finally {
+            endHostConnection(bridge);
             bridge.destroyForcibly();
             transport.close();
         }
@@ -234,6 +237,7 @@ class AcpBridgeTest {
             assertTrue(bridge.waitFor(WAIT_SECONDS, TimeUnit.SECONDS), "the program did not end after delivering the answer");
             assertEquals(0, bridge.exitValue());
         } finally {
+            endHostConnection(bridge);
             bridge.destroyForcibly();
             transport.close();
         }
@@ -256,7 +260,67 @@ class AcpBridgeTest {
             String said = new String(bridge.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(said.contains("closed the event stream"), "stderr does not say why: " + said);
         } finally {
+            endHostConnection(bridge);
             bridge.destroyForcibly();
+        }
+    }
+
+    @Test
+    @DisplayName("after a bridge test the shared door holds no chat of it: the host's connection is ended and its chat closed before the test returns")
+    void afterABridgeTestTheDoorHoldsNoChatOfIt() throws Exception {
+        int before = openChatsOfShared();
+        HttpTransport transport = servedBy("tok", (prompt, chunks) -> chunks.accept("unused"));
+        Process bridge = startBridge(transport.getActualPort(), "tok");
+        try {
+            BlockingQueue<String> lines = linesOf(bridge);
+            write(bridge.getOutputStream(), hostMessagesOf("R1").get(0));
+            nextMessage(lines);
+
+            endHostConnection(bridge);
+            assertEquals(before, openChatsOfShared(), "a chat of this bridge test is still open on the shared door after the test ended");
+        } finally {
+            bridge.destroyForcibly();
+            transport.close();
+        }
+    }
+
+    /** The shared door's open-chat count as it stood before the current test started. */
+    private static int doorBaseline;
+
+    @BeforeEach
+    void recordTheDoorBaseline() throws Exception {
+        doorBaseline = openChatsOfShared();
+    }
+
+    /**
+     * Ends the host's side of a connection the way a host does: its input is closed, and the bridge sends its own DELETE and exits.
+     * Then waits until the shared door counts again the open chats it counted before the test, and fails naming both numbers if not.
+     */
+    private static void endHostConnection(Process bridge) throws Exception {
+        try {
+            bridge.getOutputStream().close();
+            bridge.waitFor(WAIT_SECONDS, TimeUnit.SECONDS);
+            // A chat whose host connection the test dropped (the transport closed before any DELETE) is closed by the door's 15 second keepalive.
+            awaitOpenChats(doorBaseline, 20);
+            int now = openChatsOfShared();
+            assertEquals(doorBaseline, now, "the shared door counts " + now + " open chats, not the " + doorBaseline + " it counted before the test");
+        } finally {
+            bridge.destroyForcibly();
+        }
+    }
+
+    /** The shared door's count of open chats, read from its own field. */
+    private static int openChatsOfShared() throws Exception {
+        java.lang.reflect.Field open = CompletionDoor.class.getDeclaredField("openChats");
+        open.setAccessible(true);
+        return open.getInt(CompletionDoor.shared());
+    }
+
+    /** Waits until the shared door counts {@code expected} open chats, or {@code seconds} have passed. */
+    private static void awaitOpenChats(int expected, long seconds) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (openChatsOfShared() != expected && System.nanoTime() < until) {
+            Thread.sleep(50);
         }
     }
 }
