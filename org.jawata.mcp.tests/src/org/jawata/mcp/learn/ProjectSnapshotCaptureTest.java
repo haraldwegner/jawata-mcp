@@ -16,6 +16,8 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.jawata.mcp.step.GateOutcome;
 import org.jawata.mcp.step.PlanId;
@@ -418,7 +420,46 @@ class ProjectSnapshotCaptureTest {
         for (String form : forms) {
             out = out.replace(form, "/home/me/fixture");
         }
-        return out;
+        return posixTails(out);
+    }
+
+    /** The held fixtures are one POSIX text: a path tail right after the replaced root, written with backslashes on Windows, gets slashes. */
+    private static String posixTails(String text) {
+        Matcher tails = Pattern.compile(Pattern.quote("/home/me/fixture") + "(?:[/\\\\][A-Za-z0-9._~-]+)+").matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (tails.find()) {
+            tails.appendReplacement(out, Matcher.quoteReplacement(tails.group().replace('\\', '/')));
+        }
+        tails.appendTail(out);
+        return out.toString();
+    }
+
+    private static final String WINDOWS_ROOT = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\fix8";
+
+    @Test
+    @DisplayName("replaceRoot gives a backslash root with a backslash tail the POSIX fixture text")
+    void replaceRootTurnsABackslashTailIntoSlashes() {
+        assertEquals("/home/me/fixture/empty/plans", replaceRoot(WINDOWS_ROOT + "\\empty\\plans", WINDOWS_ROOT));
+    }
+
+    @Test
+    @DisplayName("replaceRoot turns a long backslash tail with a file name into slashes")
+    void replaceRootTurnsALongBackslashTailIntoSlashes() {
+        assertEquals("/home/me/fixture/checkpoint-summary/plans/28f-evidence/c1b2-checkpoint-summary.md",
+                replaceRoot(WINDOWS_ROOT + "\\checkpoint-summary\\plans\\28f-evidence\\c1b2-checkpoint-summary.md", WINDOWS_ROOT));
+    }
+
+    @Test
+    @DisplayName("replaceRoot changes only the tail right after the root inside a sentence")
+    void replaceRootChangesOnlyTheTailInASentence() {
+        assertEquals("order: refresh /home/me/fixture/empty/plans now, keep a\\b as it is",
+                replaceRoot("order: refresh " + WINDOWS_ROOT + "\\empty\\plans now, keep a\\b as it is", WINDOWS_ROOT));
+    }
+
+    @Test
+    @DisplayName("replaceRoot leaves a forward-slash root with a forward-slash tail as it was")
+    void replaceRootKeepsAForwardSlashForm() {
+        assertEquals("/home/me/fixture/empty/plans", replaceRoot("/tmp/jawata-x/fix/empty/plans", "/tmp/jawata-x/fix"));
     }
 
     private static JsonNode parsed(Map<String, String> texts, String file) throws Exception {
@@ -981,10 +1022,18 @@ class ProjectSnapshotCaptureTest {
     @Test
     @DisplayName("a capture under a root that is not /tmp and a capture under a backslash root both match the stored fixtures")
     void aRootOtherThanTmpAndABackslashRootMatchTheStoredText() throws Exception {
-        for (Path root : List.of(scratch.resolve("other-root"), scratch.resolve("C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\fix8"))) {
+        for (Path root : List.of(scratch.resolve("other-root"), backslashStyleRoot())) {
             Files.createDirectories(root);
             compareFixtures(fixturesFolder(), built(root));
         }
+    }
+
+    /** The root written with backslashes as on Windows; on Windows itself the text with a colon in a name is no legal path, so it is the same folders below the scratch folder. */
+    private Path backslashStyleRoot() {
+        if (System.getProperty("os.name").toLowerCase().contains("win")) {
+            return scratch.resolve("RUNNER~1").resolve("fix8");
+        }
+        return scratch.resolve(WINDOWS_ROOT);
     }
 
     /** Compares each of the 17 fixture files held in {@code folder} with the text the record produces for it: a missing file fails and is named; each held file must hold format 2 and equal its text. */
