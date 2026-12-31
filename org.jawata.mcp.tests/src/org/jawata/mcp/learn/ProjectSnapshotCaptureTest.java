@@ -397,7 +397,7 @@ class ProjectSnapshotCaptureTest {
                     object.put(name, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest(("fixture command " + commands[0]).getBytes(StandardCharsets.UTF_8))));
                 } else {
-                    String text = value.asText().replace(folder, "/home/me/fixture")
+                    String text = replaceRoot(value.asText(), folder)
                         .replaceAll("(added|taken away) on \\d{4}-\\d{2}-\\d{2}", "$1 on 2026-12-11");
                     object.put(name, java.util.regex.Pattern.compile("plan-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}").matcher(text)
                         .replaceAll(found -> planIds.computeIfAbsent(found.group(), id -> String.format("plan-fixture-%02d", planIds.size() + 1))));
@@ -408,6 +408,17 @@ class ProjectSnapshotCaptureTest {
                 fixVolatile(child, folder, planIds, commands);
             }
         }
+    }
+
+    /** Replaces the root in each form a record may write it: as given, with forward slashes, and with backslashes, longest form first. */
+    private static String replaceRoot(String text, String folder) {
+        List<String> forms = new ArrayList<>(List.of(folder, folder.replace('\\', '/'), folder.replace('/', '\\')));
+        forms.sort((a, b) -> b.length() - a.length());
+        String out = text;
+        for (String form : forms) {
+            out = out.replace(form, "/home/me/fixture");
+        }
+        return out;
     }
 
     private static JsonNode parsed(Map<String, String> texts, String file) throws Exception {
@@ -964,6 +975,16 @@ class ProjectSnapshotCaptureTest {
         row.path("documents").fieldNames().forEachRemaining(keys::add);
         assertEquals(List.of("brainstorm", "design", "plan", "raw", "spec"), keys.stream().sorted().toList());
         assertEquals(0, snapshot.path("sprints").size(), snapshot.path("sprints").toString());
+    }
+
+    /** A root that is not the /tmp form, and a root written with backslashes as on Windows, both produce the stored text. */
+    @Test
+    @DisplayName("a capture under a root that is not /tmp and a capture under a backslash root both match the stored fixtures")
+    void aRootOtherThanTmpAndABackslashRootMatchTheStoredText() throws Exception {
+        for (Path root : List.of(scratch.resolve("other-root"), scratch.resolve("C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\fix8"))) {
+            Files.createDirectories(root);
+            compareFixtures(fixturesFolder(), built(root));
+        }
     }
 
     /** Compares each of the 17 fixture files held in {@code folder} with the text the record produces for it: a missing file fails and is named; each held file must hold format 2 and equal its text. */
