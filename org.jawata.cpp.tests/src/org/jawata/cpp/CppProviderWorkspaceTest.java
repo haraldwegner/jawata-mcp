@@ -31,12 +31,23 @@ class CppProviderWorkspaceTest {
         assertSame(provider.workspace(null).get(), provider.workspace(null).get());
     }
 
+    /** One compile-database entry for root's a.cpp, written through Jackson so that a Windows path is escaped. */
+    private static String compileDatabase(Path root) throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.node.ArrayNode entries = mapper.createArrayNode();
+        com.fasterxml.jackson.databind.node.ObjectNode entry = mapper.createObjectNode();
+        entry.put("directory", root.toString());
+        entry.put("file", root.resolve("a.cpp").toString());
+        entry.put("command", "c++ -c a.cpp");
+        entries.add(entry);
+        return mapper.writeValueAsString(entries);
+    }
+
     @Test
     void deactivatingEndsEveryClangdItStarted() throws Exception {
         ClangdStubFolder stub = ClangdStubFolder.make("clangd version 20.1.0");
         Path root = Files.createTempDirectory("jawata-cpp-proj-").toRealPath();
-        Files.writeString(root.resolve("compile_commands.json"),
-            "[{\"directory\":\"" + root + "\",\"file\":\"" + root.resolve("a.cpp") + "\",\"command\":\"c++ -c a.cpp\"}]");
+        Files.writeString(root.resolve("compile_commands.json"), compileDatabase(root));
         CppProvider provider = new CppProvider(stub::pathValue);
         long pid = -1;
         try {

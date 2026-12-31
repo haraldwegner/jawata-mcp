@@ -10,7 +10,6 @@ import java.lang.reflect.Constructor;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.List;
@@ -216,20 +215,7 @@ class CppClangdThroughTheToolDoorTest {
     }
 
     private static void writeCompileDatabase(Path root) throws IOException {
-        Path build = root.resolve("build");
-        List<String> sources = List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp", "src/standalone.cpp",
-            "tests/sample_tests.cpp");
-        StringBuilder json = new StringBuilder("[\n");
-        for (int i = 0; i < sources.size(); i++) {
-            String file = root.resolve(sources.get(i)).toString();
-            json.append("  {\"directory\": \"").append(build).append("\", \"file\": \"").append(file)
-                .append("\", \"command\": \"c++ -std=c++20 -I").append(root.resolve("include")).append(" -c ")
-                .append(file).append("\"}");
-            json.append(i < sources.size() - 1 ? ",\n" : "\n");
-        }
-        json.append("]\n");
-        Files.createDirectories(build);
-        Files.writeString(build.resolve("compile_commands.json"), json.toString());
+        SampleCompileDatabase.write(root);
     }
 
     private static void deleteTree(Path root) throws IOException {

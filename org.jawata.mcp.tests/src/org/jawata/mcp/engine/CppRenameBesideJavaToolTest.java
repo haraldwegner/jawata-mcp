@@ -9,7 +9,6 @@ import java.io.InputStream;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -238,20 +237,7 @@ class CppRenameBesideJavaToolTest {
 
     /** The compile database, written by hand as SampleCopy#writeCompileDatabase does: no cmake, no ninja. */
     private static void writeCompileDatabase(Path root) throws IOException {
-        Path build = root.resolve("build");
-        List<String> sources = List.of("src/circle.cpp", "src/report.cpp", "src/square.cpp", "src/standalone.cpp",
-            "tests/sample_tests.cpp");
-        StringBuilder json = new StringBuilder("[\n");
-        for (int i = 0; i < sources.size(); i++) {
-            String file = root.resolve(sources.get(i)).toString();
-            json.append("  {\"directory\": \"").append(build).append("\", \"file\": \"").append(file)
-                .append("\", \"command\": \"c++ -std=c++20 -I").append(root.resolve("include")).append(" -c ")
-                .append(file).append("\"}");
-            json.append(i < sources.size() - 1 ? ",\n" : "\n");
-        }
-        json.append("]\n");
-        Files.createDirectories(build);
-        Files.writeString(build.resolve("compile_commands.json"), json.toString());
+        SampleCompileDatabase.write(root);
     }
 
     private static void deleteTree(Path root) throws IOException {

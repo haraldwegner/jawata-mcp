@@ -14,11 +14,17 @@ import java.util.Optional;
 import org.jawata.spi.lang.LoadedWorkspace.ProjectInfo;
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 /**
  * Sprint 35a M8 slice C1: CppWorkspace holds C++ projects, each one a compile database and one clangd session.
  * The stand-in clangd is a folder under /tmp; the real PATH is never read or changed.
  */
 class CppWorkspaceTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static Path handMadeProject(boolean withCmake) throws IOException {
         Path root = Files.createTempDirectory("jawata-cpp-proj-").toRealPath();
@@ -29,17 +35,37 @@ class CppWorkspaceTest {
     }
 
     private static void writeDatabase(Path folder, int entries) throws IOException {
-        StringBuilder json = new StringBuilder("[");
+        String[] names = new String[entries];
         for (int i = 0; i < entries; i++) {
-            if (i > 0) {
-                json.append(",");
-            }
-            String file = folder.resolve("unit" + i + ".cpp").toString();
-            json.append("{\"directory\":\"").append(folder).append("\",\"file\":\"").append(file)
-                .append("\",\"command\":\"c++ -c ").append(file).append("\"}");
+            names[i] = "unit" + i + ".cpp";
         }
-        json.append("]");
-        Files.writeString(folder.resolve("compile_commands.json"), json.toString());
+        Files.writeString(folder.resolve("compile_commands.json"), databaseText(folder, names));
+    }
+
+    /** The compile database text for the given names, as writeDatabase and writeEntries write it: directory, file and command per name. */
+    static String databaseText(Path folder, String... names) {
+        ArrayNode entries = MAPPER.createArrayNode();
+        for (String name : names) {
+            String file = folder.resolve(name).toString();
+            ObjectNode entry = MAPPER.createObjectNode();
+            entry.put("directory", folder.toString());
+            entry.put("file", file);
+            entry.put("command", "c++ -c " + file);
+            entries.add(entry);
+        }
+        return entries.toString();
+    }
+
+    @Test
+    void aDatabaseTextForAWindowsFolderParsesAsAListOfUnits() throws IOException {
+        Path folder = Path.of("C:\\Users\\runneradmin\\AppData\\Local\\Temp\\jawata-empty-path-1");
+        com.fasterxml.jackson.databind.JsonNode entries =
+            new com.fasterxml.jackson.databind.ObjectMapper().readTree(databaseText(folder, "a.cpp", "b.cpp"));
+        assertTrue(entries.isArray());
+        assertEquals(2, entries.size());
+        assertEquals(folder.toString(), entries.get(0).get("directory").asText());
+        assertEquals(folder.resolve("a.cpp").toString(), entries.get(0).get("file").asText());
+        assertEquals(folder.resolve("b.cpp").toString(), entries.get(1).get("file").asText());
     }
 
     private static String emptyFolderPath() throws IOException {
@@ -97,17 +123,7 @@ class CppWorkspaceTest {
     }
 
     private static void writeEntries(Path folder, String... names) throws IOException {
-        StringBuilder json = new StringBuilder("[");
-        for (int i = 0; i < names.length; i++) {
-            if (i > 0) {
-                json.append(",");
-            }
-            String file = folder.resolve(names[i]).toString();
-            json.append("{\"directory\":\"").append(folder).append("\",\"file\":\"").append(file)
-                .append("\",\"command\":\"c++ -c ").append(file).append("\"}");
-        }
-        json.append("]");
-        Files.writeString(folder.resolve("compile_commands.json"), json.toString());
+        Files.writeString(folder.resolve("compile_commands.json"), databaseText(folder, names));
     }
 
     @Test
