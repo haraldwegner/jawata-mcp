@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -159,11 +160,15 @@ class CppClangdThroughTheToolDoorTest {
         assertTrue(removed.isSuccess(), "the project tool removes the copied sample; got: " + removed.getError());
     }
 
-    /** The clangd children of this JVM whose command line holds the root and the word clangd. */
+    /**
+     * The clangd descendants of this JVM whose command line names the root and the word clangd. Descendants, not children:
+     * on Windows a clangd.cmd launcher (cmd.exe) can sit between this JVM and clangd, and the root is named in the
+     * compile-commands-dir argument, which clangd's command line holds in the form production gave it.
+     */
     private static List<String> clangdChildren(String needle) {
-        return ProcessHandle.current().children()
+        return ProcessHandle.current().descendants()
             .filter(process -> process.info().commandLine().orElse("").contains("clangd"))
-            .filter(process -> process.info().commandLine().orElse("").contains(needle))
+            .filter(process -> commandLineNamesRoot(process.info().commandLine().orElse(""), needle))
             .map(process -> process.pid() + " " + process.info().commandLine().orElse(""))
             .toList();
     }
@@ -231,5 +236,56 @@ class CppClangdThroughTheToolDoorTest {
                 }
             });
         }
+    }
+
+    /**
+     * True when the command line names the root, after both are written with forward slashes (clangd is started with the
+     * Windows form of a path on Windows, and a test may hold the same path with slashes) and, on Windows only, folded to
+     * lower case. The root must end where a path segment or an argument ends, so a folder "sample2" does not name "sample".
+     */
+    static boolean commandLineNamesRoot(String commandLine, String root) {
+        String line = normaliseForMatch(commandLine);
+        String wanted = normaliseForMatch(root);
+        if (wanted.isEmpty()) {
+            return false;
+        }
+        int from = 0;
+        while (true) {
+            int at = line.indexOf(wanted, from);
+            if (at < 0) {
+                return false;
+            }
+            int end = at + wanted.length();
+            if (end == line.length() || "/ \"'".indexOf(line.charAt(end)) >= 0) {
+                return true;
+            }
+            from = at + 1;
+        }
+    }
+
+    private static String normaliseForMatch(String text) {
+        String slashed = text.replace('\\', '/');
+        return "\\".equals(System.getProperty("file.separator")) ? slashed.toLowerCase(Locale.ROOT) : slashed;
+    }
+
+    @Test
+    void aWindowsCommandLineWithBackslashesNamesTheRootWrittenWithBackslashes() {
+        String commandLine = "C:\\Program Files\\LLVM\\bin\\clangd.exe --compile-commands-dir=C:\\Users\\r\\sample\\build";
+        assertTrue(commandLineNamesRoot(commandLine, "C:\\Users\\r\\sample"),
+            "a command line with backslashes names the root written with backslashes");
+    }
+
+    @Test
+    void aWindowsCommandLineWithBackslashesNamesTheRootWrittenWithForwardSlashes() {
+        String commandLine = "C:\\Program Files\\LLVM\\bin\\clangd.exe --compile-commands-dir=C:\\Users\\r\\sample\\build";
+        assertTrue(commandLineNamesRoot(commandLine, "C:/Users/r/sample"),
+            "a command line with backslashes names the root written with forward slashes");
+    }
+
+    @Test
+    void aCommandLineNamingAnotherFolderDoesNotNameTheRoot() {
+        String commandLine = "C:\\Program Files\\LLVM\\bin\\clangd.exe --compile-commands-dir=C:\\Users\\r\\other\\build";
+        assertFalse(commandLineNamesRoot(commandLine, "C:\\Users\\r\\sample"),
+            "a command line that names another folder does not name the root");
     }
 }

@@ -153,7 +153,7 @@ class CppEditorBufferThroughTheFaceTest {
         while (Files.exists(root) && System.nanoTime() < deadline) {
             try {
                 deleteTree(root);
-            } catch (java.nio.file.NoSuchFileException | java.nio.file.DirectoryNotEmptyException | java.io.UncheckedIOException straggler) {
+            } catch (java.nio.file.FileSystemException | java.io.UncheckedIOException straggler) {
                 Thread.sleep(50);
             }
         }
@@ -465,7 +465,7 @@ class CppEditorBufferThroughTheFaceTest {
             didOpen(wired, circle, BUFFER);
             List<?> shapeRows = rowsOf(diagnostics(shape));
             boolean otherFile = shapeRows.stream().anyMatch(o -> o instanceof Map<?, ?> d
-                && !String.valueOf(d.get("filePath")).endsWith("geometry/shape.hpp"));
+                && !RowPaths.endsWithPath(d.get("filePath"), "geometry/shape.hpp"));
             assertTrue(!otherFile, "shape.hpp answers a row of another file: " + shapeRows);
             List<?> circleRows = rowsWithErrorAt(circle, PLANTED_LINE);
             assertTrue(hasPlantedError(circleRows),
@@ -490,7 +490,7 @@ class CppEditorBufferThroughTheFaceTest {
             didOpen(wired, shape, buffer);
             List<?> rows = rowsWithErrorAt(shape, plantedLine);
             boolean otherFile = rows.stream().anyMatch(o -> o instanceof Map<?, ?> d
-                && !String.valueOf(d.get("filePath")).endsWith("geometry/shape.hpp"));
+                && !RowPaths.endsWithPath(d.get("filePath"), "geometry/shape.hpp"));
             assertTrue(!otherFile, "shape.hpp answers a row of another file: " + rows);
         } finally {
             closeAndDelete(wired, shape);
@@ -511,5 +511,60 @@ class CppEditorBufferThroughTheFaceTest {
         } finally {
             closeAndDelete(wired);
         }
+    }
+
+    /** Runs the step, retrying while the folder is still busy; the last failure is rethrown, never swallowed. */
+    static void retryHeld(java.util.concurrent.Callable<Void> step, int attempts) throws Exception {
+        for (int i = 1; ; i++) {
+            try {
+                step.call();
+                return;
+            } catch (java.nio.file.FileSystemException | java.io.UncheckedIOException busy) {
+                if (i >= attempts) {
+                    throw busy;
+                }
+                Thread.sleep(250);
+            }
+        }
+    }
+
+    /** A step that throws a held-file error twice and then succeeds must succeed. */
+    @Test
+    void aHeldFileErrorIsRetriedUntilItClears() throws Exception {
+        int[] calls = {0};
+        retryHeld(() -> {
+            calls[0]++;
+            if (calls[0] <= 2) {
+                throw new java.nio.file.FileSystemException("held");
+            }
+            return null;
+        }, 20);
+        assertTrue(calls[0] == 3, "the step ran three times: " + calls[0]);
+    }
+
+    /** A step that always throws a held-file error must rethrow it after the last attempt. */
+    @Test
+    void aFolderThatStaysHeldFailsWithTheLastError() {
+        int[] calls = {0};
+        try {
+            retryHeld(() -> {
+                calls[0]++;
+                throw new java.nio.file.FileSystemException("held");
+            }, 3);
+            throw new AssertionError("a folder that stays held must fail");
+        } catch (java.nio.file.FileSystemException expected) {
+            assertTrue(calls[0] == 3, "the step ran three times before the error: " + calls[0]);
+        } catch (Exception other) {
+            throw new AssertionError("wrong error: " + other, other);
+        }
+    }
+
+    /** A Windows row path with backslashes ends with the forward-slash tail, and a file whose name only ends alike does not. */
+    @Test
+    void aBackslashRowPathEndsWithItsForwardSlashTail() {
+        assertTrue(RowPaths.endsWithPath("include\\geometry\\shape.hpp", "geometry/shape.hpp"),
+            "the Windows row text names geometry/shape.hpp");
+        assertTrue(!RowPaths.endsWithPath("include\\geometry\\xshape.hpp", "geometry/shape.hpp"),
+            "a file named xshape.hpp is not shape.hpp");
     }
 }

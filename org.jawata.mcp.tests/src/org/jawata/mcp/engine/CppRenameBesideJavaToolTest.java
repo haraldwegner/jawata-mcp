@@ -141,13 +141,13 @@ class CppRenameBesideJavaToolTest {
         assertTrue(engine.api().tools().callTool("rename_symbol", javaRename("Greeting")).isSuccess(), "the Java rename");
         assertTrue(engine.api().tools().callTool("rename_symbol", cppRename("diameter")).isSuccess(), "the C++ rename");
         Map<String, byte[]> javaAfter = snapshot(javaRoot);
-        String relHello = javaRoot.relativize(helloWorldFile).toString();
-        String relGreeting = javaRoot.relativize(helloWorldFile.resolveSibling("Greeting.java")).toString();
+        String relHello = key(javaRoot, helloWorldFile);
+        String relGreeting = key(javaRoot, helloWorldFile.resolveSibling("Greeting.java"));
         assertFalse(javaAfter.containsKey(relHello), "the old name's file HelloWorld.java is gone");
         assertTrue(javaAfter.containsKey(relGreeting), "the type's file is now Greeting.java");
         List<String> javaChanged = changedKeys(javaBefore, javaAfter);
         List<String> cppChanged = changedKeys(cppBefore, snapshot(cppRoot));
-        assertEquals(List.of(javaRoot.relativize(helloWorldFile).toString()), javaChanged,
+        assertEquals(List.of(key(javaRoot, helloWorldFile)), javaChanged,
             "only the old name's key HelloWorld.java differs; Greeting.java is the new file");
         List<String> four = new ArrayList<>(List.of(FOUR));
         assertEquals(four.stream().sorted().toList(), cppChanged.stream().sorted().toList(),
@@ -164,6 +164,12 @@ class CppRenameBesideJavaToolTest {
         assertTrue(changedKeys(before, bytesOf(cppRoot)).isEmpty(), "the four files are byte-identical");
     }
 
+    @Test
+    void keyJoinsTheNamesOfARelativePathWithASlash() {
+        Path root = Path.of("sample");
+        assertEquals("src/circle.cpp", key(root, root.resolve("src").resolve("circle.cpp")));
+    }
+
     private ObjectNode javaRename(String newName) {
         return JSON.createObjectNode().put("filePath", helloWorldFile.toString()).put("line", 5).put("column", 13)
             .put("newName", newName);
@@ -172,6 +178,15 @@ class CppRenameBesideJavaToolTest {
     private ObjectNode cppRename(String newName) {
         return JSON.createObjectNode().put("filePath", cppRoot.resolve(SHAPE).toAbsolutePath().normalize().toString())
             .put("line", 10).put("column", 19).put("newName", newName);
+    }
+
+    /** The key of a file under root: its names joined with "/" whatever the host separator is. */
+    private static String key(Path root, Path file) {
+        List<String> names = new ArrayList<>();
+        for (Path name : root.relativize(file)) {
+            names.add(name.toString());
+        }
+        return String.join("/", names);
     }
 
     private static Map<String, byte[]> bytesOf(Path root) throws IOException {
@@ -185,8 +200,8 @@ class CppRenameBesideJavaToolTest {
     private static Map<String, byte[]> snapshot(Path root) throws IOException {
         Map<String, byte[]> bytes = new HashMap<>();
         try (Stream<Path> walk = Files.walk(root)) {
-            for (Path path : walk.filter(Files::isRegularFile).filter(file -> !root.relativize(file).toString().startsWith("build/.cache/")).toList()) {
-                bytes.put(root.relativize(path).toString(), Files.readAllBytes(path));
+            for (Path path : walk.filter(Files::isRegularFile).filter(file -> !key(root, file).startsWith("build/.cache/")).toList()) {
+                bytes.put(key(root, path), Files.readAllBytes(path));
             }
         }
         return bytes;
