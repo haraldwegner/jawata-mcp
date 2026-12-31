@@ -220,7 +220,7 @@ class EveryPublishedJavaToolAnswersNotApplicableTest {
     private static BoundLanguages javaBoundWithOneProject() {
         EngineWhiteboard board = new EngineWhiteboard();
         board.bindProvider(new BoundLanguagesTest.StandProvider("java",
-            BoundLanguagesTest.workspace(BoundLanguagesTest.project("app", java.nio.file.Path.of("/tmp/app"))), Set.of("x.build")));
+            BoundLanguagesTest.workspace(BoundLanguagesTest.project("app", java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "app"))), Set.of("x.build")));
         return BoundLanguages.over(board, null);
     }
 

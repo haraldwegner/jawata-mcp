@@ -132,12 +132,13 @@ class JavaTypedReferencesTest {
     void aFileNoProjectHoldsIsRefusedWithTheOldAnswersCode() throws Exception {
         JdtServiceImpl service = helper.loadProject("simple-maven");
         JavaSymbolNavigation navigation = navigation(service);
-        Map<String, Object> arguments = Map.of("filePath", "/tmp/no-project-here/Nothing.java", "line", 1, "column", 1);
+        String nothing = java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "no-project-here", "Nothing.java").toString();
+        Map<String, Object> arguments = Map.of("filePath", nothing, "line", 1, "column", 1);
         org.jawata.mcp.models.ToolResponse old = oldAnswer(service, SymbolNavigation.ReferenceKind.REFERENCES, arguments);
 
         NavigationRefused refused = assertThrows(NavigationRefused.class, () ->
             navigation.references(SymbolNavigation.ReferenceKind.REFERENCES,
-                new SymbolAddress.At("/tmp/no-project-here/Nothing.java", 1, 1), NO_SCOPE));
+                new SymbolAddress.At(nothing, 1, 1), NO_SCOPE));
 
         assertEquals(old.getError().getCode(), refused.code());
     }

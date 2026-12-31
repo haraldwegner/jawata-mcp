@@ -46,7 +46,7 @@ class JavaSourceUnitsTestSourceTest {
     @Test
     @DisplayName("a path outside every loaded project, and a file of a project beside no source root, is not the model's to judge")
     void whatTheModelDoesNotHoldIsLeftToTheCaller() {
-        assertEquals(Optional.empty(), units.isTest(Path.of("/tmp/elsewhere/Thing.java")), "outside every project");
+        assertEquals(Optional.empty(), units.isTest(Path.of(System.getProperty("java.io.tmpdir"), "elsewhere", "Thing.java")), "outside every project");
         assertEquals(Optional.empty(), units.isTest(project.resolve("pom.xml")), "a project-level file lies under no source root");
     }
 }
