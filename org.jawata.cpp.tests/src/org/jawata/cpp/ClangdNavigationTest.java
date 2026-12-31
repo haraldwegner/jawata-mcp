@@ -386,69 +386,14 @@ class ClangdNavigationTest {
     }
 
     /**
-     * A stand-in clangd for the readiness tests of piece 9. Mode "indexing" answers initialized with a begin and a report of
-     * 3/10; mode "silent" sends no progress. Every request is answered with an empty result.
+     * A folder holding the readiness stand-in clangd in the given mode, the ready family of FakeClangdLauncher's program.
+     * Mode "indexing" answers initialized with a begin and a report of 3/10; mode "silent" sends no progress. Every
+     * request is answered with an empty result.
      */
-    private static final String READINESS_STUB = """
-#!/usr/bin/env python3
-import json, os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
-if "--version" in sys.argv[1:]:
-    print("clangd version 23.1.8")
-    sys.exit(0)
-MODE = open(os.path.join(HERE, "mode")).read().strip()
-
-def read_message(stream):
-    length = None
-    while True:
-        line = stream.readline()
-        if not line:
-            return None
-        text = line.decode("utf-8").strip()
-        if text == "":
-            break
-        key, value = text.split(":", 1)
-        if key.strip().lower() == "content-length":
-            length = int(value.strip())
-    return json.loads(stream.read(length).decode("utf-8"))
-
-def send(obj):
-    body = json.dumps(obj).encode("utf-8")
-    out = sys.stdout.buffer
-    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
-    out.write(body)
-    out.flush()
-
-stdin = sys.stdin.buffer
-while True:
-    msg = read_message(stdin)
-    if msg is None:
-        break
-    method = msg.get("method")
-    if method == "exit":
-        break
-    if method == "initialized" and MODE == "indexing":
-        send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "backgroundIndexProgress", "value": {"kind": "begin"}}})
-        send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "backgroundIndexProgress", "value": {"kind": "report", "message": "3/10"}}})
-        continue
-    if method is None or "id" not in msg:
-        continue
-    rid = msg["id"]
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"capabilities": {}}})
-    elif method == "shutdown":
-        send({"jsonrpc": "2.0", "id": rid, "result": None})
-    else:
-        send({"jsonrpc": "2.0", "id": rid, "result": []})
-""";
-
-    /** A folder holding the readiness stand-in clangd in the given mode. */
     private static Path readinessStub(String mode) throws IOException {
         Path dir = Files.createTempDirectory("jawata-navstub-").toRealPath();
-        Path script = dir.resolve("clangd");
-        Files.writeString(script, READINESS_STUB);
-        Files.writeString(dir.resolve("mode"), mode);
-        assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
+        Path launcher = FakeClangdLauncher.write(dir, "ready:" + mode, "clangd version 23.1.8");
+        assertTrue(launcher.toFile().canExecute(), "the stub is executable: " + launcher);
         return dir;
     }
 
@@ -456,7 +401,7 @@ while True:
     @Test
     void referencesOverAnIndexingClangdRefuseWithTheCountSentence() throws Exception {
         Path stub = readinessStub("indexing");
-        CppWorkspace workspace = new CppWorkspace(() -> stub + ":" + System.getenv("PATH"));
+        CppWorkspace workspace = new CppWorkspace(() -> SearchPaths.withPath(stub.toString()));
         Path project = newProject();
         try {
             workspace.addProjectAt(project);
@@ -483,7 +428,7 @@ while True:
         String notBegun = "C++ project has not begun indexing yet; ask again in a moment.";
         System.setProperty("jawata.cpp.notBegunBoundMillis", "30000");
         Path stub = readinessStub("silent");
-        CppWorkspace workspace = new CppWorkspace(() -> stub + ":" + System.getenv("PATH"));
+        CppWorkspace workspace = new CppWorkspace(() -> SearchPaths.withPath(stub.toString()));
         Path project = newProject();
         try {
             workspace.addProjectAt(project);
@@ -537,73 +482,11 @@ while True:
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
 
-    /** A stand-in clangd: it records each didOpen and didClose by uri, and answers references and implementation with one location in the file asked about; the mode file "refuse" answers them with an error. */
-    private static final String NAV_STUB = """
-#!/usr/bin/env python3
-import json, os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
-if "--version" in sys.argv[1:]:
-    print("clangd version 23.1.8")
-    sys.exit(0)
-MODE = open(os.path.join(HERE, "mode")).read().strip()
-
-def append(text):
-    with open(os.path.join(HERE, "received.log"), "a") as f:
-        f.write(text)
-
-def read_message(stream):
-    length = None
-    while True:
-        line = stream.readline()
-        if not line:
-            return None
-        text = line.decode("utf-8").strip()
-        if text == "":
-            break
-        key, value = text.split(":", 1)
-        if key.strip().lower() == "content-length":
-            length = int(value.strip())
-    return json.loads(stream.read(length).decode("utf-8"))
-
-def send(obj):
-    body = json.dumps(obj).encode("utf-8")
-    out = sys.stdout.buffer
-    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
-    out.write(body)
-    out.flush()
-
-stdin = sys.stdin.buffer
-while True:
-    msg = read_message(stdin)
-    if msg is None:
-        break
-    method = msg.get("method")
-    if method == "exit":
-        break
-    if method in ("textDocument/didOpen", "textDocument/didClose"):
-        append(method + "\\t" + msg["params"]["textDocument"]["uri"] + "\\n")
-        continue
-    if method is None:
-        continue
-    if not method.startswith("test/"):
-        append(method + "\\n")
-    if "id" not in msg:
-        continue
-    rid = msg["id"]
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"capabilities": {}}})
-    elif method == "shutdown":
-        send({"jsonrpc": "2.0", "id": rid, "result": None})
-    elif method in ("textDocument/references", "textDocument/implementation") and MODE == "refuse":
-        send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32600, "message": "stub refuses the request"}})
-    elif method in ("textDocument/references", "textDocument/implementation"):
-        uri = msg["params"]["textDocument"]["uri"]
-        send({"jsonrpc": "2.0", "id": rid, "result": [{"uri": uri, "range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 8}}}]})
-    else:
-        send({"jsonrpc": "2.0", "id": rid, "result": {"echo": method}})
-""";
-
-    /** A project with one source file, a stand-in clangd on the path, and the navigation over that workspace; closed by close(). */
+    /**
+     * A project with one source file, a stand-in clangd on the path, and the navigation over that workspace; closed by close().
+     * The stand-in is the nav family of FakeClangdLauncher's program: it records each didOpen and didClose by uri, and
+     * answers references and implementation with one location in the file asked about; mode "refuse" answers them with an error.
+     */
     private static final class StubFixture implements AutoCloseable {
         final Path stub;
         final Path project;
@@ -613,14 +496,12 @@ while True:
 
         StubFixture(String mode) throws IOException {
             stub = Files.createTempDirectory("jawata-navstub-").toRealPath();
-            Path script = stub.resolve("clangd");
-            Files.writeString(script, NAV_STUB);
-            Files.writeString(stub.resolve("mode"), mode);
-            assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
+            Path launcher = FakeClangdLauncher.write(stub, "nav:" + mode, "clangd version 23.1.8");
+            assertTrue(launcher.toFile().canExecute(), "the stub is executable: " + launcher);
             project = newProject();
             file = project.resolve("shape.cpp");
             Files.writeString(file, "int area() { return 0; }\nint use() { return area(); }\n");
-            workspace = new CppWorkspace(() -> stub + ":" + System.getenv("PATH"));
+            workspace = new CppWorkspace(() -> SearchPaths.withPath(stub.toString()));
             workspace.addProjectAt(project);
             navigation = new ClangdNavigation(workspace);
         }

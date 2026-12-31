@@ -39,7 +39,7 @@ class ClangdRecordingCaptureTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String RECORDED = "/recorded/geometry-sample.exchange.jsonl";
     private static final String ROOT_MARK = "${ROOT}";
-    private static final String REAL_ROOT_PREFIX = "/tmp/jawata-cppsample-";
+    private static final String REAL_ROOT_PREFIX = SearchPaths.tempFolder("jawata-cppsample-");
     private static final Duration BOUND = Duration.ofSeconds(60);
     private static final Set<String> METHODS = Set.of("workspace/symbol", "textDocument/definition",
         "textDocument/references", "textDocument/implementation");

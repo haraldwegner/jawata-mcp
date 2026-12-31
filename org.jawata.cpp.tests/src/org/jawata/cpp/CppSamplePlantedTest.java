@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
  */
 class CppSamplePlantedTest {
 
-    private static final Path RECORD_FOLDER = Paths.get("/tmp/35a-m7b");
+    private static final Path RECORD_FOLDER = Paths.get(SearchPaths.tempFolder("35a-m7b"));
 
     /** Replaces the one occurrence of oldText in the file of the copy; fails naming the file when it is not exactly one. */
     private static void replaceOnce(SampleCopy copy, String relativePath, String oldText, String newText) throws IOException {

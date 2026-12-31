@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
  */
 class CppTestRuntimeTest {
 
-    private static final Supplier<String> PATH = () -> "/tmp/35a-tools/ninja/bin:" + System.getenv("PATH");
+    private static final Supplier<String> PATH = () -> SearchPaths.withPath(SearchPaths.tempFolder("35a-tools", "ninja", "bin"));
 
     private static final NullProgressMonitor MONITOR = new NullProgressMonitor();
 

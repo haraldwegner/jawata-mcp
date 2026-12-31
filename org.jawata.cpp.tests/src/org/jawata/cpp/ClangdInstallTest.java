@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.File;
 import java.io.IOException;
@@ -14,7 +15,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Sprint 35a M8 slice A: ClangdInstall finds clangd on a PATH value and reads its version; minimum 20.
- * The stubs are shell scripts in a folder under /tmp; the real PATH is never read or changed.
+ * The stubs are launchers of FakeClangdLauncher's kind (a .cmd on Windows, a shell script elsewhere) in a folder under
+ * the host's temp folder; the real PATH is never read or changed.
  */
 class ClangdInstallTest {
 
@@ -23,9 +25,8 @@ class ClangdInstallTest {
     }
 
     private static Path stub(Path dir, String name, String line) throws IOException {
-        Path p = dir.resolve(name);
-        Files.writeString(p, "#!/bin/sh\necho '" + line + "'\n");
-        assertTrue(p.toFile().setExecutable(true), "the stub is executable: " + p);
+        Path p = FakeClangdLauncher.writeNamed(dir, name, "stub", line);
+        assertTrue(p.toFile().canExecute(), "the stub is executable: " + p);
         return p;
     }
 
@@ -126,6 +127,7 @@ class ClangdInstallTest {
     // answered "No clangd is installed". The stub carries the Windows file name; on this machine the shell runs it.
     @Test
     void aClangdExeIsFoundAsTheWindowsInstallNamesIt() throws IOException {
+        assumeFalse(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win"), "a stub script cannot be started under an .exe name on a Windows host");
         Path dir = folder();
         Path clangd = stub(dir, "clangd.exe", "clangd version 20.1.8");
         ClangdInstall.Outcome outcome = ClangdInstall.find(dir.toString());
@@ -136,6 +138,7 @@ class ClangdInstallTest {
 
     @Test
     void aNumberedClangdExeIsFoundByItsNumber() throws IOException {
+        assumeFalse(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win"), "a stub script cannot be started under an .exe name on a Windows host");
         Path dir = folder();
         stub(dir, "clangd-20.exe", "clangd version 20.1.0");
         stub(dir, "clangd-21.exe", "clangd version 21.1.0");

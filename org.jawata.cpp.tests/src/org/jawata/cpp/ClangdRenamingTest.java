@@ -223,90 +223,21 @@ class ClangdRenamingTest {
 
     private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
 
-    /** A stand-in clangd: it records each document notification as method and uri, and answers the rename requests. The mode file says "refuse" to answer prepareRename with an error. */
-    private static final String STUB = """
-#!/usr/bin/env python3
-import json, os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
-if "--version" in sys.argv[1:]:
-    print("clangd version 23.1.8")
-    sys.exit(0)
-MODE = open(os.path.join(HERE, "mode")).read().strip()
-
-def append(text):
-    with open(os.path.join(HERE, "received.log"), "a") as f:
-        f.write(text)
-
-def read_message(stream):
-    length = None
-    while True:
-        line = stream.readline()
-        if not line:
-            return None
-        text = line.decode("utf-8").strip()
-        if text == "":
-            break
-        key, value = text.split(":", 1)
-        if key.strip().lower() == "content-length":
-            length = int(value.strip())
-    return json.loads(stream.read(length).decode("utf-8"))
-
-def send(obj):
-    body = json.dumps(obj).encode("utf-8")
-    out = sys.stdout.buffer
-    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
-    out.write(body)
-    out.flush()
-
-stdin = sys.stdin.buffer
-while True:
-    msg = read_message(stdin)
-    if msg is None:
-        break
-    method = msg.get("method")
-    if method == "exit":
-        break
-    if method in ("textDocument/didOpen", "textDocument/didClose"):
-        append(method + "\\t" + msg["params"]["textDocument"]["uri"] + "\\n")
-        continue
-    if method is None:
-        continue
-    if not method.startswith("test/"):
-        append(method + "\\n")
-    if method == "initialized" and MODE == "indexing":
-        send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "backgroundIndexProgress", "value": {"kind": "begin"}}})
-        send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "backgroundIndexProgress", "value": {"kind": "report", "message": "3/10"}}})
-        continue
-    if "id" not in msg:
-        continue
-    rid = msg["id"]
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"capabilities": {}}})
-    elif method == "shutdown":
-        send({"jsonrpc": "2.0", "id": rid, "result": None})
-    elif method == "textDocument/prepareRename" and MODE == "refuse":
-        send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32600, "message": "stub refuses the name"}})
-    elif method == "textDocument/prepareRename":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"range": {"start": {"line": 10, "character": 19}, "end": {"line": 10, "character": 23}}, "placeholder": "area"}})
-    elif method == "textDocument/rename":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"changes": {}}})
-    else:
-        send({"jsonrpc": "2.0", "id": rid, "result": {"echo": method}})
-""";
-
-    /** A directory holding the stand-in clangd, in the given mode. */
+    /**
+     * A directory holding the stand-in clangd, in the given mode: the rename family of FakeClangdLauncher's program, which
+     * records each document notification as method and uri and answers the rename requests. Mode "refuse" answers
+     * prepareRename with an error; mode "indexing" reports 3 of 10 files after initialized.
+     */
     private static Path renamingStub(String mode) throws IOException {
         Path dir = Files.createTempDirectory("jawata-renaming-stub-").toRealPath();
-        Path script = dir.resolve("clangd");
-        Files.writeString(script, STUB);
-        Files.writeString(dir.resolve("mode"), mode);
-        assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
+        Path launcher = FakeClangdLauncher.write(dir, "rename:" + mode, "clangd version 23.1.8");
+        assertTrue(launcher.toFile().canExecute(), "the stub is executable: " + launcher);
         return dir;
     }
 
     /** A workspace whose clangd, found on the path, is the stand-in. */
     private static CppWorkspace workspaceWithStub(SampleCopy copy, Path stub) {
-        CppWorkspace workspace = new CppWorkspace(() -> stub + ":" + System.getenv("PATH"));
+        CppWorkspace workspace = new CppWorkspace(() -> SearchPaths.withPath(stub.toString()));
         workspace.addProjectAt(copy.root());
         return workspace;
     }

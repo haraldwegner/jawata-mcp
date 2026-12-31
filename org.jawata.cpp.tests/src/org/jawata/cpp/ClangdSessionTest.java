@@ -22,125 +22,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 /**
  * Sprint 35a M8 slice B1: a ClangdSession starts clangd with the designed flags, initializes it, matches answers
  * by id, bounds a silent request, carries the end of stderr on a failed start, and closes through shutdown and exit.
- * The stand-in clangd is a python3 script written into a fresh folder under /tmp for each test.
+ * The stand-in clangd is FakeClangd, started through FakeClangdLauncher in a fresh folder for each test.
  */
 class ClangdSessionTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private static final String SCRIPT = """
-#!/usr/bin/env python3
-import json, os, signal, sys, time
-MODE = "%MODE%"
-HERE = os.path.dirname(os.path.abspath(__file__))
-
-def append(name, text):
-    with open(os.path.join(HERE, name), "a") as f:
-        f.write(text)
-
-def read_message(stream):
-    length = None
-    while True:
-        line = stream.readline()
-        if not line:
-            return None
-        text = line.decode("utf-8").strip()
-        if text == "":
-            break
-        key, value = text.split(":", 1)
-        if key.strip().lower() == "content-length":
-            length = int(value.strip())
-    body = stream.read(length)
-    return json.loads(body.decode("utf-8"))
-
-def send(obj):
-    body = json.dumps(obj).encode("utf-8")
-    out = sys.stdout.buffer
-    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
-    out.write(body)
-    out.flush()
-
-def reply(rid, method):
-    return {"jsonrpc": "2.0", "id": rid, "result": {"echo": method}}
-
-append("argv.txt", "".join(a + "\\n" for a in sys.argv[1:]))
-if MODE == "deaf":
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
-held = []
-s1_answered = False
-stdin = sys.stdin.buffer
-while True:
-    msg = read_message(stdin)
-    if msg is None:
-        if MODE == "deaf":
-            while True:
-                time.sleep(1)
-        break
-    append("received.log", json.dumps(msg, separators=(",", ":")) + "\\n")
-    method = msg.get("method")
-    if method is None and msg.get("id") == "s1":
-        s1_answered = True
-    if method == "exit":
-        if MODE == "deaf":
-            continue
-        break
-    if method is None:
-        continue
-    if method == "initialized" and MODE == "chatty":
-        send({"jsonrpc": "2.0", "id": "s1", "method": "window/workDoneProgress/create", "params": {"token": "backgroundIndexProgress"}})
-        continue
-    if "id" not in msg:
-        continue
-    rid = msg["id"]
-    if method == "initialize":
-        if MODE == "noisy":
-            total = 0
-            n = 0
-            while total < 100000:
-                line = "noise line " + str(n) + "\\n"
-                sys.stderr.write(line)
-                total += len(line)
-                n += 1
-            sys.stderr.write("STUB-LAST-LINE\\n")
-            sys.stderr.flush()
-            sys.exit(3)
-        send({"jsonrpc": "2.0", "id": rid, "result": {"capabilities": {}, "serverInfo": {"name": "clangd", "version": "stub"}}})
-        continue
-    if method == "shutdown":
-        if MODE == "deaf":
-            continue
-        send({"jsonrpc": "2.0", "id": rid, "result": None})
-        continue
-    if MODE == "chatty" and method == "test/after":
-        while not s1_answered:
-            more = read_message(stdin)
-            if more is None:
-                break
-            append("received.log", json.dumps(more, separators=(",", ":")) + "\\n")
-            if more.get("method") is None and more.get("id") == "s1":
-                s1_answered = True
-        send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "backgroundIndexProgress", "value": {"kind": "begin", "title": "indexing"}}})
-        send(reply(rid, method))
-        continue
-    if MODE == "reverse" and method in ("test/a", "test/b"):
-        if not held:
-            held.append((rid, method))
-            continue
-        first_id, first_method = held.pop()
-        send(reply(rid, method))
-        send(reply(first_id, first_method))
-        continue
-    if MODE == "silent" and method == "test/silent":
-        continue
-    send(reply(rid, method))
-""";
-
     private static ClangdInstall stub(String mode) throws IOException {
         Path dir = Files.createTempDirectory("jawata-clangd-session-").toRealPath();
-        Path script = dir.resolve("clangd");
-        Files.writeString(script, SCRIPT.replace("%MODE%", mode));
-        assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
-        return new ClangdInstall(script, "23.1.8");
+        Path launcher = FakeClangdLauncher.write(dir, mode);
+        assertTrue(launcher.toFile().canExecute(), "the stub is executable: " + launcher);
+        return new ClangdInstall(launcher, "23.1.8");
     }
 
     private static Path folder() throws IOException {

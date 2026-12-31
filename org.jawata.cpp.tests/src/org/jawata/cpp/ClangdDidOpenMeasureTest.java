@@ -28,7 +28,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 class ClangdDidOpenMeasureTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Path MEASURE = Paths.get("/tmp/35a-m10b13-measure.txt");
+    private static final Path MEASURE = Paths.get(SearchPaths.tempFolder("35a-m10b13-measure.txt"));
     private static final String TEXT_A = "int one() { return 1; }\nint main() { return one(); }\n";
     private static final String TEXT_B = "// one\n// two\n// three\nint one() { return 1; }\nint main() { return one(); }\n";
 

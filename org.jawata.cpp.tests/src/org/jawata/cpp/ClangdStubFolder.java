@@ -7,94 +7,12 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * A folder under /tmp holding a python3 stand-in named clangd: with --version it prints the given line; otherwise it
- * logs its launch and its argv and speaks minimal JSON-RPC on stdin and stdout. Sprint 35a M8 slice C1.
+ * A folder under the host's temp folder holding a stand-in named clangd, written by {@link FakeClangdLauncher}: a
+ * clangd.cmd on Windows, a clangd script elsewhere, both starting the Java stand-in in its stub mode. With --version
+ * it prints the given line; otherwise it logs its launch and its argv and speaks minimal JSON-RPC on stdin and stdout.
+ * Sprint 35a M8 slice C1.
  */
 final class ClangdStubFolder {
-
-    private static final String SCRIPT = """
-#!/usr/bin/env python3
-import json, os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "%VERSION%"
-PUBLISHING = os.path.exists(os.path.join(HERE, "publishing.flag"))
-OPEN = set()
-args = sys.argv[1:]
-
-def append(name, text):
-    with open(os.path.join(HERE, name), "a") as f:
-        f.write(text)
-
-if "--version" in args:
-    print(VERSION)
-    sys.exit(0)
-
-append("launches.log", "launch\\n")
-append("argv.txt", "".join(a + "\\n" for a in args))
-
-def read_message(stream):
-    length = None
-    while True:
-        line = stream.readline()
-        if not line:
-            return None
-        text = line.decode("utf-8").strip()
-        if text == "":
-            break
-        key, value = text.split(":", 1)
-        if key.strip().lower() == "content-length":
-            length = int(value.strip())
-    body = stream.read(length)
-    return json.loads(body.decode("utf-8"))
-
-def log_message(msg):
-    method = msg.get("method")
-    if method is None:
-        return
-    if method == "textDocument/didOpen":
-        doc = msg.get("params", {}).get("textDocument", {})
-        text = doc.get("text", "")
-        append("received.log", method + "\\t" + doc.get("uri", "") + "\\t" + str(len(text)) + "\\t" + str(doc.get("version", "")) + "\\n")
-    else:
-        append("received.log", method + "\\n")
-
-def send(obj):
-    body = json.dumps(obj).encode("utf-8")
-    out = sys.stdout.buffer
-    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
-    out.write(body)
-    out.flush()
-
-stdin = sys.stdin.buffer
-while True:
-    msg = read_message(stdin)
-    if msg is None:
-        break
-    method = msg.get("method")
-    log_message(msg)
-    if method == "exit":
-        break
-    if PUBLISHING and method == "textDocument/didOpen":
-        doc = msg["params"]["textDocument"]
-        if doc["uri"] not in OPEN:
-            OPEN.add(doc["uri"])
-            send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": doc["uri"], "version": doc["version"], "diagnostics": []}})
-        continue
-    if PUBLISHING and method == "textDocument/didClose":
-        OPEN.discard(msg["params"]["textDocument"]["uri"])
-        continue
-    if method is None or "id" not in msg:
-        continue
-    rid = msg["id"]
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"capabilities": {}, "serverInfo": {"name": "clangd", "version": "stub"}}})
-    elif method == "shutdown":
-        send({"jsonrpc": "2.0", "id": rid, "result": None})
-    elif PUBLISHING and method == "textDocument/documentLink":
-        send({"jsonrpc": "2.0", "id": rid, "result": []})
-    else:
-        send({"jsonrpc": "2.0", "id": rid, "result": {"echo": method}})
-""";
 
     private final Path folder;
 
@@ -105,26 +23,22 @@ while True:
     static ClangdStubFolder make(String versionLine) {
         try {
             Path dir = Files.createTempDirectory("jawata-clangd-stub-").toRealPath();
-            Path script = dir.resolve("clangd");
-            Files.writeString(script, SCRIPT.replace("%VERSION%", versionLine));
-            if (!script.toFile().setExecutable(true)) {
-                throw new IllegalStateException("the stub is not executable: " + script);
-            }
+            FakeClangdLauncher.write(dir, "stub", versionLine);
             return new ClangdStubFolder(dir);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    /** A stub that publishes its diagnostics the way the measured clangd does; see the SCRIPT's publishing branch. */
+    /** A stub that publishes its diagnostics the way the measured clangd does: the stand-in's stubpub mode. */
     static ClangdStubFolder publishing(String versionLine) {
-        ClangdStubFolder stub = make(versionLine);
         try {
-            Files.writeString(stub.folder.resolve("publishing.flag"), "on");
+            Path dir = Files.createTempDirectory("jawata-clangd-stub-").toRealPath();
+            FakeClangdLauncher.write(dir, "stubpub", versionLine);
+            return new ClangdStubFolder(dir);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return stub;
     }
 
     Path folder() {

@@ -25,6 +25,9 @@ public final class ClangdInstall {
     // On Windows the program files carry ".exe" (clangd.exe, clangd-20.exe); a lookup of the bare name alone found none there.
     private static final Pattern NUMBERED = Pattern.compile("clangd-(\\d+)(\\.exe)?");
     private static final List<String> PLAIN_NAMES = List.of("clangd", "clangd.exe");
+    // Windows also takes a clangd.cmd launcher (a fake clangd can only be started through one from Java).
+    private static final Pattern NUMBERED_WINDOWS = Pattern.compile("clangd-(\\d+)(\\.exe|\\.cmd)?");
+    private static final List<String> PLAIN_NAMES_WINDOWS = List.of("clangd", "clangd.exe", "clangd.cmd");
 
     private final Path executable;
     private final String version;
@@ -55,6 +58,14 @@ public final class ClangdInstall {
 
     /** Finds clangd on the PATH value given, or refuses with the sentence that says why. */
     public static Outcome find(String pathValue) {
+        return find(pathValue, System.getProperty("os.name"));
+    }
+
+    /** Finds clangd on the PATH value given for the named operating system; Windows also takes clangd.cmd and clangd-NN.cmd. */
+    public static Outcome find(String pathValue, String osName) {
+        boolean windows = osName.toLowerCase(java.util.Locale.ROOT).contains("win");
+        List<String> plainNames = windows ? PLAIN_NAMES_WINDOWS : PLAIN_NAMES;
+        Pattern numbered = windows ? NUMBERED_WINDOWS : NUMBERED;
         List<Path> folders = new ArrayList<>();
         for (String folder : pathValue.split(File.pathSeparator)) {
             if (!folder.isEmpty()) {
@@ -64,7 +75,7 @@ public final class ClangdInstall {
         Path candidate = null;
         search:
         for (Path folder : folders) {
-            for (String name : PLAIN_NAMES) {
+            for (String name : plainNames) {
                 Path plain = folder.resolve(name);
                 if (isExecutableFile(plain)) {
                     candidate = plain;
@@ -74,13 +85,17 @@ public final class ClangdInstall {
         }
         if (candidate == null) {
             long best = -1;
+            int bestRank = -1;
             for (Path folder : folders) {
                 for (Path file : listFiles(folder)) {
-                    Matcher m = NUMBERED.matcher(file.getFileName().toString());
+                    String fileName = file.getFileName().toString();
+                    Matcher m = numbered.matcher(fileName);
                     if (m.matches() && isExecutableFile(file)) {
                         long number = Long.parseLong(m.group(1));
-                        if (number > best) {
+                        int rank = fileName.endsWith(".cmd") ? 0 : 1;
+                        if (number > best || (number == best && rank > bestRank)) {
                             best = number;
+                            bestRank = rank;
                             candidate = file;
                         }
                     }

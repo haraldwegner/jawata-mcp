@@ -167,3 +167,6 @@ SafeTensors.class is not on the test classpath
 # 28i R1.1, the live cells of the program x role table: ProgramRoleTableLiveTest hires claude and cursor-agent for real; a GitHub runner has neither program
 # installed, so each cell aborts with its stated reason instead of passing. Proven on a machine with both programs (the local release gate).
 is not installed here: Cannot run program
+
+# 2026-12-31 fix 12: ClangdInstallTest and ClangdInstallCmdNamesTest put a stub script under the name clangd.exe / clangd-NN.exe (four cases). A Windows host cannot start a script under an .exe name, so those cases are not posed there. Linux and macOS run all four; the Windows .cmd cases run everywhere.
+a stub script cannot be started under an .exe name on a Windows host

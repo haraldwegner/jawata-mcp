@@ -18,71 +18,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Sprint 35a C2fix-5 piece 3: the face's real sender hands the editor's three document messages to the document table of
- * the ClangdSession that holds the file, and forwards nothing else. The stand-in clangd is the python3 script of
- * ClangdDocumentTableTest, copied here; it records every message it receives.
+ * the ClangdSession that holds the file, and forwards nothing else. The stand-in clangd is FakeClangd, started through
+ * FakeClangdLauncher in its plain mode; it records every message it receives.
  */
 class CppLspFaceEditorTableTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Duration BOUND = Duration.ofSeconds(10);
 
-    private static final String SCRIPT = """
-#!/usr/bin/env python3
-import json, os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
-
-def append(name, text):
-    with open(os.path.join(HERE, name), "a") as f:
-        f.write(text)
-
-def read_message(stream):
-    length = None
-    while True:
-        line = stream.readline()
-        if not line:
-            return None
-        text = line.decode("utf-8").strip()
-        if text == "":
-            break
-        key, value = text.split(":", 1)
-        if key.strip().lower() == "content-length":
-            length = int(value.strip())
-    body = stream.read(length)
-    return json.loads(body.decode("utf-8"))
-
-def send(obj):
-    body = json.dumps(obj).encode("utf-8")
-    out = sys.stdout.buffer
-    out.write(("Content-Length: " + str(len(body)) + "\\r\\n\\r\\n").encode("ascii"))
-    out.write(body)
-    out.flush()
-
-stdin = sys.stdin.buffer
-while True:
-    msg = read_message(stdin)
-    if msg is None:
-        break
-    append("received.log", json.dumps(msg, separators=(",", ":")) + "\\n")
-    method = msg.get("method")
-    if method == "exit":
-        break
-    if method is None or "id" not in msg:
-        continue
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}, "serverInfo": {"name": "clangd", "version": "stub"}}})
-        continue
-    if method == "shutdown":
-        send({"jsonrpc": "2.0", "id": msg["id"], "result": None})
-        continue
-    send({"jsonrpc": "2.0", "id": msg["id"], "result": {"echo": method}})
-""";
-
     private static ClangdInstall stub() throws IOException {
         Path dir = Files.createTempDirectory("jawata-face-editor-table-").toRealPath();
-        Path script = dir.resolve("clangd");
-        Files.writeString(script, SCRIPT);
-        assertTrue(script.toFile().setExecutable(true), "the stub is executable: " + script);
-        return new ClangdInstall(script, "23.1.8");
+        Path launcher = FakeClangdLauncher.write(dir, "normal");
+        assertTrue(launcher.toFile().canExecute(), "the stub is executable: " + launcher);
+        return new ClangdInstall(launcher, "23.1.8");
     }
 
     private static Path folder() throws IOException {

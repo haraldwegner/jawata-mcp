@@ -112,10 +112,15 @@ class CppClangdThroughTheToolDoorTest {
     void loadingTheSampleWithAClangdOlderThan20AnswersTheVersionSentence() throws Exception {
         Path root = copySample();
         Path bin = Files.createDirectories(scratch.resolve("old-path"));
-        Path stub = bin.resolve("clangd");
-        Files.writeString(stub, "#!/bin/sh\n"
-            + "if [ \"$1\" = \"--version\" ]; then echo \"clangd version 19.1.0\"; exit 0; fi\n"
-            + "exit 1\n");
+        // A launcher the host can spawn: a clangd.cmd on Windows (CRLF lines, as the stand-in launchers of the C++ tests),
+        // an extensionless script elsewhere. It answers --version only, so no Java program stands behind it.
+        boolean windows = System.getProperty("os.name", "").startsWith("Windows");
+        Path stub = bin.resolve(windows ? "clangd.cmd" : "clangd");
+        Files.writeString(stub, windows
+            ? "@echo off\r\nif \"%~1\"==\"--version\" (\r\n  echo clangd version 19.1.0\r\n  exit /b 0\r\n)\r\nexit /b 1\r\n"
+            : "#!/bin/sh\n"
+                + "if [ \"$1\" = \"--version\" ]; then echo \"clangd version 19.1.0\"; exit 0; fi\n"
+                + "exit 1\n");
         assertTrue(stub.toFile().setExecutable(true), "the stand-in clangd is executable");
         CppProvider provider = providerWithPath(bin.toString());
         engine.whiteboard().bindProvider(provider);
