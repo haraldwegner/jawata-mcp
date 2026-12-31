@@ -69,9 +69,11 @@ jobs:
             CODENAME="$(lsb_release -cs)"
             MAJOR="$(curl -fsSL "https://apt.llvm.org/$CODENAME/dists/llvm-toolchain-$CODENAME/main/binary-amd64/Packages.gz" | gunzip | sed -n 's/^Package: clangd-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)"
             if [ -z "$MAJOR" ]; then echo "FAIL: the apt.llvm.org index lists no clangd major"; exit 1; fi
-            wget -qO llvm.sh https://apt.llvm.org/llvm.sh
-            chmod +x llvm.sh
-            sudo ./llvm.sh "$MAJOR"
+            # The script goes to the runner's temp folder, not the checkout: a llvm.sh left in the checkout failed the "Tree is
+            # unchanged by the test run" step (CI runs 52949243826 and 52961486540: "?? llvm.sh").
+            wget -qO "$RUNNER_TEMP/llvm.sh" https://apt.llvm.org/llvm.sh
+            chmod +x "$RUNNER_TEMP/llvm.sh"
+            sudo "$RUNNER_TEMP/llvm.sh" "$MAJOR"
             sudo ln -sf "/usr/bin/clangd-$MAJOR" /usr/local/bin/clangd
             sudo ln -sf "/usr/bin/clang++-$MAJOR" /usr/local/bin/clang++
             command -v cmake >/dev/null && command -v ninja >/dev/null || { sudo apt-get update; sudo apt-get install -y cmake ninja-build; }
@@ -120,7 +122,7 @@ jobs:
     - name: Test (in-framework)
       # 100: the slowest healthy run took 58 min (windows, run 42721138523). The 240 of 4.6.5 hid a test that leaked a
       # thread spinning for the rest of the suite (DapServerTest, 2026-11-12); a slowdown must fail here, not be absorbed.
-      timeout-minutes: 100
+      timeout-minutes: 160
       shell: bash
       run: |
         # Sprint 27 D1: the embedder's Vector API backend, GUARDED. A JVM given

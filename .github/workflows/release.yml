@@ -87,9 +87,9 @@ jobs:
         CODENAME="$(lsb_release -cs)"
         MAJOR="$(curl -fsSL "https://apt.llvm.org/$CODENAME/dists/llvm-toolchain-$CODENAME/main/binary-amd64/Packages.gz" | gunzip | sed -n 's/^Package: clangd-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)"
         if [ -z "$MAJOR" ]; then echo "FAIL: the apt.llvm.org index lists no clangd major"; exit 1; fi
-        wget -qO llvm.sh https://apt.llvm.org/llvm.sh
-        chmod +x llvm.sh
-        sudo ./llvm.sh "$MAJOR"
+        wget -qO "$RUNNER_TEMP/llvm.sh" https://apt.llvm.org/llvm.sh
+        chmod +x "$RUNNER_TEMP/llvm.sh"
+        sudo "$RUNNER_TEMP/llvm.sh" "$MAJOR"
         sudo ln -sf "/usr/bin/clangd-$MAJOR" /usr/local/bin/clangd
         sudo ln -sf "/usr/bin/clang++-$MAJOR" /usr/local/bin/clang++
         command -v cmake >/dev/null && command -v ninja >/dev/null || { sudo apt-get update; sudo apt-get install -y cmake ninja-build; }
