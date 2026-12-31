@@ -44,6 +44,16 @@ class GitToolMergeKeepTest {
     private Path wt;
     private String key;
 
+    /** Stub (fix 5): null when the temp folder may hold the scratch repositories, else the sentence refusing it. */
+    static String tempFolderRefusal(String tmpdir, String checkout) {
+        if (tmpdir == null || checkout == null) {
+            return null;
+        }
+        boolean inside = tmpdir.equals(checkout) || tmpdir.startsWith(checkout + "/") || tmpdir.startsWith(checkout + "\\");
+        return inside ? "java.io.tmpdir " + tmpdir + " is inside the checkout " + checkout
+                + ", the scratch repositories must not be made there" : null;
+    }
+
     private static String run(Path dir, String... command) throws IOException, InterruptedException {
         List<String> line = new ArrayList<>(List.of("git", "-C", dir.toString()));
         line.addAll(List.of(command));
@@ -61,10 +71,21 @@ class GitToolMergeKeepTest {
         return process.waitFor();
     }
 
+    @Test
+    void aTempFolderOutsideTheCheckoutIsAcceptedAndOneInsideItIsRefused() {
+        String checkout = "/home/person/CursorProjects/jawata-mcp";
+        assertTrue(tempFolderRefusal("/var/folders/ab/cd/T", checkout) == null,
+                "a macOS temp folder outside the checkout is accepted");
+        assertTrue(tempFolderRefusal("C:\\Users\\runneradmin\\AppData\\Local\\Temp", "C:\\a\\checkout") == null,
+                "a Windows temp folder outside the checkout is accepted");
+        assertTrue(tempFolderRefusal(checkout + "/scratch", checkout) != null,
+                "a temp folder inside the checkout is refused");
+    }
+
     @BeforeEach
     void aMainCheckoutAndALinkedWorktreeUnderTmp() throws Exception {
-        assertTrue(System.getProperty("java.io.tmpdir").startsWith("/tmp"),
-                "java.io.tmpdir must be under /tmp for these tests, it is " + System.getProperty("java.io.tmpdir"));
+        String refusal = tempFolderRefusal(System.getProperty("java.io.tmpdir"), System.getProperty("user.dir"));
+        assertTrue(refusal == null, refusal);
         repo = Files.createDirectories(work.resolve("repo"));
         run(repo, "init", "-q", "-b", "main");
         run(repo, "config", "user.name", "Person");
