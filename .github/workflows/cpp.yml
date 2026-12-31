@@ -12,13 +12,13 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        clangd: ['20', 'newest']
+        clangd: ['pinned', 'newest']
       fail-fast: false
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
 
-    # The install and check steps read the cell's clangd value: "20" means LLVM 20, "newest" the newest major the package source offers.
+    # The install and check steps read the cell's clangd value: "pinned" means the one LLVM version written in build/llvm.ref (read by cpp.yml, ci.yml and release.yml), "newest" the newest major the package source offers.
     env:
       CLANGD_CELL: ${{ matrix.clangd }}
 
@@ -62,15 +62,15 @@ jobs:
       shell: bash
       run: |
         CODENAME="$(lsb_release -cs)"
-        if [ "$CLANGD_CELL" = "20" ]; then
-          # apt.llvm.org carries no LLVM 20 for the runner's Ubuntu (v4.6.48 run: "llvm-toolchain-resolute-20 Release 404 Not Found"),
-          # so the "20" cell takes LLVM's own 20.1.8 release archive and puts its bin folder first on PATH.
+        PIN="$(tr -d '[:space:]' < build/llvm.ref)"
+        if [ "$CLANGD_CELL" = "pinned" ]; then
+          # The pinned LLVM (build/llvm.ref) comes from LLVM's own release archive: apt.llvm.org may carry no such major for the runner's Ubuntu (v4.6.48 run: "llvm-toolchain-resolute-20 Release 404 Not Found").
           # Downloads go to the runner's temp folder, never the checkout (a file left there fails a clean-tree check).
-          curl -fsSL -o "$RUNNER_TEMP/llvm20.tar.xz" https://github.com/llvm/llvm-project/releases/download/llvmorg-20.1.8/LLVM-20.1.8-Linux-X64.tar.xz
-          sudo mkdir -p /opt/llvm-20
-          sudo tar -xJf "$RUNNER_TEMP/llvm20.tar.xz" -C /opt/llvm-20 --strip-components=1
-          echo "/opt/llvm-20/bin" >> "$GITHUB_PATH"
-          export PATH="/opt/llvm-20/bin:$PATH"
+          curl -fsSL -o "$RUNNER_TEMP/llvm-pinned.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-$PIN/LLVM-$PIN-Linux-X64.tar.xz"
+          sudo mkdir -p /opt/llvm-pinned
+          sudo tar -xJf "$RUNNER_TEMP/llvm-pinned.tar.xz" -C /opt/llvm-pinned --strip-components=1
+          echo "/opt/llvm-pinned/bin" >> "$GITHUB_PATH"
+          export PATH="/opt/llvm-pinned/bin:$PATH"
         else
           MAJOR="$(curl -fsSL "https://apt.llvm.org/$CODENAME/dists/llvm-toolchain-$CODENAME/main/binary-amd64/Packages.gz" | gunzip | sed -n 's/^Package: clangd-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)"
           if [ -z "$MAJOR" ]; then echo "FAIL: the apt.llvm.org index lists no clangd major"; exit 1; fi
@@ -88,12 +88,13 @@ jobs:
         fi
         command -v ninja >/dev/null || sudo apt-get install -y ninja-build
 
-    # macOS: Homebrew's llvm@20 for "20" and its llvm formula for "newest"; the formula's bin folder goes first on PATH for the later steps.
+    # macOS: Homebrew's llvm@<major of build/llvm.ref> for "pinned" and its llvm formula for "newest"; the formula's bin folder goes first on PATH for the later steps.
     - name: Install the C++ toolchain (macOS)
       if: runner.os == 'macOS'
       shell: bash
       run: |
-        if [ "$CLANGD_CELL" = "20" ]; then FORMULA=llvm@20; else FORMULA=llvm; fi
+        PIN="$(tr -d '[:space:]' < build/llvm.ref)"
+        if [ "$CLANGD_CELL" = "pinned" ]; then FORMULA="llvm@${PIN%%.*}"; else FORMULA=llvm; fi
         brew install "$FORMULA"
         echo "$(brew --prefix "$FORMULA")/bin" >> "$GITHUB_PATH"
         CMAKE_NOW="$(cmake --version 2>/dev/null | sed -n '1s/^cmake version //p')"
@@ -102,13 +103,14 @@ jobs:
         fi
         command -v ninja >/dev/null || brew install ninja
 
-    # Windows: Chocolatey's llvm (20.1.8 for "20", the newest for "newest"), ninja and cmake; the LLVM bin folder goes on PATH for the later steps.
+    # Windows: Chocolatey's llvm (the version of build/llvm.ref for "pinned", the newest for "newest"), ninja and cmake; the LLVM bin folder goes on PATH for the later steps.
     - name: Install the C++ toolchain (Windows)
       if: runner.os == 'Windows'
       shell: bash
       run: |
-        if [ "$CLANGD_CELL" = "20" ]; then
-          choco install llvm --version 20.1.8 -y --no-progress
+        PIN="$(tr -d '[:space:]' < build/llvm.ref)"
+        if [ "$CLANGD_CELL" = "pinned" ]; then
+          choco install llvm --version "$PIN" -y --no-progress
         else
           choco install llvm -y --no-progress
         fi
@@ -117,7 +119,7 @@ jobs:
         command -v cmake >/dev/null || choco install cmake --installargs 'ADD_CMAKE_TO_PATH=System' -y --no-progress
         echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
 
-    # Every cell: cmake 3.21 or newer, ninja, and clangd and clang++ of one LLVM major that is 20 or more, and 20 exactly in the "20" cell.
+    # Every cell: cmake 3.21 or newer, ninja, and clangd and clang++ of one LLVM major that is the pinned major (build/llvm.ref) or newer, and the pinned major exactly in the "pinned" cell.
     - name: Check the toolchain (cmake, ninja, clangd and clang++ from one LLVM major)
       shell: bash
       run: |
@@ -136,9 +138,10 @@ jobs:
         if [ "$CLANGD_MAJOR" != "$CLANGXX_MAJOR" ]; then
           echo "FAIL: clangd $CLANGD_MAJOR and clang++ $CLANGXX_MAJOR are not the same LLVM major"; exit 1
         fi
-        if [ "$CLANGD_MAJOR" -lt 20 ]; then echo "FAIL: clangd $CLANGD_MAJOR is below 20"; exit 1; fi
-        if [ "$CLANGD_CELL" = "20" ] && [ "$CLANGD_MAJOR" -ne 20 ]; then
-          echo "FAIL: the cell is clangd 20 but clangd is $CLANGD_MAJOR"; exit 1
+        PIN_MAJOR="$(tr -d '[:space:]' < build/llvm.ref | sed 's/\..*//')"
+        if [ "$CLANGD_MAJOR" -lt "$PIN_MAJOR" ]; then echo "FAIL: clangd $CLANGD_MAJOR is below the pinned major $PIN_MAJOR"; exit 1; fi
+        if [ "$CLANGD_CELL" = "pinned" ] && [ "$CLANGD_MAJOR" -ne "$PIN_MAJOR" ]; then
+          echo "FAIL: the cell is the pinned clangd $PIN_MAJOR but clangd is $CLANGD_MAJOR"; exit 1
         fi
         echo "ok: cmake $CMAKE_VER, ninja, clangd and clang++ $CLANGD_MAJOR"
 
@@ -158,13 +161,9 @@ jobs:
         echo "JAWATA_TEST_PATH_FIRST=$FIRST"
         echo "JAWATA_TEST_PATH_FIRST=$FIRST" >> "$GITHUB_ENV"
 
-    # Windows only: the runner's MSVC STL (14.52) refuses any clang older than 22 with error STL1000 (runs 52961486468 and 52962144208:
-    # the C++ sample would not build with clang++ 20). The STL's own switch for this is the macro below; CMake takes CXXFLAGS as the
-    # initial C++ flags of every build folder it configures. The cell stays a clang 20 cell.
-    - name: Let the Windows STL accept the cell's clang
-      if: runner.os == 'Windows'
-      shell: bash
-      run: echo "CXXFLAGS=-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" >> "$GITHUB_ENV"
+    # Windows: the runner's MSVC STL (14.52) refuses any clang older than 22 with error STL1000 (runs 52961486468, 52962144208, 53016800337).
+    # Every cell now installs the pinned LLVM (22 or newer), so no flag that switches the check off is set. The earlier CXXFLAGS step did not reach
+    # the hand-written compile databases of CppToolsOverSampleTest, whose command text carries no -D.
 
     # 28h: as ci.yml, the same Maven install that the class-list run needs: run-classlist.sh refuses a dist older than the source.
     - name: Build
