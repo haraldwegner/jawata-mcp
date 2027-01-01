@@ -236,7 +236,8 @@ class CombinedWorkspaceTest {
         Fake cppFake = new Fake("cpp");
         cppFake.held.add(info("proj", Path.of("/tmp/x/proj")));
         LoadedWorkspace combined = CombinedWorkspace.of(List.of(java(javaFake), cpp(cppFake)));
-        assertEquals("cpp:/tmp/x/proj/a.cpp", combined.display(Path.of("/tmp/x/proj/a.cpp")));
+        // the path as this system writes it: on Windows /tmp/x/proj/a.cpp is \tmp\x\proj\a.cpp
+        assertEquals("cpp:" + Path.of("/tmp/x/proj/a.cpp"), combined.display(Path.of("/tmp/x/proj/a.cpp")));
         assertEquals(Path.of("/cpp/rel"), combined.resolvePath("rel"));
 
         Fake javaHolds = new Fake("java");
@@ -244,7 +245,7 @@ class CombinedWorkspaceTest {
         Fake cppHolds = new Fake("cpp");
         cppHolds.held.add(info("proj", Path.of("/tmp/x/proj")));
         LoadedWorkspace both = CombinedWorkspace.of(List.of(java(javaHolds), cpp(cppHolds)));
-        assertEquals("java:/tmp/other/a.txt", both.display(Path.of("/tmp/other/a.txt")));
+        assertEquals("java:" + Path.of("/tmp/other/a.txt"), both.display(Path.of("/tmp/other/a.txt")));
         assertEquals(Path.of("/java/rel"), both.resolvePath("rel"));
     }
 

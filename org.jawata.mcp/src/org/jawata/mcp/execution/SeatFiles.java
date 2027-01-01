@@ -192,7 +192,9 @@ final class SeatFiles {
             Path file = fileOf(folder, role);
             try {
                 // and with the settings the studio stores beside the texts laid over it, in memory only
-                seats.add(parsed(file, laid(folder, role, Files.readString(file))));
+                // Windows line ends are read as plain ones: a file checked out on Windows carries CRLF, and the text a
+                // seat or a typed word hands on must be the same on every system (28h Windows CI, btw's body).
+                seats.add(parsed(file, laid(folder, role, Files.readString(file).replace("\r\n", "\n"))));
             } catch (IOException | RuntimeException e) {
                 unreadable.add(file.getFileName() + ": " + e.getMessage());
             }

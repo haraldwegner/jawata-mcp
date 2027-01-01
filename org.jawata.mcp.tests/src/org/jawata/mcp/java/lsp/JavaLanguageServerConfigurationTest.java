@@ -186,7 +186,9 @@ class JavaLanguageServerConfigurationTest {
     @Test
     @DisplayName("a runtime notification whose folder name holds a backslash and a double quote reaches the runtimes as the same path")
     void runtimeWithBackslashAndQuoteReachesTheRuntimes() throws Exception {
-        Path home = temp.resolve("jdk\\\"21");
+        // Windows allows no double quote in a file name; there every path already carries the backslashes a JSON
+        // string must escape, so the folder is plain and the separators give the case.
+        Path home = temp.resolve(System.getProperty("os.name").toLowerCase().contains("win") ? "jdk21" : "jdk\\\"21");
         Files.createDirectories(home.resolve("bin"));
         Files.createFile(home.resolve("bin").resolve("java"));
 
