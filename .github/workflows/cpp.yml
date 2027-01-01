@@ -171,7 +171,7 @@ jobs:
     # 28h: as ci.yml, the same Maven install that the class-list run needs: run-classlist.sh refuses a dist older than the source.
     - name: Build
       shell: bash
-      run: mvn -B -f build/pom.xml install -DskipTests "-Djawata.studio=${{ github.workspace }}/_studio"
+      run: mvn -B -U -f build/pom.xml install -DskipTests "-Djawata.studio=${{ github.workspace }}/_studio"
 
     # The C++ boundary suite: every C++ test class except the Windows-only one, plus the engine's test classes that name org.jawata.cpp, in one run of the classlist row.
     - name: Test (C++ boundary class list)

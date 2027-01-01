@@ -98,9 +98,12 @@ jobs:
         clangd --version; clang++ --version; cmake --version; ninja --version
 
     # 22d: plain Maven build (Eclipse bundles from Maven Central; no Tycho, no p2).
+    # -U: the cache is restored by prefix, so it can carry a "not found" note Maven wrote for an artifact
+    # that was not yet on Central; without -U Maven trusts that note and never asks again (H2 2.6.260 on
+    # Windows at a5bee493: "The POM ... is missing", no download tried, the build broke before any test).
     - name: Build
       shell: bash
-      run: mvn -B -f build/pom.xml install "-Djawata.studio=${{ github.workspace }}/_studio"
+      run: mvn -B -U -f build/pom.xml install "-Djawata.studio=${{ github.workspace }}/_studio"
 
     # The full suite runs in-framework (the tycho-surefire replacement): the boot
     # module starts Equinox, installs the test fragments, runs JUnit inside.
@@ -266,7 +269,7 @@ jobs:
 
     - name: Build
       shell: bash
-      run: mvn -B -f build/pom.xml install -DskipTests "-Djawata.studio=${{ github.workspace }}/_studio"
+      run: mvn -B -U -f build/pom.xml install -DskipTests "-Djawata.studio=${{ github.workspace }}/_studio"
 
     - name: The Gradle and PDE jar cells must PASS, not skip
       timeout-minutes: 20

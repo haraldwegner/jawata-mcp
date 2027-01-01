@@ -96,7 +96,7 @@ jobs:
 
     # 22d: plain Maven build (Eclipse bundles from Maven Central; no Tycho, no p2).
     - name: Build
-      run: mvn -B -f build/pom.xml install "-Djawata.studio=${{ github.workspace }}/_studio"
+      run: mvn -B -U -f build/pom.xml install "-Djawata.studio=${{ github.workspace }}/_studio"
 
     # 100, not 75 — see the same step in ci.yml for the derivation. Short version:
     # this step's runner carries a stall backstop that names the stuck test and
