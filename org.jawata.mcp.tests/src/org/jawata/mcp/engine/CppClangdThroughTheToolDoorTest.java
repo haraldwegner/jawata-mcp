@@ -167,10 +167,36 @@ class CppClangdThroughTheToolDoorTest {
      */
     private static List<String> clangdChildren(String needle) {
         return ProcessHandle.current().descendants()
-            .filter(process -> process.info().commandLine().orElse("").contains("clangd"))
-            .filter(process -> commandLineNamesRoot(process.info().commandLine().orElse(""), needle))
-            .map(process -> process.pid() + " " + process.info().commandLine().orElse(""))
+            .filter(process -> process.info().command().orElse("").contains("clangd")
+                || process.info().commandLine().orElse("").contains("clangd"))
+            .map(process -> process.pid() + " " + commandLineOf(process))
+            .filter(line -> line.contains("clangd") && commandLineNamesRoot(line, needle))
             .toList();
+    }
+
+    /**
+     * The process's command line. The JDK gives it on Linux and macOS; on Windows it gives only the program path, so
+     * there the command line is asked of Windows itself (Win32_Process through PowerShell), which holds the arguments.
+     */
+    private static String commandLineOf(ProcessHandle process) {
+        String line = process.info().commandLine().orElse("");
+        if (!line.isEmpty() || !System.getProperty("os.name").toLowerCase().contains("win")) {
+            return line;
+        }
+        try {
+            Process query = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command",
+                "(Get-CimInstance Win32_Process -Filter 'ProcessId=" + process.pid() + "').CommandLine")
+                .redirectErrorStream(true).start();
+            query.getOutputStream().close();
+            String text = new String(query.getInputStream().readAllBytes()).strip();
+            query.waitFor();
+            return text;
+        } catch (IOException e) {
+            return "";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "";
+        }
     }
 
     /** Every child process of this JVM, with its command, command line and arguments, or the word absent for each. */

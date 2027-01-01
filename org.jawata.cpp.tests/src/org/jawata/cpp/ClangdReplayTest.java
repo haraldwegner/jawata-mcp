@@ -18,6 +18,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -42,15 +44,29 @@ class ClangdReplayTest {
         }
     }
 
-    /** The recording's lines with the root substituted, parsed. */
+    /** The recording's lines with the root substituted as the replay clangd substitutes it, parsed. */
     private static List<JsonNode> entriesFor(Path root) throws IOException {
+        String text = rootText(root);
+        return entriesForText(text);
+    }
+
+    private static List<JsonNode> entriesForText(String text) throws JsonProcessingException, JsonMappingException {
         List<JsonNode> entries = new ArrayList<>();
         for (String line : recordingText().split("\n")) {
             if (!line.isBlank()) {
-                entries.add(withRoot(JSON.readTree(line), root.toString()));
+                entries.add(withRoot(JSON.readTree(line), text));
             }
         }
         return entries;
+    }
+
+    /**
+     * The root as the replay clangd puts it in place of the mark: the session's rootUri without file:// and without
+     * the trailing slash. On Linux and macOS that is the path itself; on Windows it is /C:/Users/... with forward
+     * slashes, which a plain toString (C:\Users\...) is not.
+     */
+    private static String rootText(Path root) {
+        return root.toUri().toString().substring("file://".length()).replaceAll("/+$", "");
     }
 
     /** The tree with the root put into every string value in place of the mark; the JSON writer escapes it. */
@@ -88,7 +104,7 @@ class ClangdReplayTest {
     @Test
     void aRootWithBackslashesKeepsItsTextInTheStringValues() throws IOException {
         String root = "/tmp/a\\Users\\b";
-        List<JsonNode> entries = entriesFor(Path.of(root));
+        List<JsonNode> entries = entriesForText(root);
         boolean seen = false;
         for (JsonNode entry : entries) {
             for (String text : stringValues(entry)) {
@@ -183,7 +199,7 @@ class ClangdReplayTest {
             JsonNode references = f.session.request("textDocument/references",
                 recordedParams(f.entries, "textDocument/references"), BOUND);
             assertEquals(recordedResult(f.entries, "textDocument/references"), references);
-            String reportUri = "file://" + f.root + "/src/report.cpp";
+            String reportUri = "file://" + rootText(f.root) + "/src/report.cpp";
             Set<Integer> lines = new HashSet<>();
             for (JsonNode location : references) {
                 if (reportUri.equals(location.path("uri").asText())) {

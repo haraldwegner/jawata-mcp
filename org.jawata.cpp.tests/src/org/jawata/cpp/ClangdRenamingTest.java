@@ -143,18 +143,22 @@ class ClangdRenamingTest {
         int body = text.indexOf("report_total");
         int ret = text.indexOf("return", body);
         int lineStart = text.lastIndexOf('\n', ret) + 1;
-        String edited = "#include <cstddef>\n" + text.substring(0, lineStart) + "    std::size_t counted = 0;\n" + text.substring(lineStart);
+        // std::nullptr_t, not std::size_t: every standard library (libstdc++, libc++, Microsoft's) declares nullptr_t
+        // inside namespace std in its own header, while Microsoft's std::size_t is only a using of the global ::size_t,
+        // which clangd on Windows resolved to no symbol (newest) or renamed (pinned) instead of refusing it.
+        String edited = "#include <cstddef>\n" + text.substring(0, lineStart) + "    std::nullptr_t counted = nullptr;\n"
+            + text.substring(lineStart);
         Files.writeString(report, edited);
         String[] lines = edited.split("\n", -1);
         int line = -1;
         for (int i = 0; i < lines.length; i++) {
-            if (lines[i].contains("std::size_t counted")) {
+            if (lines[i].contains("std::nullptr_t counted")) {
                 line = i;
                 break;
             }
         }
         final int row = line;
-        final int column = lines[line].indexOf("size_t");
+        final int column = lines[line].indexOf("nullptr_t");
         CppWorkspace workspace = workspaceOf(copy);
         try {
             List<byte[]> before = bytesOf(copy);

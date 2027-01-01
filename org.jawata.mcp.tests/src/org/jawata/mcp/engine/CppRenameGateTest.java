@@ -12,10 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.List;
-import java.util.stream.Stream;
 
 import org.jawata.cpp.CppProvider;
 import org.jawata.mcp.change.ChangeContext;
@@ -112,12 +110,9 @@ class CppRenameGateTest {
         deleteTree(gate.root());
     }
 
+    /** Retried, because on Windows clangd may still hold its index files in the tree for a moment after the stop. */
     private static void deleteTree(Path root) throws IOException {
-        try (Stream<Path> walk = Files.walk(root)) {
-            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(path);
-            }
-        }
+        TreeDelete.delete(root);
     }
 
     private static Path fileOf(Path root, String relative) {
