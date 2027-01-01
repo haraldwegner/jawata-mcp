@@ -89,6 +89,11 @@ public final class DebugController implements AutoCloseable {
     private volatile String vmGone;
     /** A JVM we launched is held before its first instruction until the caller starts it. */
     private volatile boolean awaitingStart;
+    /**
+     * Whether the JVM came to this session held at its start. Then the caller's first resume is what releases the
+     * start's suspension, and the event pump never releases it too, whenever it reads the start event.
+     */
+    private final boolean heldAtStart;
     /** Append-only, one JSON line per hit — the thing an agent can be WOKEN by. */
     private volatile Path hitJournal;
 
@@ -100,6 +105,7 @@ public final class DebugController implements AutoCloseable {
         this.vm = vm;
         this.pid = pid;
         this.awaitingStart = suspendedAtStart;
+        this.heldAtStart = suspendedAtStart;
         this.pump = new Thread(this::pumpEvents, "jawata-debug-events");
         this.pump.setDaemon(true);
         this.pump.start();
@@ -317,8 +323,11 @@ public final class DebugController implements AutoCloseable {
             // suspend-all policy. Resuming it would start the program behind the caller's
             // back — before a single breakpoint is armed — and the caller's own resume()
             // would then land on an already-running VM. So we hold, and only the caller
-            // starts it.
-            return !awaitingStart;
+            // starts it. Decided by how the JVM arrived, never by whether the caller has
+            // started it yet: the pump may read this event only AFTER the caller's resume,
+            // and releasing the start's suspension a second time then resumed the whole
+            // program again, cancelling a pause made in between (DebugPauseTest, Windows CI).
+            return !heldAtStart;
         }
         if (event instanceof VMDeathEvent || event instanceof VMDisconnectEvent) {
             vmGone = "the target JVM exited";

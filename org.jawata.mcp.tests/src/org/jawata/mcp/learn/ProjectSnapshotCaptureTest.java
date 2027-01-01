@@ -421,6 +421,9 @@ class ProjectSnapshotCaptureTest {
                 String real = root.toRealPath().toString();
                 forms.add(real);
                 forms.add(real.replace('/', '\\'));
+                // the engine's one path form (CallPlaces.comparable) is the resolved root with forward slashes: C:/Users/runneradmin/... on
+                // Windows, /private/var/.../C:/Users/... for the backslash-named root on macOS
+                forms.add(real.replace('\\', '/'));
             } catch (java.io.IOException unreachable) {
                 // the given forms stand alone
             }

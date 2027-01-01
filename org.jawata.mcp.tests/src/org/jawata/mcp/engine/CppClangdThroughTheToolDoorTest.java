@@ -183,16 +183,19 @@ class CppClangdThroughTheToolDoorTest {
         if (!line.isEmpty() || !System.getProperty("os.name").toLowerCase().contains("win")) {
             return line;
         }
+        // PowerShell by its full path: the search path a test run carries need not hold System32\WindowsPowerShell
+        String systemRoot = System.getenv().getOrDefault("SystemRoot", "C:\\Windows");
+        Path powershell = Path.of(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
         try {
-            Process query = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command",
-                "(Get-CimInstance Win32_Process -Filter 'ProcessId=" + process.pid() + "').CommandLine")
+            Process query = new ProcessBuilder(Files.isRegularFile(powershell) ? powershell.toString() : "powershell", "-NoProfile",
+                "-NonInteractive", "-Command", "(Get-CimInstance Win32_Process -Filter 'ProcessId=" + process.pid() + "').CommandLine")
                 .redirectErrorStream(true).start();
             query.getOutputStream().close();
             String text = new String(query.getInputStream().readAllBytes()).strip();
             query.waitFor();
             return text;
         } catch (IOException e) {
-            return "";
+            return "the query of Windows failed: " + e.getMessage();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "";
@@ -205,7 +208,8 @@ class CppClangdThroughTheToolDoorTest {
             .map(process -> "pid " + process.pid()
                 + " command " + process.info().command().orElse("absent")
                 + " commandLine " + process.info().commandLine().orElse("absent")
-                + " arguments " + process.info().arguments().map(args -> String.join(" | ", args)).orElse("absent"))
+                + " arguments " + process.info().arguments().map(args -> String.join(" | ", args)).orElse("absent")
+                + " asked of the system " + commandLineOf(process))
             .toList()
             .toString();
     }
