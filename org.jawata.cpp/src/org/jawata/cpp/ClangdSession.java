@@ -727,7 +727,12 @@ public final class ClangdSession {
         published.remove(uri);
     }
 
-    /** Keeps, for each uri, the first publish of the highest version seen; a lower or repeated version is dropped. */
+    /**
+     * Keeps, for each uri, the latest publish of the highest version seen; a lower version is dropped. A second publish
+     * of the same version replaces the first, as the protocol has it: clangd publishes a version again once it has
+     * rebuilt what the version includes (a header the editor opened first, on macOS CI), and a kept first publish that
+     * was still empty then answered no problems for good.
+     */
     synchronized void observeDiagnostics(JsonNode message) {
         if (!"textDocument/publishDiagnostics".equals(message.path("method").asText())) {
             return;
@@ -739,7 +744,7 @@ public final class ClangdSession {
             return;
         }
         JsonNode kept = published.get(uri);
-        if (kept == null || version.asInt() > kept.path("version").asInt()) {
+        if (kept == null || version.asInt() >= kept.path("version").asInt()) {
             published.put(uri, params);
             notifyAll();
         }
