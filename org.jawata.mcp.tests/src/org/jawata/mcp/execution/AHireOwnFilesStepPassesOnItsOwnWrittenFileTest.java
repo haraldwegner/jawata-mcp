@@ -73,9 +73,18 @@ class AHireOwnFilesStepPassesOnItsOwnWrittenFileTest {
         if (store != null) {
             store.close();
         }
+        if (dir == null) {
+            return;
+        }
         try (Stream<Path> walk = Files.walk(dir)) {
             walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         }
+    }
+
+    @Test
+    void tearDownWithoutAFolderDoesNothing() throws Exception {
+        AHireOwnFilesStepPassesOnItsOwnWrittenFileTest unset = new AHireOwnFilesStepPassesOnItsOwnWrittenFileTest();
+        unset.tearDown();
     }
 
     /**

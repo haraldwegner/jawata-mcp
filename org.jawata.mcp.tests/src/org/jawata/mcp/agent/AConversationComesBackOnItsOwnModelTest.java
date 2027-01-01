@@ -186,18 +186,26 @@ class AConversationComesBackOnItsOwnModelTest {
             Thread nextMessage = new Thread(() -> brain.answer("WHICHMODEL", piece -> { }), "the-next-message");
             nextMessage.start();
             List<String> given = new ArrayList<>();
+            long firstSample = -1;
+            long lastSample = -1;
             while (nextMessage.isAlive()) {
+                long now = System.nanoTime();
+                if (firstSample < 0) {
+                    firstSample = now;
+                }
+                lastSample = now;
                 given.add(brain.models().stream().map(AcpBrainSession.Model::value).toList() + " on " + brain.currentModelValue().orElse("no model")
                     + " (" + brain.currentModel().orElse("no name") + ")");
                 Thread.sleep(20);
             }
             nextMessage.join();
+            long spanMillis = Duration.ofNanos(Math.max(0, lastSample - firstSample)).toMillis();
 
             assertAll(
                 () -> assertEquals(List.of("[a, b] on b (Model B)"), given.stream().distinct().toList(),
                     "THE CLAIM: while the next session was being started the menu was given something else than the models and the model of the "
                         + "program main is on, so its row showed the bare agent"),
-                () -> assertTrue(given.size() > 20, "the time between the two sessions was not read often enough to show anything: " + given.size()));
+                () -> assertTrue(spanMillis >= 400, "the time between the two sessions was not read often enough to show anything: " + spanMillis + " ms"));
         } finally {
             brain.close();
         }

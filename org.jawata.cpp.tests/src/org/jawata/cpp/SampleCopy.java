@@ -3,7 +3,9 @@ package org.jawata.cpp;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URL;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -35,6 +37,12 @@ final class SampleCopy {
             this.exit = exit;
             this.output = output;
         }
+    }
+
+    /** One walk-and-delete pass over the copy's folder. */
+    @FunctionalInterface
+    interface Pass {
+        void run(Path root) throws IOException;
     }
 
     private final Path root;
@@ -161,19 +169,16 @@ final class SampleCopy {
 
     /** Removes the copy's folder. */
     void delete() {
-        if (!Files.exists(root)) {
-            return;
-        }
-        try (Stream<Path> walk = Files.walk(root)) {
-            List<Path> all = new ArrayList<>();
-            walk.forEach(all::add);
-            all.sort(Comparator.reverseOrder());
-            for (Path p : all) {
-                Files.deleteIfExists(p);
+        delete(r -> {
+            try (Stream<Path> walk = Files.walk(r)) {
+                List<Path> all = new ArrayList<>();
+                walk.forEach(all::add);
+                all.sort(Comparator.reverseOrder());
+                for (Path p : all) {
+                    Files.deleteIfExists(p);
+                }
             }
-        } catch (IOException e) {
-            throw new IllegalStateException("cannot remove " + root + ": " + e.getMessage(), e);
-        }
+        }, 10_000);
     }
 
     /**
@@ -242,6 +247,42 @@ final class SampleCopy {
             } catch (IOException ignored) {
                 // the output file is ours under the temporary folder; a leftover file is harmless
             }
+        }
+    }
+
+    void delete(Pass pass, long boundMillis) {
+        if (!Files.exists(root)) {
+            return;
+        }
+        long deadline = System.currentTimeMillis() + boundMillis;
+        while (true) {
+            try {
+                pass.run(root);
+                return;
+            } catch (FileSystemException | UncheckedIOException e) {
+                if (!Files.exists(root)) {
+                    return;
+                }
+                if (System.currentTimeMillis() >= deadline) {
+                    throw cannotRemove(e);
+                }
+                pauseBeforeAnotherPass();
+            } catch (IOException e) {
+                throw cannotRemove(e);
+            }
+        }
+    }
+
+    private IllegalStateException cannotRemove(Exception e) {
+        return new IllegalStateException("cannot remove " + root + ": " + e.getMessage(), e);
+    }
+
+    private static void pauseBeforeAnotherPass() {
+        try {
+            Thread.sleep(50);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while waiting to remove a copy", e);
         }
     }
 }

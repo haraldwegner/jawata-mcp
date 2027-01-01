@@ -567,4 +567,26 @@ class CppEditorBufferThroughTheFaceTest {
         assertTrue(!RowPaths.endsWithPath("include\\geometry\\xshape.hpp", "geometry/shape.hpp"),
             "a file named xshape.hpp is not shape.hpp");
     }
+
+    @Test
+    void failureDetailCarriesEachPartOfTheDiagnosticText() {
+        String detail = failureDetail("circle.cpp", 7, 42, "LAST-UNIT-ANSWER", "COMPANION-HEADER-ANSWER", "FRESH-UNIT-ANSWER");
+        assertTrue(detail.contains("polls made: 42"), "polls made missing: " + detail);
+        assertTrue(detail.contains("LAST-UNIT-ANSWER"), "whole last answer for the unit missing: " + detail);
+        assertTrue(detail.contains("COMPANION-HEADER-ANSWER"), "whole answer for the header missing: " + detail);
+        assertTrue(detail.contains("FRESH-UNIT-ANSWER"), "fresh answer for the unit missing: " + detail);
+        assertTrue(detail.contains("diagnostics for the unit at failure"), "fresh-answer label missing: " + detail);
+        assertTrue(detail.contains("clangd's own published diagnostics are not exposed by the engine"),
+            "published-diagnostics sentence missing: " + detail);
+    }
+
+    private String failureDetail(String file, int line, int polls, String lastAnswer, String companionAnswer,
+            String freshAnswer) {
+        return "no error row at line " + line + " for " + file
+            + "; polls made: " + polls
+            + "; whole last answer for the unit: " + lastAnswer
+            + "; whole last answer for the header: " + companionAnswer
+            + "; diagnostics for the unit at failure: " + freshAnswer
+            + "; clangd's own published diagnostics are not exposed by the engine";
+    }
 }

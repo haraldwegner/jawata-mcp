@@ -124,6 +124,36 @@ class FakeClangdLauncherTest {
     }
 
     @Test
+    void aRootWithBackslashesIsReplayedByteForByte() throws Exception {
+        ClangdReplayFolder replay = ClangdReplayFolder.of(
+            "{\"dir\":\"c2s\",\"msg\":{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://${ROOT}\"}}}\n"
+            + "{\"dir\":\"s2c\",\"msg\":{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{}}}}\n"
+            + "{\"dir\":\"c2s\",\"msg\":{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}}\n"
+            + "{\"dir\":\"c2s\",\"msg\":{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"uri\":\"file://${ROOT}/x.cpp\"}}}\n"
+            + "{\"dir\":\"s2c\",\"msg\":{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"contents\":\"${ROOT}/x.cpp\"}}}\n");
+        try {
+            Path folder = Path.of(replay.pathValue().split(File.pathSeparator, 2)[0]);
+            Path launcher = launcherIn(folder);
+            Path out = folder.resolve("framed-out.txt");
+            Process process = new ProcessBuilder(launcher.toString())
+                .redirectOutput(out.toFile())
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+            sendAll(process,
+                "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file:///tmp/a\\\\Users\\\\b\"}}",
+                "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}",
+                "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/hover\",\"params\":{\"uri\":\"file:///tmp/a\\\\Users\\\\b/x.cpp\"}}");
+            assertEquals(0, process.waitFor());
+            List<JsonNode> replies = repliesIn(out);
+            assertEquals(2, replies.size(), "initialize and hover: " + replies);
+            assertEquals(8, replies.get(1).path("id").asInt());
+            assertEquals("/tmp/a\\Users\\b/x.cpp", replies.get(1).path("result").path("contents").asText());
+        } finally {
+            replay.close();
+        }
+    }
+
+    @Test
     void theReplayLauncherReplaysARecording() throws Exception {
         ClangdReplayFolder replay = ClangdReplayFolder.of(
             "{\"dir\":\"c2s\",\"msg\":{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file:///r\"}}}\n"

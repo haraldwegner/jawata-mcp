@@ -108,8 +108,8 @@ final class LspSourcePathCommands {
 
     /** Adds a folder inside the project root as a source entry of the raw classpath, through a linked folder when the folder is not in the project. */
     private static Map<String, Object> addToSourcePath(IJavaProject project, Path projectRoot, String folderPath) throws Exception {
-        Path folder = Paths.get(folderPath).toAbsolutePath().normalize();
-        if (!folder.startsWith(projectRoot)) {
+        Path folder = realOrAbsolute(Paths.get(folderPath));
+        if (!folder.startsWith(realOrAbsolute(projectRoot))) {
             return refuse("folder is outside the project: " + folderPath);
         }
         if (!new File(folderPath).isDirectory()) {
@@ -128,7 +128,7 @@ final class LspSourcePathCommands {
 
     /** Removes one source entry of the raw classpath, the folder named. */
     private static Map<String, Object> removeFromSourcePath(IJavaProject project, String folderPath) throws Exception {
-        Path folder = Paths.get(folderPath).toAbsolutePath().normalize();
+        Path folder = realOrAbsolute(Paths.get(folderPath));
         IClasspathEntry[] raw = project.getRawClasspath();
         int index = sourceEntryAt(raw, folder);
         if (index < 0) {
@@ -188,11 +188,21 @@ final class LspSourcePathCommands {
     /** The index of the raw source entry whose folder, resolved in the workspace, is the folder; or -1 when none is. */
     private static int sourceEntryAt(IClasspathEntry[] raw, Path folder) {
         for (int i = 0; i < raw.length; i++) {
-            if (raw[i].getEntryKind() == IClasspathEntry.CPE_SOURCE && folder.equals(resolved(raw[i].getPath()))) {
+            Path entry = resolved(raw[i].getPath());
+            if (raw[i].getEntryKind() == IClasspathEntry.CPE_SOURCE && entry != null && folder.equals(realOrAbsolute(entry))) {
                 return i;
             }
         }
         return -1;
+    }
+
+    /** The real path of a folder that exists (links resolved), or its absolute normal path when it does not. */
+    private static Path realOrAbsolute(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (java.io.IOException e) {
+            return path.toAbsolutePath().normalize();
+        }
     }
 
     /** The absolute folder a workspace path resolves to, or null when no resource of the workspace is there. */

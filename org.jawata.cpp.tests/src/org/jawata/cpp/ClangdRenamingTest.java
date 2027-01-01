@@ -158,12 +158,16 @@ class ClangdRenamingTest {
         CppWorkspace workspace = workspaceOf(copy);
         try {
             List<byte[]> before = bytesOf(copy);
+            Object[] answered = new Object[1];
             RenameRefused refused = assertThrows(RenameRefused.class,
-                () -> new ClangdRenaming(workspace).rename(new SymbolAddress.At(report.toString(), row, column), "counted_type"));
-            assertTrue(refused.getMessage().contains("Cannot rename symbol: symbol is not a supported kind"), refused.getMessage());
+                () -> answered[0] = new ClangdRenaming(workspace).rename(new SymbolAddress.At(report.toString(), row, column), "counted_type"));
+            assertTrue(refused.getMessage().contains("Cannot rename symbol: symbol is not a supported kind"),
+                () -> "refusal text: " + refused.getMessage() + " | answered: " + answered[0]);
             List<byte[]> after = bytesOf(copy);
             for (int i = 0; i < before.size(); i++) {
-                assertTrue(Arrays.equals(before.get(i), after.get(i)), "written by a refused rename: " + FOUR[i]);
+                final int index = i;
+                assertTrue(Arrays.equals(before.get(i), after.get(i)),
+                    () -> "written by a refused rename: " + FOUR[index] + " | answered: " + answered[0]);
             }
         } finally {
             workspace.close();
@@ -194,7 +198,8 @@ class ClangdRenamingTest {
         try {
             RenameRefused refused = assertThrows(RenameRefused.class,
                 () -> new ClangdRenaming(workspace).rename(new SymbolAddress.At("/tmp/jawata-no-such-project/x.cpp", 0, 0), "y"));
-            assertEquals("No C++ project holds /tmp/jawata-no-such-project/x.cpp.", refused.getMessage());
+            assertEquals("No C++ project holds "
+                + Path.of("/tmp/jawata-no-such-project/x.cpp").toAbsolutePath().normalize() + ".", refused.getMessage());
         } finally {
             workspace.close();
             copy.delete();

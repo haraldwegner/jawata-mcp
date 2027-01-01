@@ -138,8 +138,23 @@ class DapServerLivePauseTest {
         JsonNode stopped = stop(0);
         assertEquals("pause", stopped.path("body").path("reason").asText());
         long thread = stopped.path("body").path("threadId").asLong();
-        JsonNode frames = answerTo(send("stackTrace", threadArgs(thread))).path("body").path("stackFrames");
-        assertTrue(frames.size() >= 1, "the paused thread has at least one frame: " + said);
+        JsonNode stackAnswer = answerTo(send("stackTrace", threadArgs(thread)));
+        JsonNode frames = stackAnswer.path("body").path("stackFrames");
+        assertTrue(frames.size() >= 1, () -> "the paused thread has at least one frame: " + said + frameDiagnosis(thread, stackAnswer));
+    }
+
+    /** Built only when the frame assertion fails: the stopped thread as the threads request names it, and the stackTrace answer body. */
+    private String frameDiagnosis(long thread, JsonNode stackAnswer) {
+        JsonNode named = null;
+        for (JsonNode listed : answerTo(send("threads", null)).path("body").path("threads")) {
+            if (listed.path("id").asLong() == thread) {
+                named = listed;
+            }
+        }
+        String name = named == null ? "not listed" : named.path("name").asText();
+        String state = named == null ? "not listed" : named.path("state").asText("no state field");
+        return " | stopped event named threadId " + thread + "; threads request: name=" + name + ", state=" + state
+                + "; stackTrace body: " + stackAnswer.path("body") + "; stack depth: " + stackAnswer.path("body").path("stackFrames").size();
     }
 
     /**

@@ -55,15 +55,18 @@ class IncludeGraphTest {
 
     @Test
     void directIncludesReadsTheRecordedShapeIntoTheTargetPath() throws Exception {
+        String uri = p("/tmp/x/include/geometry/shape.hpp").toUri().toString();
         JsonNode answer = json("[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":30}},"
-            + "\"target\":\"file:///tmp/x/include/geometry/shape.hpp\"}]");
+            + "\"target\":\"" + uri + "\"}]");
 
         assertEquals(List.of(p("/tmp/x/include/geometry/shape.hpp")), IncludeGraph.directIncludes(answer));
     }
 
     @Test
     void directIncludesPercentDecodesASystemHeaderTarget() throws Exception {
-        JsonNode answer = json("[{\"range\":{},\"target\":\"file:///usr/include/c%2B%2B/12/cstddef\"}]");
+        String uri = p("/usr/include/c++/12/cstddef").toUri().toString().replace("+", "%2B");
+        assertTrue(uri.contains("c%2B%2B"), uri);
+        JsonNode answer = json("[{\"range\":{},\"target\":\"" + uri + "\"}]");
 
         assertEquals(List.of(p("/usr/include/c++/12/cstddef")), IncludeGraph.directIncludes(answer));
     }

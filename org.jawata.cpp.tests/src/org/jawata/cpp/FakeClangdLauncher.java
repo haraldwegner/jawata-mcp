@@ -119,6 +119,28 @@ final class FakeClangdLauncher {
                 return entries;
             }
 
+            /** The value with every string replaced in its text: the JSON writer escapes the new text, not this code. */
+            private static Object replaceInStrings(Object value, String from, String to) {
+                if (value instanceof String s) {
+                    return s.replace(from, to);
+                }
+                if (value instanceof Map<?, ?> m) {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    for (Map.Entry<?, ?> e : m.entrySet()) {
+                        out.put(String.valueOf(e.getKey()), replaceInStrings(e.getValue(), from, to));
+                    }
+                    return out;
+                }
+                if (value instanceof List<?> l) {
+                    List<Object> out = new ArrayList<>();
+                    for (Object item : l) {
+                        out.add(replaceInStrings(item, from, to));
+                    }
+                    return out;
+                }
+                return value;
+            }
+
             private static Map<String, Object> msgAt(List<Map<String, Object>> entries, int i) {
                 return map(entries.get(i).get("msg"));
             }
@@ -204,11 +226,8 @@ final class FakeClangdLauncher {
                     } else if ("exit".equals(method)) {
                         return;
                     } else if (method != null && message.containsKey("id")) {
-                        String text = json(message.get("params"), ", ", ": ");
-                        if (!root.isEmpty()) {
-                            text = text.replace(root, "${ROOT}");
-                        }
-                        Object params = new Json(text).value();
+                        Object params = root.isEmpty() ? message.get("params")
+                            : replaceInStrings(message.get("params"), root, "${ROOT}");
                         Map<String, Object> found = null;
                         for (Req r : requests) {
                             if (r.method().equals(method) && Objects.equals(r.params(), params) && r.answer() != null) {
@@ -519,10 +538,7 @@ final class FakeClangdLauncher {
             }
 
             private void send(Object message) throws IOException {
-                String text = json(message, ", ", ": ");
-                if (!root.isEmpty()) {
-                    text = text.replace("${ROOT}", root);
-                }
+                String text = json(root.isEmpty() ? message : replaceInStrings(message, "${ROOT}", root), ", ", ": ");
                 byte[] body = text.getBytes(StandardCharsets.UTF_8);
                 stdout.write(("Content-Length: " + body.length + CRLF + CRLF).getBytes(StandardCharsets.US_ASCII));
                 stdout.write(body);

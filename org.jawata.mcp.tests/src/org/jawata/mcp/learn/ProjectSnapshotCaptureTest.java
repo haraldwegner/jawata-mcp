@@ -415,6 +415,16 @@ class ProjectSnapshotCaptureTest {
     /** Replaces the root in each form a record may write it: as given, with forward slashes, and with backslashes, longest form first. */
     private static String replaceRoot(String text, String folder) {
         List<String> forms = new ArrayList<>(List.of(folder, folder.replace('\\', '/'), folder.replace('/', '\\')));
+        java.nio.file.Path root = java.nio.file.Paths.get(folder);
+        if (java.nio.file.Files.exists(root)) {
+            try {
+                String real = root.toRealPath().toString();
+                forms.add(real);
+                forms.add(real.replace('/', '\\'));
+            } catch (java.io.IOException unreachable) {
+                // the given forms stand alone
+            }
+        }
         forms.sort((a, b) -> b.length() - a.length());
         String out = text;
         for (String form : forms) {
@@ -454,6 +464,30 @@ class ProjectSnapshotCaptureTest {
     void replaceRootChangesOnlyTheTailInASentence() {
         assertEquals("order: refresh /home/me/fixture/empty/plans now, keep a\\b as it is",
                 replaceRoot("order: refresh " + WINDOWS_ROOT + "\\empty\\plans now, keep a\\b as it is", WINDOWS_ROOT));
+    }
+
+    @Test
+    @DisplayName("replaceRoot takes a root reached through a link to its real path, as the record writes it")
+    void replaceRootTakesALinkedRootToItsRealPath() throws java.io.IOException {
+        java.nio.file.Path base = java.nio.file.Files.createTempDirectory("fix-windows-4-n");
+        java.nio.file.Path target = java.nio.file.Files.createDirectories(base.resolve("real"));
+        java.nio.file.Path link = base.resolve("link");
+        try {
+            java.nio.file.Files.createSymbolicLink(link, target);
+        } catch (UnsupportedOperationException | java.io.IOException refused) {
+            link = target;
+        }
+        String realText = target.toRealPath().toString() + "/closed-startup-missing/plans/28n";
+        assertEquals("/home/me/fixture/closed-startup-missing/plans/28n", replaceRoot(realText, link.toString()));
+        assertEquals("/home/me/fixture/closed-startup-missing/plans/28n",
+                replaceRoot(link.toString() + "/closed-startup-missing/plans/28n", link.toString()));
+    }
+
+    @Test
+    @DisplayName("replaceRoot still works for a root that does not exist")
+    void replaceRootAcceptsAMissingRoot() {
+        assertEquals("/home/me/fixture/empty/plans",
+                replaceRoot("/nonexistent-fix-windows-4/empty/plans", "/nonexistent-fix-windows-4"));
     }
 
     @Test

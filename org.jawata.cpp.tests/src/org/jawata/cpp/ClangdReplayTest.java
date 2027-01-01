@@ -10,7 +10,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -45,14 +44,59 @@ class ClangdReplayTest {
 
     /** The recording's lines with the root substituted, parsed. */
     private static List<JsonNode> entriesFor(Path root) throws IOException {
-        String text = recordingText().replace(ROOT_MARK, root.toString());
         List<JsonNode> entries = new ArrayList<>();
-        for (String line : text.split("\n")) {
+        for (String line : recordingText().split("\n")) {
             if (!line.isBlank()) {
-                entries.add(JSON.readTree(line));
+                entries.add(withRoot(JSON.readTree(line), root.toString()));
             }
         }
         return entries;
+    }
+
+    /** The tree with the root put into every string value in place of the mark; the JSON writer escapes it. */
+    private static JsonNode withRoot(JsonNode node, String root) {
+        if (node.isTextual()) {
+            return JSON.getNodeFactory().textNode(node.asText().replace(ROOT_MARK, root));
+        }
+        if (node.isObject()) {
+            ObjectNode out = JSON.createObjectNode();
+            node.fields().forEachRemaining(e -> out.set(e.getKey(), withRoot(e.getValue(), root)));
+            return out;
+        }
+        if (node.isArray()) {
+            var out = JSON.createArrayNode();
+            for (JsonNode child : node) {
+                out.add(withRoot(child, root));
+            }
+            return out;
+        }
+        return node;
+    }
+
+    /** Every string value in the tree, in order. */
+    private static List<String> stringValues(JsonNode node) {
+        List<String> out = new ArrayList<>();
+        if (node.isTextual()) {
+            out.add(node.asText());
+        }
+        for (JsonNode child : node) {
+            out.addAll(stringValues(child));
+        }
+        return out;
+    }
+
+    @Test
+    void aRootWithBackslashesKeepsItsTextInTheStringValues() throws IOException {
+        String root = "/tmp/a\\Users\\b";
+        List<JsonNode> entries = entriesFor(Path.of(root));
+        boolean seen = false;
+        for (JsonNode entry : entries) {
+            for (String text : stringValues(entry)) {
+                assertTrue(!text.contains(ROOT_MARK), "no ${ROOT} is left in: " + text);
+                seen |= text.contains(root);
+            }
+        }
+        assertTrue(seen, "a string value holds the root text " + root);
     }
 
     private static JsonNode requestOf(List<JsonNode> entries, String method) {

@@ -74,7 +74,7 @@ class CppClangdThroughTheToolDoorTest {
         try {
             key = addProjectKey(root);
             List<String> alive = pollChildren(needle, true);
-            assertFalse(alive.isEmpty(), "no clangd child of this JVM names the sample root after the add");
+            assertFalse(alive.isEmpty(), () -> "no clangd child of this JVM names the sample root after the add; children: " + childrenListing());
             removeProject(key);
             key = null;
             List<String> left = pollChildren(needle, false);
@@ -171,6 +171,17 @@ class CppClangdThroughTheToolDoorTest {
             .filter(process -> commandLineNamesRoot(process.info().commandLine().orElse(""), needle))
             .map(process -> process.pid() + " " + process.info().commandLine().orElse(""))
             .toList();
+    }
+
+    /** Every child process of this JVM, with its command, command line and arguments, or the word absent for each. */
+    private static String childrenListing() {
+        return ProcessHandle.current().descendants()
+            .map(process -> "pid " + process.pid()
+                + " command " + process.info().command().orElse("absent")
+                + " commandLine " + process.info().commandLine().orElse("absent")
+                + " arguments " + process.info().arguments().map(args -> String.join(" | ", args)).orElse("absent"))
+            .toList()
+            .toString();
     }
 
     /** Polls up to ten seconds until the clangd children are present (wantSome) or gone (not wantSome); returns what it saw last. */

@@ -141,6 +141,53 @@ class LspSourcePathCommandsTest {
         assertTrue(refused.path("message").asText().contains(notSource.toString()), refused.toString());
     }
 
+    /** A folder given through a symbolic link is the source entry of its real path: a second add of the link form is refused, naming it. */
+    @Test
+    @DisplayName("addToSourcePath answers the link form of a folder already added by its real path as already a source entry")
+    void addToSourcePathRecognisesAFolderThroughALink() throws Exception {
+        service = helper.loadProjectCopy("compile-clean");
+        Path root = writtenFolder(service);
+        Path projectRoot = projectRootOf(root);
+        Path extra = Files.createDirectories(projectRoot.resolve("extra"));
+        JsonNode added = run("jawata.project.addToSourcePath", root, "folderPath", extra.toString());
+        assertTrue(added.path("ok").asBoolean(), added.toString());
+        Path link = linkOrSelf(projectRoot.resolve("extralink"), extra);
+
+        JsonNode twice = run("jawata.project.addToSourcePath", root, "folderPath", link.toString());
+
+        assertFalse(twice.path("ok").asBoolean(), twice.toString());
+        assertTrue(twice.path("message").asText().contains(link.toString()), twice.toString());
+        assertFalse(twice.path("message").asText().contains("duplicate"), twice.toString());
+    }
+
+    /** removeFromSourcePath takes the link form of a folder added by its real path, and removes that one entry. */
+    @Test
+    @DisplayName("removeFromSourcePath removes the entry of a folder named by a symbolic link to its real path")
+    void removeFromSourcePathRemovesAFolderNamedThroughALink() throws Exception {
+        service = helper.loadProjectCopy("compile-clean");
+        Path root = writtenFolder(service);
+        Path projectRoot = projectRootOf(root);
+        Path extra = Files.createDirectories(projectRoot.resolve("extra"));
+        JsonNode added = run("jawata.project.addToSourcePath", root, "folderPath", extra.toString());
+        assertTrue(added.path("ok").asBoolean(), added.toString());
+        Path link = linkOrSelf(projectRoot.resolve("extralink"), extra);
+
+        JsonNode removed = run("jawata.project.removeFromSourcePath", root, "folderPath", link.toString());
+
+        assertTrue(removed.path("ok").asBoolean(), removed.toString());
+        JsonNode listed = run("jawata.project.listSourcePaths", root);
+        assertTrue(find(listed.path("sourcePaths"), "path", extra).isMissingNode(), listed.toString());
+    }
+
+    /** A symbolic link at link to the target folder; where the platform refuses the link, the target itself. */
+    private static Path linkOrSelf(Path link, Path target) {
+        try {
+            return Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException e) {
+            return target;
+        }
+    }
+
     /** A folder reached through a symbolic link and the same folder resolved name one entry: find holds for both. */
     @Test
     @DisplayName("find takes a path through a symbolic link and the real path of the same folder as one folder")

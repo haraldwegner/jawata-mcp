@@ -1,6 +1,5 @@
 package org.jawata.mcp.knowledge;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -273,14 +273,18 @@ class StoreCompactionTest {
     void e1b_theRunIsRefusedWithExit4AndLeavesTheFileUnchangedWhileAnotherProcessHoldsIt(@TempDir Path dir) throws Exception {
         fill(dir, 5, 0, 100);
         try (Holder holder = Holder.start(dir)) {
-            byte[] before = Files.readAllBytes(file(dir));
-
+            // Size and time are taken AFTER the holder has opened the store: its own open grows the
+            // file, so a snapshot from before the lock is not the held state. Bytes are not read at all:
+            // on Windows a byte read of a region another process holds locked throws, size and time do not.
+            long sizeBefore = Files.size(file(dir));
+            FileTime timeBefore = Files.getLastModifiedTime(file(dir));
             Result result = runInChild(dir, "COMPACT");
 
             assertTrue(holder.isAlive(), "the holder must still hold the file when the child answers");
             assertEquals(StoreCompaction.HELD, result.code(), result.lines().toString());
             assertTrue(result.last().startsWith("COMPACT held: "), result.last());
-            assertArrayEquals(before, Files.readAllBytes(file(dir)), "the held file must not be touched");
+            assertEquals(sizeBefore, Files.size(file(dir)), "the held file's size must not change");
+            assertEquals(timeBefore, Files.getLastModifiedTime(file(dir)), "the held file must not be touched");
         }
         try (H2ExperienceStore store = H2ExperienceStore.openExclusive(dir)) {
             assertEquals(5L, store.count());

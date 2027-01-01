@@ -44,7 +44,8 @@ class CompileDatabaseTest {
         Path file = database("[{\"directory\":\"/p\",\"file\":\"/p/src/a.cpp\",\"command\":\"c++ -c /p/src/a.cpp\"},"
             + "{\"directory\":\"/p\",\"file\":\"/p/src/b.cpp\",\"arguments\":[\"c++\",\"-c\",\"/p/src/b.cpp\"]}]");
 
-        assertEquals(List.of(Path.of("/p/src/a.cpp"), Path.of("/p/src/b.cpp")), CompileDatabase.read(file).units());
+        assertEquals(List.of(Path.of("/p/src/a.cpp").toAbsolutePath(), Path.of("/p/src/b.cpp").toAbsolutePath()),
+            CompileDatabase.read(file).units());
     }
 
     @Test
@@ -52,7 +53,8 @@ class CompileDatabaseTest {
         Path file = database("[{\"directory\":\"/p\",\"file\":\"src/c.cpp\",\"command\":\"x\"},"
             + "{\"directory\":\"/p\",\"file\":\"/abs/d.cpp\",\"command\":\"x\"}]");
 
-        assertEquals(List.of(Path.of("/p/src/c.cpp"), Path.of("/abs/d.cpp")), CompileDatabase.read(file).units());
+        assertEquals(List.of(Path.of("/p/src/c.cpp").toAbsolutePath(), Path.of("/abs/d.cpp").toAbsolutePath()),
+            CompileDatabase.read(file).units());
     }
 
     @Test
@@ -61,7 +63,8 @@ class CompileDatabaseTest {
             + "{\"directory\":\"/p\",\"file\":\"src/b.cpp\",\"command\":\"x\"},"
             + "{\"directory\":\"/p\",\"file\":\"/p/src/a.cpp\",\"command\":\"x\"}]");
 
-        assertEquals(List.of(Path.of("/p/src/a.cpp"), Path.of("/p/src/b.cpp")), CompileDatabase.read(file).units());
+        assertEquals(List.of(Path.of("/p/src/a.cpp").toAbsolutePath(), Path.of("/p/src/b.cpp").toAbsolutePath()),
+            CompileDatabase.read(file).units());
     }
 
     @Test
