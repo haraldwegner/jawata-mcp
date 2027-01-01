@@ -78,6 +78,7 @@ public final class SpikeTestMain {
         // must never be silent between discovery and summary (2026-07-12 lesson,
         // learned three blind waits deep).
         final int totalClasses = selectors.size();
+        final SharedRegistryCheck registry = new SharedRegistryCheck();
         TestExecutionListener progress = new TestExecutionListener() {
             private boolean isClass(TestIdentifier id) {
                 return "class".equals(id.getUniqueIdObject().getLastSegment().getType());
@@ -90,6 +91,8 @@ public final class SpikeTestMain {
                     System.out.printf("[%3d/%d %5ds] %s%n", done.get() + 1, totalClasses,
                         (System.currentTimeMillis() - t0) / 1000, id.getDisplayName());
                     System.out.flush();
+                    // every class starts from an empty shared hire registry (SharedRegistryCheck)
+                    registry.atClassStart(id.getDisplayName());
                 }
             }
             @Override
@@ -134,6 +137,9 @@ public final class SpikeTestMain {
                     System.out.flush();
                 }
                 if (isClass(id)) {
+                    // the class that leaves something in the shared hire registry is named here, and it is cleared
+                    registry.atClassEnd(id.getDisplayName());
+                    lastEvent[0] = System.currentTimeMillis();
                     done.incrementAndGet();
                     if (result.getStatus() != TestExecutionResult.Status.SUCCESSFUL) {
                         System.out.printf("        ^^ %s: %s%n", result.getStatus(),
@@ -188,8 +194,14 @@ public final class SpikeTestMain {
         // targeted run exits 0 while a class's teardown threw — which is how the case stayed
         // invisible: nothing that reads an exit status could see it, and the sharded runner
         // reads these summaries rather than this code.
+        // A class that left something in the shared hire registry fails the run, named by its own line, so the class it would
+        // have broken next is not blamed in its place (SharedRegistryCheck).
+        if (registry.leaks() > 0) {
+            out.println("LEFT BEHIND in the shared hire registry (" + registry.leaks() + "):");
+            registry.lines().forEach(line -> out.println("  " + line));
+        }
         return (int) Math.min(
-            s.getTestsFailedCount() + unloadable.size() + s.getContainersFailedCount(), 250);
+            s.getTestsFailedCount() + unloadable.size() + s.getContainersFailedCount() + registry.leaks(), 250);
     }
 
     /**
