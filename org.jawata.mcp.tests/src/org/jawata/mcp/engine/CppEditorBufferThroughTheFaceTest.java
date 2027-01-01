@@ -320,11 +320,13 @@ class CppEditorBufferThroughTheFaceTest {
             && d.get("line") instanceof Number n && n.intValue() == line);
     }
 
-    /** The rows of get_diagnostics for a file, polled until an error row at the given line appears; fails after 30 seconds. */
+    /** The rows of get_diagnostics for a file, polled until an error row at the given line appears; fails after 90 seconds. */
     private List<?> rowsWithErrorAt(Path file, int line) throws Exception {
         String last = "no call made";
         List<?> lastRows = List.of();
-        long deadline = System.currentTimeMillis() + 30_000;
+        // 90 s, not 30: with a header opened first, clangd on a loaded macOS CI runner built circle.cpp after the
+        // 30 s had run out (CI 53142962041, the same test green in the C++ run beside it); the poll ends as soon as the row is there
+        long deadline = System.currentTimeMillis() + 90_000;
         while (System.currentTimeMillis() < deadline) {
             var answer = engine.api().tools().callTool("get_diagnostics", JSON.createObjectNode().put("filePath", file.toString()));
             if (answer.isSuccess() && answer.getData() instanceof Map<?, ?> data && data.get("diagnostics") instanceof List<?> rows) {
@@ -337,7 +339,7 @@ class CppEditorBufferThroughTheFaceTest {
             }
             Thread.sleep(100);
         }
-        fail("the 30-second bound expired with no error row at line " + line + " for " + file + "; last answer rows: " + lastRows
+        fail("the 90-second bound expired with no error row at line " + line + " for " + file + "; last answer rows: " + lastRows
             + " (last tool error: " + last + ")");
         return lastRows;
     }

@@ -7,15 +7,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
 import org.jawata.cpp.CppProvider;
 import org.jawata.mcp.ResidentDegradationTestHooks;
@@ -198,11 +200,23 @@ class CppRenameBesideJavaToolTest {
 
     private static Map<String, byte[]> snapshot(Path root) throws IOException {
         Map<String, byte[]> bytes = new HashMap<>();
-        try (Stream<Path> walk = Files.walk(root)) {
-            for (Path path : walk.filter(Files::isRegularFile).filter(file -> !key(root, file).startsWith("build/.cache/")).toList()) {
-                bytes.put(key(root, path), Files.readAllBytes(path));
+        // clangd writes and renames its index files under build/.cache while the walk runs, so the walk never enters
+        // that folder: a file that vanishes mid-walk (macOS) or is held open (Windows) is not a file of either project
+        Path cache = root.resolve("build").resolve(".cache");
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                return dir.equals(cache) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
             }
-        }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if (attrs.isRegularFile()) {
+                    bytes.put(key(root, file), Files.readAllBytes(file));
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
         return bytes;
     }
 

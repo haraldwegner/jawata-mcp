@@ -1,5 +1,26 @@
 package org.jawata.mcp.runtime.debug;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.jdi.AbsentInformationException;
 import com.sun.jdi.ArrayReference;
 import com.sun.jdi.ClassType;
@@ -30,25 +51,6 @@ import com.sun.jdi.request.EventRequest;
 import com.sun.jdi.request.EventRequestManager;
 import com.sun.jdi.request.ExceptionRequest;
 import com.sun.jdi.request.StepRequest;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Sprint 24 (D6) — the interactive debugger for one session: breakpoints, the
@@ -94,6 +96,12 @@ public final class DebugController implements AutoCloseable {
      * start's suspension, and the event pump never releases it too, whenever it reads the start event.
      */
     private final boolean heldAtStart;
+    /**
+     * Opened when the pump has read the start event. The start's suspension is taken by the target only as it sends
+     * that event, so the caller's first resume waits for it: a resume that arrives before it releases nothing, and the
+     * program then stays held for good (DebugPauseTest on Linux CI, "no thread named side").
+     */
+    private final CountDownLatch startSeen = new CountDownLatch(1);
     /** Append-only, one JSON line per hit — the thing an agent can be WOKEN by. */
     private volatile Path hitJournal;
 
@@ -327,6 +335,7 @@ public final class DebugController implements AutoCloseable {
             // started it yet: the pump may read this event only AFTER the caller's resume,
             // and releasing the start's suspension a second time then resumed the whole
             // program again, cancelling a pause made in between (DebugPauseTest, Windows CI).
+            startSeen.countDown();
             return !heldAtStart;
         }
         if (event instanceof VMDeathEvent || event instanceof VMDisconnectEvent) {
@@ -1175,6 +1184,15 @@ public final class DebugController implements AutoCloseable {
             // one thread, because nothing has run yet.
             if (awaitingStart) {
                 awaitingStart = false;
+                // the start's suspension exists only once the target has sent its start event; released before
+                // that, the resume releases nothing and the program is held for good
+                try {
+                    if (!startSeen.await(10, TimeUnit.SECONDS)) {
+                        log.warn("debug: no start event within 10 s; starting the target anyway");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
                 vm.resume();
                 return Map.of("resumed", "the program",
                     "scope", "the target was started (it had not run yet)");
