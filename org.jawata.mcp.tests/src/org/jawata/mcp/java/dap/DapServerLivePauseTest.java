@@ -133,14 +133,31 @@ class DapServerLivePauseTest {
     @Test
     void pauseWithNoThreadIdStopsTheProgramAndItsThreadHasFrames() throws Exception {
         startProgram();
-        assertTrue(answerTo(send("pause", null)).path("success").asBoolean(), said.toString());
-        assertTrue(waitUntil(() -> stops() >= 1), "pause sent no stopped event: " + said);
-        JsonNode stopped = stop(0);
-        assertEquals("pause", stopped.path("body").path("reason").asText());
-        long thread = stopped.path("body").path("threadId").asLong();
-        JsonNode stackAnswer = answerTo(send("stackTrace", threadArgs(thread)));
-        JsonNode frames = stackAnswer.path("body").path("stackFrames");
-        assertTrue(frames.size() >= 1, () -> "the paused thread has at least one frame: " + said + frameDiagnosis(thread, stackAnswer));
+        // a pause right after configurationDone can stop main before its first Java frame, in the JVM's own start-up (seen on
+        // Windows CI 53160478839: "the stack is 0 deep"); as in (b), such a stop is continued and the pause tried again, up to 100
+        // times 50 ms apart, and the test passes on the first stop whose thread has a frame
+        long thread = -1;
+        JsonNode stackAnswer = null;
+        int tries = 0;
+        while (tries < 100 && (stackAnswer == null || stackAnswer.path("body").path("stackFrames").size() < 1)) {
+            tries++;
+            final int before = (int) stops();
+            assertTrue(answerTo(send("pause", null)).path("success").asBoolean(), "try " + tries + ": " + said);
+            assertTrue(waitUntil(() -> stops() > before), "try " + tries + ": pause sent no stopped event: " + said);
+            JsonNode stopped = stop(before);
+            assertEquals("pause", stopped.path("body").path("reason").asText(), "try " + tries);
+            thread = stopped.path("body").path("threadId").asLong();
+            stackAnswer = answerTo(send("stackTrace", threadArgs(thread)));
+            if (stackAnswer.path("body").path("stackFrames").size() < 1) {
+                assertTrue(answerTo(send("continue", threadArgs(thread))).path("success").asBoolean(), "try " + tries + ": " + said);
+                Thread.sleep(50);
+            }
+        }
+        final long pausedThread = thread;
+        final JsonNode lastAnswer = stackAnswer;
+        final int triesMade = tries;
+        assertTrue(lastAnswer.path("body").path("stackFrames").size() >= 1, () -> "after " + triesMade
+            + " tries the paused thread has no frame: " + said + frameDiagnosis(pausedThread, lastAnswer));
     }
 
     /** Built only when the frame assertion fails: the stopped thread as the threads request names it, and the stackTrace answer body. */
