@@ -139,7 +139,7 @@ class DapServerLivePauseTest {
         long thread = -1;
         JsonNode stackAnswer = null;
         int tries = 0;
-        while (tries < 100 && (stackAnswer == null || stackAnswer.path("body").path("stackFrames").size() < 1)) {
+        while (tries < 100) {
             tries++;
             final int before = (int) stops();
             assertTrue(answerTo(send("pause", null)).path("success").asBoolean(), "try " + tries + ": " + said);
@@ -148,10 +148,11 @@ class DapServerLivePauseTest {
             assertEquals("pause", stopped.path("body").path("reason").asText(), "try " + tries);
             thread = stopped.path("body").path("threadId").asLong();
             stackAnswer = answerTo(send("stackTrace", threadArgs(thread)));
-            if (stackAnswer.path("body").path("stackFrames").size() < 1) {
-                assertTrue(answerTo(send("continue", threadArgs(thread))).path("success").asBoolean(), "try " + tries + ": " + said);
-                Thread.sleep(50);
+            if (stackAnswer.path("body").path("stackFrames").size() >= 1) {
+                break;
             }
+            assertTrue(answerTo(send("continue", threadArgs(thread))).path("success").asBoolean(), "try " + tries + ": " + said);
+            Thread.sleep(50);
         }
         final long pausedThread = thread;
         final JsonNode lastAnswer = stackAnswer;
