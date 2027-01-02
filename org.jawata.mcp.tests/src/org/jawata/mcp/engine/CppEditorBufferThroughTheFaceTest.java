@@ -463,6 +463,16 @@ class CppEditorBufferThroughTheFaceTest {
             initialize(wired);
             didOpen(wired, shape, Files.readString(shape));
             didOpen(wired, circle, BUFFER);
+            // The open reaches the engine on the face's own thread; the face's publish of circle.cpp says it was applied, so
+            // the engine is asked only then, as an editor would, and not by a second route that can overtake the open.
+            boolean circleOpened = false;
+            long openDeadline = System.currentTimeMillis() + 60_000;
+            while (!circleOpened && System.currentTimeMillis() < openDeadline) {
+                JsonNode message = wired.answers().poll(200, TimeUnit.MILLISECONDS);
+                circleOpened = message != null && "textDocument/publishDiagnostics".equals(message.path("method").asText())
+                    && message.path("params").path("uri").asText("").endsWith("/circle.cpp");
+            }
+            assertTrue(circleOpened, "the face published nothing for circle.cpp within 60 seconds of its open");
             List<?> shapeRows = rowsOf(diagnostics(shape));
             boolean otherFile = shapeRows.stream().anyMatch(o -> o instanceof Map<?, ?> d
                 && !RowPaths.endsWithPath(d.get("filePath"), "geometry/shape.hpp"));
